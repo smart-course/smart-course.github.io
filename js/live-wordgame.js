@@ -13,6 +13,9 @@
  *   选搭档（老师可以代选）→ 描述人（红）对猜词人（蓝）：可调换、换人、重抽某一位，选 1—5 分钟和词组 → 3、2、1 → 猜词（猜对 +1、跳过、作废，键盘 →／↓／X）→
  *   本轮回顾（词、结果、教材原文）→ 得分榜（今天本课堂各轮，记在后台）→ 给今天第一名加修为（每人 +10，沿用 ck_set_wordgame_winners）。
  * 后台：ck_wg_live／ck_wg_join／ck_wg_vote／ck_wg_pick／ck_wg_control（tools/cloudbase-pg-20261126-猜词游戏大屏.sql）。
+ * 2026-11-29 阶段 349（用户：“猜词游戏，第一组结束后点击下一组，按照之前的投票结果自动抽取下一组的同学，开始下一组的词，不用再选一人还是两人。已加入/已被抽到过的同学不会被再抽到”“也不用选是第一组词还是第二组词，直接下一组”）：
+ *   “下一组 ▶”：后台按上一轮投票定的人数直接抽人（不再投票），今天上过台的同学排在最后（不够时才抽到）；词组每一轮自动换成今天还没用过的下一组；
+ *   抽 1 人时，抽中的同学不能选今天上过台的同学当搭档（没有别人时才可以）。后台见 tools/cloudbase-pg-20261129-猜词下一组自动抽人.sql。
  */
 (function () {
   'use strict';
@@ -315,6 +318,7 @@
       self: '不能选自己当搭档。',
       many: '有同名的同学：请在下拉名单里选（名字后面带点名册编号）。',
       nobody: '没找到这位同学：检查一下名字，或者在下拉名单里选。',
+      played: '这位同学今天已经上过台了：请换一位还没上过台的同学。',
       teacher: '测试页：只能看，不能加入、投票或选搭档（同学在自己的页面上操作）。',
     };
     const say = (text) => { note = text || ''; noteRound = res && res.round ? res.round.id : null; };
@@ -475,6 +479,7 @@
           take(value, t0);
           say(value.result === 'ok' ? '' : value.result === 'notjoined' && value.who
             ? `${value.who} 还没有加入猜词游戏：请他先在自己的页面上点“加入”，再选他；也可以换一位同学。`
+            : value.result === 'played' && value.who ? `${value.who} 今天已经上过台了：请换一位还没上过台的同学。`
             : RESULT[value.result] || '');
         }
       } catch (problem) {
@@ -561,6 +566,7 @@
     let roll = null;        // 抽人时名字滚动
     let tie = false;
     let groupPick = '';
+    let groupRound = 0;     // groupPick 是哪一轮定的（2026-11-29：每一轮自动换下一组词）
     let lastSig = '';
     let countShown = -1;
     const serverNow = () => Date.now() + offset;
@@ -577,6 +583,7 @@
       same: '这位同学已经在台上了。',
       nobody: '点名册上没有这位同学。',
       playing: '这一轮还在进行：先结束本轮。',
+      again: '加入的同学都上过台了：这一组里有今天上过台的同学（上台次数少的先抽）。',
     };
 
     // 页面里的控制条（习经每个出门测前面、政经“课后自修”前面）
@@ -590,7 +597,7 @@
       box.classList.add('wgx-live');
       box.innerHTML = '<div class="wgx-t-bar"><button type="button" class="wgx-t-open" data-wgx-open>🎮 打开猜词大屏</button><span class="wgx-t-state" data-wgx-tstate role="status">正在连接……</span></div>'
         + '<details class="wgx-tip"><summary>怎么玩</summary><p class="wgx-t-note">打开以后，学生页弹出“加入／不加入”；加入的同学投票抽 1 人还是抽 2 人上台，按票多的一边抽（一样多时老师选）。抽 1 人时，抽中的同学在自己的页面上选搭档，老师也可以代选。'
-        + `上台前可以调换描述人和猜词人、换人、选 1—5 分钟和词组。额外小游戏，不计入本课时间和每次课的分值；今天得分第一的一组每人加 ${POINTS} 修为（在大屏得分榜上发）。</p></details>`;
+        + `上台前可以调换描述人和猜词人、换人、选 1—5 分钟和词组。额外小游戏，不计入本课时间和每次课的分值；第二组起不再投票，点“下一组”按第一组的结果自动抽人（今天上过台的不再抽到），词组自动换下一组；今天得分第一的一组每人加 ${POINTS} 修为（在大屏得分榜上发）。</p></details>`;
       box.querySelector('[data-wgx-open]').addEventListener('click', (event) => { event.stopPropagation(); openStage(); });
       return box;
     });
@@ -667,14 +674,17 @@
       const list = present.filter((p) => !exclude.includes(p.sid));
       const joined = list.filter((p) => p.joined);
       const rest = list.filter((p) => !p.joined);
-      const opt = (p) => `<option value="${esc(p.sid)}">${esc(`${p.no ? `${p.no}号 ` : ''}${p.name}`)}${p.joined ? '' : '（没加入）'}</option>`;
-      return (joined.length ? `<optgroup label="加入了的同学">${joined.map(opt).join('')}</optgroup>` : '')
-        + (rest.length ? `<optgroup label="今天登录、没加入的同学">${rest.map(opt).join('')}</optgroup>` : '');
+      // 今天上过台的标出来、排在后面（2026-11-29 阶段 349）
+      const opt = (p) => `<option value="${esc(p.sid)}">${esc(`${p.no ? `${p.no}号 ` : ''}${p.name}`)}${p.joined ? '' : '（没加入）'}${p.played ? '（今天上过台）' : ''}</option>`;
+      const fresh = (arr) => arr.filter((p) => !p.played).concat(arr.filter((p) => p.played));
+      return (joined.length ? `<optgroup label="加入了的同学">${fresh(joined).map(opt).join('')}</optgroup>` : '')
+        + (rest.length ? `<optgroup label="今天登录、没加入的同学">${fresh(rest).map(opt).join('')}</optgroup>` : '');
     }
+    // 下一组词：今天用得最少的里排在最前的一组（都用过一遍以后从头再轮）
     const defaultGroup = () => {
-      const used = new Set(((res && res.board) || []).map((b) => b.group));
-      const free = groups.find((g) => !used.has(g.name));
-      return (free || groups[0]).name;
+      const used = new Map();
+      ((res && res.board) || []).forEach((b) => used.set(b.group, (used.get(b.group) || 0) + 1));
+      return groups.slice().sort((a, b) => (used.get(a.name) || 0) - (used.get(b.name) || 0))[0].name;
     };
 
     async function control(action, value) {
@@ -863,7 +873,7 @@
           acts: [
             { id: 'board', label: '看得分榜', run: () => { view = 'board'; msg = ''; paint(true); } },
             settleAct(),
-            { id: 'next', label: '下一轮 ▶', kind: 'is-go', run: nextRound },
+            nextAct(),
             { id: 'close', label: '收起', run: closeStage },
           ],
         };
@@ -881,7 +891,7 @@
           acts: [
             list.length ? { ...settleAct(), kind: 'is-good' } : null,
             list.length ? { id: 'unaward', label: '撤销加修为', run: () => award(true) } : null,
-            { id: 'next', label: '下一轮 ▶', kind: 'is-go', run: nextRound },
+            nextAct(),
             { id: 'clear', label: '清空今天的记录', kind: 'is-red', run: clearToday },
             { id: 'close', label: '收起', run: closeStage },
           ],
@@ -896,7 +906,7 @@
           sig: `idle:${r ? r.id : 0}:${msg}:${busy}`,
           kicker: '猜词游戏',
           info: '',
-          html: '<div class="wgx-rules"><h2 class="wgx-h">猜词游戏</h2><ol><li>学生在自己的页面上选择加入或不加入。</li><li>加入的同学投票：抽 1 人上台（抽中的同学自己选搭档）还是抽 2 人上台。</li>'
+          html: '<div class="wgx-rules"><h2 class="wgx-h">猜词游戏</h2><ol><li>学生在自己的页面上选择加入或不加入。</li><li>加入的同学投票：抽 1 人上台（抽中的同学自己选搭档）还是抽 2 人上台。</li><li>第二组起不再投票：点“下一组”按第一组的投票结果自动抽人，今天上过台的同学不再抽到，词组自动换下一组。</li>'
             + '<li>一人面对大屏描述、一人背对大屏猜，描述时不能说出词里的任何一个字；猜对一个得 1 分。</li><li>今天得分第一的一组每人加修为（额外小游戏，不计入本课分值）。</li></ol></div>',
           acts: [
             { id: 'open', label: '开始：请同学加入 ▶', kind: 'is-go', run: async () => { await run('open', {}); view = 'live'; paint(true); } },
@@ -967,7 +977,11 @@
       }
       if (r.phase === 'ready') {
         const minutes = Number(r.minutes) || 2;
-        if (!groupPick || !groups.some((g) => g.name === groupPick)) groupPick = r.group && groups.some((g) => g.name === r.group) ? r.group : defaultGroup();
+        // 词组：每一轮自动换成今天用得最少的下一组（2026-11-29 用户：“也不用选是第一组词还是第二组词，直接下一组”）；这一轮里老师改了就用老师选的
+        if (groupRound !== r.id || !groupPick || !groups.some((g) => g.name === groupPick)) {
+          groupRound = r.id;
+          groupPick = r.group && groups.some((g) => g.name === r.group) ? r.group : defaultGroup();
+        }
         const side = (role, i) => {
           const p = players.find((x) => x.role === role) || {};
           const slot = players.indexOf(p);
@@ -979,7 +993,7 @@
         return { ...base, sig: `ready:${r.id}:${JSON.stringify(players)}:${minutes}:${groupPick}:${present.map((x) => x.sid + x.joined).join(',')}:${msg}:${busy}`,
           html: `<div class="wgx-box"><div class="wgx-duel">${side('describer', 0)}<button type="button" class="wgx-swap" data-wgx-swap title="调换描述人和猜词人" aria-label="调换描述人和猜词人">⇄</button>${side('guesser', 1)}</div>`
             + `<div class="wgx-setup"><span>时长</span><span class="wgx-mins">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-wgx-min="${n}" aria-pressed="${n === minutes}">${n} 分钟</button>`).join('')}</span>`
-            + `<label>词组 <select data-wgx-group>${groups.map((g) => `<option value="${esc(g.name)}"${g.name === groupPick ? ' selected' : ''}>${esc(g.name)}（${g.words.length} 个词）</option>`).join('')}</select></label></div>`
+            + `<label>词组（自动换下一组） <select data-wgx-group>${groups.map((g) => `<option value="${esc(g.name)}"${g.name === groupPick ? ' selected' : ''}>${esc(g.name)}（${g.words.length} 个词）</option>`).join('')}</select></label></div>`
             + '<p class="wgx-sub" style="margin-top:14px">猜词人请背对大屏；描述人不能说出词里的任何一个字。准备好了点“开始”（空格）。</p></div>',
           acts: [
             { id: 'start', label: '开始 ▶', kind: 'is-go', keys: '空格', run: () => startRound(minutes) },
@@ -1023,7 +1037,7 @@
         acts: [
           { id: 'board', label: '看得分榜', run: () => { view = 'board'; msg = ''; paint(true); } },
           settleAct(),
-          { id: 'next', label: '下一轮 ▶', kind: 'is-go', run: nextRound },
+          nextAct(),
           { id: 'close', label: '收起', run: closeStage },
         ] };
     }
@@ -1084,13 +1098,32 @@
         paint(true);
       }
     }
+    // 下一组（2026-11-29 阶段 349）：后台按上一轮的人数直接抽人（今天上过台的排最后），这里照“抽人”的样子滚动名字；词组在“准备”时自动换下一组
     async function nextRound() {
       view = 'live';
       review = null;
       tie = false;
+      const r = res && res.round;
+      const mode = r && [1, 2].includes(Number(r.mode)) ? Number(r.mode) : 0;
+      let spin = null;
+      if (mode) {
+        const played = new Set(((res && res.board) || []).flatMap((b) => (b.people || []).map((p) => p.sid)));
+        const pool = (r.members || []).filter((m) => m.joined);
+        const fresh = pool.filter((m) => !played.has(m.sid));
+        roll = { names: (fresh.length ? fresh : pool).map((m) => m.name).concat(pool.length ? [] : ['……']), slots: null, mode, until: Date.now() + 1300, show: [] };
+        spin = setInterval(() => { if (roll) { roll.show = [0, 1].map(() => roll.names[Math.floor(Math.random() * roll.names.length)]); paint(true); } }, 70);
+      }
       await run('next', {});
+      const wait = roll ? roll.until - Date.now() : 0;
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      if (spin) clearInterval(spin);
+      roll = null;
       paint(true);
     }
+    const nextAct = () => {
+      const m = res && res.round && [1, 2].includes(Number(res.round.mode)) ? Number(res.round.mode) : 0;
+      return { id: 'next', label: '下一组 ▶', kind: 'is-go', keys: m ? `自动抽 ${m} 人、换下一组词` : '', run: nextRound };
+    };
     async function clearToday() {
       if (!window.confirm('清空本课堂今天的猜词记录（各轮的加入、投票、得分）？已经加的修为不受影响，要撤销请先点“撤销加修为”。')) return;
       await run('clear', {});

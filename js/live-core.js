@@ -1913,6 +1913,10 @@
             return (h.toString(16).padStart(8, '0') + (h >>> 7).toString(16).padStart(8, '0')).slice(0, 12);
           };
           const membersOf = (r) => members.filter((m) => m.round_id === r.id);
+          // 今天本课堂上过台的同学（2026-11-29 阶段 349，同后台 ck_wg_played）：不算 except 这一轮
+          const playedOf = (except) => Array.from(new Set(rounds.filter((x) => sameDay(x) && x.phase === 'done' && (!except || x.id !== except.id))
+            .flatMap((x) => x.players.map((p) => p.sid)).filter(Boolean)));
+          const playedCount = (except, sid) => rounds.filter((x) => sameDay(x) && x.phase === 'done' && (!except || x.id !== except.id) && x.players.some((p) => p.sid === sid)).length;
           const view = (r, sid) => {
             if (!r) return null;
             const ms = membersOf(r);
@@ -1924,7 +1928,9 @@
               votes: { 1: ms.filter((m) => m.joined && m.vote === 1).length, 2: ms.filter((m) => m.joined && m.vote === 2).length },
               mine: { joined: mine ? mine.joined : null, vote: mine ? mine.vote : null, role: mp ? mp.role : null, drawn: Boolean(mp && mp.drawn) } };
             if (r.phase === 'pick' && mp && mp.drawn) {
-              const cands = ms.filter((m) => m.joined && m.sid !== sid);
+              const all = ms.filter((m) => m.joined && m.sid !== sid);
+              const played = playedOf(r);
+              const cands = all.some((m) => !played.includes(m.sid)) ? all.filter((m) => !played.includes(m.sid)) : all;   // 今天上过台的不列（2026-11-29）
               out.pick = cands.map((m) => ({ no: noOf(m.sid), key: keyOf(r, m.sid),
                 label: m.name + (cands.filter((x) => nameKey(x.name) === nameKey(m.name)).length > 1 && noOf(m.sid) ? ` · ${noOf(m.sid)}号` : '') }))
                 .sort((a, b) => (a.no || 9999) - (b.no || 9999)).map(({ key, label }) => ({ key, label }));
@@ -1942,11 +1948,12 @@
                 .map((x) => ({ no: x.round_no, score: x.score, names: x.players.map((p) => p.name),
                   ...(teacher ? { group: x.group_name || null, people: x.players.map((p) => ({ sid: p.sid, name: p.name })) } : {}) })) };
             if (teacher) {
+              const played = playedOf(r);
               const seen = new Map();
               read('checkins').filter((c) => String(c.classroom) === String(cid) && c.session === day && c.verified && !c.auditor).forEach((c) => seen.set(sidKey(c.sid), c));
               out.present = Array.from(seen.entries()).map(([sid, c]) => {
                 const m = r ? membersOf(r).find((x) => x.sid === sid) : null;
-                return { sid, name: c.name, no: noOf(sid), joined: m ? m.joined : null };
+                return { sid, name: c.name, no: noOf(sid), joined: m ? m.joined : null, played: played.includes(sid) };
               }).sort((a, b) => (a.no || 9999) - (b.no || 9999));
             }
             return out;
@@ -1998,6 +2005,8 @@
               }
             }
             if (!hit) return { ...live(), result: 'nobody' };
+            const playedNow = playedOf(r);   // 今天上过台的：还有别人时不能选（2026-11-29）
+            if (playedNow.includes(hit.sid) && cands.some((m) => !playedNow.includes(m.sid))) return { ...live(), result: 'played', who: hit.name };
             r.players = [{ ...drawn, role: 'describer' }, { sid: hit.sid, name: hit.name, role: 'guesser', drawn: false }];
             r.phase = 'ready';
             save();
@@ -2010,6 +2019,15 @@
           let r = current();
           const ok = (result = 'ok') => { save(); return { ...live(), result }; };
           const slotOf = (value) => (/^[01]$/.test(String(value == null ? '' : value)) ? Number(value) : null);
+          // 抽人（2026-11-29 阶段 349，同后台 ck_wg_pick_pool）：台上的人（ex）strict 时不抽、否则排最后；今天上过台的排在后面；再按今天、以前上台次数，随机
+          const drawPool = (round, n, ex, strict) => {
+            const played = playedOf(round);
+            const drawCount = (sid) => read('draws').filter((d) => String(d.class_id) === String(room.class_id) && (d.kind || 'wordgame') === 'wordgame' && sidKey(d.sid) === sid).length;
+            const list = membersOf(round).filter((m) => m.joined && !(strict && ex.includes(m.sid)))
+              .map((m) => ({ m, a: ex.includes(m.sid) ? 1 : 0, b: played.includes(m.sid) ? 1 : 0, c: playedCount(round, m.sid), d: drawCount(m.sid), k: Math.random() }))
+              .sort((x, y) => x.a - y.a || x.b - y.b || x.c - y.c || x.d - y.d || x.k - y.k).slice(0, n);
+            return { pool: list.map((x) => x.m), again: list.some((x) => x.b === 1) };
+          };
           if (act === 'open' || act === 'next') {
             if (act === 'open' && r && r.phase !== 'done') { r.closed_at = null; return ok(); }
             if (r && r.phase === 'play') return ok('playing');
@@ -2019,6 +2037,14 @@
               minutes: prev ? prev.minutes : 2, group_name: null, go_at: null, score: null, recorded: [], closed_at: null };
             rounds.push(r);
             if (prev) membersOf(prev).forEach((m) => members.push({ ...m, round_id: r.id, vote: null }));
+            // 下一组（2026-11-29 阶段 349，同后台）：上一轮定了抽几人的，不再投票，直接按同样的人数抽人
+            if (act === 'next' && prev && [1, 2].includes(Number(prev.mode)) && membersOf(r).filter((m) => m.joined).length >= 2) {
+              const got = drawPool(r, Number(prev.mode), [], false);
+              r.mode = Number(prev.mode);
+              r.players = got.pool.map((m, i) => ({ sid: m.sid, name: m.name, role: i === 0 ? 'describer' : 'guesser', drawn: true }));
+              r.phase = r.mode === 2 ? 'ready' : 'pick';
+              return ok(got.again ? 'again' : 'ok');
+            }
             return ok();
           }
           if (act === 'clear') {
@@ -2040,14 +2066,14 @@
             if (!['join', 'vote', 'pick', 'ready'].includes(r.phase)) return ok('phase');
             const joined = membersOf(r).filter((m) => m.joined);
             const onStage = r.players.map((p) => p.sid);
-            const drawCount = (sid) => read('draws').filter((d) => String(d.class_id) === String(room.class_id) && (d.kind || 'wordgame') === 'wordgame' && sidKey(d.sid) === sid).length;
-            const order = (list) => list.map((m) => ({ m, n: drawCount(m.sid), k: Math.random() })).sort((a, b) => a.n - b.n || a.k - b.k).map((x) => x.m);
+            // 抽人用上面的 drawPool（2026-11-29 阶段 349）
             const slot = slotOf(v.slot);
             if (slot != null && ['pick', 'ready'].includes(r.phase) && slot < r.players.length) {
-              const pick = order(joined.filter((m) => !onStage.includes(m.sid)))[0];
+              const got = drawPool(r, 1, onStage, true);
+              const pick = got.pool[0];
               if (!pick) return ok('few');
               r.players[slot] = { ...r.players[slot], sid: pick.sid, name: pick.name, drawn: true };
-              return ok();
+              return ok(got.again ? 'again' : 'ok');
             }
             let mode = [1, 2].includes(Number(v.mode)) ? Number(v.mode) : ['pick', 'ready'].includes(r.phase) ? r.mode : null;
             if (!mode) {
@@ -2057,14 +2083,13 @@
               mode = a > b ? 1 : 2;
             }
             if (joined.length < 2) return ok('few');
-            const exclude = joined.length - onStage.length >= mode ? onStage : [];
-            const got = order(joined.filter((m) => !exclude.includes(m.sid))).slice(0, mode);
+            const got = drawPool(r, mode, onStage, false);
             r.mode = mode;
-            r.players = got.map((m, i) => ({ sid: m.sid, name: m.name, role: i === 0 ? 'describer' : 'guesser', drawn: true }));
+            r.players = got.pool.map((m, i) => ({ sid: m.sid, name: m.name, role: i === 0 ? 'describer' : 'guesser', drawn: true }));
             r.phase = mode === 2 ? 'ready' : 'pick';
             r.go_at = null;
             r.score = null;
-            return ok();
+            return ok(got.again ? 'again' : 'ok');
           }
           if (act === 'partner') {
             if (!['pick', 'ready'].includes(r.phase)) return ok('phase');
@@ -4640,4 +4665,59 @@
       return Array.from(map.values());
     },
   });
+})();
+
+// ---------- 下拉框的箭头（2026-11-30 阶段 349） ----------
+// 用户：“‘换成’下拉菜单中的向下箭头位置太靠右了，你再检查一遍其它地方的下拉菜单是否也有类似的问题？”
+// 浏览器原生下拉框的箭头紧贴右边框。工作台早就改成自绘箭头（teacher.css，离右边 14px）；投屏页、学生页、金融课程页上还有不少原生的——
+//   猜词大屏的“换成／词组／老师代选搭档”、学生选搭档，闯关时长，金融课堂计时，政经“选词填空”等。这里统一处理（live-core.js 每类页面都加载）：
+//   页面上（包括以后动态加进来的）原生样式的单选下拉框加 clp-sel——自绘细箭头，离右边 14px、和文字留出空隙，箭头颜色跟下拉框的文字一样
+//   （浅底深字、深底白字都看得清）。已经自绘箭头的（appearance: none，如工作台、课堂工具、弹幕条、灵田）不动；多选、列表式的不动
+(function selectArrows() {
+  'use strict';
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined' || typeof getComputedStyle !== 'function') return;
+  const done = new WeakSet();
+  const colors = new Map();   // 文字颜色 → 类名
+  let sheet = null;
+  const arrow = (color) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'><path d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='${color}' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>`)}")`;
+  const ensureSheet = () => {
+    if (sheet) return sheet;
+    const style = document.createElement('style');
+    style.dataset.clpSelect = '1';
+    // :not(#_) 提高优先级：各处 select 的 background、padding 写法很多（有的用 background 简写），统一盖过（同 teacher.css）。
+    //   line-height: normal——原生下拉框不管行高，去掉原生样式以后会跟着段落的大行高变高（政经“选词填空”在 2.4 倍行高的句子里），这里照原生的高度
+    style.textContent = 'select.clp-sel:not(#_) { -webkit-appearance: none; appearance: none; padding-right: 38px; line-height: normal; cursor: pointer;'
+      + ' background-repeat: no-repeat; background-position: right 14px center; background-size: 12px 8px; }\n'
+      + 'select.clp-sel:not(#_):disabled { cursor: default; }';
+    (document.head || document.documentElement).appendChild(style);
+    sheet = style.sheet;
+    return sheet;
+  };
+  const classFor = (color) => {
+    if (colors.has(color)) return colors.get(color);
+    const name = `clp-sel-c${colors.size}`;
+    colors.set(color, name);
+    try { const s = ensureSheet(); s.insertRule(`select.clp-sel.${name}:not(#_) { background-image: ${arrow(color)}; }`, s.cssRules.length); } catch (error) { /* 忽略 */ }
+    return name;
+  };
+  const fix = (sel) => {
+    if (done.has(sel)) return;
+    done.add(sel);
+    if (sel.multiple || sel.size > 1) return;
+    const cs = getComputedStyle(sel);
+    if ((cs.appearance || cs.webkitAppearance) === 'none') return;   // 已经自绘箭头
+    ensureSheet();
+    sel.classList.add('clp-sel', classFor(cs.color || '#23655f'));
+  };
+  const scan = (node) => {
+    if (!node || node.nodeType !== 1) return;
+    if (node.tagName === 'SELECT') fix(node);
+    else node.querySelectorAll('select').forEach(fix);
+  };
+  const start = () => {
+    scan(document.body);
+    // 动态加进来的（大屏、对话框重画）：MutationObserver 的回调在下一次绘制以前，不会先闪一下原生箭头
+    new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach(scan))).observe(document.documentElement, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
