@@ -1013,11 +1013,33 @@
           // 2026-11-27 阶段 344（规则同 cloudbase-pg.sql 的 ck_join）：自动控制的浏览器不让登录；浏览器类型记在设备上（本机模拟没有 IP）
           const ua = String(params.p_ua || '').trim().slice(0, 60) || null;
           if (params.p_auto) { secLog('bot', { ...ctx, detail: ['自动控制的浏览器', ua].filter(Boolean).join(' · ') }); return { status: 'bot' }; }
+          // 服务器上的浏览器（2026-11-29 阶段 348，规则同 cloudbase-pg.sql 的 ck_server_env、ck_server_hold）：Linux 电脑、没有触屏，
+          //   又是软件模拟的显卡（或没有 WebGL）或不是北京时间 → 不记设备、不让登录，在“新设备待允许”等老师允许（以前登录过的设备也一样）
+          const env = params.p_env && typeof params.p_env === 'object' && !Array.isArray(params.p_env) ? params.p_env : null;
+          const server = env ? /·Linux$/.test(ua || '') && !(Number(env.t) > 0)
+            && (/(swiftshader|llvmpipe|softpipe|lavapipe|mesa offscreen|software|^none$)/i.test(String(env.g || '')) || (env.o != null && Number(env.o) !== -480)) : null;
+          const serverHold = () => {
+            if (!server) return null;
+            const reqs = read('devreqs');
+            const mine = reqs.find((row) => String(row.class_id) === String(room.class_id) && row.sid === sid && row.owner === uid);
+            if (mine && mine.status === 'approved') return null;
+            if (!mine) {
+              reqs.push({ id: Math.max(0, ...reqs.map((row) => Number(row.id) || 0)) + 1, class_id: room.class_id, course: room.course, sid, name: person.name, owner: uid,
+                ua, ip: null, devices: 0, status: 'pending', reason: 'server', created_at: at, decided_at: null });
+              write('devreqs', reqs);
+              secLog('device_hold', { ...ctx, detail: ['服务器上的浏览器，等老师允许', ua].filter(Boolean).join(' · ') });
+            }
+            return { status: mine && mine.status === 'rejected' ? 'device_rejected' : 'device_pending', reason: 'server' };
+          };
           const devices = read('devices');
           const bound = devices.find((d) => String(d.class_id) === String(room.class_id) && d.sid === sid && d.owner === uid);
           if (bound) {
             bound.last_at = at;
+            if (server != null) bound.server = server;
+            if (env) bound.env = env;
             write('devices', devices);
+            const held = serverHold();
+            if (held) return held;
           } else {
             const pins = read('pins');
             let pin = pins.find((row) => String(row.class_id) === String(room.class_id) && row.sid === sid);
@@ -1068,8 +1090,10 @@
               }
               secLog('new_device', { ...ctx, detail: ua });
             }
+            const held = serverHold();
+            if (held) return held;
             const fresh = read('devices');
-            fresh.push({ class_id: room.class_id, sid, owner: uid, first_at: at, last_at: at, ua });
+            fresh.push({ class_id: room.class_id, sid, owner: uid, first_at: at, last_at: at, ua, server, env });
             write('devices', fresh);
           }
           const makeup = !room.is_current && !audit && leaveMakeup(room, person.sid);   // 请假补做（2026-11-19）
@@ -1712,6 +1736,12 @@
           write('devwarns', warns);
           return { status: 'ok' };
         }
+        // 重点评估（2026-11-29 阶段 348，同 cloudbase-pg.sql 的 ck_watch_report）：本机不算，直接给本机表 watchreport 里放好的结果（测试用）
+        if (name === 'ck_watch_report') {
+          teacherOnly();
+          const ready = read('watchreport');
+          return ready.length ? ready[0] : { status: 'ok', rows: [] };
+        }
         if (name === 'ck_device_report') {
           teacherOnly();
           const rooms = new Set(read('classrooms').filter((r) => String(r.class_id) === String(params.p_class)).map((r) => String(r.id)));
@@ -2277,7 +2307,8 @@
           }
           const uid = await this.ensureAnonymous();
           const me = myCheckin(uid, params.p_classroom);
-          if (!me && !localStorage.getItem(prefix + 'teacher')) return { status: 'login' };
+          // 旁听（2026-11-29）：ck_act_live 也给看各局到了哪一步（没有本人的作答），同后台
+          if (!me && !localStorage.getItem(prefix + 'teacher') && !(name === 'ck_act_live' && myCheckin(uid, params.p_classroom, true))) return { status: 'login' };
           const sid = me ? sidKey(me.sid) : null;
           const answers = read('actanswers');
           const entries = read('actentries');
@@ -4016,6 +4047,15 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 2026-11-29 阶段 348：课后心得 ① 必选、云间灵田写清一田收成和新诗句、习经抢答闯关老师开放以后才显示
+        ['课后心得 · 先选“印象最深”', '课后心得的 ① 每张卡片右下角有“○ 点选”：点一张卡片选上（单选），卡片变绿、写着“✓ 印象最深”。① 没选不能保存心得；'
+          + '以前交过、没选 ① 的，打开页面时 ① 会圈出来，选上再点一次“保存心得”。', '2026-11-29'],
+        ['云间灵田 · 一田能收几份写清楚了', '灵种价格是一整田的：选灵种、点空田时会写明“种一田多少灵石，丰收几份，药铺每份多少，全卖多少”，'
+          + '比如天灵果种一田 64 灵石，丰收 4 份，药铺每份 52 灵石，全卖 208 灵石。每日诗句新增两句：“一水护田将绿绕，两山排闼送青来”“平畴交远风，良苗亦怀新”。', '2026-11-29'],
+        ...(config.course === 'xjp-economy' ? [
+          ['抢答、闯关 · 老师开放以后才显示', '没有用本堂课的课堂码登录、旁听、请假补做或查看历史课堂时，抢答、小资料分析闯关和机制图闯关也先收起，'
+            + '老师开放以后才显示（补做、查看历史课堂时，那堂课老师开过的才显示）；网络不稳时也不会提前露出来。', '2026-11-29'],
+        ] : []),
         // 2026-11-28 阶段 346：突破元婴、化神的画面换新（用户：“不用改了，学生更新说明里面说一下吧”）
         ['突破画面 · 换新了', '修为突破到「元婴」「化神」时的画面重新做了：表情包里的小道友从一团金光里显出来，突破元婴时睁眼、举起双手；'
           + '突破化神时换上月白金边的袍子、星星眼，身边绕着五色光点。“元婴”“化神”两个大字和祝福语换成了毛笔字；手机竖着看时画面更大，名牌在画面下方。', '2026-11-28'],

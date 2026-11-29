@@ -30,6 +30,10 @@
     '灵泉浇旧梦，新绿到窗前。',
     '长路从容走，灵芽次第生。',
     '云外有知己，田间有清欢。',
+    // 智慧课堂 2026-11-29 用户：“把以下两句诗放入云间灵田的每日诗句中。1.一水护田将绿绕，两山排闼送青来 2.平畴交远风，良苗亦怀新”
+    //   （王安石《书湖阴先生壁》、陶渊明《癸卯岁始春怀古田舍》其二）；新字已截进 fonts/lingtian-verse.woff2（tools/verse_font.py）
+    '一水护田将绿绕，两山排闼送青来。',
+    '平畴交远风，良苗亦怀新。',
   ];
   let last = -1;
   try { const saved = sessionStorage.getItem('spirit-boot-verse'); if (saved !== null) last = Number(saved); } catch (_) {}
@@ -47,7 +51,19 @@
   global.SpiritBootVerse = verse;
   function showVerse() {
     const line = document.getElementById('environment-verse');
-    if (line) { line.textContent = verse; line.title = verse; line.hidden = false; }
+    if (line) { line.textContent = verse; line.title = verse; line.hidden = false; fitVerse(line); }
+  }
+  // 智慧课堂 2026-11-29：七言的诗句在横着拿的手机、窄一些的平板上，天时卡一行放不下（原来会被省略号截掉）：放不下时字号缩小一档
+  //   （.is-tight，行高不变、卡片不变高），还放不下才用省略号；卡片尺寸一变（转屏、开场画面收起）、字体载入以后都重新量
+  function fitVerse(line) {
+    const fit = () => {
+      line.classList.remove('is-tight');
+      if (line.clientWidth > 0 && line.scrollWidth > line.clientWidth + 1) line.classList.add('is-tight');
+    };
+    fit();
+    try { if (global.ResizeObserver) new global.ResizeObserver(fit).observe(line); } catch (_) {}
+    try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit, () => {}); } catch (_) {}
+    global.addEventListener('orientationchange', () => global.setTimeout(fit, 300));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showVerse); else showVerse();
 

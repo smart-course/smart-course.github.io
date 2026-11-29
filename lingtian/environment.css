@@ -43,3 +43,5 @@
 .environment-verse::before,.environment-verse::after{content:"";flex:1 1 24px;max-width:72px;height:1px;background:linear-gradient(90deg,transparent,#cdb784)}
 .environment-verse::after{background:linear-gradient(90deg,#cdb784,transparent)}
 @media(max-width:520px){.environment-verse{gap:8px;margin:12px 0 0;font-size:18px;letter-spacing:1.5px}}
+/* 智慧课堂 2026-11-29：七言诗句要折行时只在逗号后面折 */
+.environment-verse{word-break:keep-all}

@@ -54,6 +54,26 @@
       : /Windows/.test(ua) ? 'Windows' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '其他';
     return `${app}·${os}`;
   };
+  // 运行环境（2026-11-29 阶段 348，用户：“你能拒绝服务器上的浏览器登录吗？”“好的，按照你的来吧”）：触屏点数、显卡（WebGL 渲染器名）、时区。
+  //   后台据此认出云端服务器上的浏览器（Linux 电脑、没有触屏，又是软件模拟的显卡或不是北京时间），不让直接登录、等老师允许；
+  //   手机开了“桌面版网站”有触屏，学校机房的国产系统电脑有显卡、是北京时间，都不受影响
+  const envInfo = () => {
+    const env = { t: 0, g: '', z: '', o: null };
+    try { env.t = Number(navigator.maxTouchPoints) || 0; } catch (error) { /* 读不到当 0 */ }
+    try { env.z = String(Intl.DateTimeFormat().resolvedOptions().timeZone || '').slice(0, 40); } catch (error) { /* 读不到为空 */ }
+    try { env.o = new Date().getTimezoneOffset(); } catch (error) { /* 读不到为空 */ }
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+      if (gl) {
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        env.g = String((info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || '').slice(0, 80);
+        const lose = gl.getExtension('WEBGL_lose_context');
+        if (lose) lose.loseContext();
+      } else env.g = 'none';
+    } catch (error) { /* 读不到为空 */ }
+    return env;
+  };
   // 微信里打开：登录记录常常保存不住，每次都算新设备——提示改用手机浏览器；表单下写明账号只能本人使用
   (() => {
     const tip = document.createElement('p');
@@ -403,12 +423,15 @@
         p_pin: request.pin, p_new_pin: request.newPin,
       };
       let result;
-      try {
-        result = await backend.rpc('ck_join', { ...joinArgs, p_auto: automated(), p_ua: uaKind() });
-      } catch (problem) {
-        // 后台还是旧版（还没执行 2026-11-27 阶段 344 的 SQL，不认 p_auto、p_ua）：照原来的参数再登一次
-        if (!/PGRST202|42883|Could not find the function|does not exist|未知的后台函数/.test(String((problem && problem.message) || problem))) throw problem;
-        result = await backend.rpc('ck_join', joinArgs);
+      // 2026-11-29 多带运行环境 p_env；后台还是旧版（不认 p_env，或者连 p_auto、p_ua 也不认）时少带几个参数再登一次
+      const tries = [{ ...joinArgs, p_auto: automated(), p_ua: uaKind(), p_env: envInfo() }, { ...joinArgs, p_auto: automated(), p_ua: uaKind() }, joinArgs];
+      for (let i = 0; i < tries.length; i += 1) {
+        try {
+          result = await backend.rpc('ck_join', tries[i]);
+          break;
+        } catch (problem) {
+          if (i === tries.length - 1 || !/PGRST202|42883|Could not find the function|does not exist|未知的后台函数/.test(String((problem && problem.message) || problem))) throw problem;
+        }
       }
       if (Array.isArray(result)) result = result[0];
       const status = (result && result.status) || 'bad_code';
@@ -506,7 +529,9 @@
         case 'device_pending':
           setPinMode('need');
           clearPins();
-          showError('这个学号 7 天内已经在 5 台以上的新设备上登录过，这台新设备要等老师在工作台“登录安全”里允许以后才能登录。请优先用自己常用的手机或电脑登录；老师允许以后，在本页再点一次登录即可。');
+          showError(result.reason === 'server'
+            ? '这个浏览器像是在云端服务器上运行的（比如交给 AI 代为操作的网页代理），不能直接登录。请本人用自己的手机或电脑登录；如果你确实是在自己的设备上，请告诉老师，老师在工作台“登录安全”里允许以后，在本页再点一次登录即可。'
+            : '这个学号 7 天内已经在 5 台以上的新设备上登录过，这台新设备要等老师在工作台“登录安全”里允许以后才能登录。请优先用自己常用的手机或电脑登录；老师允许以后，在本页再点一次登录即可。');
           return;
         case 'device_rejected':
           setPinMode('need');

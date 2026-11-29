@@ -81,6 +81,8 @@ body.game-app.game-booting .garden-topline { display: none; }
 .game-app .game-boot-verse { display: grid; justify-items: center; gap: 8px; margin-top: 4px; }
 .game-app .game-boot-verse small { color: #a48a54; font: 10px/1.4 var(--sans, sans-serif); letter-spacing: 4px; padding-left: 4px; }
 .game-app .game-boot-verse #game-boot-quote { max-width: min(350px, calc(100vw - 64px)); font: 22px/1.75 "LingtianVerse", "Kaiti SC", "STKaiti", "KaiTi", var(--serif, serif); letter-spacing: 1px; color: #4f6849; text-wrap: balance; }   /* 2026-11-24 同一款毛笔楷书 */
+/* 智慧课堂 2026-11-29：七言诗句（“一水护田将绿绕，两山排闼送青来。”）要折行时只在逗号后面折，不支持 text-wrap: balance 的浏览器也一样 */
+.game-app .game-boot-verse #game-boot-quote { word-break: keep-all; }
 @keyframes game-boot-jade-shimmer { 0%, 12% { transform: translateX(0); } 88%, 100% { transform: translateX(420px); } }
 @media (max-width: 600px), (max-height: 450px) {
   .game-app .game-boot-progress { height: 22px; padding: 2px; }
@@ -155,6 +157,8 @@ body.game-app.game-booting .garden-topline { display: none; }
 @font-face { font-family: "LingtianVerse"; src: url("fonts/lingtian-verse.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 .game-app .game-sky-verse { display: block; width: 100%; min-width: 0; padding-top: 3px; border-top: 1px solid #d7d6b98a; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; color: #4f6849; font: 400 15px/1.35 "LingtianVerse", "Kaiti SC", "STKaiti", "KaiTi", var(--serif, serif); letter-spacing: 1px; }
 .game-app .game-sky-verse[hidden] { display: none; }
+/* 智慧课堂 2026-11-29：天时卡放不下七言诗句时缩小一档（boot-ui.js 量过才加 .is-tight），行高不变、卡片不变高 */
+.game-app .game-sky-verse.is-tight { font-size: 13px; line-height: 20.25px; letter-spacing: .5px; }
 .game-app .game-sky-summary[aria-disabled="true"] { cursor: default; }
 .game-app .game-sky-summary[aria-disabled="true"] .game-sky-hint { display: none; }
 .game-app .game-sky-summary[data-scope="sect"] .game-sky-hint { display: inline-flex; }

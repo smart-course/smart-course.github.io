@@ -1885,7 +1885,8 @@
   //   · 开了局：弹出对话框，按后台时钟倒计时，时间到出题；每人只能交一次（ck_act_answer），后台判对错、排名次、加修为，并把作答补记成普通递交；
   //   · 交卷、超时或老师结束以后，页面上的题目照常显示：交过的显示为已递交；没交的可以照常递交（不参加抢答、闯关）；
   //   · 老师选了“不抢答”（mode plain）：题目直接照常显示。
-  // 请假补做、历史课堂查看、旁听、离线版不收起题目，照普通题目作答。
+  // 请假补做、历史课堂查看、旁听和没有登录这一章课堂的页面见下面的 setupActsClosed（2026-11-29 起也先收起）；离线版不收起题目，照普通题目作答。
+  // 连不上后台时（2026-11-29 起）不再放开题目，保持上一次的样子；后台还没有这个功能时照普通题目作答。
   function setupActs() {
     const roomId = Number(identity.classroom) || identity.classroom;
     const LETTER = (i) => String.fromCharCode(65 + i);
@@ -1923,6 +1924,8 @@
   .clp-act-card b { display: block; font-size: 1.12em; color: #7a4a00; }
   .clp-act-card p { margin: 4px 0 0; }
   .clp-act-card[hidden] { display: none; }
+  .clp-act-net { margin: 6px 0 0; color: #9a5a12; font: 700 14.5px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .clp-act-net[hidden] { display: none; }
   .clp-act-done { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; background: #eef6f0; border: 1px solid #bcd9c9; color: #23513a; font: 15.5px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
   .clp-act-done.is-miss { background: #fbf0e9; border-color: #e6c3b3; color: #7a3a22; }
   /* 抢答、闯关的对话框：大屏风格（2026-11-20 用户：“要设置成大屏播放的那种风格，跟PK对决类似”）——铺满屏幕的深色舞台、金色大字倒计时，配色同 PK 对决 */
@@ -2025,6 +2028,13 @@
       const first = act.kind === 'rush' ? act.items[0].box : act.el.querySelector('.tk-legend') || act.el.querySelector('.tk-items');
       first.insertAdjacentElement('beforebegin', card);
       act.card = card;
+      const net = document.createElement('p');
+      net.className = 'clp-act-net';
+      net.hidden = true;
+      net.setAttribute('role', 'status');
+      net.textContent = '网络不太稳，正在重新连接……';
+      card.insertAdjacentElement('afterend', net);
+      act.net = net;
       const done = document.createElement('div');
       done.className = 'clp-act-done';
       done.hidden = true;
@@ -2056,6 +2066,7 @@
     let offset = 0;           // 后台时钟 − 本机时钟
     let lastResult = null;    // 交卷后后台返回的结果
     let busy = false;
+    let netDown = false;      // 连续三次连不上后台（2026-11-29）：收着的题目下面写“正在重新连接”
     const serverNow = () => Date.now() + offset;
     const clockText = (secs) => `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
     // 阶段：none 没开局、count 倒计时、open 作答中、over 结束、plain 不抢答、done 本人已交；闯关（2026-11-26 各自计时）另有 ready——老师已启动、本人还没点“参与闯关”，
@@ -2197,6 +2208,7 @@
           if (act.done.dataset.html !== html) { act.done.innerHTML = html; act.done.dataset.html = html; }
         }
       } else act.done.hidden = true;
+      if (act.net) act.net.hidden = act.card.hidden || !netDown;
     }
 
     // ----- 对话框里的三幕 -----
@@ -2471,6 +2483,7 @@
         const fresh = Number(res.now) - (t0 + t1) / 2;
         if (Math.abs(fresh - offset) > 250) offset = fresh;
         failures = 0;
+        netDown = false;
         acts.forEach((act) => {
           const before = act.game;
           act.game = (res.games || []).find((g) => g.case === act.no && g.kind === act.kind) || null;
@@ -2485,9 +2498,15 @@
         });
       } catch (problem) {
         failures += 1;
-        // 后台还没有这个功能（老师还没执行 SQL）或连续连不上：不收起题目，照普通题目作答
-        if (failures >= 3 || /PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem))) {
+        // 后台还没有这个功能（老师还没执行 SQL）：不收起题目，照普通题目作答。
+        // 连不上（2026-11-29 起，用户：“闯关游戏都默认不要先打开，老师点击后再打开。”）：原来连续三次连不上就把题目当普通题目放开，没开局的题目就提前露了出来；
+        //   现在保持上一次的样子（没开局的照旧收着），连续三次连不上时卡片下面写“正在重新连接”，接着再问
+        if (/PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem))) {
           acts.forEach((act) => { act.game = { mode: 'plain' }; paintPage(act, 'plain'); });
+        } else if (failures >= 3 && !netDown) {
+          netDown = true;
+          acts.forEach((act) => paintPage(act, phaseOf(act.game, serverNow())));
+          console.warn('[抢答与闯关] 连不上后台', problem);
         }
       }
     }
@@ -3133,8 +3152,117 @@
     setInterval(() => { if (!document.hidden && questions.some((q) => !locked[q.key])) loadStops(); }, 30000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) loadStops(); });
   }
-  // 限时抢答与闯关（setupActs 要用上面的 holdQuestion，所以放在这里调用）
+  // ---------- 闯关、抢答默认收起（2026-11-29） ----------
+  // 用户：“闯关游戏都默认不要先打开，老师点击后再打开。”本周课堂的同学由上面的 setupActs 跟着老师走；下面几种页面原来不收起、
+  // 当普通题目显示，题目在老师开放以前就露了出来，现在也先收起（样式用全局的 .clp-gate-wait、.clp-gate-card）：
+  //   · 没有用这一章课堂的课堂码登录（没登录，或本机的课堂身份是别的章节）：一直收着，写明用课堂码登录、老师开放以后才能参加；
+  //   · 旁听：隔几秒问后台（ck_act_live，2026-11-29 起旁听也能读，没有本人的作答），这一局结束、或老师选了“直接开放”以后，才当普通题目显示（递交只在本机）；
+  //   · 请假补做、用历史课堂码只查看：问这堂课的后台，老师开过这一局（有记录）才当普通题目显示，没开过的一直收着；
+  //     只查看的同学这堂课没有进过课堂时后台读不到，也收着。
+  //   已经递交过的照常显示；连不上后台时收着（卡片上写“正在重新连接”）；后台还没有这个函数时照普通题目显示。离线版不走这里。
+  function setupActsClosed() {
+    const mode = AUDIT ? 'audit' : MAKEUP ? 'makeup' : viewing ? 'view' : 'login';
+    const roomId = mode === 'login' ? 0 : mode === 'view' ? Number(viewFlag && viewFlag.classroom) || 0 : Number(identity.classroom) || 0;
+    const acts = $$('[data-act="rush"], [data-act="quest"]').filter((el) => !el.closest('[hidden]')).map((el) => {
+      const kind = el.dataset.act;
+      const boxes = kind === 'rush' ? $$('[data-live-quiz][data-live-item="digest"]', el) : $$('.tk-item [data-live-quiz]', el);
+      return { el, kind, no: el.dataset.actCase, keys: boxes.map((box) => `${box.dataset.liveCase}:${box.dataset.liveItem}`),
+        parts: kind === 'rush' ? boxes : $$('.tk-legend, .tk-items', el), card: null, open: false, state: 'wait' };
+    }).filter((act) => act.keys.length && act.parts.length);
+    if (!acts.length) return;
+    const when = mode === 'makeup' ? '补做' : '只查看';
+    const cardHtml = (act, state) => {
+      const rush = act.kind === 'rush';
+      const icon = rush ? '🎲' : '🚩';
+      const open = rush ? '开启' : '开放';
+      if (mode === 'login') {
+        return `<b>${icon} ${rush ? '这道题由老师在课堂上开启' : '闯关由老师在课堂上开放'}</b>`
+          + `<p>用本堂课的课堂码登录以后，老师${open}了才能${rush ? '作答（可能是抢答）' : '参加闯关'}。</p>`;
+      }
+      if (mode === 'audit') {
+        return `<b>${icon} ${rush ? '这道题是课堂抢答' : '这里是课堂闯关'}，旁听不参加</b>`
+          + `<p>老师${open}、这一局结束以后，这里会显示${rush ? '题目' : '三则小资料和题目'}，可以在这台设备上作答（不交给老师）。</p>`;
+      }
+      if (state === 'never') {
+        return `<b>${icon} 这堂课老师没有${open}${rush ? '这道题' : '闯关'}</b>`
+          + `<p>${rush ? '这道题' : '闯关'}由老师在课堂上${open}；这堂课没有${open}过，${when}时也不显示。</p>`;
+      }
+      if (state === 'absent') return `<b>${icon} ${rush ? '这道题是课堂抢答' : '这里是课堂闯关'}</b><p>由老师在课堂上${open}；这堂课你没有进课堂，${when}时不显示。</p>`;
+      if (state === 'noroom') return `<b>${icon} ${rush ? '这道题是课堂抢答' : '这里是课堂闯关'}</b><p>由老师在课堂上${open}；读不到是哪一堂课，先不显示。用这堂课的课堂码重新登录查看就好。</p>`;
+      return `<b>${icon} ${rush ? '这道题是课堂抢答' : '这里是课堂闯关'}</b><p>由老师在课堂上${open}；正在读这堂课的情况，读到以前先不显示。</p>`;
+    };
+    acts.forEach((act) => {
+      act.card = document.createElement('div');
+      act.card.className = 'clp-gate-card';
+      act.card.setAttribute('role', 'status');
+      act.card.setAttribute('data-ix', '');
+      shield(act.card);
+      act.parts[0].insertAdjacentElement('beforebegin', act.card);
+    });
+    let netDown = false;
+    // open：当普通题目显示；state：收着的原因（读不到 wait、这堂课没开过 never、只查看的同学没进过这堂课 absent）
+    const paint = (act, open, state) => {
+      act.open = open;
+      act.state = state;
+      const show = open || act.keys.every((key) => locked[key]);   // 已经递交过的照常显示（显示为已递交）
+      act.parts.forEach((el) => el.classList.toggle('clp-gate-wait', !show));
+      act.card.hidden = show;
+      if (!show) {
+        const html = cardHtml(act, state) + (netDown ? '<p class="clp-gate-net">网络不太稳，正在重新连接……</p>' : '');
+        if (act.card.dataset.html !== html) { act.card.innerHTML = html; act.card.dataset.html = html; }
+      }
+      act.keys.forEach((key) => holdQuestion(key, show ? '' : (act.kind === 'rush' ? '这道题由老师开启（可能是抢答）' : '闯关入口由老师开放')));
+    };
+    acts.forEach((act) => paint(act, false, mode !== 'login' && !roomId ? 'noroom' : 'wait'));
+    if (mode === 'login' || !roomId) return;   // 没有课堂可问：一直收着
+    let failures = 0;
+    let settled = false;   // 补做、只查看：读到过就不再问（这堂课已经结束）
+    let lastPoll = 0;
+    async function poll() {
+      lastPoll = Date.now();
+      try {
+        const value = await backend.rpc('ck_act_live', { p_classroom: roomId });
+        const res = (Array.isArray(value) ? value[0] : value) || {};
+        failures = 0;
+        netDown = false;
+        if (res.status !== 'ok') {   // login：只查看的同学这堂课没进过课堂（不再问）；旁听在后台更新以前、补做的设备没认上也是这样（接着问）
+          acts.forEach((act) => paint(act, false, mode === 'view' ? 'absent' : 'wait'));
+          if (mode === 'view') settled = true;
+          return;
+        }
+        const now = Number(res.now) || Date.now();
+        acts.forEach((act) => {
+          const g = (res.games || []).find((x) => x.case === act.no && x.kind === act.kind) || null;
+          // 旁听：这一局结束（老师结束，或抢答时间到）、或老师选了直接开放才显示；补做、只查看：老师开过就显示
+          const open = mode === 'audit'
+            ? Boolean(g && (g.mode === 'plain' || g.closed || (g.kind === 'rush' && now > Number(g.go_at) + Number(g.secs) * 1000)))
+            : Boolean(g);
+          paint(act, open, 'never');
+        });
+        if (mode !== 'audit') settled = true;
+      } catch (problem) {
+        if (/PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem))) {
+          settled = true;
+          acts.forEach((act) => paint(act, true, ''));   // 后台还没有这个功能：照普通题目显示（同 setupActs）
+          return;
+        }
+        failures += 1;
+        if (failures === 1) console.warn('[抢答与闯关]', problem);
+        if (failures >= 3 && !netDown) { netDown = true; acts.forEach((act) => paint(act, act.open, act.state)); }   // 保持上一次的样子，只加一行提示
+      }
+    }
+    poll();
+    setInterval(() => {
+      if (document.hidden || settled) return;
+      const waiting = acts.some((act) => !act.card.hidden);
+      if (Date.now() - lastPoll < (mode !== 'audit' ? 15000 : waiting ? 4000 : 30000) - 100) return;
+      poll();
+    }, 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !settled) poll(); });
+  }
+  // 限时抢答与闯关（setupActs、setupActsClosed 要用上面的 holdQuestion，所以放在这里调用）
   if (!worksheet && joined && !OFFLINE && !AUDIT && !MAKEUP && !viewing && backend && document.querySelector('[data-act]')) setupActs();
+  else if (!worksheet && !OFFLINE && backend && document.querySelector('[data-act="rush"], [data-act="quest"]')) setupActsClosed();
   // 小游戏“老师开始”（2026-11-22 用户：“辩论赛，机制图这类小游戏，要老师点击按钮后才可以游玩，参照pk对决的方式。防止有的学生提前把题目都做了。”）：
   //   习经的机制图闯关（[data-mech-quest]）、分组讨论（[data-discuss] 的各步 .rt-part）、经营沙盘（[data-biz] 的各步 .rt-part）：老师在投屏页这一块点“开始”
   //   （ck_game_start，live-gates.js）以后才显示；之前收起，放一张“等老师开始”的卡片，隔几秒问后台（ck_game_started）。角色卡、讨论题等介绍照常显示，可以先读。
@@ -3142,13 +3270,19 @@
   //   请假补做、历史课堂只查看、离线版不收起；后台还没有这组函数（未执行 SQL）时也不收起。
   //   2026-11-24（用户：“除了聊天室外，辩论赛和经营沙盘中的题目，比如选择正反方和角色等。也要等老师点击后才能开始作答。”）：
   //   学生版测试页也收起（同学生）；网络不稳、连续几次连不上后台时不再放开，卡片上说明“正在重新连接”，已经开始的保持开着
-  function setupGameGates() {
+  function setupGameGates(only) {
+    // 2026-11-29（用户：“闯关游戏都默认不要先打开，老师点击后再打开。”）：没有用这一章课堂的课堂码登录、请假补做、用历史课堂码只查看的页面，
+    //   机制图闯关原来不收起，现在也收起（only＝'mech'，分组讨论、经营沙盘照旧不收）：没登录这一章课堂的一直收着；
+    //   补做、只查看的问这堂课的后台（ck_game_started 谁都能问），老师开着才显示
+    const pastRoom = !only ? 0 : MAKEUP ? Number(identity.classroom) || 0 : viewing ? Number(viewFlag && viewFlag.classroom) || 0 : 0;
     const NAME = { mech: '机制图闯关', disc: '分组讨论', biz: '经营沙盘' };
     const WHAT = { mech: '闯关：从第一步推出下一步，一关一关打通机制图', disc: '选角色、进本组聊天室讨论，再全班表决', biz: '选角色组、进本组聊天室商量，再由代表投票' };
     const gates = [];
     $$('[data-mech-quest]').forEach((box) => gates.push({ kind: 'mech', no: box.dataset.case, parts: [box] }));
-    $$('[data-discuss][data-practice]').forEach((section) => gates.push({ kind: 'disc', no: section.dataset.practice, parts: $$('.rt-part', section) }));
-    $$('[data-biz][data-practice]').forEach((section) => gates.push({ kind: 'biz', no: section.dataset.practice, parts: $$('.rt-part', section) }));
+    if (!only) {
+      $$('[data-discuss][data-practice]').forEach((section) => gates.push({ kind: 'disc', no: section.dataset.practice, parts: $$('.rt-part', section) }));
+      $$('[data-biz][data-practice]').forEach((section) => gates.push({ kind: 'biz', no: section.dataset.practice, parts: $$('.rt-part', section) }));
+    }
     const list = gates.filter((g) => /^\d{2}$/.test(g.no || '') && g.parts.length && !g.parts[0].closest('[hidden]'));
     if (!list.length) return;
     list.forEach((g) => {
@@ -3156,13 +3290,15 @@
       g.card = document.createElement('div');
       g.card.className = 'clp-gate-card';
       g.card.setAttribute('role', 'status');
-      g.card.innerHTML = `<b>${NAME[g.kind]} · 等老师开始</b><p>老师在大屏上点“开始”以后，这里才能${WHAT[g.kind]}。`
+      g.card.innerHTML = (!only ? `<b>${NAME[g.kind]} · 等老师开始</b><p>老师在大屏上点“开始”以后，这里才能${WHAT[g.kind]}。`
         + (g.kind === 'mech' ? '先看看上面的机制图，想一想第一步之后会发生什么。' : '上面的讨论题和角色卡可以先读一读。') + '</p>'
+        : !pastRoom ? `<b>${NAME[g.kind]} · 由老师在课堂上开始</b><p>用本堂课的课堂码登录以后，老师在大屏上点“开始”，这里才能${WHAT[g.kind]}。</p>`
+          : `<b>${NAME[g.kind]} · 老师没有开着</b><p>机制图闯关由老师在课堂上点“开始”以后才显示；这堂课现在没有开着，${MAKEUP ? '补做' : '只查看'}时也不显示。</p>`)
         + '<p class="clp-gate-net" data-gate-net hidden>网络不太稳，正在重新连接……</p>';
       shield(g.card);
       g.parts[0].insertAdjacentElement('beforebegin', g.card);
     });
-    const roomId = Number(identity.classroom) || identity.classroom;
+    const roomId = only ? pastRoom : Number(identity.classroom) || identity.classroom;
     let started = null;    // 已开始的小游戏 {key: 时间}；还没问到时为 null（先收起）
     let off = false;       // 后台还没有这组函数或连不上：不收起
     let failures = 0;
@@ -3199,17 +3335,19 @@
     }
     const near = () => list.some((g) => { const r = g.card.hidden ? g.parts[0].getBoundingClientRect() : g.card.getBoundingClientRect(); return r.bottom > -800 && r.top < window.innerHeight + 800; });
     paint();
+    if (only && !pastRoom) return;   // 没登录这一章课堂：一直收着，不问后台
     poll();
     setInterval(() => {
       if (document.hidden || off) return;
       const waiting = list.some((g) => !g.card.hidden);
-      if (Date.now() - lastPoll < (waiting && near() ? 4000 : 30000) - 100) return;   // 等开始、卡片在眼前：每 4 秒问一次；其余 30 秒（老师收起时也能跟上）
+      if (Date.now() - lastPoll < (waiting && near() && !only ? 4000 : 30000) - 100) return;   // 补做、只查看：这堂课已经结束，30 秒问一次   // 等开始、卡片在眼前：每 4 秒问一次；其余 30 秒（老师收起时也能跟上）
       poll();
     }, 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !off) poll(); });
   }
   if (!worksheet && joined && !OFFLINE && !MAKEUP && !viewing && backend
       && document.querySelector('[data-mech-quest], [data-discuss][data-practice], [data-biz][data-practice]')) setupGameGates();
+  else if (!worksheet && !OFFLINE && backend && document.querySelector('[data-mech-quest]')) setupGameGates('mech');
   // 机制图闯关（2026-11-20，习经）：闯关在页面自己的脚本里进行，每过一关发一个 xjp:mechquest 事件。
   // 进了本周课堂的同学把进度报给后台（ck_mech_report），供投屏页的看板用；不计修为。
   // 测试页、旁听、补做、历史课堂只查看的都不报；后台还没有这个功能时不再重试
@@ -4491,6 +4629,31 @@
   function setupReflection() {
     const boxes = $$('[data-reflect]');
     if (!boxes.length || OFFLINE) return;
+    // ① 印象最深要看得出是可以点选的（2026-11-29 用户：“课后心得，哪个印象最深的选项好像不是很明显，很多同学都没有选择，可能大家不认为这是一个选项”）：
+    //   四张卡片和页面上别处的概念卡一个样子、单选圆圈藏着，紧接着的 ② 是一排按钮，同学就跳过了 ①。每张卡片右下角加“○ 点选”，选上变实心的“✓ 印象最深”；
+    //   题目后面写“点一张卡片选上（单选）”；没选 ① 不能保存，把 ① 圈出来提示。只管网站学生页（[data-live]），离线版、投屏页不变
+    const HAS = (() => { try { return CSS.supports('selector(:has(*))'); } catch (error) { return false; } })();
+    if (!document.querySelector('style[data-clp-rf]')) {
+      const rfCss = document.createElement('style');
+      rfCss.dataset.clpRf = '1';
+      rfCss.textContent = `
+  [data-reflect][data-live] label.cl-rf-card, [data-reflect][data-live] label.rf-card { cursor: pointer; padding-bottom: 46px; }
+  [data-reflect][data-live] .rf-card-top { padding-right: 0; }
+  [data-reflect][data-live] label.cl-rf-card::after, [data-reflect][data-live] label.rf-card::after { content: "○ 点选"; position: absolute; top: auto; bottom: 10px; right: 12px; padding: 1px 12px;
+    border: 1.5px solid #9fbdaf; border-radius: 999px; background: #fff; color: #23655f; font-size: 13px; font-weight: 700; line-height: 1.6; letter-spacing: .02em; pointer-events: none; }
+  [data-reflect][data-live] label.cl-rf-card:hover::after, [data-reflect][data-live] label.rf-card:hover::after { border-color: #23655f; background: #eef6f2; }
+  [data-reflect][data-live] label.cl-rf-card:has(input:checked)::after, [data-reflect][data-live] label.rf-card:has(input:checked)::after { content: "✓ 印象最深"; border-color: #23655f; background: #23655f; color: #fff; }
+  [data-reflect][data-live] label.clp-rf-on { border-color: #23655f; background: #eef6f2; box-shadow: inset 0 0 0 1.5px #23655f; }
+  [data-reflect][data-live] label.clp-rf-on::after { content: "✓ 印象最深"; border-color: #23655f; background: #23655f; color: #fff; }
+  .clp-rf-hint { display: inline-block; margin-left: 8px; padding: 1px 10px; border-radius: 999px; background: #fdf1d8; color: #8a5a12; font-size: 13.5px; font-weight: 700; vertical-align: 2px; }
+  [data-reflect] fieldset.clp-rf-need { padding: 10px 12px; border: 2px dashed #c8452d; border-radius: 14px; background: #fff7f2; animation: clp-rf-pulse 1.2s ease-in-out 2; }
+  .clp-rf-needtip { margin: 0 0 10px; color: #a4492d; font-weight: 700; }
+  .clp-rf-needtip[hidden] { display: none; }
+  @keyframes clp-rf-pulse { 50% { box-shadow: 0 0 0 6px rgba(200, 69, 45, .18); } }
+  @media (prefers-reduced-motion: reduce) { [data-reflect] fieldset.clp-rf-need { animation: none; } }
+  @media print { .clp-rf-hint, .clp-rf-needtip { display: none !important; } [data-reflect] label.cl-rf-card::after, [data-reflect] label.rf-card::after { display: none !important; } }`;
+      document.head.appendChild(rfCss);
+    }
     const roomId = Number(identity.classroom) || identity.classroom;
     const clock = (iso) => { const d = new Date(iso || Date.now()); return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
     boxes.forEach((box) => {
@@ -4499,6 +4662,36 @@
       const btn = box.querySelector('[data-rf-save]');
       shield(box);
       box.dataset.live = '1';
+      // ① 印象最深（2026-11-29）：题目后面的提示、没选就保存时的圈注；不支持 :has() 的浏览器选上时给卡片加 clp-rf-on
+      const pickSet = box.querySelector('.cl-rf-pick, .rf-pick');
+      const radios = $$('input[type="radio"]', box);
+      const legend = pickSet && pickSet.querySelector('legend');
+      if (legend && !legend.querySelector('.clp-rf-hint')) legend.insertAdjacentHTML('beforeend', '<span class="clp-rf-hint">点一张卡片选上（单选）</span>');
+      let needTip = null;
+      if (pickSet && radios.length) {
+        needTip = document.createElement('p');
+        needTip.className = 'clp-rf-needtip';
+        needTip.hidden = true;
+        needTip.textContent = '还没选：点一张卡片，选出这节课你印象最深的。';
+        if (legend) legend.insertAdjacentElement('afterend', needTip); else pickSet.prepend(needTip);
+      }
+      const picked = () => radios.some((r) => r.checked);
+      const markPick = () => {
+        if (!HAS) radios.forEach((r) => { const card = r.closest('label'); if (card) card.classList.toggle('clp-rf-on', r.checked); });
+        if (picked() && pickSet) { pickSet.classList.remove('clp-rf-need'); if (needTip) needTip.hidden = true; }
+      };
+      const showNeed = (scroll) => {
+        if (!pickSet || !radios.length || picked()) return;
+        pickSet.classList.remove('clp-rf-need');
+        void pickSet.offsetWidth;   // 再点一次“保存心得”也重新闪一下
+        pickSet.classList.add('clp-rf-need');
+        if (needTip) needTip.hidden = false;
+        if (scroll) { try { pickSet.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (error) { pickSet.scrollIntoView(); } }
+      };
+      radios.forEach((r) => r.addEventListener('change', markPick));
+      box.addEventListener('cl:reflect-change', markPick);
+      markPick();
+      setTimeout(markPick, 300);   // 页面脚本读回本机草稿以后再看一次
       const say = (text, kind) => {
         if (!state) return;
         state.textContent = text || '';
@@ -4520,9 +4713,11 @@
           const mine = data();
           const empty = !mine || (!mine.pick && !Object.keys(mine.marks || {}).length && !mine.text);
           // 这台设备上还没写（或和老师那里的一样）：用老师那里的；写了没交的草稿留着，提示还没交
-          if (empty && typeof box.reflectFill === 'function') box.reflectFill({ pick: res.pick, marks: res.marks || {}, text: res.text || '' });
+          if (empty && typeof box.reflectFill === 'function') { box.reflectFill({ pick: res.pick, marks: res.marks || {}, text: res.text || '' }); markPick(); }
           saved = JSON.stringify({ pick: res.pick || null, marks: res.marks || {}, text: String(res.text || '').trim() });
-          say(same() ? `已交给老师（${clock(res.at)}），可以改了再保存。` : `这台设备上有改过没交的心得：点“保存心得”交给老师（上次交的是 ${clock(res.at)}）。`, same() ? 'ok' : '');
+          // 老师那里的一份没选 ①（2026-11-29）：提示选上再交一次
+          if (same() && !res.pick && radios.length) { say(`已交给老师（${clock(res.at)}）；① 印象最深的还没选：点一张卡片选上，再点“保存心得”。`); showNeed(); }
+          else say(same() ? `已交给老师（${clock(res.at)}），可以改了再保存。` : `这台设备上有改过没交的心得：点“保存心得”交给老师（上次交的是 ${clock(res.at)}）。`, same() ? 'ok' : '');
         }).catch((problem) => {
           if (/PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem))) say('课后心得还没有开通（老师后台尚未更新），先保存在这台设备上。');
         });
@@ -4532,6 +4727,8 @@
       btn.addEventListener('click', async () => {
         const v = data();
         if (!v) return;
+        // ① 印象最深必选（2026-11-29 用户：“block saving until they pick one”）：没选不保存，把 ① 圈出来、滚过去
+        if (!v.pick && radios.length) { showNeed(true); say('① 印象最深的还没选：先在 ① 点一张卡片选上，再点“保存心得”。', 'error'); return; }
         if (!v.pick && !Object.keys(v.marks || {}).length && !v.text) { say('先选出印象最深的、给掌握情况打个分，或者写几句心得，再保存。', 'error'); return; }
         if (why) { say(joined ? why : (viewing ? why : '已保存在这台设备上；进入本堂课堂以后再点“保存心得”交给老师。'), joined ? 'ok' : ''); return; }
         if (saved && same()) { say('已经交给老师了，没有改动。', 'ok'); return; }
@@ -7228,7 +7425,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261128-346-pe' : '20261128-346-xjp';   // 2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261129-348-pe' : '20261129-348-xjp';   // 2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部

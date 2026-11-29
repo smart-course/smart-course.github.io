@@ -4,6 +4,9 @@
   const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt = n => Math.floor(n).toLocaleString('zh-CN');
+  // 智慧课堂 2026-11-29（同学反映：“天灵果种下的时候60灵石，乾坤袋给药铺52灵石，那我为什么要种？”）：灵种价格是一整田的，一田丰收好几份，
+  //   药铺按份收——选灵种、点空田时把“丰收几份、全卖多少”一起写出来（数值不变：天灵果 64 灵石一田，丰收 4 份 × 52 ＝ 208 灵石）
+  const seedDeal = c => `种一田 ${c.price} 灵石，丰收 ${c.yield} 份，药铺每份 ${c.sellPrice} 灵石，全卖 ${fmt(c.yield * c.sellPrice)} 灵石`;
   const crops = window.SpiritGame.CROPS;
   const realms = window.SpiritGame.REALMS;
   const plotCount = window.SpiritGame.PLOT_COUNT;
@@ -535,12 +538,12 @@
     $('seed-tray').innerHTML = crops.map(c => {
       const locked = c.minRealm > realm;
       const selected = selectedTool === 'auto' && selectedCrop === c.id;
-      return `<button class="seed-card ${selected ? 'selected' : ''} ${locked ? 'locked' : ''}" data-seed="${c.id}" aria-pressed="${selected}" aria-disabled="${locked}" title="${esc(c.name)} · ${locked ? esc(realms[c.minRealm].name) + '解锁' : c.price + '灵石 / 田'}" aria-label="${esc(c.name)}，${locked ? esc(realms[c.minRealm].name) + '解锁' : c.price + '灵石，' + durationLabel(c.growTime)}"><span class="seed-grade">${realms[c.minRealm].name} · ${locked ? '待解锁' : '已解锁'}</span><div class="seed-art">${art(c.id, true)}</div><h3>${c.name}</h3><p class="seed-yield">每田丰收 ${c.yield} 份</p><div class="seed-meta"><span class="seed-price">${icon(locked ? 'lock' : 'gem')}${locked ? realms[c.minRealm].name : c.price}</span><span class="seed-time" title="四次补水（雨天自动），按时照料的最短成熟时间">${icon('clock')}${durationLabel(c.growTime)}</span></div></button>`;
+      return `<button class="seed-card ${selected ? 'selected' : ''} ${locked ? 'locked' : ''}" data-seed="${c.id}" aria-pressed="${selected}" aria-disabled="${locked}" title="${esc(c.name)} · ${locked ? esc(realms[c.minRealm].name) + '解锁' : seedDeal(c)}" aria-label="${esc(c.name)}，${locked ? esc(realms[c.minRealm].name) + '解锁' : seedDeal(c) + '，' + durationLabel(c.growTime)}"><span class="seed-grade">${realms[c.minRealm].name} · ${locked ? '待解锁' : '已解锁'}</span><div class="seed-art">${art(c.id, true)}</div><h3>${c.name}</h3><p class="seed-yield">每田丰收 ${c.yield} 份</p><div class="seed-meta"><span class="seed-price">${icon(locked ? 'lock' : 'gem')}${locked ? realms[c.minRealm].name : c.price}</span><span class="seed-time" title="四次补水（雨天自动），按时照料的最短成熟时间">${icon('clock')}${durationLabel(c.growTime)}</span></div></button>`;
     }).join('');
     if (focusedSeed) $('seed-tray').querySelector(`[data-seed="${focusedSeed}"]`)?.focus({preventScroll:true});
     }
     $('seed-help').innerHTML = mode === 'home'
-      ? `${icon('leaf')}已选「${cropMap[selectedCrop].name}」· ${cropMap[selectedCrop].price} 灵石 / 田 · 补水 4 次（雨天自动），每次间隔 ${durationLabel(cropMap[selectedCrop].waterIntervals[0])}，按时照料 ${durationLabel(cropMap[selectedCrop].growTime)} 成熟。`
+      ? `${icon('leaf')}已选「${cropMap[selectedCrop].name}」· ${seedDeal(cropMap[selectedCrop])} · 补水 4 次（雨天自动），每次间隔 ${durationLabel(cropMap[selectedCrop].waterIntervals[0])}，按时照料 ${durationLabel(cropMap[selectedCrop].growTime)} 成熟。`
       : engine.online ? `${icon('formation')}拜访同学的真实灵田 · 成熟可采，每田每茬共享 1 株额度；触发守田阵法须答题，失败按灵草等级赔付。` : `${icon('wind')}离线练习道友为 NPC，每 3 分钟重种；合计每天最多尝试 10 次，失败也计次。`;
   }
   function renderQuests() {
@@ -661,7 +664,7 @@
       action = `<button class="button button-primary" data-action="clear">${icon('hoe')}铲除枯草</button>`;
       actionNote = `锄头 Lv.${s.tools.hoe} · 本次清理 ${targets.length} 田`;
     } else if (!c) {
-      title = '一方净土'; detail = `已选${cropMap[selectedCrop].name}，播下灵种开启新一季。`; stateName = '可播种'; stateIcon = 'seed';
+      title = '一方净土'; detail = `已选${cropMap[selectedCrop].name}，播下灵种开启新一季：${seedDeal(cropMap[selectedCrop])}。`; stateName = '可播种'; stateIcon = 'seed';
       statusLabel = '灵种价格'; statusValue = `${cropMap[selectedCrop].price} <em>灵石</em>`; statusFoot = isRaining() ? '播种后雨水自动滋润' : '播种后需浇第一遍水';
       action = `<button class="button button-primary" data-action="plant">${icon('seed')}播种</button>`;
     } else if (ready) {
@@ -1190,6 +1193,7 @@
     if (b.dataset.seed) {
       const c = cropMap[b.dataset.seed]; if (!c) return;
       if (c.minRealm > engine.state.realm) { toast(`${realms[c.minRealm].name}可种植${c.name}，先修炼提升境界。`,'info'); return; }
+      if (selectedCrop !== c.id) toast(`${c.name}：${seedDeal(c)}。`, 'info');   // 智慧课堂 2026-11-29：换灵种时说清一田的收成
       selectedCrop = c.id; selectedTool = 'auto';
       if (mode !== 'home') setView('home');
       setFullscreenPanel('');

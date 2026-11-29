@@ -5638,7 +5638,7 @@
     const forgot = sec.pinreqs.filter((row) => row.status === 'pending').length;
     if (forgot) lines.push(`<p>有 ${forgot} 位同学换了设备又忘记口令，申请重设口令。<button type="button" data-sec-go="security">去处理</button></p>`);
     const devWait = sec.devreqs.filter((row) => row.status === 'pending').length;
-    if (devWait) lines.push(`<p>有 ${devWait} 台新设备等你允许（同一个学号 7 天内新设备过多）。<button type="button" data-sec-go="security">去处理</button></p>`);
+    if (devWait) lines.push(`<p>有 ${devWait} 台新设备等你允许（同一个学号 7 天内新设备过多，或者是服务器上的浏览器）。<button type="button" data-sec-go="security">去处理</button></p>`);
     const devOdd = (sec.devrep || []).length;
     if (devOdd) lines.push(`<p>${devOdd} 个账号设备异常（设备过多或疑似交给 AI 代登）。<button type="button" data-sec-go="security">查看</button></p>`);
     const locked = sec.pins.filter((row) => row.locked_until && millis(row.locked_until) > Date.now()).length;
@@ -5656,8 +5656,192 @@
     const tab = $(`[data-tab="${go.dataset.secGo}"]`);
     if (tab) { tab.click(); tab.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   });
+  // ---------------- 重点评估（2026-11-29 阶段 348） ----------------
+  // 用户：“被标记为异常登陆的同学，以后所有的数据都要被重点评估，然后看看是否可能超出了人类能够达到的极限的范畴，
+  //   最终再评估是否使用了脚本或着AI代练进行偷菜、答题之类的增加修为值的行为。”
+  //   名单和指标由后台 ck_watch_report 按全学期记录算好（名单外的同学不带学号姓名，只用来算本班的分布）；这里逐项和本班其他同学比：
+  //   有“超出常人”的（一般人做不到的速度或节奏）→ 高度疑似脚本或代练；没有，但两项以上“远超全班”（比本班其他同学都高）→ 需要留意；一项 → 个别偏高。
+  //   打开“登录安全”时评估一次（换班后重新评估），“评估”按钮重新读；“各项明细”展开每项本人与全班的对比。
+  const watch = { classId: '', data: null, busy: false, error: '', open: new Set(), at: 0 };
+  const WATCH_RULES = [
+    { id: 'bot', group: '登录', label: '被认出用自动控制的浏览器登录', unit: ' 次', get: (r) => r.why && r.why.bot, hard: (v) => v > 0, hideZero: true,
+      note: '登录时被认出是自动控制的浏览器（脚本、AI 代登常用）' },
+    { id: 'server', group: '登录', label: '用过服务器上的浏览器（Linux／无界面）', unit: ' 台', get: (r) => r.why && r.why.server, soft: (v) => v > 0, hideZero: true,
+      note: '同学一般用手机、电脑；服务器上的浏览器多半是代登或脚本' },
+    { id: 'both', group: '登录', label: '两台设备同时在线的天数', unit: ' 天', get: (r) => r.both.days, dir: 1,
+      soft: (v, r, b) => v >= 5 && Boolean(b) && b.n >= 3 && v > b.ext, note: '上课时手机、电脑同时开着很常见；满 5 天、又比全班都多才算偏高' },
+    { id: 'farm_fast', group: '偷采阵法', label: '第一次见的题 2 秒内答完', unit: '%', dir: 1,
+      get: (r) => (r.farm.n1 ? Math.round((100 * r.farm.first_lt2) / r.farm.n1) : null), need: (r) => r.farm.n1 >= 10, hard: (v) => v >= 30,
+      note: '读题、看选项、点选至少要两三秒' },
+    { id: 'farm_cps', group: '偷采阵法', label: '每秒读题字数（中位）', unit: ' 字', get: (r) => r.farm.cps, dir: 1, need: (r) => r.farm.n >= 10, hard: (v) => v >= 40,
+      note: '一般人读题每秒 5—15 个字，每秒 40 字以上来不及读完' },
+    { id: 'farm_med', group: '偷采阵法', label: '答题用时（中位）', unit: ' 秒', get: (r) => r.farm.med, dir: -1, ext: '全班最快', need: (r) => r.farm.n >= 10 },
+    { id: 'farm_n', group: '偷采阵法', label: '答题数', unit: ' 道', get: (r) => r.farm.n, show: true },
+    { id: 'farm_acc', group: '偷采阵法', label: '正确率', unit: '%', get: (r) => r.farm.acc, show: true },
+    { id: 'prac_fast', group: '修炼场', label: '离上一题不到 2 秒就交', unit: '%', dir: 1,
+      get: (r) => (r.prac.n ? Math.round((100 * r.prac.lt2) / r.prac.n) : null), need: (r) => r.prac.n >= 50, hard: (v, r) => v >= 30 && (r.prac.acc || 0) >= 85,
+      note: '2 秒内读完新题还答对，持续这样不像人' },
+    { id: 'prac_ok3', group: '修炼场', label: '3 秒内答对的题', unit: ' 道', get: (r) => r.prac.fast_ok, dir: 1, need: (r) => r.prac.n >= 30 },
+    { id: 'prac_med', group: '修炼场', label: '相邻两题间隔（中位）', unit: ' 秒', get: (r) => r.prac.med, dir: -1, ext: '全班最快', need: (r) => r.prac.n >= 30 },
+    { id: 'prac_hour', group: '修炼场', label: '一小时最多答', unit: ' 道', get: (r) => r.prac.maxhour, dir: 1, need: (r) => r.prac.n >= 30 },
+    { id: 'prac_n', group: '修炼场', label: '全学期答题', unit: ' 道', get: (r) => r.prac.n, show: true },
+    { id: 'prac_acc', group: '修炼场', label: '正确率', unit: '%', get: (r) => r.prac.acc, show: true },
+    { id: 'lt_peak', group: '云间灵田', label: '一分钟内最多操作', unit: ' 次', get: (r) => r.lt.peak, dir: 1, need: (r) => r.lt.n >= 50, hard: (v) => v >= 120,
+      note: '一分钟 120 次＝每秒 2 次，人手点不了这么久' },
+    { id: 'lt_cv', group: '云间灵田', label: '操作间隔的起伏（变异系数）', unit: '', get: (r) => r.lt.cv, dir: -1, ext: '全班最低', need: (r) => r.lt.ngap >= 200,
+      hard: (v) => v < 0.5, soft: (v, r, b) => v < 0.8 && Boolean(b) && b.n >= 3 && v < b.ext,
+      note: '人操作忽快忽慢（一般在 1 以上），脚本的间隔几乎一样（0.5 以下）；0.8 以上都算正常起伏' },
+    { id: 'lt_hrs', group: '云间灵田', label: '一天里有操作的小时数（最多）', unit: ' 小时', get: (r) => r.lt.maxhrs, dir: 1, need: (r) => r.lt.n >= 50, hard: (v) => v >= 20,
+      note: '一天 20 个小时都在操作，一个人做不到' },
+    { id: 'lt_long', group: '云间灵田', label: '最长连续操作（中间不停 10 分钟以上）', unit: ' 分钟', get: (r) => r.lt.longest, dir: 1, need: (r) => r.lt.n >= 50,
+      hard: (v) => v >= 480, note: '连续 8 小时以上不歇，一个人很难做到' },
+    { id: 'lt_n', group: '云间灵田', label: '全学期操作', unit: ' 次', get: (r) => r.lt.n, dir: 1, need: (r) => r.lt.n >= 50 },
+    { id: 'lt_day', group: '云间灵田', label: '单日最多操作', unit: ' 次', get: (r) => r.lt.maxday, dir: 1, need: (r) => r.lt.n >= 50 },
+    { id: 'lt_night', group: '云间灵田', label: '凌晨 0—6 点操作', unit: ' 次', get: (r) => r.lt.night, dir: 1, need: (r) => r.lt.n >= 50 },
+    { id: 'text_fast', group: '文字作答', label: '长文字（60 字以上）每秒 4 字以上交上', unit: ' 段', get: (r) => r.text.fast, dir: 1, need: (r) => r.text.n >= 3,
+      soft: (v, r) => v >= 3 && v * 2 >= r.text.n, weight: (v) => (v >= 5 ? 2 : 1),
+      note: '用输入法打中文每秒一般 1—2 个字，更快多半是粘贴（来自 AI 还是别处分不出来）；5 段以上单独算“需要留意”' },
+    { id: 'text_n', group: '文字作答', label: '长文字作答', unit: ' 段', get: (r) => r.text.n, show: true },
+  ];
+  const watchNum = (v, unit) => (v == null || Number.isNaN(Number(v)) ? '—' : `${Number.isInteger(Number(v)) ? Number(v) : Number(v).toFixed(1)}${unit || ''}`);
+  const watchWhy = (w) => (w ? [
+    w.devices >= 10 && `设备 ${w.devices} 台`, w.max7 >= 5 && `7 天内新设备最多 ${w.max7} 台`, w.bot > 0 && `自动控制的浏览器 ${w.bot} 次`,
+    w.server > 0 && '用过服务器上的浏览器', w.held > 0 && '新设备等过允许', w.warned > 0 && '设备异常提醒过',
+    w.lt_warned > 0 && `灵田警告过 ${w.lt_warned} 次`, w.banned && '灵田已销号',
+  ].filter(Boolean) : []);
+  // 本班其他同学（名单外、在点名册上、这一项数据够的）的分布：中位、前 10%（或最快／最低的 10%）、最高（或最低）
+  function watchBase(rows) {
+    const others = rows.filter((r) => !r.watch && r.roster);
+    const base = {};
+    WATCH_RULES.forEach((rule) => {
+      if (!rule.dir) return;
+      const vals = others.filter((r) => !rule.need || rule.need(r)).map((r) => rule.get(r))
+        .filter((v) => v != null && !Number.isNaN(Number(v))).map(Number).sort((a, b) => a - b);
+      if (!vals.length) return;
+      const at = (p) => vals[Math.min(vals.length - 1, Math.max(0, Math.round(p * (vals.length - 1))))];
+      base[rule.id] = { n: vals.length, mid: at(0.5), top: rule.dir > 0 ? at(0.9) : at(0.1), ext: rule.dir > 0 ? vals[vals.length - 1] : vals[0] };
+    });
+    return base;
+  }
+  // 一位同学的各项：超出常人（hard）、远超全班（soft：比本班其他同学都高／都快，至少和 3 位同学比过）
+  function watchJudge(row, base) {
+    const items = [];
+    WATCH_RULES.forEach((rule) => {
+      const raw = rule.get(row);
+      if (raw == null || raw === false || Number.isNaN(Number(raw)) || (rule.need && !rule.need(row))) return;
+      const v = Number(raw);
+      const b = base[rule.id];
+      if (rule.hard && rule.hard(v, row)) items.push({ rule, v, b, level: 'hard' });
+      else if (rule.soft ? rule.soft(v, row, b) : (rule.dir && b && b.n >= 3 && (rule.dir > 0 ? v > b.ext : v < b.ext))) items.push({ rule, v, b, level: 'soft' });
+    });
+    const hard = items.filter((x) => x.level === 'hard').length;
+    // 远超全班的项数；长文字粘贴 5 段以上算两项（单独就“需要留意”：最贴近用 AI 答题加修为）
+    const soft = items.filter((x) => x.level === 'soft').reduce((sum, x) => sum + (x.rule.weight ? x.rule.weight(x.v, row) : 1), 0);
+    const verdict = hard ? ['超出常人：高度疑似脚本或代练', 'bad'] : soft >= 2 ? ['需要留意：多项远超全班', 'warn'] : soft ? ['个别偏高', 'info'] : ['未见超出常人的数据', 'ok'];
+    return { items, hard, soft, verdict };
+  }
+  const watchExt = (rule) => rule.ext || (rule.dir > 0 ? '全班最高' : '全班最低');
+  function watchDetail(row, base, judged) {
+    const level = new Map(judged.items.map((x) => [x.rule.id, x.level]));
+    const lines = WATCH_RULES.map((rule) => {
+      const v = rule.get(row);
+      if (v == null || v === false || ((rule.show || rule.hideZero) && !Number(v))) return '';
+      const b = base[rule.id];
+      const enough = !rule.need || rule.need(row);
+      const mark = level.get(rule.id) === 'hard' ? statusTag('超出常人', 'bad') : level.get(rule.id) === 'soft' ? statusTag('远超全班', 'warn')
+        : rule.show ? '' : !enough ? '<small class="tw-sub">数据太少，不判断</small>' : '—';
+      return `<tr><td>${esc(rule.group)}</td><td>${esc(rule.label)}${rule.note && level.has(rule.id) ? `<small class="tw-sub">${esc(rule.note)}</small>` : ''}</td>
+        <td class="tw-watch-num"><b>${esc(watchNum(v, rule.unit))}</b></td><td class="tw-watch-num">${b ? esc(watchNum(b.mid, rule.unit)) : '—'}</td>
+        <td class="tw-watch-num">${b ? esc(watchNum(b.top, rule.unit)) : '—'}</td><td class="tw-watch-num">${b ? `${esc(watchNum(b.ext, rule.unit))}<small class="tw-sub">${esc(watchExt(rule))}</small>` : '—'}</td><td>${mark}</td></tr>`;
+    }).join('');
+    const rl = row.realm || {};
+    const realm = rl.points != null
+      ? `修为 <b>${esc(watchNum(rl.points))}</b>／${esc(watchNum(rl.max))}（老师最近一次结算，班内第 ${esc(rl.rank)} 名${REALMS[rl.realm] ? `，${esc(REALMS[rl.realm].name)}` : ''}）`
+      : '修为还没结算';
+    return `<p class="tw-watch-realm">${realm}；修炼场得 ${esc(watchNum(row.prac.pts))}，额外加分（抢答、猜谜、辩论、点赞等）${esc(watchNum(row.realm && row.realm.bonus))}。</p>
+      <table class="tw-table compact tw-watch-table"><thead><tr><th>类别</th><th>指标</th><th>本人</th><th>全班中位</th><th>全班前 10%</th><th>全班最高／最快</th><th>判断</th></tr></thead>
+      <tbody>${lines}</tbody></table>
+      <p class="tw-hint">“全班”＝本班点名册上不在重点评估名单里、这一项数据够的同学（偷采阵法至少 10 道，修炼场至少 30 道，灵田至少 50 次，长文字至少 3 段）。</p>`;
+  }
+  function renderWatch() {
+    const box = $('[data-watch]');
+    if (!box || !state.klass) return;
+    const cid = String(secClassId());
+    if (watch.classId !== cid) {   // 换了班：清掉上一个班的结果；正开着“登录安全”就重新评估
+      watch.classId = cid; watch.data = null; watch.error = ''; watch.open.clear();
+      if (!$('[data-panel="security"]').hidden && !watch.busy) { loadWatch(); return; }
+    }
+    const status = $('[data-watch-status]');
+    const count = $('[data-watch-count]');
+    let html;
+    let countText = '';
+    if (watch.error) html = `<p class="tw-hint">${esc(watch.error)}</p>`;
+    else if (!watch.data) html = `<p class="tw-hint">${watch.busy ? '正在读本班全学期的记录并评估，要十几秒……' : '点“评估”读取。'}</p>`;
+    else {
+      const rows = watch.data.rows || [];
+      const base = watchBase(rows);
+      const list = rows.filter((r) => r.watch).map((r) => ({ r, j: watchJudge(r, base) }))
+        .sort((a, b) => (b.j.hard - a.j.hard) || (b.j.soft - a.j.soft) || String(a.r.sid).localeCompare(String(b.r.sid)));
+      const hardN = list.filter((x) => x.j.hard).length;
+      const warnN = list.filter((x) => !x.j.hard && x.j.soft >= 2).length;
+      countText = `${list.length} 人${hardN ? ` · ${hardN} 人超出常人` : ''}${warnN ? ` · ${warnN} 人需要留意` : ''}`;
+      html = list.length ? `<table class="tw-table tw-sec-table tw-watch-list"><thead><tr><th>学号</th><th>姓名</th><th>标记原因</th><th>结论</th><th>依据</th><th>修为</th><th></th></tr></thead><tbody>${list.map(({ r, j }) => {
+        const open = watch.open.has(String(r.sid));
+        const ev = j.items.length
+          ? `<ul class="tw-watch-ev">${j.items.map((x) => `<li class="is-${x.level}"><b>${esc(x.rule.group)} · ${esc(x.rule.label)}</b> <span class="tw-watch-num">${esc(watchNum(x.v, x.rule.unit))}</span>`
+            + `${x.b && x.rule.dir ? `<small>（${esc(watchExt(x.rule))} ${esc(watchNum(x.b.ext, x.rule.unit))}）</small>` : ''}`
+            + `${x.level === 'hard' && x.rule.note ? `<small class="tw-sub">${esc(x.rule.note)}</small>` : ''}</li>`).join('')}</ul>`
+          : '<small class="tw-sub">各项都在本班同学的范围内</small>';
+        const rl = r.realm || {};
+        return `<tr><td>${esc(r.sid)}</td><td>${esc(r.name || '')}${r.roster ? '' : '<small class="tw-sub">不在点名册上</small>'}</td>
+          <td>${watchWhy(r.why).map((t) => statusTag(t, 'warn')).join(' ')}</td>
+          <td>${statusTag(j.verdict[0], j.verdict[1])}${j.hard || j.soft ? `<small class="tw-sub">${[j.hard && `${j.hard} 项超出常人`, j.soft && `${j.soft} 项远超全班`].filter(Boolean).join('，')}</small>` : ''}</td>
+          <td>${ev}</td>
+          <td class="tw-watch-num">${rl.points != null ? `${esc(watchNum(rl.points))}<small class="tw-sub">班内第 ${esc(rl.rank)} 名</small>` : '—'}</td>
+          <td><button type="button" class="tw-secondary" data-watch-more="${esc(r.sid)}" aria-expanded="${open}">${open ? '收起' : '各项明细'}</button></td></tr>`
+          + (open ? `<tr class="tw-watch-more"><td colspan="7">${watchDetail(r, base, j)}</td></tr>` : '');
+      }).join('')}</tbody></table>` : '<p class="tw-hint">本班没有被标过异常登录的同学。</p>';
+    }
+    if (count) count.textContent = countText;
+    if (status) status.textContent = watch.busy ? '正在评估……' : watch.data ? `评估于 ${clock(watch.at).slice(0, 5)}（全学期全部记录）` : '';
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+  async function loadWatch() {
+    if (!state.klass || watch.busy) return;
+    const cid = String(secClassId());
+    watch.busy = true;
+    watch.error = '';
+    watch.classId = cid;
+    renderWatch();
+    try {
+      const res = await backend.rpc('ck_watch_report', { p_class: secClassId() });
+      const one = Array.isArray(res) ? res[0] : res;
+      if (String(secClassId()) === cid) {
+        watch.data = one && Array.isArray(one.rows) ? one : { rows: [] };
+        watch.at = Date.now();
+      }
+    } catch (error) {
+      console.error(error);
+      if (String(secClassId()) === cid) watch.error = missingFunction(error) ? '后台还没有重点评估：要先在云开发执行这一阶段的 SQL。' : `评估失败：${failReason(error)}`;
+    } finally {
+      watch.busy = false;
+    }
+    renderWatch();
+  }
+  if ($('[data-watch]')) {
+    $('[data-watch]').addEventListener('click', (event) => {
+      const more = event.target.closest('[data-watch-more]');
+      if (!more) return;
+      const sid = more.dataset.watchMore;
+      if (watch.open.has(sid)) watch.open.delete(sid); else watch.open.add(sid);
+      renderWatch();
+    });
+    $('[data-watch-run]').addEventListener('click', () => loadWatch());
+    $('[data-tab="security"]').addEventListener('click', () => { if (!watch.busy && (!watch.data || watch.classId !== String(secClassId()))) loadWatch(); });
+  }
   function renderSecurity() {
     renderSecAlert();
+    renderWatch();
     const status = $('[data-sec-status]');
     if (sec.problem) {
       status.textContent = sec.problem;
@@ -5703,7 +5887,7 @@
         const label = row.status === 'pending' ? statusTag('待处理', 'warn') : row.status === 'approved' ? statusTag('已允许', 'ok') : statusTag('已拒绝');
         const actions = row.status === 'pending'
           ? `<button type="button" class="tw-secondary" data-sec-dev-allow="${esc(row.id)}">允许</button><button type="button" class="tw-secondary" data-sec-dev-deny="${esc(row.id)}">拒绝</button>` : '';
-        return `<tr><td>${esc(stamp(row.created_at))}</td><td>${esc(row.sid)}</td><td>${esc(row.name)}</td><td>${esc([row.ua, row.ip].filter(Boolean).join(' · ') || '—')}</td>
+        return `<tr><td>${esc(stamp(row.created_at))}</td><td>${esc(row.sid)}</td><td>${esc(row.name)}</td><td>${row.reason === 'server' ? `${statusTag('服务器上的浏览器', 'bad', 'Linux 电脑、没有触屏，又是软件模拟的显卡或不是北京时间（2026-11-29 起登录时认）')} ` : ''}${esc([row.ua, row.ip].filter(Boolean).join(' · ') || '—')}</td>
           <td>${esc(row.devices)} 台</td><td>${label}</td><td>${actions}</td></tr>`;
       }).join('') || '<tr><td colspan="7" class="empty">没有等待允许的新设备。</td></tr>';
     }
