@@ -3507,6 +3507,12 @@
           teacherOnly();
           const key = (sid) => String(sid == null ? '' : sid).replace(/\s+/g, '').toUpperCase();
           const classId = Number(params.p_class) || 0;
+          // 2026-11-29 只收这个班点名册上的学号（同 cloudbase-pg.sql 的 ck_save_realms）：有不在点名册上的，整份不收、原来的结算不动
+          const klassRow = read('classes').find((k) => Number(k.id) === classId);
+          const onRoster = new Set(((klassRow && klassRow.roster) || []).map((p) => key(p.sid)).filter(Boolean));
+          if (onRoster.size && (params.p_rows || []).some((row) => /^\s*[A-Za-z0-9]{4,20}\s*$/.test(String(row.sid || '')) && !onRoster.has(key(row.sid)))) {
+            throw new Error('这份名单和班级点名册对不上（可能是算到一半换了班级），没有保存：请刷新工作台后重新结算');
+          }
           const keep = read('realms').filter((row) => !(row.course === params.p_course && Number(row.class_id) === classId));
           const at = new Date().toISOString();
           const fresh = (params.p_rows || []).map((row, i) => ({ id: `${Date.now()}-${i}`, course: params.p_course, class_id: classId, sid: key(row.sid),

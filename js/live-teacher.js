@@ -256,6 +256,9 @@
   }
 
   async function openApp() {
+    // 换班（2026-11-29）：记一个新序号，马上清掉上一个班的修为结果——上一个班还在算的结算看到序号变了就作废（见 refreshRealms）
+    classGen += 1;
+    realmResult = null;
     $('[data-course-picker]').hidden = true;
     $('[data-class-picker]').hidden = true;
     $('[data-app]').hidden = false;
@@ -5287,6 +5290,7 @@
   let realmSaved = '';
   let settleTimer = 0;
   let realmBusy = 0;   // 正在重新计算的次数
+  let classGen = 0;    // 第几次打开班级（openApp 每次加 1）：修为算到一半换了班，这次结果作废（2026-11-29）
   const savedNote = () => {
     const at = realmResult && typeof realmResult.saved === 'number' ? realmResult.saved : 0;
     return `先显示上次结算${at ? `（${isoDay(at).slice(5)} ${clock(at).slice(0, 5)}）` : ''}的结果；正在按最新记录重新计算，算好了自动换成最新的……`;
@@ -5415,29 +5419,41 @@
   }
   async function refreshRealms(save, quiet) {
     if (!state.klass) return;
+    // 只用这一个班的结果（2026-11-29 用户：“2648班的修为榜、灵根好像都出bug了，修为榜不是这个班的，灵根很多统计为0？”）：
+    //   结算要读很多记录、算几秒到几十秒。以前算到一半换了班，后半段读的是新班的点名册和上课范围，保存时又按“这时选中的班”存，
+    //   上一个班的名单和成绩会存进新切到的班（新班修为榜成了别班的，灵根的悟性、根基成了 0），还把新班记成“刚结算过”。
+    //   现在记下开始时是第几次打开班级（gen）和哪个班（klass）：中途换过班就整个作废，不显示、不保存；保存一律存到 klass 名下
+    const gen = classGen;
+    const klass = state.klass;
     const status = $('[data-realm-status]');
     if (!quiet) status.textContent = realmResult && realmResult.saved ? savedNote() : '正在读取本班各次课的记录并计算……';
     realmBusy += 1;
     try {
-      realmResult = await computeRealms();
+      const result = await computeRealms();
+      if (gen !== classGen) return;   // 算的时候换过班：作废
+      realmResult = result;
       await loadSects();
       if (save) {
-        const rows = realmResult.rows.filter((row) => row.inRoster)
+        if (gen !== classGen) return;   // 读宗门名单的时候换过班：作废，不保存
+        const rows = result.rows.filter((row) => row.inRoster)
           .map((row) => ({ sid: row.sid, name: row.name, points: row.points, max: row.max, realm: row.realm, stage: row.stage, detail: row.detail }));
-        await backend.rpc('ck_save_realms', { p_course: course.slug, p_class: Number(state.klass.id) || state.klass.id, p_rows: rows });
-        store.set(`realm-saved:${course.slug}:${state.klass.id}`, String(Date.now()));
+        await backend.rpc('ck_save_realms', { p_course: course.slug, p_class: Number(klass.id) || klass.id, p_rows: rows });
+        store.set(`realm-saved:${course.slug}:${klass.id}`, String(Date.now()));
+        if (gen !== classGen) return;   // 保存的时候换了班：已经存到原来那个班，界面不再管它
         realmSaved = ` 已于 ${clock(Date.now())} 更新 ${rows.length} 位同学的称号。`;
         await loadSects();   // 结算时后台已同步宗门弟子的修为
       }
       if (!quiet || save) status.textContent = save ? `已结算并更新称号（${clock(Date.now())}）。学生刷新页面后看到新境界。` : '已重新计算（尚未保存）。点“结算修为并更新学生称号”后学生端才会更新。';
     } catch (error) {
       console.error(error);
+      if (gen !== classGen) return;   // 换过班：不在新班的界面上报上一个班的错
       status.textContent = missingTable(error) || /PGRST202|42883|Could not find the function/i.test(String((error && error.message) || error))
         ? '修为境界的数据表还没有建好：请先在云开发 SQL 编辑器执行 tools/cloudbase-pg-20261010-修为境界.sql。'
         : `结算失败：${failReason(error)}${realmResult && realmResult.saved ? '（下面是上次结算的结果）' : ''}`;
     } finally {
       realmBusy -= 1;
     }
+    if (gen !== classGen) return;
     renderRealms();
   }
   $('[data-tab="realm"]').addEventListener('click', () => {
