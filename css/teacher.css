@@ -1817,3 +1817,15 @@ details.tw-up-sec > ul > li { min-width: 0; }
 .tw-reply-dialog .stk-tray { margin-top: 6px; }
 .tw-fb-text .stk-inline, .tw-fb-thread .stk-inline, .tw-adopt-text .stk-inline { width: 2em; height: 2em; margin: -.4em 1px; vertical-align: middle; }
 .tw-fb-zoom-text .stk-inline { width: 1.5em; height: 1.5em; margin: -.25em 2px; }
+
+/* 重点评估（2026-11-29 阶段 348）：依据列表、各项明细 */
+.tw-watch-ev { margin: 0; padding-left: 18px; min-width: 260px; }
+.tw-watch-ev li { margin: 2px 0; line-height: 1.5; }
+.tw-watch-ev li small { color: var(--muted); }
+.tw-watch-ev li.is-hard b { color: #b03a22; }
+.tw-watch-ev li.is-soft b { color: #8a5a12; }
+.tw-watch-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tw-watch-more > td { background: #fbf8f3; padding: 10px 12px 14px; }
+.tw-watch-realm { margin: 0 0 8px; }
+.tw-watch-table { margin: 0 0 6px; }
+.tw-watch-table td small.tw-sub { max-width: 30em; }
