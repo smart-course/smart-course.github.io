@@ -717,7 +717,7 @@
       <label class="dm-demo-check"><input type="checkbox" data-demo-liked>带「师赞」朱印</label><button type="button" class="dm-demo-btn" data-demo-all>一键演示五个境界</button><button type="button" class="dm-demo-btn" data-demo-sectall>一键演示四大宗门</button></div>
     <div class="dm-demo-row"><b>突破</b><button type="button" class="dm-demo-btn" data-demo-ascend="3">突破元婴</button><button type="button" class="dm-demo-btn" data-demo-ascend="4">突破化神</button></div>
     <div class="dm-demo-row" data-demo-gifts><b>法宝</b>${Array.from(GIFT.values()).map((gift) => `<button type="button" class="dm-demo-btn" data-demo-gift="${esc(gift.id)}">${esc(gift.name)}<small>（${esc(realmName(gift.level))}）</small></button>`).join('')}</div>
-    ${Stickers ? `<div class="dm-demo-row"><b>表情</b><button type="button" class="dm-demo-btn" data-demo-stickers="6">试发 6 个表情</button><button type="button" class="dm-demo-btn" data-demo-stickers="all">整套 ${Stickers.list.length} 个过一遍</button><small style="color:#b9afa0;font-weight:600;font-size:12px">学生在“发弹幕”旁边的“表情”里发</small></div>` : ''}`;
+    ${Stickers ? `<div class="dm-demo-row"><b>表情</b><button type="button" class="dm-demo-btn" data-demo-stickers="6">试发 6 个表情</button>${(Stickers.sets || [{ id: '', name: '整套' }]).map((set) => `<button type="button" class="dm-demo-btn" data-demo-stickers="set:${set.id}">${set.name} ${Stickers.list.filter((s) => !set.id || s.set === set.id).length} 个过一遍</button>`).join('')}<small style="color:#b9afa0;font-weight:600;font-size:12px">学生在“发弹幕”旁边的“表情”里发</small></div>` : ''}`;
   document.body.appendChild(demo);
   const demoText = demo.querySelector('[data-demo-text]');
   function paintDemo() {
@@ -787,8 +787,10 @@
     const stickerButton = event.target.closest('[data-demo-stickers]');
     if (stickerButton && Stickers) {
       // 表情包（live-stickers.js）：试发几个，或整套按顺序过一遍（每个隔 0.9 秒，轨道不够时自己排队）
+      // 2026-11-30 两套表情：“修仙小道友 20 个过一遍”“小道友上大学 24 个过一遍”各一个按钮（set:套名）；试发 6 个从两套里随便挑
       const all = Stickers.list.slice();
-      const pick = stickerButton.dataset.demoStickers === 'all' ? all : all.sort(() => Math.random() - 0.5).slice(0, 6);
+      const want = stickerButton.dataset.demoStickers;
+      const pick = want.startsWith('set:') ? all.filter((s) => !want.slice(4) || s.set === want.slice(4)) : want === 'all' ? all : all.sort(() => Math.random() - 0.5).slice(0, 6);
       pick.forEach((sticker, i) => setTimeout(() => sendDemo(demoState.level, Stickers.token(sticker.key), null, false), i * 900));
       return;
     }

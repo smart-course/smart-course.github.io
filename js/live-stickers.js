@@ -9,6 +9,9 @@
  *   没有加载这个脚本的旧页面上，看到的是 〖☯〗 这样的符号，不影响别的内容。
  * 对外：window.ClassLive.stickers = { list, token, only, parts, uri, img, fill, html, plain, attach }
  * 2026-11-23 晚：匿名建议、老师回复、学生回复老师也能插表情（attach：输入框旁的“表情”按钮和预览）
+ * 2026-11-30 第二套“小道友上大学”（用户：“把其它对话框中做的‘小道友上大学’的表情也加入到网站平台中”）：24 个动图，
+ *   就是投稿微信表情的那 24 个 GIF（tools/微信表情投稿_动态/动图/），放在网站 /stickers/college/，用到时才下载；记号同第一套，符号另选。
+ *   表情盘分两页（修仙小道友／小道友上大学），记住上次看的是哪一页。对外多了 sets（两套的名字）；list 是两套合在一起。
  */
 (function () {
   'use strict';
@@ -216,8 +219,49 @@
     { key: 'tianji', code: '☝', name: '天机不可泄露', tip: '答案先不说，自己想' },
     { key: 'gaoci', code: '☁', name: '告辞', tip: '下课了，下次见' },
   ];
-  const BY_KEY = new Map(LIST.map((s) => [s.key, s]));
-  const BY_CODE = new Map(LIST.map((s) => [s.code, s]));
+  // 第二套“小道友上大学”（2026-11-30）：24 个动图，原样用投稿微信表情的 GIF（240×240、透明底、白边、6—12 帧循环），放在网站 /stickers/college/；
+  // 记号同第一套：符号也只从 U+2600—27BF 里选（结算修为的“有效字”网页、后台都不算它们），和第一套不重复。name 就是图上的字。
+  const COLLEGE = [
+    { key: 'chuangong', code: '☰', name: '为师传你绝世武功', tip: '来，教你一招', gif: '01_chuangong.gif' },
+    { key: 'xiaowu', code: '☼', name: '恍然小悟', tip: '好像懂了一点点', gif: '02_xiaowu.gif' },
+    { key: 'touda', code: '☹', name: '真让人头大', tip: '这题太难了', gif: '03_touda.gif' },
+    { key: 'heihei', code: '☺', name: '嘿嘿', tip: '偷着乐', gif: '04_heihei.gif' },
+    { key: 'youxiu', code: '✪', name: '你太优秀了', tip: '夸夸讲得好的同学', gif: '05_youxiu.gif' },
+    { key: 'shizan', code: '✔', name: '师赞', tip: '给你点个赞', gif: '06_shizan.gif' },
+    { key: 'toucai', code: '☘', name: '我来偷菜了', tip: '云间灵田见', gif: '07_toucai.gif' },
+    { key: 'jiaoshui', code: '☔', name: '浇水啦', tip: '去灵田浇水', gif: '08_jiaoshui.gif' },
+    { key: 'chucao', code: '⚒', name: '除草中', tip: '在灵田除草', gif: '09_chucao.gif' },
+    { key: 'fengshou', code: '❀', name: '丰收啦', tip: '灵田丰收', gif: '10_fengshou.gif' },
+    { key: 'shoudao', code: '✓', name: '收到！', tip: '明白，收到', gif: '11_shoudao.gif' },
+    { key: 'xiexie', code: '♡', name: '谢谢老师', tip: '谢谢老师', gif: '12_xiexie.gif' },
+    { key: 'zaixue', code: '✎', name: '在学了在学了', tip: '正在认真学', gif: '13_zaixue.gif' },
+    { key: 'aoye', code: '☽', name: '熬夜修仙', tip: '昨晚熬夜了', gif: '14_aoye.gif' },
+    { key: 'zaoba', code: '☀', name: '早八人', tip: '早上第一节课', gif: '15_zaoba.gif' },
+    { key: 'biguo', code: '☑', name: '逢考必过', tip: '考试顺利', gif: '16_biguo.gif' },
+    { key: 'ddl', code: '☄', name: '赶DDL中', tip: '正在赶作业', gif: '17_ddl.gif' },
+    { key: 'zhongdian', code: '☞', name: '求划重点', tip: '想听重点', gif: '18_zhongdian.gif' },
+    { key: 'ganfan', code: '✤', name: '干饭去', tip: '下课吃饭去', gif: '19_ganfan.gif' },
+    { key: 'fangjia', code: '✈', name: '放假啦', tip: '放假开心', gif: '20_fangjia.gif' },
+    { key: 'laoshi', code: '☐', name: '已老实', tip: '我认真听', gif: '21_laoshi.gif' },
+    { key: 'wohui', code: '✌', name: '这题我会', tip: '我来答', gif: '22_wohui.gif' },
+    { key: 'jiuming', code: '⚠', name: '救命', tip: '太难了，求助', gif: '23_jiuming.gif' },
+    { key: 'wanan', code: '☆', name: '晚安道友', tip: '晚安', gif: '24_wanan.gif' },
+  ];
+  LIST.forEach((s) => { s.set = 'xiuxian'; });
+  COLLEGE.forEach((s) => { s.set = 'college'; });
+  const SETS = [{ id: 'xiuxian', name: '修仙小道友' }, { id: 'college', name: '小道友上大学' }];
+  const ALL = LIST.concat(COLLEGE);
+  const BY_KEY = new Map(ALL.map((s) => [s.key, s]));
+  const BY_CODE = new Map(ALL.map((s) => [s.code, s]));
+  // 动图的地址：跟着本脚本的位置（/js/live-stickers.js → /stickers/）；拿不到（出图脚本里没有页面）就用站点根目录
+  const GIF_BASE = (() => {
+    try { const src = document.currentScript && document.currentScript.src; if (src) return new URL('../stickers/', src).href; } catch (e) { /* 用默认 */ }
+    return '/stickers/';
+  })();
+  // 表情盘上次看的是哪一页（学生“发弹幕”旁的表情盘和输入框旁的表情盘共用；存不了就每次从第一页开始）
+  const SET_KEY = 'cl-stk-set';
+  const lastSet = () => { let id = ''; try { id = localStorage.getItem(SET_KEY) || ''; } catch (e) { /* 存不了 */ } return SETS.some((s) => s.id === id) ? id : SETS[0].id; };
+  const keepSet = (id) => { try { localStorage.setItem(SET_KEY, id); } catch (e) { /* 存不了 */ } };
   const OPEN = '〖';
   const CLOSE = '〗';
   // 记号：〖符号〗；从输入法带进来的变体选择符（U+FE0F）不影响识别
@@ -259,7 +303,10 @@
   }
   const uriCache = new Map();
   function uri(key) {
-    if (!uriCache.has(key)) uriCache.set(key, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg(key))}`);
+    if (!uriCache.has(key)) {
+      const s = BY_KEY.get(key);
+      uriCache.set(key, s && s.gif ? `${GIF_BASE}${s.set}/${s.gif}` : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg(key))}`);
+    }
     return uriCache.get(key);
   }
   const escAttr = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -318,6 +365,11 @@
     font: 14px/2.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
   body .stk-preview[hidden] { display: none; }
   body .stk-preview > b { margin-right: 6px; color: #8a5a10; font-size: 12px; }
+  body .stk-tray .stk-tabs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; margin: 0 2px 2px; }   /* 2026-11-30 两页表情 */
+  body .stk-tray button.stk-tab { width: auto; min-width: 0; height: auto; min-height: 0; margin: 0; padding: 2px 11px; border: 1.5px solid rgba(184,134,43,.5); border-radius: 999px;
+    background: #fff; color: #8a5a1a; box-shadow: none; text-shadow: none; font: 800 12.5px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; cursor: pointer; }
+  body .stk-tray button.stk-tab:hover { border-color: #b8801a; }
+  body .stk-tray button.stk-tab[aria-selected="true"] { background: #f2c64f; border-color: #b8801a; color: #3e2400; }
   .stk-inline { width: 3em; height: 3em; margin: -.6em 1px; vertical-align: middle; }`;   /* 2026-11-27 2em→3em */
   function ensureCss() {
     if (document.getElementById('stk-pick-css') || !document.head) return;
@@ -370,25 +422,53 @@
       area.setRangeText(tok, start, end, 'end');
       area.dispatchEvent(new Event('input', { bubbles: true }));
     };
+    // 一格表情；第二套是动图，滚到才下载（loading=lazy）
+    const makeCell = (s) => {
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'stk-cell';
+      cell.title = `${s.name}：${s.tip}`;
+      cell.setAttribute('aria-label', `插入表情：${s.name}`);
+      const pic = img(s.key, 72, '');
+      if (s.gif) pic.loading = 'lazy';
+      cell.appendChild(pic);
+      const cap = document.createElement('small');
+      cap.textContent = s.name;
+      cell.appendChild(cap);
+      cell.addEventListener('mousedown', (event) => event.preventDefault());   // 不让输入框失去光标位置
+      cell.addEventListener('click', () => insert(s.key));
+      return cell;
+    };
+    // 两页（修仙小道友／小道友上大学）：每页的格子只做一次，切回来不用重新下载动图
+    const cellsOf = new Map();
+    const showSet = (id) => {
+      tray.querySelectorAll('.stk-cell').forEach((cell) => cell.remove());
+      if (!cellsOf.has(id)) cellsOf.set(id, ALL.filter((s) => s.set === id).map(makeCell));
+      cellsOf.get(id).forEach((cell) => tray.appendChild(cell));
+      tray.querySelectorAll('.stk-tab').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.stkSet === id)));
+      tray.scrollTop = 0;
+    };
     const build = () => {
       const head = document.createElement('p');
       head.className = 'stk-tray-head';
       head.textContent = '点一个就插到光标处，可以连插几个；再点“表情”收起';
       tray.appendChild(head);
-      LIST.forEach((s) => {
-        const cell = document.createElement('button');
-        cell.type = 'button';
-        cell.className = 'stk-cell';
-        cell.title = `${s.name}：${s.tip}`;
-        cell.setAttribute('aria-label', `插入表情：${s.name}`);
-        cell.appendChild(img(s.key, 72, ''));
-        const cap = document.createElement('small');
-        cap.textContent = s.name;
-        cell.appendChild(cap);
-        cell.addEventListener('mousedown', (event) => event.preventDefault());   // 不让输入框失去光标位置
-        cell.addEventListener('click', () => insert(s.key));
-        tray.appendChild(cell);
+      const tabs = document.createElement('div');
+      tabs.className = 'stk-tabs';
+      tabs.setAttribute('role', 'tablist');
+      SETS.forEach((set) => {
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'stk-tab';
+        tab.dataset.stkSet = set.id;
+        tab.setAttribute('role', 'tab');
+        tab.textContent = set.name;
+        tab.addEventListener('mousedown', (event) => event.preventDefault());
+        tab.addEventListener('click', () => { showSet(set.id); keepSet(set.id); });
+        tabs.appendChild(tab);
       });
+      tray.appendChild(tabs);
+      showSet(lastSet());
     };
     const setOpen = (open) => {
       if (open && !tray.childElementCount) build();
@@ -411,5 +491,5 @@
   }
 
   ensureCss();   // 正文里画成图的表情（.stk-inline）也用这份样式
-  Live.stickers = { list: LIST, token, parts, has, only, svg, uri, img, fill, html, plain, attach };
+  Live.stickers = { list: ALL, sets: SETS, lastSet, keepSet, token, parts, has, only, svg, uri, img, fill, html, plain, attach };
 })();

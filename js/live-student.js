@@ -340,6 +340,12 @@
   .clp-stk-box[hidden] { display: none; }
   .clp-stk-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin: 0 4px 6px; color: #8a7f74; font-size: 12.5px; }
   .clp-stk-head b { color: #8a5a1a; font-size: 13.5px; }
+  /* 2026-11-30 两套表情：表情盘上面两个页签（修仙小道友／小道友上大学） */
+  .clp-stk-tabs { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+  .clp-stk-tab { padding: 2px 11px; border: 1.5px solid rgba(184,134,43,.5); border-radius: 999px; background: #fff; color: #8a5a1a; font-family: inherit; font-weight: 800;
+    font-size: 12.5px; line-height: 1.5; cursor: pointer; }
+  .clp-stk-tab:hover { border-color: #b8801a; }
+  .clp-stk-tab[aria-selected="true"] { background: #f2c64f; border-color: #b8801a; color: #3e2400; }
   .clp-stk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px; max-height: 372px; overflow-y: auto; overscroll-behavior: contain; }   /* 2026-11-27 放大：窄面板三列 */
   .clp-stk { display: grid; justify-items: center; min-width: 0; padding: 4px 1px 3px; border: 1px solid transparent; border-radius: 10px; background: none; color: #4a3f36;
     font-family: inherit; font-weight: 700; font-size: 11.5px; line-height: 1.25; cursor: pointer; }
@@ -4132,12 +4138,12 @@
       <section class="clp-sec"${AUDIT ? ' hidden' : ''}>
         <div class="clp-relogin" data-cl-relogin hidden><b>请回首页重新登录</b>：本课堂要核对身份（课堂码＋点名册＋个人口令），核对通过后才能递交作答、发弹幕。<a href="${joinUrl()}" data-cl-relogin-link>去首页登录 →</a></div>
         ${MAKEUP ? `<p class="clp-hint clp-makeup-note">${esc(MAKEUP_NOTE)}</p>` : ''}<div class="clp-dm-wrap"${MAKEUP ? ' hidden' : ''}>
-        <div class="clp-sec-head"><span class="clp-sec-title">发弹幕</span>${Live.stickers && !OFFLINE ? `<button type="button" class="clp-stk-open" data-cl-stk-open aria-expanded="false" title="修仙表情包：点一个就发到投屏上（不计修为）"><img src="${Live.stickers.uri('miaoa')}" alt="" width="24" height="24">表情</button>` : ''}</div>
+        <div class="clp-sec-head"><span class="clp-sec-title">发弹幕</span>${Live.stickers && !OFFLINE ? `<button type="button" class="clp-stk-open" data-cl-stk-open aria-expanded="false" title="表情包（修仙小道友、小道友上大学）：点一个就发到投屏上（不计修为）"><img src="${Live.stickers.uri('miaoa')}" alt="" width="24" height="24">表情</button>` : ''}</div>
         <form class="clp-danmaku" data-cl-danmaku>
           <span class="clp-dm-field"><input type="text" maxlength="40" placeholder="说点什么，发到投屏上…" aria-label="弹幕内容" autocomplete="off"></span>
           <button type="submit">发送</button>
         </form>
-        ${Live.stickers && !OFFLINE ? '<div class="clp-stk-box" data-cl-stk hidden><div class="clp-stk-head"><b>修仙表情</b><span>点一个就发出去 · 不计修为</span></div><div class="clp-stk-grid" data-cl-stk-grid></div></div>' : ''}
+        ${Live.stickers && !OFFLINE ? '<div class="clp-stk-box" data-cl-stk hidden><div class="clp-stk-head"><span class="clp-stk-tabs" data-cl-stk-tabs role="tablist" aria-label="表情包"></span><span>点一个就发出去 · 不计修为</span></div><div class="clp-stk-grid" data-cl-stk-grid></div></div>' : ''}
         <div class="clp-dm-meta"><p class="clp-hint" data-cl-dm-state>${DM_HINT}</p><span data-cl-dm-len>0/40</span></div>
         <div class="clp-colors" data-cl-colors hidden><span class="clp-label">字色</span><em data-cl-colors-note></em></div>
         <div class="clp-gifts" data-cl-gifts hidden></div></div>
@@ -4258,22 +4264,62 @@
     const St = Live.stickers;
     const grid = stkBox.querySelector('[data-cl-stk-grid]');
     let built = false;
+    // 2026-11-30 两套表情（修仙小道友／小道友上大学）分两页：每页的格子只做一次（切回来不用重新下载动图），记住上次看的是哪一页
+    const sets = St.sets && St.sets.length ? St.sets : [{ id: '', name: '修仙表情' }];
+    const tabsBox = stkBox.querySelector('[data-cl-stk-tabs]');
+    const cells = new Map();
+    let shown = null;
+    const cellsFor = (id) => {
+      if (!cells.has(id)) {
+        cells.set(id, St.list.filter((sticker) => !id || sticker.set === id).map((sticker) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'clp-stk';
+          button.dataset.stk = sticker.key;
+          button.title = `${sticker.name}：${sticker.tip}`;
+          button.setAttribute('aria-label', `发送表情：${sticker.name}（${sticker.tip}）`);
+          const pic = St.img(sticker.key, 0, 'clp-stk-img');
+          if (sticker.gif) pic.loading = 'lazy';   // 动图滚到才下载
+          button.appendChild(pic);
+          const label = document.createElement('span');
+          label.textContent = sticker.name;
+          button.appendChild(label);
+          return button;
+        }));
+      }
+      return cells.get(id);
+    };
+    const show = (id) => {
+      shown = id;
+      grid.replaceChildren(...cellsFor(id));
+      grid.scrollTop = 0;
+      if (tabsBox) tabsBox.querySelectorAll('[data-stk-set]').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.stkSet === id)));
+    };
     const build = () => {
       if (built) return;
       built = true;
-      St.list.forEach((sticker) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'clp-stk';
-        button.dataset.stk = sticker.key;
-        button.title = `${sticker.name}：${sticker.tip}`;
-        button.setAttribute('aria-label', `发送表情：${sticker.name}（${sticker.tip}）`);
-        button.appendChild(St.img(sticker.key, 0, 'clp-stk-img'));
-        const label = document.createElement('span');
-        label.textContent = sticker.name;
-        button.appendChild(label);
-        grid.appendChild(button);
-      });
+      if (tabsBox && sets.length > 1) {
+        sets.forEach((set) => {
+          const tab = document.createElement('button');
+          tab.type = 'button';
+          tab.className = 'clp-stk-tab';
+          tab.dataset.stkSet = set.id;
+          tab.setAttribute('role', 'tab');
+          tab.textContent = set.name;
+          tabsBox.appendChild(tab);
+        });
+        tabsBox.addEventListener('click', (event) => {
+          const tab = event.target.closest('[data-stk-set]');
+          if (!tab || tab.dataset.stkSet === shown) return;
+          show(tab.dataset.stkSet);
+          if (St.keepSet) St.keepSet(tab.dataset.stkSet);
+        });
+      } else if (tabsBox) {
+        const title = document.createElement('b');
+        title.textContent = sets[0].name;
+        tabsBox.appendChild(title);
+      }
+      show(St.lastSet && sets.length > 1 ? St.lastSet() : sets[0].id);
     };
     const toggle = (open) => { stkBox.hidden = !open; stkOpen.setAttribute('aria-expanded', String(open)); if (open) build(); };
     stkOpen.addEventListener('click', () => toggle(stkBox.hidden));
@@ -7425,7 +7471,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261129-348-pe' : '20261129-348-xjp';   // 2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261130-351-pe' : '20261130-351-xjp';   // 2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部
