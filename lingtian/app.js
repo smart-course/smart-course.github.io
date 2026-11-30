@@ -224,9 +224,36 @@
       });
     } catch (_) {}
   }
+  // 2026-11-30 学生反映：“收成或者偷完菜之后不是会显示一句话吗，这个地方总是会遮挡叉号”——提示和田块信息都在右上角，提示把田块信息右上角的“×”盖住了
+  //（提示本来就不挡点击，只是看不见“×”）。田块信息开着时把提示挪开：先放到它左边；左边放不下就放到它下面、再不行放到上面；都不行时至少让开“×”。
+  // 每次出提示、提示消失、对话框开关（都会调 liftToastLayer）、田块信息换了、窗口大小变了、页面滚动时重新摆一次；田块信息关着就回到原来的位置。
+  function placeToasts() {
+    const stack = $('toast-stack'), detail = $('plot-detail');
+    if (!stack) return;
+    ['left','right','top','bottom','width','transform'].forEach(key => stack.style.removeProperty(key));
+    if (!stack.childElementCount || !detail || detail.hidden || $('game-dialog')?.open || $('fullscreen-orientation')?.open) return;
+    const d = detail.getBoundingClientRect(), s = stack.getBoundingClientRect();
+    const x = (detail.querySelector('[data-close-plot]') || detail).getBoundingClientRect();
+    if (!d.width || !d.height || !s.width || !s.height) return;
+    const gap = 10, edge = 8, readable = 240, W = window.innerWidth, H = window.innerHeight;
+    const hits = (a, b) => a.left < b.right + 4 && a.right > b.left - 4 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
+    if (!hits(s, d)) return;
+    const put = (style) => Object.entries(style).forEach(([key, value]) => stack.style.setProperty(key, value));
+    const room = d.left - gap - edge;
+    if (room >= readable) { put({left:'auto',right:`${Math.round(W - d.left + gap)}px`,width:`${Math.round(Math.min(s.width, room))}px`,transform:'none'}); return; }
+    if (d.bottom + gap + s.height <= H - edge) { put({top:`${Math.round(d.bottom + gap)}px`,bottom:'auto'}); return; }
+    if (d.top - gap - s.height >= edge) { put({top:`${Math.round(d.top - gap - s.height)}px`,bottom:'auto'}); return; }
+    const beside = x.left - gap - edge;
+    if (hits(s, x) && beside >= readable) put({left:'auto',right:`${Math.round(W - x.left + gap)}px`,width:`${Math.round(Math.min(s.width, beside))}px`,transform:'none'});
+  }
+  let toastFrame = 0;
+  const placeToastsSoon = () => { if (toastFrame || !$('toast-stack')?.childElementCount) return; toastFrame = requestAnimationFrame(() => { toastFrame = 0; placeToasts(); }); };
+  window.addEventListener('resize', placeToastsSoon);
+  window.addEventListener('scroll', placeToastsSoon, {passive:true, capture:true});
   function liftToastLayer() {
     const stack = $('toast-stack'), dialog = $('game-dialog'), rotate = $('fullscreen-orientation');
     if (!stack) return;
+    queueMicrotask(placeToasts);   // 2026-11-30 摆好位置再显示：别盖住田块信息的“×”
     // A modal makes its outside siblings inert, including live regions. Keep
     // announcements inside the active dialog, then lift their manual popover
     // after that dialog so existing notices also remain above its backdrop.
@@ -442,9 +469,28 @@
     }
     return true;
   }
+  // 2026-11-30 用户：“点偷采的时候能不能直接点两下而不是点完一次偷采之后还要去旁边点悄悄偷一株”——
+  // 在道友的田里，第一下选中这块田（田块信息里看得到要备多少灵石、会不会触阵），已经选中的这块可偷采的田再点一下（或双击）就偷，同“悄悄采一株”。
+  // stealPick 记着是在哪位道友的哪块田上点的第一下：换了道友、关了田块信息、换了页面都要重新点第一下，不会一点就偷。
+  let stealPick = null;
+  function stealReady(p) {
+    if (!p || !canSteal(p)) return false;
+    if (!engine.online) return true;
+    return !engine.pendingChallenge && !engine.busy && engine.state.stones >= stealPenalty(p) && !!engine.getAlchemyInfo().stealAttemptsLeft;
+  }
+  async function stealPlot(i) {
+    selectedPlot = i;
+    if (engine.online) return farmUI.attempt(neighborId,i);
+    const result = await engine.steal(neighborId,i);
+    if (result.ok) harvestBurst(i,result.cropId,result.qty);
+    plotSignature = ''; render(true);
+  }
   function handlePlot(index) {
     if (decorEditor?.isOpen()) return;
     if (!Number.isInteger(index) || index < 0 || index >= plotCount) return;
+    const pickKey = `${neighborId}:${index}`;
+    if (mode === 'neighbors' && stealPick === pickKey && selectedPlot === index && stealReady(currentPlots()[index])) return stealPlot(index);
+    stealPick = mode === 'neighbors' ? pickKey : null;
     selectedPlot = index;
     const p = currentPlots()[index];
     if (mobileLayout() && selectedTool === 'auto') {
@@ -616,7 +662,7 @@
   function renderPlotDetail() {
     const el = $('plot-detail');
     document.querySelector('.garden-column')?.classList.toggle('has-plot-detail',selectedPlot !== null);
-    if (selectedPlot === null) { el.hidden = true; plotSignature = ''; return; }
+    if (selectedPlot === null) { el.hidden = true; plotSignature = ''; placeToasts(); return; }
     const p = currentPlots()[selectedPlot], c = cropMap[p.cropId], s = engine.state, g = growth(p), ready = mature(p);
     const targetSignature = mode === 'home' ? [engine.getToolTargets('hoe',selectedPlot),engine.getToolTargets('wateringCan',selectedPlot)] : [];
     const signature = JSON.stringify([mode,neighborId,selectedPlot,p,ready,g.canWater,isRaining(),s.realm,s.stones,s.tools,selectedCrop,targetSignature,engine.pendingChallenge?.id,engine.busy,engine.getAlchemyInfo().stealAttemptsLeft,farmActionSignature()]);
@@ -650,12 +696,13 @@
         else if(c && !p.withered) {statusLabel=g.canWater?(isRaining()?'雨水正在滋润':'等待田主照料'):'下一次补水';statusValue=g.canWater?(isRaining()?'自动照料中':'待浇水'):clockTime(g.remainingMs);statusFoot=`已补水 ${g.waterings} / 4 次${p.rainWaterings?' · 雨水 '+p.rainWaterings+' 次':''}`;countdown=!g.canWater;}
         if(pending)action=`<button class="button button-primary" data-farm-ui="resume">${icon('formation')}继续阵法答题</button>`;
         else action=`<button class="button button-primary" data-action="steal" ${!canSteal(p)||!canAfford||engine.busy||!engine.getAlchemyInfo().stealAttemptsLeft?'disabled':''}>${icon('hand')}${!canAfford&&canSteal(p)?'灵石不足':canSteal(p)?'悄悄采一株':stateName}</button>`;
-        actionNote=canSteal(p)?`须备 ${penalty} 灵石；触阵时冻结，答对退回`:'同人同田，每茬只能尝试一次';
+        actionNote=canSteal(p)?`须备 ${penalty} 灵石；触阵时冻结，答对退回 · 再点一下这块田也能偷采`:'同人同田，每茬只能尝试一次';
       } else {
         stateName = p.stolen ? '本轮已探访' : ready ? '已成熟' : '生长中'; stateIcon = ready ? 'harvest' : 'leaf'; tone = ready ? 'gold' : 'rest';
         detail = p.stolen ? (p.stolenSuccess ? '本轮已采得一份，留些仙缘给道友。' : '本轮已被发现，待重新种植再来。') : ready ? `练习成功率 ${100 - n.guard}% · 被发现最多赔 ${n.penalty} 灵石` : '练习灵植正在生长，成熟后可以采得一份仙缘。';
         if (!p.stolen && !ready) { statusLabel = '成熟倒计时'; statusValue = clockTime(g.remainingMs); statusFoot = '模拟道友灵植自行生长'; countdown = true; }
         action = `<button class="button button-primary" data-action="steal" ${p.stolen || !ready ? 'disabled' : ''}>${icon('hand')}${p.stolen ? '本轮已探访' : '悄悄采一株'}</button>`;
+        if (!p.stolen && ready) actionNote = '再点一下这块田也能偷采';
       }
     } else if (p.withered) {
       const targets = engine.getToolTargets('hoe',selectedPlot);
@@ -703,6 +750,7 @@
     el.dataset.tone = tone;
     const status = statusLabel ? `<div class="plot-status-panel"><span class="plot-status-caption">${icon(countdown ? 'clock' : tone === 'earth' ? 'hoe' : tone === 'gold' ? 'spark' : tone === 'water' ? 'drop' : 'leaf')}${statusLabel}</span><strong class="plot-status-value ${countdown ? 'is-countdown' : ''}">${countdown ? `<time data-countdown aria-label="${timeLeft(g.remainingMs)}">${statusValue}</time>` : statusValue}</strong><small>${statusFoot}</small></div>` : '';
     el.innerHTML = `<div class="plot-detail-main">${image}<div class="plot-detail-info"><span class="plot-detail-kicker">灵田 · ${String(selectedPlot+1).padStart(2,'0')}</span><h3>${title}<span class="plot-state-badge">${icon(stateIcon)}${stateName}</span></h3><p>${detail}</p>${stages}</div></div>${status}<div class="plot-detail-actions"><div class="plot-action-buttons">${action}</div>${actionNote ? `<small class="plot-action-note">${actionNote}</small>` : ''}</div><button class="icon-button" data-close-plot aria-label="收起田块信息">${icon('close')}</button>`;
+    placeToasts();   // 2026-11-30 田块信息换了（大小、位置会变），提示重新让开
   }
 
   function renderFallback() {
@@ -1210,7 +1258,7 @@
       const index=selectedPlot;
       requestAnimationFrame(()=>{scene?.resize?.();scene?.inspectPlot?.(index);});return;
     }
-    if (b.hasAttribute('data-close-plot')) { selectedPlot = null; scene?.focusPlot?.(null); renderGarden(); return; }
+    if (b.hasAttribute('data-close-plot')) { selectedPlot = null; stealPick = null; scene?.focusPlot?.(null); renderGarden(); return; }
     if (b.hasAttribute('data-uproot-request')) return requestUproot(selectedPlot);
     if (b.dataset.uprootConfirm !== undefined) { if (event.detail > 1) return; return confirmUproot(); }
     if (b.dataset.action) {

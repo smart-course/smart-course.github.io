@@ -1472,7 +1472,7 @@
       glyph.setAttribute('aria-hidden','true');
       const symbol=fieldIcon('leaf');glyph.appendChild(symbol.svg);row.appendChild(glyph);row.appendChild(caption);b.appendChild(row);b.appendChild(note);
       b.addEventListener('click',e=>{
-        e.stopPropagation();if(e.detail>1)return;
+        e.stopPropagation();if(e.detail>1&&(sceneMode!=='neighbor'||e.detail>2))return;   // 2026-11-30 道友的田：双击的第二下用来偷采（app.js handlePlot）
         if(decorationEdit)return;
         if(sceneMode==='home'&&currentView.farmBusy)return;
         if(sceneMode==='home'&&currentPlots[i]?.unlocked===false&&options.onPlotUnlock){options.onPlotUnlock(i);return;}
@@ -1561,7 +1561,7 @@
           else if(growth.canWater){caption=raining?'雨水照料':'待浇水';note=raining?'自动补水':'等待田主照料';classes='is-growth is-thirsty';iconName='drop';}
           else{caption=durationText(growth.remainingMs);note=raining?'雨中自动补水':'后待田主浇水';classes='is-waiting is-neighbor-wait'+(caption.length>5?' has-long-time':'');iconName='clock';}
           labelContent(i,classes,caption,note,iconName,compact,active);
-          const description=`第${i+1}块道友灵田，${NAMES[p.cropId]||'空田'}，${p.canSteal?'可偷采，可能触发守田阵法':caption+'，'+note}`;
+          const description=`第${i+1}块道友灵田，${NAMES[p.cropId]||'空田'}，${p.canSteal?'可偷采：点一下看详情，再点一下直接偷采，可能触发守田阵法':caption+'，'+note}`;
           b.setAttribute('aria-label',description);b.setAttribute('aria-pressed',String(selected===i));b.title=description;
           continue;
         }
