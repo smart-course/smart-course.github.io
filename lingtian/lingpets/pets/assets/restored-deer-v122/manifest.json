@@ -1,0 +1,93 @@
+{
+  "revision": 122,
+  "assetSet": "restored-deer-v122",
+  "sourceRelease": 119,
+  "sourceCommit": "a748d1f490458c747b07e2d8a2a6f6c235eb9c22",
+  "coordinateSystem": {
+    "up": "+Y",
+    "forward": "+Z"
+  },
+  "models": {
+    "deer-1": {
+      "key": "deer-1",
+      "revision": 122,
+      "assetSet": "restored-deer-v122",
+      "family": "deer",
+      "speciesId": "deer",
+      "stage": 1,
+      "logicalStage": 1,
+      "visualStage": 1,
+      "stageName": "初生",
+      "file": "restored-deer-v122/models/deer-1.glb",
+      "model": "restored-deer-v122/models/deer-1.glb",
+      "modelUrl": "pets/assets/restored-deer-v122/models/deer-1.glb",
+      "sleepTexture": "restored-deer-v122/textures/deer-1.sleep.jpg",
+      "portrait": "restored-deer-v122/portraits/deer-1.preview.png",
+      "portraitUrl": "pets/assets/restored-deer-v122/portraits/deer-1.preview.png",
+      "sourceRelease": 119,
+      "sourceCommit": "a748d1f490458c747b07e2d8a2a6f6c235eb9c22",
+      "coatAppearanceRevision": 105,
+      "sourceModel": "motion-v106/deer-1.glb",
+      "bytes": 3576252,
+      "sha256": "d86fd01474a51ac8e0a04cd9c0db0207f1843c8a81f3fede0b39f7f4c4f00d58",
+      "sourceSha256": "d86fd01474a51ac8e0a04cd9c0db0207f1843c8a81f3fede0b39f7f4c4f00d58",
+      "sourceModelSha256": "d86fd01474a51ac8e0a04cd9c0db0207f1843c8a81f3fede0b39f7f4c4f00d58",
+      "originalModelSha256": "5f06bf9df0f80ac982f8e1b66b56d0a705046158522b61360f890d24b41a0608",
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Play",
+        "Sleep"
+      ],
+      "nativeAnimations": true,
+      "rigRevision": "deer-1-complete-limb-skin-v106",
+      "anatomicalLegLayout": "quadruped",
+      "skins": 1,
+      "maxJointCount": 19,
+      "canonicalForward": "+Z",
+      "sourceSleepTexture": "motion-v103/textures/deer-1.sleep.jpg",
+      "sourceSleepTextureSha256": "3d7ca96f965c85b259052d71582f30f81c2d79702fd2aa4665b805b32fd9a492",
+      "sourcePortrait": "pigment-v105/deer-1.preview.png",
+      "sourcePortraitSha256": "6bddeb262a10beb60710df514dd6fe40c7d9fa8e11aa012a0a167fb68f7230bb",
+      "portraitWidth": 480,
+      "portraitHeight": 480
+    }
+  },
+  "files": [
+    {
+      "source": "motion-v106/deer-1.glb",
+      "file": "models/deer-1.glb",
+      "bytes": 3576252,
+      "sha256": "d86fd01474a51ac8e0a04cd9c0db0207f1843c8a81f3fede0b39f7f4c4f00d58"
+    },
+    {
+      "source": "motion-v103/textures/deer-1.sleep.jpg",
+      "file": "textures/deer-1.sleep.jpg",
+      "bytes": 602477,
+      "sha256": "3d7ca96f965c85b259052d71582f30f81c2d79702fd2aa4665b805b32fd9a492"
+    },
+    {
+      "source": "pigment-v105/deer-1.preview.png",
+      "file": "portraits/deer-1.preview.png",
+      "bytes": 86866,
+      "sha256": "6bddeb262a10beb60710df514dd6fe40c7d9fa8e11aa012a0a167fb68f7230bb"
+    }
+  ],
+  "appearance": {
+    "adapter": "pets/pet-deer-v122.js",
+    "materialAndPigmentSource": "v119 pets/pet-scene.js applyLineagePigment, deer stage 1, 杏金新枝",
+    "sleepSource": "v119 pets/pet-motion.js ensureSleepTexture; only one external sleep JPEG",
+    "geometry": "Exact unchanged v119 motion-v106/deer-1.glb, byte-identical to final-v120/models/field/deer-1.glb.",
+    "textures": "Original embedded color/ORM/normal maps remain intact; no replacement coat map.",
+    "portraits": "Exact v119 pigment-v105/deer-1.preview.png, 480x480 transparent PNG.",
+    "motion": "The existing v121 natural gait drives the original four-foot rig; all five embedded clips remain unchanged.",
+    "scope": "Only deer-1; deer-2/3/4 and all other 24 forms retain their v121 routing and appearance."
+  },
+  "budget": {
+    "physicalModels": 1,
+    "logicalStages": 1,
+    "fileCount": 3,
+    "bytes": 4265595
+  }
+}

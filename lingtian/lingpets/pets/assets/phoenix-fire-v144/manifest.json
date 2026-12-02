@@ -1,0 +1,17 @@
+{
+  "revision": 144,
+  "kind": "original-procedural-fire-density-flipbook",
+  "file": "fire-rolls.png",
+  "width": 2304,
+  "height": 480,
+  "frameWidth": 96,
+  "frameHeight": 160,
+  "frames": 24,
+  "variants": 3,
+  "bytes": 1733258,
+  "sha256": "12c9b273ef7e78b922129ecd5b398f46ea8232bb58d949a0e2ecf901b838fe19",
+  "generator": "dev/bake-phoenix-fire-v144.cjs",
+  "implementation": "public/game/pets/pet-inferno-fx-v136.js",
+  "engine": "Three.js r160",
+  "reference": "Visual direction from the public Merciless Greevil / Exort Aura preview; no game assets or shader source are copied."
+}

@@ -1,0 +1,338 @@
+{
+  "revision": 128,
+  "appearanceSet": "rabbit-moon-v128",
+  "sourceRelease": 119,
+  "sourceRuntimeRelease": 127,
+  "sourceCommit": "a748d1f490458c747b07e2d8a2a6f6c235eb9c22",
+  "method": "offline-canvas-uv-palette",
+  "textureEncoding": {
+    "format": "WebP",
+    "quality": 98,
+    "alpha": false
+  },
+  "sourceGeometryUnchanged": true,
+  "sourceTexturesUnchanged": true,
+  "sourceRigUnchanged": true,
+  "palette": {
+    "name": "桃绒月白与莓粉绸",
+    "coat": 16775405,
+    "shadow": 15252919,
+    "ribbon": 14110845,
+    "ribbonShadow": 10435944,
+    "ribbonLight": 16756127,
+    "halo": 15911813,
+    "ear": 15830186,
+    "blossom": 16757912,
+    "gold": 15186011
+  },
+  "references": [
+    {
+      "title": "白玉兔形佩",
+      "institution": "故宫博物院",
+      "url": "https://www.dpm.org.cn/collection/jade/233275.html"
+    },
+    {
+      "title": "白玉镂雕双兔佩",
+      "institution": "故宫博物院",
+      "url": "https://www.dpm.org.cn/collection/jade/233277.html"
+    }
+  ],
+  "designNote": "Original moon-rabbit material palette: warm pearl-white fur with subtle rose shadows, raspberry-pink silk with peach-lit edges, rose-pink inner ears, apricot blossoms and pale-gold moon ornaments. Geometry, UVs, rig and facial ink are retained. Hex values are design targets, not museum colour measurements.",
+  "generators": [
+    "dev/bake-rabbit-moon-v128.cjs",
+    "dev/rabbit-moon-colours-v128.cjs",
+    "dev/render-rabbit-moon-v128.cjs"
+  ],
+  "models": {
+    "rabbit-1": {
+      "key": "rabbit-1",
+      "stage": 1,
+      "visualStage": 1,
+      "file": "restored-rabbit-v121/models/rabbit-1.glb",
+      "sourceModelSha256": "b6dc7496a93c11240cd85c213eaaec300a0151302453bbd0a5550ab12a575c4f",
+      "colorTexture": "rabbit-moon-v128/textures/rabbit-1.color.webp",
+      "sleepTexture": "rabbit-moon-v128/textures/rabbit-1.sleep.webp",
+      "portrait": "rabbit-moon-v128/portraits/rabbit-1.preview.png",
+      "portraitWidth": 512,
+      "portraitHeight": 512,
+      "reusedFrom": null,
+      "portraitReusedFrom": null
+    },
+    "rabbit-2": {
+      "key": "rabbit-2",
+      "stage": 2,
+      "visualStage": 2,
+      "file": "restored-rabbit-v121/models/rabbit-2.glb",
+      "sourceModelSha256": "683b12fd7f74c75a39ca29fca620118b0db4c100c948ea8c568898cd403231cc",
+      "colorTexture": "rabbit-moon-v128/textures/rabbit-2.color.webp",
+      "sleepTexture": "rabbit-moon-v128/textures/rabbit-2.sleep.webp",
+      "portrait": "rabbit-moon-v128/portraits/rabbit-2.preview.png",
+      "portraitWidth": 512,
+      "portraitHeight": 512,
+      "reusedFrom": null,
+      "portraitReusedFrom": null
+    },
+    "rabbit-3": {
+      "key": "rabbit-3",
+      "stage": 3,
+      "visualStage": 3,
+      "file": "restored-rabbit-v121/models/rabbit-3.glb",
+      "sourceModelSha256": "67f6f12345312108cc5eae56096787df672c19e0303238de4e4077a47b59f976",
+      "colorTexture": "rabbit-moon-v128/textures/rabbit-3.color.webp",
+      "sleepTexture": "rabbit-moon-v128/textures/rabbit-3.sleep.webp",
+      "portrait": "rabbit-moon-v128/portraits/rabbit-3.preview.png",
+      "portraitWidth": 512,
+      "portraitHeight": 512,
+      "reusedFrom": null,
+      "portraitReusedFrom": null
+    },
+    "rabbit-4": {
+      "key": "rabbit-4",
+      "stage": 4,
+      "visualStage": 3,
+      "file": "restored-rabbit-v121/models/rabbit-3.glb",
+      "sourceModelSha256": "67f6f12345312108cc5eae56096787df672c19e0303238de4e4077a47b59f976",
+      "colorTexture": "rabbit-moon-v128/textures/rabbit-3.color.webp",
+      "sleepTexture": "rabbit-moon-v128/textures/rabbit-3.sleep.webp",
+      "portrait": "rabbit-moon-v128/portraits/rabbit-4.preview.png",
+      "portraitWidth": 512,
+      "portraitHeight": 512,
+      "reusedFrom": "rabbit-3",
+      "portraitReusedFrom": "rabbit-3"
+    }
+  },
+  "portraits": {
+    "rabbit-1": {
+      "file": "portraits/rabbit-1.preview.png",
+      "width": 512,
+      "height": 512,
+      "reusedFrom": null
+    },
+    "rabbit-2": {
+      "file": "portraits/rabbit-2.preview.png",
+      "width": 512,
+      "height": 512,
+      "reusedFrom": null
+    },
+    "rabbit-3": {
+      "file": "portraits/rabbit-3.preview.png",
+      "width": 512,
+      "height": 512,
+      "reusedFrom": null
+    },
+    "rabbit-4": {
+      "file": "portraits/rabbit-4.preview.png",
+      "width": 512,
+      "height": 512,
+      "reusedFrom": "rabbit-3"
+    }
+  },
+  "files": [
+    {
+      "file": "textures/rabbit-1.color.webp",
+      "kind": "color",
+      "bytes": 222252,
+      "sha256": "695650cbcb1e4c667870574b9c31f1255419dafec021561bc655a48990318e9a",
+      "width": 2048,
+      "height": 2048,
+      "source": "restored-rabbit-v121/textures/rabbit-1.color.jpg",
+      "sourceSha256": "806f802981800cea9045ea79cfedbe398e65c248b7f0339d2fbfdb6c6e835349",
+      "regions": {
+        "fur": 3800502,
+        "ribbon": 107808,
+        "halo": 0,
+        "ear": 163208,
+        "blossom": 0,
+        "gold": 12612,
+        "protected": 110174
+      }
+    },
+    {
+      "file": "textures/rabbit-1.sleep.webp",
+      "kind": "sleep",
+      "bytes": 229900,
+      "sha256": "44a2faa76e4d5da1ed5c75caedfd1b1e61da118af7c9e4e1bebe8104bdb56d25",
+      "width": 2048,
+      "height": 2048,
+      "source": "restored-rabbit-v121/textures/rabbit-1.sleep.jpg",
+      "sourceSha256": "d46d8d268365f6bad907040a976dd34771a6f264392e9518bf7aa6882a6cac1a",
+      "regions": {
+        "fur": 3806259,
+        "ribbon": 107808,
+        "halo": 0,
+        "ear": 163208,
+        "blossom": 0,
+        "gold": 12612,
+        "protected": 104417
+      }
+    },
+    {
+      "file": "textures/rabbit-2.color.webp",
+      "kind": "color",
+      "bytes": 471054,
+      "sha256": "09bbc2f9ffc6fdceee96868dc74c9853e3ed481bdb52fcb35690e2e9b5bcd09c",
+      "width": 2048,
+      "height": 2048,
+      "source": "restored-rabbit-v121/textures/rabbit-2.color.jpg",
+      "sourceSha256": "1fd7819490dee16a59b1ee557018b9e66f390841c843fc482f1a06a91a3be991",
+      "regions": {
+        "fur": 3270059,
+        "ribbon": 872516,
+        "halo": 0,
+        "ear": 38704,
+        "blossom": 6924,
+        "gold": 760,
+        "protected": 5341
+      }
+    },
+    {
+      "file": "textures/rabbit-2.sleep.webp",
+      "kind": "sleep",
+      "bytes": 487242,
+      "sha256": "d83e7cba8f3672877f2511e9853fe241c5af254aaf16c576086757ec5faefb10",
+      "width": 2048,
+      "height": 2048,
+      "source": "restored-rabbit-v121/textures/rabbit-2.sleep.jpg",
+      "sourceSha256": "e0685eff6d705b5e30d303113d2c45a1d94e2b2803fc6117259497beaebaaa0b",
+      "regions": {
+        "fur": 3273635,
+        "ribbon": 872516,
+        "halo": 0,
+        "ear": 38704,
+        "blossom": 6924,
+        "gold": 760,
+        "protected": 1765
+      }
+    },
+    {
+      "file": "textures/rabbit-3.color.webp",
+      "kind": "color",
+      "bytes": 606218,
+      "sha256": "2f07fd7eaad7491d59456b34fd32400631bbbe94b17d4ce3235de87e8cc9db7d",
+      "width": 2048,
+      "height": 2048,
+      "source": "restored-rabbit-v121/textures/rabbit-3.color.jpg",
+      "sourceSha256": "a97f4c8f95057c6fdb1c5f099e35c0f5c0764a2458f0c080f2215136ecf24416",
+      "regions": {
+        "fur": 3316644,
+        "ribbon": 504022,
+        "halo": 281744,
+        "ear": 16172,
+        "blossom": 69196,
+        "gold": 2112,
+        "protected": 4414
+      }
+    },
+    {
+      "file": "textures/rabbit-3.sleep.webp",
+      "kind": "sleep",
+      "bytes": 646040,
+      "sha256": "b8e62990385c4fe7b29adaef8241d268a5d65946bbaa801a581dd6401f7045ce",
+      "width": 2048,
+      "height": 2048,
+      "source": "restored-rabbit-v121/textures/rabbit-3.sleep.jpg",
+      "sourceSha256": "4e2a2bd9d00ba50994b3112b201b67e1b3d1111df5bb3dc0f25b7a099e9daaa0",
+      "regions": {
+        "fur": 3320137,
+        "ribbon": 504019,
+        "halo": 281744,
+        "ear": 16172,
+        "blossom": 69196,
+        "gold": 2112,
+        "protected": 924
+      }
+    },
+    {
+      "file": "portraits/rabbit-1.preview.png",
+      "kind": "portrait",
+      "bytes": 163639,
+      "sha256": "749350e7f01df180571fdd10ac6d8f06f6fb1e7ac34739405702fabddb1a0143",
+      "width": 512,
+      "height": 512,
+      "sourceModel": "restored-rabbit-v121/models/rabbit-1.glb",
+      "sourceModelSha256": "b6dc7496a93c11240cd85c213eaaec300a0151302453bbd0a5550ab12a575c4f",
+      "method": "fresh-production-model-render",
+      "renderer": "Three.js r160 and production CanvasRenderer",
+      "pose": "Idle / reducedMotion",
+      "transparent": true,
+      "visiblePixels": 99625,
+      "bounds": [
+        87,
+        29,
+        424,
+        482
+      ]
+    },
+    {
+      "file": "portraits/rabbit-2.preview.png",
+      "kind": "portrait",
+      "bytes": 174667,
+      "sha256": "e3a118dde56cf1f5322bd74b43ebf3b09f99ab7f75c6ca9ce1c1f4df2dfd034a",
+      "width": 512,
+      "height": 512,
+      "sourceModel": "restored-rabbit-v121/models/rabbit-2.glb",
+      "sourceModelSha256": "683b12fd7f74c75a39ca29fca620118b0db4c100c948ea8c568898cd403231cc",
+      "method": "fresh-production-model-render",
+      "renderer": "Three.js r160 and production CanvasRenderer",
+      "pose": "Idle / reducedMotion",
+      "transparent": true,
+      "visiblePixels": 78700,
+      "bounds": [
+        69,
+        29,
+        442,
+        482
+      ]
+    },
+    {
+      "file": "portraits/rabbit-3.preview.png",
+      "kind": "portrait",
+      "bytes": 158582,
+      "sha256": "5b0c397a36f5f31d2aead652e6af347984fb7e4beb3bda413a7535b842b63bcc",
+      "width": 512,
+      "height": 512,
+      "sourceModel": "restored-rabbit-v121/models/rabbit-3.glb",
+      "sourceModelSha256": "67f6f12345312108cc5eae56096787df672c19e0303238de4e4077a47b59f976",
+      "method": "fresh-production-model-render",
+      "renderer": "Three.js r160 and production CanvasRenderer",
+      "pose": "Idle / reducedMotion",
+      "transparent": true,
+      "visiblePixels": 72502,
+      "bounds": [
+        87,
+        29,
+        423,
+        482
+      ]
+    },
+    {
+      "file": "portraits/rabbit-4.preview.png",
+      "kind": "portrait",
+      "bytes": 158582,
+      "sha256": "5b0c397a36f5f31d2aead652e6af347984fb7e4beb3bda413a7535b842b63bcc",
+      "width": 512,
+      "height": 512,
+      "sourceModel": "restored-rabbit-v121/models/rabbit-3.glb",
+      "sourceModelSha256": "67f6f12345312108cc5eae56096787df672c19e0303238de4e4077a47b59f976",
+      "method": "fresh-production-model-render",
+      "renderer": "Three.js r160 and production CanvasRenderer",
+      "pose": "Idle / reducedMotion",
+      "transparent": true,
+      "visiblePixels": 72502,
+      "bounds": [
+        87,
+        29,
+        423,
+        482
+      ],
+      "reusedFrom": "rabbit-3"
+    }
+  ],
+  "renderSources": {
+    "pets/pet-rabbit-v121.js": "afbe6b44e06533f1789bbe09652d762999ae79e51bc059d5b461872237513c3a",
+    "pets/pet-natural-gait-v121.js": "d7272e0b53033a7aeffbd135f8204b494d39c5171a08dcd27d440faf6ae807e7",
+    "pets/pet-final-motion.js": "4be5760dbc46aab86d59d66b68509c30538afab49851af68eeb12ff6a4e7af0f",
+    "pets/pet-scene.js": "d0a6435ba2e06a352b9a97655a62970b906e80df7747287e7f6e581e44d363eb",
+    "scene.js": "af6884f93e824e7e3cd2c370f8106445427b105bc4293765237e591b298e95f0"
+  }
+}
