@@ -1829,3 +1829,11 @@ details.tw-up-sec > ul > li { min-width: 0; }
 .tw-watch-realm { margin: 0 0 8px; }
 .tw-watch-table { margin: 0 0 6px; }
 .tw-watch-table td small.tw-sub { max-width: 30em; }
+/* 选择课程：每张课程卡片下面的“学生登录”开关（2026-12-02，用户：“选择课程的课程卡片上也可以设置一个开关按钮，可以一键不让学生登录”） */
+.tw-pick-item { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.tw-pick-item > .tw-pick { flex: 1 1 auto; padding-bottom: 80px; }
+.tw-pick-item > .tw-pick-switch { position: absolute; left: 24px; right: 24px; bottom: 14px; display: flex; margin: 0; padding-top: 12px; border-top: 1px dashed var(--line); }
+.tw-pick-switch .tw-switch-text b { font-size: 15px; }
+.tw-pick-switch .tw-switch-text small { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.tw-pick-switch.is-closed .tw-switch-text b, .tw-pick-switch.is-closed .tw-switch-text small { color: #a3392b; }
+@media (max-width: 640px) { .tw-pick-item > .tw-pick-switch { left: 18px; right: 18px; } }
