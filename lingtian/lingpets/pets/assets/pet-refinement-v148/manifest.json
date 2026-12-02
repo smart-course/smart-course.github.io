@@ -1,0 +1,235 @@
+{
+  "revision": 148,
+  "assetSet": "pet-refinement-v148",
+  "kind": "selected-model-derived-portraits",
+  "engine": "Three.js r160",
+  "renderer": "production Canvas3D",
+  "generator": "dev/bake-pet-refinement-portraits-v148.cjs",
+  "materialRevision": 148,
+  "rabbitMaterialRevision": 146,
+  "tigerStripeRevision": 146,
+  "tigerAppearanceRevision": 147,
+  "deerCoatRevision": 148,
+  "mouthRevision": 148,
+  "lifeRevision": 148,
+  "moonmarkRevision": 146,
+  "ribbonRevision": 144,
+  "sourceAssetsUnchanged": true,
+  "pose": "Idle, delta 0, reduced motion",
+  "portraitCount": 10,
+  "logicalStages": 12,
+  "sourceModules": [
+    {
+      "file": "pets/pet-deer-v122.js",
+      "sha256": "b4e4c11eaf8858efe4a15c495a71a91e4e6bf1467fb0994fa07c2a044a07dd8d"
+    },
+    {
+      "file": "pets/pet-deer-coat-v147.js",
+      "sha256": "b747b0597a3cb876a5af4c6b216bbc41129d9746bb93683b856256d72c6240f6"
+    },
+    {
+      "file": "pets/pet-rabbit-v121.js",
+      "sha256": "0fc720c0335b1e6526a6254dce713e89383d28fcfb0b166d0141fed80b8e6860"
+    },
+    {
+      "file": "pets/pet-rabbit-couture-v146.js",
+      "sha256": "d7acddcca0e60364228aed7804f4b5a5f47a5b9e9a42fa68c4a309a381d088d4"
+    },
+    {
+      "file": "pets/pet-rabbit-luxe-v145.js",
+      "sha256": "24cf4bcf681e0f7b356799ebcc350bb6e61744fa177df578d4badd027a4e1b99"
+    },
+    {
+      "file": "pets/pet-rabbit-moonmark-v146.js",
+      "sha256": "f1666aafa78acf5ebd21f43be8189387593aa2af0fc22e13a61540cf4f0b2131"
+    },
+    {
+      "file": "pets/pet-lineage-palette-v144.js",
+      "sha256": "bb911c20790dd87135329795d44c2c23d20c30228dc1f0791420d1fc863cb0d3"
+    },
+    {
+      "file": "pets/pet-scene.js",
+      "sha256": "4751815547b9850f9e84b1a6923c75effb593666b896aed08bd939ef9be529b5"
+    },
+    {
+      "file": "pets/pet-surface-v143.js",
+      "sha256": "8f30b944c9014c8c8e5fc0073fc08ad9ce130d38c6ad016dab916349489f4236"
+    },
+    {
+      "file": "pets/pet-surface-canvas-v143.js",
+      "sha256": "5d3d9524580db87fd2cef0742dd42ddc8b40b64a65405d0f2fce8c112993aa8c"
+    },
+    {
+      "file": "pets/pet-rabbit-ribbon-v144.js",
+      "sha256": "2b7ed149193235bd4ac3012610e62e4b975d9b566df6f30162c787afcec33c66"
+    },
+    {
+      "file": "pets/pet-mouth-v148.js",
+      "sha256": "d56a9e3c0ade41de9c06fad2a9ec867d78e13426de82e47a462bc28c9e704fd8"
+    },
+    {
+      "file": "pets/pet-life-v148.js",
+      "sha256": "940b1435ec82564691ce17671636fb93472090309466b6082a0bb574672a1831"
+    },
+    {
+      "file": "pets/pet-natural-gait-v121.js",
+      "sha256": "337e7376728182820a6f106728f18e98765daca1b2da86dabfb73cc4b81b028c"
+    },
+    {
+      "file": "pets/pet-final-motion.js",
+      "sha256": "69f10cae91f2aba46b64b571bb79a2912b3cc89fa3a6e0dcd931356d791567cf"
+    },
+    {
+      "file": "scene.js",
+      "sha256": "31e3252b36fbdb160ad4159f593c8c3c32fff567c801ee1a8de1a916051aa2a0"
+    }
+  ],
+  "sourceTextures": [
+    {
+      "file": "rabbit-moon-v128/textures/rabbit-1.color.webp",
+      "sha256": "695650cbcb1e4c667870574b9c31f1255419dafec021561bc655a48990318e9a"
+    },
+    {
+      "file": "rabbit-moon-v128/textures/rabbit-2.color.webp",
+      "sha256": "09bbc2f9ffc6fdceee96868dc74c9853e3ed481bdb52fcb35690e2e9b5bcd09c"
+    },
+    {
+      "file": "rabbit-moon-v128/textures/rabbit-3.color.webp",
+      "sha256": "2f07fd7eaad7491d59456b34fd32400631bbbe94b17d4ce3235de87e8cc9db7d"
+    }
+  ],
+  "portraits": [
+    {
+      "keys": [
+        "rabbit-1"
+      ],
+      "file": "portraits/rabbit-1.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 122682,
+      "sha256": "17d0651cda9cb229bd87229fc3a360ad2e1c3bb0a4a1396be703c251f476db76",
+      "sourceModel": "restored-rabbit-v121/models/rabbit-1.glb",
+      "sourceModelSha256": "b6dc7496a93c11240cd85c213eaaec300a0151302453bbd0a5550ab12a575c4f"
+    },
+    {
+      "keys": [
+        "rabbit-2"
+      ],
+      "file": "portraits/rabbit-2.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 153777,
+      "sha256": "67c3e3e6d942f6d138724b803e0cbb4ab65adc37ade31ee08747c0b19d0c535d",
+      "sourceModel": "restored-rabbit-v121/models/rabbit-2.glb",
+      "sourceModelSha256": "683b12fd7f74c75a39ca29fca620118b0db4c100c948ea8c568898cd403231cc"
+    },
+    {
+      "keys": [
+        "rabbit-3",
+        "rabbit-4"
+      ],
+      "file": "portraits/rabbit-3.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 139850,
+      "sha256": "3ec7f317bc0347602166fbbc1cc9387574cb5bf88a067e86ce2943b2d870ed36",
+      "sourceModel": "restored-rabbit-v121/models/rabbit-3.glb",
+      "sourceModelSha256": "67f6f12345312108cc5eae56096787df672c19e0303238de4e4077a47b59f976"
+    },
+    {
+      "keys": [
+        "tiger-1"
+      ],
+      "file": "portraits/tiger-1.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 248369,
+      "sha256": "8edf9c479296b69800490164a257ffa4c046f81cc39b01b89b919c2f736acab3",
+      "sourceModel": "final-v120/models/field/tiger-1.glb",
+      "sourceModelSha256": "4c2fe971f42f48da6b6303bbda834b9ec2d1c448785bf940470fb18dc0fd2381"
+    },
+    {
+      "keys": [
+        "tiger-2"
+      ],
+      "file": "portraits/tiger-2.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 277853,
+      "sha256": "e4794767afb850fb03ab1b94d4193cf84f4fb362c7ef26713ce097e443cb2140",
+      "sourceModel": "final-v120/models/field/tiger-2.glb",
+      "sourceModelSha256": "64e2145934596795bc3c53285f27907c901ca5fb292ea12fa1eb73094765aaca"
+    },
+    {
+      "keys": [
+        "tiger-3",
+        "tiger-4"
+      ],
+      "file": "portraits/tiger-3.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 225145,
+      "sha256": "96b76dda687a061143f34ccc9f7dde7beafe7fa02282624e1cd7f5baeffb2e1e",
+      "sourceModel": "final-v120/models/field/tiger-3.glb",
+      "sourceModelSha256": "8a829feaf22d47769abd0477b3096bc70e4fdbd821f26fea1fc0bfdf56515f1a"
+    },
+    {
+      "keys": [
+        "deer-1"
+      ],
+      "file": "portraits/deer-1.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 98333,
+      "sha256": "db704c68b739f5890a6d7b711a223bfc88550bc521a76ff49141f3f19aed43f1",
+      "sourceModel": "restored-deer-v122/models/deer-1.glb",
+      "sourceModelSha256": "d86fd01474a51ac8e0a04cd9c0db0207f1843c8a81f3fede0b39f7f4c4f00d58"
+    },
+    {
+      "keys": [
+        "deer-2"
+      ],
+      "file": "portraits/deer-2.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 104918,
+      "sha256": "3949385ffa09a33061611cc6b42a324320bbcf33e436c7c9958864502eec6120",
+      "sourceModel": "final-v120/models/field/deer-2.glb",
+      "sourceModelSha256": "b814d8d35fc55eeab347cb92b0e4d00d288b3471cbf152d0c65ade793326b478"
+    },
+    {
+      "keys": [
+        "deer-3"
+      ],
+      "file": "portraits/deer-3.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 101069,
+      "sha256": "19a26fd5303d27b8f41322c41a3123758c61b9e5793248733d88882ee858cc91",
+      "sourceModel": "final-v120/models/field/deer-3.glb",
+      "sourceModelSha256": "489c99b00dfc10bfb9c8f2e8428bb5f974c29391c016c0e87b4f09d9af79a0b8"
+    },
+    {
+      "keys": [
+        "deer-4"
+      ],
+      "file": "portraits/deer-4.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 101069,
+      "sha256": "19a26fd5303d27b8f41322c41a3123758c61b9e5793248733d88882ee858cc91",
+      "sourceModel": "final-v120/models/field/deer-4.glb",
+      "sourceModelSha256": "489c99b00dfc10bfb9c8f2e8428bb5f974c29391c016c0e87b4f09d9af79a0b8"
+    }
+  ]
+}

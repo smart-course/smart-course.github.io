@@ -1,0 +1,97 @@
+{
+  "revision": 144,
+  "assetSet": "lineage-v144",
+  "kind": "selected-model-derived-portraits",
+  "engine": "Three.js r160",
+  "renderer": "production Canvas3D",
+  "generator": "dev/bake-pet-lineage-portraits-v144.cjs",
+  "paletteRevision": 144,
+  "dragonScaleRevision": 144,
+  "sourceAssetsUnchanged": true,
+  "pose": "Idle, delta 0, reduced motion",
+  "portraitCount": 6,
+  "logicalStages": 9,
+  "portraits": [
+    {
+      "keys": [
+        "qilin-2"
+      ],
+      "file": "portraits/qilin-2.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 189813,
+      "sha256": "58454df13b6f48b866c7acac14d4349cca31f05cec23ba35285f50670778d303",
+      "sourceModel": "final-v120/models/field/qilin-2.glb",
+      "sourceModelSha256": "b4ff8dacaaec823e1083eebe9c341ae29b24f0c617e697fc0b31f16e57bcb928"
+    },
+    {
+      "keys": [
+        "qilin-3",
+        "qilin-4"
+      ],
+      "file": "portraits/qilin-3.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 179482,
+      "sha256": "48f62c817968812418cacb078eb43e0fe1245d97198a66d815299ce0db47d225",
+      "sourceModel": "final-v120/models/field/qilin-3.glb",
+      "sourceModelSha256": "463ca38b3141d07a726743dec4e6a4ba5209eb5eb755e4e83da8d617d7b29f05"
+    },
+    {
+      "keys": [
+        "tiger-2"
+      ],
+      "file": "portraits/tiger-2.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 255790,
+      "sha256": "9cd96f3a6138e5407e7872887789c4d85ea478fdd1885ec0e695bb3b6d2b7f07",
+      "sourceModel": "final-v120/models/field/tiger-2.glb",
+      "sourceModelSha256": "64e2145934596795bc3c53285f27907c901ca5fb292ea12fa1eb73094765aaca"
+    },
+    {
+      "keys": [
+        "tiger-3",
+        "tiger-4"
+      ],
+      "file": "portraits/tiger-3.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 207295,
+      "sha256": "770a53f3f5ad52deb44d564bd01dfdcc65b1df7c513fb0eb8a4b9ce806ad67c2",
+      "sourceModel": "final-v120/models/field/tiger-3.glb",
+      "sourceModelSha256": "8a829feaf22d47769abd0477b3096bc70e4fdbd821f26fea1fc0bfdf56515f1a"
+    },
+    {
+      "keys": [
+        "dragon-2"
+      ],
+      "file": "portraits/dragon-2.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 210691,
+      "sha256": "0711d14cd9d4c05f50a95f336e320363bae725c8b2560e969a3c8682794f1824",
+      "sourceModel": "final-v120/models/field/dragon-2.glb",
+      "sourceModelSha256": "bcf675367a300754ac74d4655d69932b446c938b7d6957ba6fa6cb3053815cb1"
+    },
+    {
+      "keys": [
+        "dragon-3",
+        "dragon-4"
+      ],
+      "file": "portraits/dragon-3.preview.png",
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "bytes": 213446,
+      "sha256": "53f39223c5ea653ceaed7ad7d37e1aecf2c6eef510f4c682e25a08f891ec8a9a",
+      "sourceModel": "dragon-eyes-v142/models/dragon-3.glb",
+      "sourceModelSha256": "e4141616679d24a90db9bc985c4992adc90ce7cb4c1e5a027dad78fb7074a8c2"
+    }
+  ]
+}
