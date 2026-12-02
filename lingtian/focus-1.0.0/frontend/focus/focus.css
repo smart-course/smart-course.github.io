@@ -579,6 +579,8 @@
 .fx-room-people small, .fx-friend-row small { display: block; font-size: 10px; color: #9aa58a; margin-top: 3px; }
 .fx-friend-label { display: flex; align-items: center; gap: 3px; color: #af9458; font-size: 10px; white-space: nowrap; }
 .fx-friend-label .fx-icon { width: 14px; height: 14px; }
+/* 智慧课堂（2026-12-02）：雅室卡片上本宗静室的小标记（跟在标题后面，不换行） */
+.fx-sect-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border: 1px solid #ddd0aa; border-radius: 9px; color: #967b43; background: #fbf2d8; font-size: 10px; line-height: 1.5; font-weight: 400; vertical-align: middle; white-space: nowrap; }
 .fx-room-section-title { margin-bottom: 14px; }
 .fx-room-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 .fx-room-card { overflow: hidden; min-width: 0; border: 1px solid #d7ddc5; border-radius: 17px; background: #fffdf1; }
@@ -1491,4 +1493,16 @@
   .fx-review-state { justify-self:start; }
   .fx-review-metrics { gap:14px 8px; }
   .fx-review-metrics>div { padding-left:7px; }
+}
+
+/* 智慧课堂（2026-12-02）：宗门静修处的卡片配那处宗门建筑的画 */
+.fx-room-card-art.fx-room-card-sect { position: relative; padding: 0; overflow: hidden; display: block; }
+.fx-room-card-art.fx-room-card-sect > svg { display: block; width: 100%; height: 100%; }
+.fx-room-card-art.fx-room-card-sect > span { position: absolute; left: 10px; bottom: 7px; padding: 2px 9px; border-radius: 10px; background: rgba(255, 253, 241, .86); color: #6d6a45; font-size: 11px; letter-spacing: .08em; }
+/* 雅室卡片和下面的规则说明原来贴在一起，留一点空 */
+.fx-room-grid + .fx-rule-note { margin-top: 14px; }
+/* 手机竖屏：卡片左边一小栏，画铺满这一栏，小标签不显示（右边有“本宗 +1”） */
+@media (max-width: 720px) {
+  .fx-room-card-art.fx-room-card-sect { min-height: 96px; }
+  .fx-room-card-art.fx-room-card-sect > span { display: none; }
 }

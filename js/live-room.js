@@ -455,6 +455,89 @@
     },
   };
 
+  // 这堂课小游戏的获胜同学（2026-12-03 用户：“每堂课的情景猜谜和猜词游戏，如果有玩过的话，课堂完整版要显示获胜玩家是哪几位同学。”）
+  //   情境猜谜：每题第一个猜中的同学（后台 ck_puzzle_rounds 记着，教师可读）；
+  //   猜词游戏：各天得分最高的一组、并列都算（ck_wg_winners；后台还没有这个函数时，退回看加过修为的名单 ck_bonus 的 wordgame）。
+  //   只在本页对应的课堂玩过时显示，放在正文里两个游戏那一块的下面；页面在前台时每 20 秒读一次，游戏刚结束不用刷新也会出现。
+  (() => {
+    const pzAnchors = Array.from(document.querySelectorAll('section.ix-puzzle [data-pz-launch], section#puzzle [data-pz-launch]')).map((button) => button.parentElement).filter(Boolean);
+    const wgAnchors = Array.from(document.querySelectorAll('[data-wgx-live]'));
+    if (!pzAnchors.length && !wgAnchors.length) return;
+    const css = document.createElement('style');
+    css.textContent = `
+      .cl-winners { margin: 14px 0 0; padding: 12px 16px 12px 18px; border: 1px solid #e3cf9a; border-left: 5px solid #c9a35c; border-radius: 12px; background: #fffaf0; color: #4a3b22; font-size: 15px; line-height: 1.75; text-align: left; }
+      .cl-winners[hidden] { display: none; }
+      .cl-winners-title { display: block; margin-bottom: 2px; color: #8a5a00; font-size: 13px; font-weight: 800; letter-spacing: .08em; }
+      .cl-winners strong { color: #7a4b00; font-weight: 800; }
+      .cl-winners ul { margin: 6px 0 0; padding-left: 20px; }
+      .cl-winners li { margin: 2px 0; }
+      .cl-winners small { color: #8d7b5a; font-size: .86em; }`;
+    document.head.appendChild(css);
+    const boxAfter = (anchor, kind) => {
+      let box = anchor.nextElementSibling && anchor.nextElementSibling.matches(`[data-game-winners="${kind}"]`) ? anchor.nextElementSibling : null;
+      if (!box) {
+        box = document.createElement('div');
+        box.className = 'cl-winners'; box.dataset.gameWinners = kind; box.hidden = true; box.setAttribute('aria-live', 'polite');
+        anchor.after(box);
+      }
+      return box;
+    };
+    const fill = (anchors, kind, html) => anchors.forEach((anchor) => {
+      const box = boxAfter(anchor, kind);
+      if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
+      box.hidden = !html;
+    });
+    const dayText = (day) => `${Number(String(day).slice(5, 7))} 月 ${Number(String(day).slice(8, 10))} 日`;
+    const strong = (name) => `<strong>${esc(name)}</strong>`;
+    let busy = false;
+    async function refresh() {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        let current = null;
+        try { current = await roomHere(); } catch (problem) { current = null; }
+        if (!current) { fill(pzAnchors, 'puzzle', ''); fill(wgAnchors, 'wordgame', ''); return; }
+        const id = Number(current.id) || current.id;
+        if (pzAnchors.length) {
+          let rows = [];
+          try { rows = (await backend.fetchAll('puzzles', { classroom: id })).filter((row) => row.winner_sid); } catch (problem) { rows = []; }
+          rows.sort((a, b) => String(a.won_at || '').localeCompare(String(b.won_at || '')));
+          const nameOf = (row) => row.winner_name || row.winner_sid;
+          const names = Array.from(new Set(rows.map(nameOf)));
+          const several = new Set(rows.map((row) => String(row.day).slice(0, 10))).size > 1;
+          fill(pzAnchors, 'puzzle', rows.length ? `<b class="cl-winners-title">这堂课情境猜谜 · 猜中的同学</b>`
+            + `<span>${names.map((name) => { const n = rows.filter((row) => nameOf(row) === name).length; return strong(name) + (n > 1 ? `（${n} 题）` : ''); }).join('、')}</span>`
+            + `<ul>${rows.map((row) => `<li>${several ? `<small>${esc(dayText(row.day))}</small> ` : ''}谜底“${esc(row.answer)}”：${strong(nameOf(row))} 第一个猜中</li>`).join('')}</ul>` : '');
+        }
+        if (wgAnchors.length) {
+          let days = null;
+          try {
+            const value = await backend.rpc('ck_wg_winners', { p_classroom: id });
+            const data = Array.isArray(value) ? value[0] : value;
+            days = data && Array.isArray(data.days) ? data.days : null;
+          } catch (problem) { days = null; }   // 后台还没有这个函数（没执行 2026-12-02 的 SQL）：看下面加过修为的名单
+          if (!days) {
+            let bonus = [];
+            try { bonus = await backend.fetchAll('bonus', { classroom: id, kind: 'wordgame' }); } catch (problem) { bonus = []; }
+            const byDay = new Map();
+            bonus.forEach((row) => { const day = String(row.day).slice(0, 10); byDay.set(day, [...(byDay.get(day) || []), { name: row.name || row.sid }]); });
+            days = Array.from(byDay.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([day, people]) => ({ day, rounds: null, top: null, winners: [{ people }] }));
+          }
+          const won = days.filter((day) => (day.winners || []).length);
+          const several = won.length > 1;
+          fill(wgAnchors, 'wordgame', won.length ? `<b class="cl-winners-title">这堂课猜词游戏 · 得分第一的同学</b><ul>${won.map((day) => {
+            const groups = day.winners.map((group) => (group.people || []).map((person) => strong(person.name)).join('、')).join('；');
+            const detail = [day.top != null ? `${Number(day.top)} 分` : '', day.winners.length > 1 ? '并列' : '', day.rounds != null ? `这天共玩 ${Number(day.rounds)} 轮` : ''].filter(Boolean).join('，');
+            return `<li>${several ? `<small>${esc(dayText(day.day))}</small> ` : ''}${groups}${detail ? `<small>（${esc(detail)}）</small>` : ''}</li>`;
+          }).join('')}</ul>` : '');
+        }
+      } finally { busy = false; }
+    }
+    refresh();
+    setInterval(refresh, 20000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  })();
+
   // 匿名建议箱（2026-11-05 用户：“教师版的匿名建议箱要跟学生版的一样，只是无法递交。”）：投屏页在学生页同样的位置放同样的建议箱
   //   （卡片、文字、样式都与学生页共用 ClassLive.feedbackBox；笑脸、输入框、“匿名提交”都不能用），最下面一行显示这堂课（今天）收到几条；
   //   建议内容不上投屏，只在老师的工作台里看。习经：章节页“资料与延伸阅读”末尾（原来的提示卡 data-fb-projector 换成建议箱）；

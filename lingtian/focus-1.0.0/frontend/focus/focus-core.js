@@ -155,7 +155,13 @@
       monthFocusMs: days.reduce((sum, row) => sum + row.focusMs, 0), monthQualifiedDays: days.filter(row => row.qualified && !row.inFuture).length,
       summary, achievements, ...progressRecords(state, query.day, now) };
   }
-  function reward(minutes) { return Math.floor(minutes * 10 / 25); }
+  // 智慧课堂（2026-12-02）：悟玉改为“每满 5 分钟专注得 1”（25 分钟得 5），与 pet-rules.js 的 SpiritPetRules.focusBase 同口径
+  //（网页里本文件不一定在 pet-rules.js 之后加载，所以这里直接写公式；改数值时两处一起改）。新开始的专注段按新公式记下 reward。
+  function reward(minutes) { return Math.floor(minutes / 5); }
+  // 旧公式（25 分钟得 10）：规则切换以前开始或完成的专注段，存档里记的是旧值。存档校验两种都认，不让旧存档、旧历史“无法读取”；
+  // 切换时正在进行中的一段按它已记下的 reward 结算，不追溯。
+  function legacyReward(minutes) { return Math.floor(minutes * 10 / 25); }
+  function knownReward(minutes, value) { return value === reward(minutes) || value === legacyReward(minutes); }
   function touch(state, now) { state.updatedAt = Math.max(state.updatedAt, Math.floor(now)); state.revision++; }
   function normalizeSettings(input) {
     if (!record(input)) fail('invalid_settings', '静修设置格式无效。');
@@ -180,7 +186,7 @@
   }
   function checkActivity(a) {
     if (!record(a) || typeof a.id !== 'string' || a.id.length < 1 || a.id.length > 180 || !['focus', 'break'].includes(a.kind) || !['single', 'pomodoro'].includes(a.mode) || !['running', 'paused', 'completed', 'cancelled'].includes(a.status) || typeof a.target !== 'string' || a.target.length > 60 || !integer(a.minutes, a.kind === 'focus' ? 5 : 1, 120) || !integer(a.elapsedMs, 0, a.minutes * MINUTE) || !integer(a.reward, 0, 48) || !integer(a.earnedReward, 0, 48) || !integer(a.round, 1, 8) || !integer(a.cycle, 1) || !integer(a.startedAt) || !integer(a.finishedAt) || typeof a.pauseReason !== 'string' || a.pauseReason.length > 80 || ![null, 'short', 'long'].includes(a.breakKind) || !integer(a.roundsPerCycle, 2, 8) || !integer(a.shortBreakMinutes, 1, 30) || !integer(a.longBreakMinutes, 5, 60) || a.longBreakMinutes < a.shortBreakMinutes) return false;
-    if (a.kind === 'focus' && (a.target.trim().length < 1 || a.reward !== reward(a.minutes) || a.breakKind !== null)) return false;
+    if (a.kind === 'focus' && (a.target.trim().length < 1 || !knownReward(a.minutes, a.reward) || a.breakKind !== null)) return false;
     if (a.kind === 'break' && (a.reward !== 0 || a.earnedReward !== 0 || a.breakKind === null)) return false;
     if (a.status === 'completed' && a.elapsedMs !== a.minutes * MINUTE) return false;
     if (a.status !== 'completed' && a.earnedReward !== 0) return false;
@@ -206,7 +212,7 @@
     const ids = new Set();
     for (const h of value.history) {
       if (!record(h) || typeof h.id !== 'string' || h.id.length > 180 || ids.has(h.id) || typeof h.target !== 'string' || h.target.length > 60 || !['single', 'pomodoro'].includes(h.mode) || !integer(h.minutes, 5, 120) || !integer(h.elapsedMs, 0, h.minutes * MINUTE) || typeof h.completed !== 'boolean' || !integer(h.reward, 0, 48) || !integer(h.round, 1, 8) || !integer(h.cycle, 1) || !integer(h.startedAt) || !integer(h.finishedAt)) return bad();
-      if (h.completed && (h.elapsedMs !== h.minutes * MINUTE || h.reward !== reward(h.minutes) || !own(value.receipts, h.id) || value.receipts[h.id].reward !== h.reward)) return bad();
+      if (h.completed && (h.elapsedMs !== h.minutes * MINUTE || !knownReward(h.minutes, h.reward) || !own(value.receipts, h.id) || value.receipts[h.id].reward !== h.reward)) return bad();
       if ((!h.completed && h.reward !== 0) || !checkFocusByDay(h)) return bad();
       ids.add(h.id);
     }
@@ -379,5 +385,5 @@
     result.progressSummary = progressSummary(state, now);
     return result;
   }
-  global.SpiritFocusCore = Object.freeze({ VERSION, MINUTE, DAY, HISTORY_LIMIT, CHECK_IN_MS, empty, validate, normalizeSettings, normalizeIdentity, setIdentity, day, reward, touch, isLive, start, pause, resume, advance, cancel, startBreak, endBreak, setSettings, buy, equip, snapshot, ensureProgress, progress, sessionReview, clone, fail, validProfile });
+  global.SpiritFocusCore = Object.freeze({ VERSION, MINUTE, DAY, HISTORY_LIMIT, CHECK_IN_MS, empty, validate, normalizeSettings, normalizeIdentity, setIdentity, day, reward, touch, isLive, start, pause, resume, advance, cancel, startBreak, endBreak, setSettings, buy, equip, snapshot, ensureProgress, progress, legacyReward, knownReward, sessionReview, clone, fail, validProfile });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

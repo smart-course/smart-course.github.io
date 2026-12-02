@@ -2,6 +2,9 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  // 道具（智慧课堂 2026-12-02）：小绿瓶、免手续费券的小图标（按钮、乾坤袋里用）
+  const tonicIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2.5h4v3h-4zM10.5 5.5v2.7C7.5 9.3 5.5 11.7 5.5 15a6.5 6.5 0 0 0 13 0c0-3.3-2-5.7-5-6.8V5.5"/><path d="M9.2 16.6c1.4-2.5 4.1-3.2 5.8-2.2-.8 2.7-3.6 3.8-5.8 2.2Z"/></svg>';
+  const couponIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h14a1.5 1.5 0 0 1 1.5 1.5V10a2 2 0 0 0 0 4v2.5A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5V14a2 2 0 0 0 0-4Z"/><path d="M9.5 14.5l5-5M9.8 9.8h.01M14.2 14.2h.01"/></svg>';
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt = n => Math.floor(n).toLocaleString('zh-CN');
   // 智慧课堂 2026-11-29（同学反映：“天灵果种下的时候60灵石，乾坤袋给药铺52灵石，那我为什么要种？”）：灵种价格是一整田的，一田丰收好几份，
@@ -38,6 +41,10 @@
   // 智慧课堂（2026-11-18）：手机转不过来时可以“先竖着玩”，记在本机，以后不再弹横屏提示（横过手机仍会自动展开）
   const PORTRAIT_PLAY_KEY = 'lingtian-portrait-play';
   let portraitPlay = (() => { try { return localStorage.getItem(PORTRAIT_PLAY_KEY) === '1'; } catch (_) { return false; } })();
+  // 智慧课堂（2026-12-03）：手机“旋转画面”的横屏——游戏被 landscape.html 放进转了 90 度的框里时（见 frame-rotate.js），
+  // 框转回竖屏（打字、或者点了右上角的按钮）也照常玩，不弹横屏提示
+  const frameHost = window.LingtianFrame && window.LingtianFrame.framed ? window.LingtianFrame : null;
+  if (frameHost) portraitPlay = true;
   let journeyReturnView = { page: 'garden', mode: 'home', neighborId: 'qingyao' };
   const gameWindowInert = new Map();
   const mobileLayout = () => window.matchMedia('(max-width: 760px), (max-width: 960px) and (max-height: 520px)').matches;
@@ -145,6 +152,32 @@
     // 确认期间田里的情况变了（比如刚好成熟、云端同步换了灵植）：不铲，免得铲错
     if (!p || p.cropId !== target.cropId || p.withered || mature(p) || !window.SpiritGame.canUproot(p)) { toast('这块田的情况刚刚变了，没有铲除。请再看一眼。','info'); plotSignature = ''; render(true); return; }
     return performFarmAction('uproot',target.index);
+  }
+  // 智慧课堂（2026-12-02）小绿瓶（灵宠宝箱里得，不卖）：田块详情里点“小绿瓶”先弹小确认框（同“铲除”），写明能早多久成熟、用后剩几瓶；
+  // 确认期间田里的情况变了（成熟了、换了灵植、别处已经用过、瓶用完了）就不用，提示再看一眼。用了不退；规则在 game.js 的 canTonic／useTonic
+  let pendingTonic = null;
+  const tonicNow = () => engine?.now?.() ?? Date.now();
+  const roughLabel = ms => durationLabel(Math.max(60000, Math.round(ms / 60000) * 60000));   // 约多少分钟（不写秒）
+  function requestTonic(index) {
+    if (mode !== 'home' || !Number.isInteger(index) || farmActionsBlocked()) return;
+    const p = engine.state.plots[index], c = p && cropMap[p.cropId], info = engine.getItemsInfo?.();
+    if (!p || !c || !info || info.tonic < 1) return;
+    if (p.boost) { toast('这一茬已经用过小绿瓶了：一块田一茬用一瓶就够。','info'); return; }
+    if (!window.SpiritGame.canTonic(p, tonicNow())) { toast('这块田现在用不了小绿瓶。','info'); return; }
+    pendingTonic = {index,cropId:p.cropId,stage:p.stage};
+    const saved = info.saves[index] || 0;
+    openDialog('tonic','给这块田用小绿瓶？',`<p class="dialog-intro">「${esc(c.name)}」这一茬用 1 瓶：剩下的等待都减半，约早 <b>${roughLabel(saved)}</b> 成熟。用了不退；现有 ${fmt(info.tonic)} 瓶，用后剩 ${fmt(info.tonic - 1)} 瓶。</p><div class="settings-actions tonic-actions" data-no-rename><button class="button button-quiet" data-settings-back>先不用</button><button class="button button-primary" data-tonic-confirm>${tonicIcon}用 1 瓶</button></div>`);
+  }
+  async function confirmTonic() {
+    const target = pendingTonic; pendingTonic = null;
+    dismissDialog();
+    if (!target) return;
+    const p = engine.state.plots[target.index];
+    if (!p || p.cropId !== target.cropId || p.stage !== target.stage || !window.SpiritGame.canTonic(p, tonicNow()) || !(engine.state.items?.tonic > 0) || farmActionsBlocked()) {
+      toast('这块田的情况刚刚变了，没有用小绿瓶。请再看一眼。','info'); plotSignature = ''; render(true); return;
+    }
+    try { await engine.useTonic(target.index); } catch (_) { toast('这次没有用上小绿瓶，请稍后再试。','error'); }
+    plotSignature = ''; render(true);
   }
   // 2026-12-02 “全部售给药铺”先确认（用户：“全部出售草药的按钮新增一个确认环节，否则可能引发误触”）：
   // 乾坤袋底部“全部售给药铺”（袋里所有灵草）和每味灵草卡片上的“全部售给药铺”（这一味全卖）都先弹小确认框，写明卖多少份、得多少灵石；
@@ -703,7 +736,7 @@
     if (selectedPlot === null) { el.hidden = true; plotSignature = ''; placeToasts(); return; }
     const p = currentPlots()[selectedPlot], c = cropMap[p.cropId], s = engine.state, g = growth(p), ready = mature(p);
     const targetSignature = mode === 'home' ? [engine.getToolTargets('hoe',selectedPlot),engine.getToolTargets('wateringCan',selectedPlot)] : [];
-    const signature = JSON.stringify([mode,neighborId,selectedPlot,p,ready,g.canWater,isRaining(),s.realm,s.stones,s.tools,selectedCrop,targetSignature,engine.pendingChallenge?.id,engine.busy,engine.getAlchemyInfo().stealAttemptsLeft,farmActionSignature()]);
+    const signature = JSON.stringify([mode,neighborId,selectedPlot,p,ready,g.canWater,isRaining(),s.realm,s.stones,s.tools,s.items,selectedCrop,targetSignature,engine.pendingChallenge?.id,engine.busy,engine.getAlchemyInfo().stealAttemptsLeft,farmActionSignature()]);
     el.hidden = false;
     if (signature === plotSignature) {
       const timer = el.querySelector('[data-countdown]');
@@ -774,6 +807,9 @@
       statusFoot = `已补水 ${g.waterings} / 4 次${p.rainWaterings ? ' · 雨水 '+p.rainWaterings+' 次' : ''}`;
       // 2026-11-26 种错了可以铲掉重种（种子钱不退）：次要按钮，放在浇水后面；只有刚种下、还是“灵种”（没浇过水）时才有，浇过水就不能铲了，以防误铲
       if (mode === 'home' && window.SpiritGame.canUproot(p)) action += `<button class="button button-quiet plot-uproot-button" data-uproot-request title="刚种下的可以铲掉重种（种子钱不退）；自己浇过水就不能铲了">${icon('hoe')}铲除</button>`;
+      // 2026-12-02 小绿瓶：袋里有瓶、这块田能用时才有这个次要按钮（点了先确认）；没有瓶就不显示。用过的这一茬在状态行写明
+      if (mode === 'home' && s.items?.tonic > 0 && window.SpiritGame.canTonic?.(p, tonicNow())) action += `<button class="button button-quiet plot-tonic-button" data-tonic-request title="这一茬剩下的等待减半">${tonicIcon}小绿瓶</button>`;
+      if (mode === 'home' && p.boost) statusFoot += ' · 小绿瓶生效中';
     }
     if (c && !p.withered && mode === 'home') stages = `<ol class="growth-steps" aria-label="已补水 ${g.waterings} 次，共需 4 次">${['灵种','萌芽','舒叶','蕴灵','成熟'].map((name,i)=>`<li class="${i < g.stage ? 'done' : i === g.stage ? 'current' : ''}" ${i === g.stage ? 'aria-current="step"' : ''}><i>${i < g.stage ? '✓' : i === 0 ? '·' : i}</i><span>${name}</span></li>`).join('')}</ol>`;
     const activity = farmActionState(selectedPlot);
@@ -783,7 +819,7 @@
       action = `<button class="button button-secondary farm-action-pending" data-phase="${activity.phase}" disabled aria-busy="${activity.phase !== 'unconfirmed'}">${icon(activity.glyph)}${activity.label}</button>`;
       if (activity.phase === 'unconfirmed') action += `<button class="button button-primary" data-sync-cloud>${icon('cloud')}同步云端</button>`;
       actionNote = activity.note;
-    } else if (mode === 'home' && farmActionsBlocked()) action = action.replace(/data-action="(unlock|clear|water|plant|harvest)"/g,'disabled data-action="$1"').replace(/data-uproot-request/g,'disabled data-uproot-request');
+    } else if (mode === 'home' && farmActionsBlocked()) action = action.replace(/data-action="(unlock|clear|water|plant|harvest)"/g,'disabled data-action="$1"').replace(/data-uproot-request/g,'disabled data-uproot-request').replace(/data-tonic-request/g,'disabled data-tonic-request');
     if (c && ready && scene?.inspectPlot) action = `<button class="button button-secondary" data-inspect-plot>${icon('expand')}细看灵植</button>` + action;
     el.dataset.tone = tone;
     const status = statusLabel ? `<div class="plot-status-panel"><span class="plot-status-caption">${icon(countdown ? 'clock' : tone === 'earth' ? 'hoe' : tone === 'gold' ? 'spark' : tone === 'water' ? 'drop' : 'leaf')}${statusLabel}</span><strong class="plot-status-value ${countdown ? 'is-countdown' : ''}">${countdown ? `<time data-countdown aria-label="${timeLeft(g.remainingMs)}">${statusValue}</time>` : statusValue}</strong><small>${statusFoot}</small></div>` : '';
@@ -1007,8 +1043,8 @@
     if (!sameWindow) noteNavigation();
     setFullscreenPanel('');
     dialogKind = kind;
-    const symbols = {uproot:'hoe','sell-confirm':'gem',rich:'gem',journey:'book',arrival:'leaf',bag:'bag',alchemy:'fire',market:'gem',tools:'workshop',codex:'book',guide:'leaf',settings:'gear',about:'mountain',reset:'reset',import:'upload',plots:'grid',guard:'formation',environment:'sun','farm-directory':'users','farm-history':'book'};
-    const overlines = {uproot:'刚种下可重种 · 种子钱不退','sell-confirm':'药铺回收 · 卖出后不能撤回',rich:'灵石在手 · 每分钟更新',bag:'收获入囊 · 灵石有余',alchemy:'八方灵药 · 一炉仙缘',market:'灵植丹药 · 道藏互通',tools:'精工良器 · 耕有所得',codex:'草木有灵 · 五境药谱',guide:'一方灵田 · 四时有序',settings:'洞天小记 · 仙途常在',plots:'掌中一圃 · 轻点照料',guard:'以学问道 · 破阵采灵',environment:'晨昏往复 · 草木知时','farm-directory':'仙山有邻 · 草木有缘','farm-history':'一来一往 · 仙缘有记'};
+    const symbols = {uproot:'hoe',tonic:'drop','sell-confirm':'gem',rich:'gem',journey:'book',arrival:'leaf',bag:'bag',alchemy:'fire',market:'gem',tools:'workshop',codex:'book',guide:'leaf',settings:'gear',about:'mountain',reset:'reset',import:'upload',plots:'grid',guard:'formation',environment:'sun','farm-directory':'users','farm-history':'book'};
+    const overlines = {uproot:'刚种下可重种 · 种子钱不退',tonic:'一块田一瓶 · 等待减半','sell-confirm':'药铺回收 · 卖出后不能撤回',rich:'灵石在手 · 每分钟更新',bag:'收获入囊 · 灵石有余',alchemy:'八方灵药 · 一炉仙缘',market:'灵植丹药 · 道藏互通',tools:'精工良器 · 耕有所得',codex:'草木有灵 · 五境药谱',guide:'一方灵田 · 四时有序',settings:'洞天小记 · 仙途常在',plots:'掌中一圃 · 轻点照料',guard:'以学问道 · 破阵采灵',environment:'晨昏往复 · 草木知时','farm-directory':'仙山有邻 · 草木有缘','farm-history':'一来一往 · 仙缘有记'};
     $('game-dialog').dataset.kind = kind;
     $('dialog-emblem').innerHTML = icon(symbols[kind] || 'leaf');
     $('dialog-overline').textContent = kind === 'journey' ? '日有所获 · 山中有伴' : kind === 'arrival' ? '重返云间 · 仙途有记' : overlines[kind] || '云 间 灵 田';
@@ -1155,10 +1191,17 @@
     const bid = bagBid(c);
     return bid ? `<p class="bag-market-hint">${icon('gem')}<span>坊市有人出 <b>${fmt(bid.price)}</b> 收（×${fmt(bid.quantity)}），比药铺多 ${fmt(bid.price-c.sellPrice)}</span><button type="button" class="bag-market-go" data-goto-market="herb:${c.id}" data-price="${bid.price}">去坊市卖</button></p>` : '';
   }
+  // 乾坤袋里的“道具”（2026-12-02）：小绿瓶、坊市免手续费券各有几个、怎么用；都没有时整块不显示
+  function bagItemsMarkup() {
+    const own = engine.state.items || {}, tonic = Number(own.tonic) || 0, coupon = Number(own.feeCoupon) || 0;
+    if (!tonic && !coupon) return '';
+    const row = (art, name, n, text) => `<li class="bag-item"><span class="bag-item-icon">${art}</span><div><strong>${name} <b>×${fmt(n)}</b></strong><p>${text}</p></div></li>`;
+    return `<section class="bag-items" aria-label="道具"><h3>道具</h3><ul>${tonic ? row(tonicIcon,'小绿瓶',tonic,'对一块正在生长的田用一瓶，这一茬剩下的等待减半。点开田块使用。') : ''}${coupon ? row(couponIcon,'坊市免手续费券',coupon,'卖出成交时自动用一张，这一笔免手续费。') : ''}</ul><small>从灵宠宝箱里得。</small></section>`;
+  }
   function inventoryMarkup() {
     const items = crops.filter(c => engine.state.bag[c.id] > 0), stats = engine.getStats();
     const higher = items.filter(bagBid);
-    return `<p class="dialog-intro">采收与偷采所得，皆藏于此。灵草可按丹方炼丹，也可挂到坊市卖给同学。下方是药铺的固定回收价，即时售出所得灵石可用于开田、买种与升级农具。</p>${items.length ? `<div class="dialog-grid">${items.map(c => `<article class="inventory-card" data-sell-card="${c.id}"><span class="quantity">可用 ${engine.state.bag[c.id]} 份</span><div class="seed-art">${art(c.id,true)}</div><h3>${c.name}</h3><p>药铺回收 · 每份 ${c.sellPrice} 灵石</p>${bagQuoteMarkup(c)}<div class="sell-count" role="group" aria-label="${c.name}售出数量"><button type="button" class="sell-step" data-sell-step="-1" data-sell-for="${c.id}" aria-label="少一份">−</button><input type="number" inputmode="numeric" min="1" max="${engine.state.bag[c.id]}" step="1" value="${sellCountOf(c.id)}" data-sell-count="${c.id}" aria-label="售出份数"><button type="button" class="sell-step" data-sell-step="1" data-sell-for="${c.id}" aria-label="多一份">＋</button><button type="button" class="sell-step sell-half" data-sell-step="half" data-sell-for="${c.id}">一半</button></div><button class="button button-primary" data-sell="${c.id}" data-qty="count">${icon('gem')}<span class="sell-label">售给药铺 <span data-sell-n>${sellCountOf(c.id)}</span> 份 · +<span data-sell-sum>${fmt(c.sellPrice*sellCountOf(c.id))}</span></span></button><button class="button button-secondary" data-sell="${c.id}" data-qty="all">全部售给药铺 · +${fmt(c.sellPrice*engine.state.bag[c.id])}</button></article>`).join('')}</div>` : `<div class="empty-bag">${icon('bag')}<h3>一只轻盈的乾坤袋</h3><p>收获成熟灵草、拜访道友，或到坊市买入炼丹原料。<br>已挂卖单的灵草暂时冻结，不计入可用库存。</p><button class="button button-primary" style="margin-top:20px" data-return-home>回灵田看看</button></div>`}<div class="dialog-footer"><span>可用 ${stats.bagCount} 份灵草 · 药铺回收合计 ${fmt(stats.bagValue)} 灵石</span>${items.length ? `<button class="button button-secondary" data-sell-all>${icon('gem')}全部售给药铺</button>` : ''}</div>${higher.length ? `<p class="bag-market-tip">${icon('gem')}${higher.map(c=>c.name).join('、')}在坊市有人出价比药铺高，一键全卖之前先看看上面的“去坊市卖”。</p>` : ''}<div class="guide-note">药铺回收价是固定的游戏价格，坊市价格来自学生之间的真实成交。卖出材料前，可先看看丹方需求与市场行情。</div>`;
+    return `<p class="dialog-intro">采收与偷采所得，皆藏于此。灵草可按丹方炼丹，也可挂到坊市卖给同学。下方是药铺的固定回收价，即时售出所得灵石可用于开田、买种与升级农具。</p>${bagItemsMarkup()}${items.length ? `<div class="dialog-grid">${items.map(c => `<article class="inventory-card" data-sell-card="${c.id}"><span class="quantity">可用 ${engine.state.bag[c.id]} 份</span><div class="seed-art">${art(c.id,true)}</div><h3>${c.name}</h3><p>药铺回收 · 每份 ${c.sellPrice} 灵石</p>${bagQuoteMarkup(c)}<div class="sell-count" role="group" aria-label="${c.name}售出数量"><button type="button" class="sell-step" data-sell-step="-1" data-sell-for="${c.id}" aria-label="少一份">−</button><input type="number" inputmode="numeric" min="1" max="${engine.state.bag[c.id]}" step="1" value="${sellCountOf(c.id)}" data-sell-count="${c.id}" aria-label="售出份数"><button type="button" class="sell-step" data-sell-step="1" data-sell-for="${c.id}" aria-label="多一份">＋</button><button type="button" class="sell-step sell-half" data-sell-step="half" data-sell-for="${c.id}">一半</button></div><button class="button button-primary" data-sell="${c.id}" data-qty="count">${icon('gem')}<span class="sell-label">售给药铺 <span data-sell-n>${sellCountOf(c.id)}</span> 份 · +<span data-sell-sum>${fmt(c.sellPrice*sellCountOf(c.id))}</span></span></button><button class="button button-secondary" data-sell="${c.id}" data-qty="all">全部售给药铺 · +${fmt(c.sellPrice*engine.state.bag[c.id])}</button></article>`).join('')}</div>` : `<div class="empty-bag">${icon('bag')}<h3>一只轻盈的乾坤袋</h3><p>收获成熟灵草、拜访道友，或到坊市买入炼丹原料。<br>已挂卖单的灵草暂时冻结，不计入可用库存。</p><button class="button button-primary" style="margin-top:20px" data-return-home>回灵田看看</button></div>`}<div class="dialog-footer"><span>可用 ${stats.bagCount} 份灵草 · 药铺回收合计 ${fmt(stats.bagValue)} 灵石</span>${items.length ? `<button class="button button-secondary" data-sell-all>${icon('gem')}全部售给药铺</button>` : ''}</div>${higher.length ? `<p class="bag-market-tip">${icon('gem')}${higher.map(c=>c.name).join('、')}在坊市有人出价比药铺高，一键全卖之前先看看上面的“去坊市卖”。</p>` : ''}<div class="guide-note">药铺回收价是固定的游戏价格，坊市价格来自学生之间的真实成交。卖出材料前，可先看看丹方需求与市场行情。</div>`;
   }
   function renderInventory() { $('dialog-content').innerHTML = inventoryMarkup(); }
   function openInventory() { openDialog('bag','乾坤袋 · 灵草',inventoryMarkup()); void loadBagQuotes(); }
@@ -1211,7 +1254,7 @@
   function openSettings() {
     const events = engine.state.events || [], online = engine.online;
     const syncLabel = engine.authRequired ? '重新登录' : engine.accountChanged ? '刷新身份' : '同步云端';
-    openDialog('settings','洞天设置',`<section class="settings-section"><h3>声音与游玩</h3><div class="settings-actions"><button class="button button-secondary" data-fullscreen-command="sound" aria-pressed="${soundEnabled}">${icon('sound')}${soundEnabled ? '关闭音效' : '开启音效'}</button><button class="button button-quiet" data-fullscreen-command="guide">操作指引</button><button class="button button-quiet" data-fullscreen-command="about">关于此境</button></div><p>手机横屏游玩，iPad 可横竖屏；右上角可开启系统全屏，退出后仍保留这套洞天界面。</p></section><section class="settings-section"><h3>${online ? '云端仙途 · '+esc(engine.player.alias) : '离线练习存档'}</h3><p data-settings-status role="status">${esc(sessionDetail())}</p><p>${online ? '进度由服务器保存，登录同一身份即可继续。可导出一份只读记录留作纪念；云端不导入浏览器资产，也不能重新领取开局物资。' : '这是一份无需联网的独立 HTML。进度保存在当前浏览器；移动文件、更换浏览器或清理数据前，请先导出存档，在另一份离线练习文件中导入即可继续。道友均为模拟 NPC，练习资产不能进入云端市场。'}</p><div class="settings-actions"><button class="button button-primary" data-export>${icon('download')}${online ? '导出只读记录' : '导出练习存档'}</button>${online ? `<button class="button button-secondary" data-sync-cloud ${engine.busy ? 'disabled' : ''}>${icon('reset')}${syncLabel}</button>` : `<button class="button button-secondary" data-import>${icon('upload')}导入练习存档</button>`}</div>${!online && !engine.storageAvailable ? '<div class="settings-warning">当前浏览器未能保存练习进度，请在离开前导出存档。</div>' : ''}</section><section class="settings-section"><h3>灵田小记</h3><ul class="history-list">${events.slice(0,12).map(e => `<li><span>${esc(e.text)}</span><time>${new Date(e.time).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}</time></li>`).join('') || '<li>入境之后的收获与往来，会记在这里。</li>'}</ul></section>${online ? '' : `<section class="settings-section"><h3>重新练习</h3><p>重新开始仅清空当前离线练习。可先导出留存。</p><button class="button button-danger" data-reset-request>${icon('reset')}重新开始练习</button></section>`}`);
+    openDialog('settings','洞天设置',`<section class="settings-section"><h3>声音与游玩</h3><div class="settings-actions"><button class="button button-secondary" data-fullscreen-command="sound" aria-pressed="${soundEnabled}">${icon('sound')}${soundEnabled ? '关闭音效' : '开启音效'}</button><button class="button button-quiet" data-fullscreen-command="guide">操作指引</button><button class="button button-quiet" data-fullscreen-command="about">关于此境</button></div><p>手机上点右上角的按钮进入全屏横屏（手机转不过来的，会把画面转过来，把手机横着拿就行；打字时自动转回竖屏；苹果手机的浏览器不能全屏，只转画面）；iPad 可横竖屏；电脑、平板上这个按钮是系统全屏。</p></section><section class="settings-section"><h3>${online ? '云端仙途 · '+esc(engine.player.alias) : '离线练习存档'}</h3><p data-settings-status role="status">${esc(sessionDetail())}</p><p>${online ? '进度由服务器保存，登录同一身份即可继续。可导出一份只读记录留作纪念；云端不导入浏览器资产，也不能重新领取开局物资。' : '这是一份无需联网的独立 HTML。进度保存在当前浏览器；移动文件、更换浏览器或清理数据前，请先导出存档，在另一份离线练习文件中导入即可继续。道友均为模拟 NPC，练习资产不能进入云端市场。'}</p><div class="settings-actions"><button class="button button-primary" data-export>${icon('download')}${online ? '导出只读记录' : '导出练习存档'}</button>${online ? `<button class="button button-secondary" data-sync-cloud ${engine.busy ? 'disabled' : ''}>${icon('reset')}${syncLabel}</button>` : `<button class="button button-secondary" data-import>${icon('upload')}导入练习存档</button>`}</div>${!online && !engine.storageAvailable ? '<div class="settings-warning">当前浏览器未能保存练习进度，请在离开前导出存档。</div>' : ''}</section><section class="settings-section"><h3>灵田小记</h3><ul class="history-list">${events.slice(0,12).map(e => `<li><span>${esc(e.text)}</span><time>${new Date(e.time).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}</time></li>`).join('') || '<li>入境之后的收获与往来，会记在这里。</li>'}</ul></section>${online ? '' : `<section class="settings-section"><h3>重新练习</h3><p>重新开始仅清空当前离线练习。可先导出留存。</p><button class="button button-danger" data-reset-request>${icon('reset')}重新开始练习</button></section>`}`);
   }
   function openAbout() {
     openDialog('about','一方灵草，半日清闲',`<div class="about-prose"><p>「云间灵田」是一款在云海仙山中种植灵草、炼制丹药与交换收获的修仙游戏。${engine.online ? '云端洞天通过登录身份保存进度，学生在云间坊市交易灵植、丹药与道藏，并可互访真实灵田。每田设守田阵法，触阵后以答题决定偷采是否成功。' : '你正在使用独立的离线练习版，无需登录和联网。所有道友均为模拟 NPC，灵田和收获只保存在本地，不参与同学的真实田地和共享市场。'}</p><p>五境各藏一种灵植，二十五块药圃逐步开启。从炼气一路修至化神，闲时去道友家串门，按时为灵植浇水，收割后锄草再种。</p><p>部分灵植名称参考《凡人修仙传》，可见作品附录${engine.online ? '<a href="https://fanrenxiuxianzhuan.bookresource.qq.com/chapter/107580/27199974/" target="_blank" rel="noopener noreferrer">《凡人必备手册》</a>' : '《凡人必备手册》'}。视觉、NPC、故事短句、玩法、成长时间与数值为本作原创设置。</p><p>立体仙山以 Three.js 实时绘制，配合原创灵植模型与药谱插画。远山、云海、玉檐亭阁、灵泉与聚灵阵共同组成一方洞天；进入游戏即展开完整视野，所有种田、拜访偷菜与宗门功能都整合在画面内。手机横屏游玩，iPad可横竖屏使用。浏览器不支持 WebGL 时，自动切换到兼容的立体绘制方式；更旧的设备还可使用轻量灵田，保留全部玩法。</p></div><div class="guide-note">丰盈灵圃 · 丹炉与共市 · Three.js 0.160.1（MIT License）<br>${engine.online ? '电脑与手机均可游玩；进度、交易与资产结算由服务器保存。' : '离线练习版 · 电脑与手机均可游玩 · 可在设置中导出与导入练习存档。'}</div>`);
@@ -1241,7 +1284,7 @@
     if (b.dataset.fullscreenAction === 'portrait') return choosePortraitPlay();
     if (b.dataset.fullscreenAction === 'enter') return b.closest('#fullscreen-orientation') ? tryAutoLandscape() : fullscreenUI?.enter();
     if (b.dataset.fullscreenAction === 'exit') return fullscreenUI?.exit();
-    if (b.dataset.fullscreenAction === 'toggle') return fullscreenUI?.toggle();
+    if (b.dataset.fullscreenAction === 'toggle') return landscapeToggle();
     if (b.hasAttribute('data-fullscreen-closepanel')) return setFullscreenPanel('',true);
     if (b.dataset.activityTab && fullscreenPanel === 'quests') return setActivityTab(b.dataset.activityTab,true);
     if (b.dataset.fullscreenPanel && !decorEditor?.isOpen()) return setFullscreenPanel(fullscreenPanel === b.dataset.fullscreenPanel ? '' : b.dataset.fullscreenPanel,true);
@@ -1299,6 +1342,8 @@
     if (b.hasAttribute('data-close-plot')) { selectedPlot = null; stealPick = null; scene?.focusPlot?.(null); renderGarden(); return; }
     if (b.hasAttribute('data-uproot-request')) return requestUproot(selectedPlot);
     if (b.dataset.uprootConfirm !== undefined) { if (event.detail > 1) return; return confirmUproot(); }
+    if (b.hasAttribute('data-tonic-request')) return requestTonic(selectedPlot);
+    if (b.dataset.tonicConfirm !== undefined) { if (event.detail > 1) return; return confirmTonic(); }
     if (b.dataset.sellConfirm !== undefined) { if (event.detail > 1) return; return confirmSellAll(); }
     if (b.dataset.action) {
       const i = selectedPlot; if (i === null) return;
@@ -1508,9 +1553,15 @@
     const cameraToggle = $('game-camera-toggle');
     if (cameraToggle) { cameraToggle.hidden = activePage !== 'garden'; cameraToggle.disabled = !!decorEditor?.isOpen(); }
     const native = !!fullscreenUI?.isNative();
-    $('native-fullscreen-toggle').setAttribute('aria-pressed',String(native));
-    $('native-fullscreen-toggle').setAttribute('aria-label',native ? '退出系统全屏' : '开启系统全屏');
-    $('native-fullscreen-toggle').querySelector('span').textContent = native ? '退出全屏' : '全屏';
+    // 手机上这个按钮管横屏：在转了 90 度的框里是“横屏／回到竖屏”，手机竖着时是“横屏”；其余照旧是系统全屏
+    // 框里“横屏开着”＝要横屏（want）：画面转着，或者进了全屏以后屏幕真的横过来了、框不用转
+    const rotatedFrame = !!(frameHost && (frameHost.want || frameHost.rotated)), phonePortraitNow = document.body.dataset.phonePortrait === 'true';
+    const toggleText = frameHost ? (rotatedFrame ? '竖屏' : '横屏') : phonePortraitNow ? '横屏' : native ? '退出全屏' : '全屏';
+    const toggleLabel = frameHost ? (rotatedFrame ? '退出全屏横屏，回到竖屏' : '进入全屏横屏') : phonePortraitNow ? '进入全屏横屏' : native ? '退出系统全屏' : '开启系统全屏';
+    $('native-fullscreen-toggle').setAttribute('aria-pressed',String(frameHost ? rotatedFrame : native));
+    $('native-fullscreen-toggle').setAttribute('aria-label',toggleLabel);
+    $('native-fullscreen-toggle').title = toggleLabel;
+    $('native-fullscreen-toggle').querySelector('span').textContent = toggleText;
     $('game-guard-resume').hidden = !engine.online || !engine.pendingChallenge;
     $('game-guard-resume').disabled = !!decorEditor?.isOpen();
     if (engine.pendingChallenge) $('hud-guard-time').textContent = engine.pendingChallenge.expiresAt > engine.now() ? `余 ${timeLeft(engine.pendingChallenge.expiresAt-engine.now())}` : '查看结算';
@@ -1551,16 +1602,36 @@
     focusMainPage();
     toast('已改为竖屏游玩。想看完整山景时，把手机横过来就会自动展开。','info');
   }
+  // 智慧课堂（2026-12-03 用户：“手机上点击截图中的按钮，就进入横屏模式”）：手机竖着时，右上角的按钮＝进入横屏。
+  // 浏览器自己能横过来的（安卓大多可以）：系统全屏＋锁定横向，和原来一样；不让网页这么做的（苹果手机、微信里的网页）：
+  // 换到 landscape.html，由它把整页游戏放进一个转了 90 度的框里——框里看到的就是横屏，版式、点击位置、对话框都照横屏来。
+  // 已经在框里：按钮在“横屏／竖屏”之间切换。电脑、平板、已经横着的手机：照旧是系统全屏。
+  function canLockLandscape() {
+    const root = document.documentElement;
+    return typeof (root.requestFullscreen || root.webkitRequestFullscreen || root.webkitRequestFullScreen) === 'function' && typeof window.screen?.orientation?.lock === 'function';
+  }
+  function enterRotatedLandscape() {
+    try { const url = new URL('landscape.html', location.href); url.search = location.search; url.hash = location.hash; location.replace(url.href); return true; } catch (_) { return false; }
+  }
+  let landscapeBusy = false;
+  async function landscapeToggle() {
+    if (frameHost) return frameHost.toggle();
+    if (document.body.dataset.phonePortrait !== 'true') return fullscreenUI?.toggle();
+    if (landscapeBusy) return;
+    landscapeBusy = true;
+    try {
+      if (canLockLandscape()) {
+        try { await fullscreenUI?.enter(); } catch (_) {}
+        await new Promise(resolve => setTimeout(resolve,900));
+        if (document.body.dataset.phonePortrait !== 'true') return;   // 屏幕横过来了
+        try { await fullscreenUI?.exit(); } catch (_) {}
+      }
+      enterRotatedLandscape();
+    } finally { landscapeBusy = false; }
+  }
   async function tryAutoLandscape() {
-    const status = $('fullscreen-orientation-status');
-    status.hidden = true;
-    try { await fullscreenUI?.enter(); } catch (_) {}
-    // 自动横屏要浏览器支持（苹果手机、微信里的网页都不支持）；转不过来时说明原因，不让学生干等
-    await new Promise(resolve => setTimeout(resolve,900));
-    if ($('fullscreen-orientation').open && document.body.dataset.phonePortrait === 'true') {
-      status.textContent = '这个浏览器没能自动横屏。可以按上面的方法打开旋转后横过手机，或者点“先竖着玩”。';
-      status.hidden = false;
-    }
+    $('fullscreen-orientation-status').hidden = true;
+    return landscapeToggle();
   }
   function onFullscreenChange(state) {
     const wasNative = document.body.dataset.fullscreenNative === 'true';
@@ -1636,6 +1707,7 @@
   cardsUI = window.createSpiritCardsUI?.({host:$('cards-host'),engine,esc,icon,toast,onClose:returnFromCards,onOpenMarket:openCardsMarket,onChange:()=>render(true)});
   journeyUI = window.createSpiritJourneyUI?.({engine,openPage:openJourneyPage,isPageVisible:()=>activePage==='journey'&&!cardsUI?.isOpen()&&!$('game-dialog').open&&!$('fullscreen-orientation').open,getContent:()=>$('journey-page'),onTabChange:tab=>{activeJourneyTab=tab;renderFullscreenControls();},onWindowChange:syncGameWindow,onCloseWindow:closeJourneyWindow,openDialog,closeDialog,getDialogKind:()=>dialogKind,toast,art,icon,esc,fmt,onEditDecor:openDecorEditor,onDecorChange:()=>renderGarden(),openMarket:itemKey=>economy.openMarket(itemKey),onReturnHome:()=>{dismissDialog();setView('home');},onAlchemy:pillId=>economy.openAlchemy(pillId)});
   booted = true;
+  if (frameHost) window.addEventListener('lingtian-frame-state',() => { try { renderFullscreenControls(); } catch (_) {} });
   fullscreenUI = window.createSpiritFullscreenUI?.({target:document.documentElement,persistent:true,onChange:onFullscreenChange,onResize:resizeFullscreenScenes,isPhone:()=>Math.min(window.innerWidth,window.innerHeight)<=600&&Math.max(window.innerWidth,window.innerHeight)<=1100});
   render(true);
   const revealGarden = () => {
@@ -1657,6 +1729,10 @@
   // 智慧课堂 2026-11-22：进修（静修）模块的宿主接口（focus-host.js）——账号与道号（engine）、提示条、打开/关闭静修时暂停/恢复灵田渲染
   window.LingtianHost = Object.freeze({
     get engine(){return engine;},
+    // 智慧课堂（2026-12-02）灵宠接入层（pets-host.js）用：三维场景（挂田里的灵宠）、打开道藏卡册和卡牌坊市
+    get scene(){return scene;},
+    openCards(cardId){openCards('collection',cardId||null);},
+    openCardsMarket(cardId){openCardsMarket(cardId||null);},
     toast,
     syncRendering(){syncGardenRendering();if(document.body.dataset.focusOpen!=='1'&&!document.hidden){engine.tick();render(true);}},
   });

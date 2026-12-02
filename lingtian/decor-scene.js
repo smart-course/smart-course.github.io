@@ -107,6 +107,12 @@
     // resolves to the same species. Moving a copy must never reparent a sibling.
     function modelKey(id,theme){return id+':'+(theme||'generic');}
     function build(id,theme) {
+      // 智慧课堂（2026-12-02）灵宠居：四款小屋（目录里 category 为 petHouse）的模型由灵宠包的 pet-houses-models.js 生成，
+      // 购买、安放、摆位都走原来的洞天小景；模型自带床位、门口的位置（userData.petHome），灵宠回屋休息时认它
+      if(global.SpiritHomestead?.getScenery(id)?.category==='petHouse'&&typeof global.createSpiritPetHouseModel==='function'){
+        const house=global.createSpiritPetHouseModel({THREE:T,material,mergeDetails,id});
+        if(house){house.userData.decorationId=id;return house;}
+      }
       if(global.SpiritHomestead?.getScenery(id)&&typeof global.createSpiritHomesteadModel==='function'){
         const homestead=global.createSpiritHomesteadModel({THREE:T,material,mergeDetails,id});
         if(homestead){homestead.userData.decorationId=id;return homestead;}
@@ -260,6 +266,14 @@
       getLampAnchors(){return layer.children.flatMap(object=>object.userData.homesteadRuntime?.getLampAnchors()||[]);},
       // 现在画面上这份布置（含没有存过位置时补的默认位置）：场景据此收起被小景压住的原有景物
       getLayout(){return currentLayout.map(entry=>({id:entry.id,x:entry.x,z:entry.z,rotation:entry.rotation}));},
+      // 已安放的灵宠小屋：床位、门口、靠近点换算到小景这一层的坐标（灵宠和小景同一个父节点），给灵宠寻路用
+      getPetHomes(){
+        return layer.children.filter(object=>object.userData.petHome).map(object=>{
+          object.updateMatrix();const local=object.userData.petHome;
+          const at=value=>{const p=new T.Vector3(value.x,value.y,value.z).applyMatrix4(object.matrix);return{x:p.x,y:p.y,z:p.z};};
+          return{id:object.userData.decorationId,rotation:object.rotation.y*180/Math.PI,bed:at(local.bed),entrance:at(local.entrance),approach:at(local.approach),bedRadius:local.bedRadius,maxPetSize:local.maxPetSize};
+        });
+      },
       setEditor(value){editState=value?{selectedId:value.selectedId,valid:value.valid,showAreas:value.showAreas}:null;refreshEditor();},
       pick(raycaster){
         const hits=raycaster.intersectObjects(layer.children,true);

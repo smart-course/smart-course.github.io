@@ -578,7 +578,7 @@
       const nextLords = new Set();
       if (!lordLegacy) (lordRows || []).forEach((row) => { if ((Number(row.class_id) || 0) === classId && SECTS.has(row.sect)) nextLords.add(sidKey(row.sid)); });
       else SECTS.forEach((sect, key) => {
-        const top = rows.filter((row) => row.sect === key && Number(row.realm) >= 3 && activeClasses.has(Number(row.class_id)))
+        const top = rows.filter((row) => row.sect === key && activeClasses.has(Number(row.class_id)))
           .sort((a, b) => Number(b.points) - Number(a.points) || timeOf(a.joined_at) - timeOf(b.joined_at) || (String(a.sid) < String(b.sid) ? -1 : String(a.sid) > String(b.sid) ? 1 : 0))[0];
         if (top && (Number(top.class_id) || 0) === classId) nextLords.add(sidKey(top.sid));
       });

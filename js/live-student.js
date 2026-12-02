@@ -7247,7 +7247,7 @@
       lordEl.hidden = !lord;
       // 2026-11-22 宗主每周一推选、连任最多两周（后台 ck_sect_terms_roll）；weeks＝连任第几周（旧后台没有这一项）
       const weeks = Number(sectRole && sectRole.weeks) || 0;
-      if (lord) lordEl.title = `${sect ? sect.name : '本宗'}宗主：每周一推选，本宗元婴以上、修为最高的担任；连任最多两周${weeks ? `（${weeks > 1 ? `本周是连任第 ${weeks} 周` : '本周新任'}）` : ''}`;
+      if (lord) lordEl.title = `${sect ? sect.name : '本宗'}宗主：每周一推选，本宗这学期班级的弟子里修为最高的担任；连任最多两周${weeks ? `（${weeks > 1 ? `本周是连任第 ${weeks} 周` : '本周新任'}）` : ''}`;
     }
     return sectRole;
   }
@@ -7339,7 +7339,7 @@
     const lordLine = (row) => {
       if (!hasLords) return '';
       const lord = row.leader;
-      if (!lord) return '<span class="clp-sect-lord is-empty">宗主暂缺：还没有元婴以上的在读弟子</span>';
+      if (!lord) return '<span class="clp-sect-lord is-empty">宗主暂缺：这学期的班级里还没有本宗弟子</span>';
       const level = Math.max(0, Math.min(REALMS.length - 1, Number(lord.realm) || 0));
       const title = Live.stageTitle ? Live.stageTitle(level, Number(lord.stage) || 0) : REALMS[level].name;
       return `<span class="clp-sect-lord"><i aria-hidden="true">宗主</i>${esc(title)} · 修为 ${ptsText(lord.points)} · ${Number(lord.weeks) > 1 ? `连任第 ${Number(lord.weeks)} 周` : '本周新任'}${lord.mine ? '（就是你）' : lord.here ? '（本班同学）' : ''}</span>`;
@@ -7363,7 +7363,7 @@
       : `<p class="clp-rank-mine">达到「${esc(REALMS[SECT_MIN].name)}」境界后可以拜入宗门（按老师最近一次结算的境界）。你现在${mine.realm != null ? `是「${esc(REALMS[Number(mine.realm)].name)}」` : '还没有结算境界'}，继续修炼吧！</p>`;
     return `<p class="clp-rank-meta">四大宗门 · 已有 ${Number(data.classes) || 0} 个班的弟子${Number(data.sanxiu) ? ` · 散修 ${Number(data.sanxiu)} 人` : ''}</p>
       <ol class="clp-sect-list">${rows}</ol>${mineHtml}${lingtianBlock(mine)}
-      <p class="clp-rank-note">宗门分＝本课程历届弟子的修为之和（按老师最近一次结算），分高者排名在前。弟子结课以后修为仍留在宗门里，一届一届传承下去，新同学随时可以加入；散修不计入任何宗门。拜入宗门以后有一次改投他宗的机会，改投时修为随你转到新宗门。${hasLords ? '宗主每周一推选一次：本宗元婴以上、在读的弟子里修为最高的担任，一任一周；连任最多两周，做满两周就换下一名，都轮过一遍以后再从头轮起。' : ''}</p>`;
+      <p class="clp-rank-note">宗门分＝本课程历届弟子的修为之和（按老师最近一次结算），分高者排名在前。弟子结课以后修为仍留在宗门里，一届一届传承下去，新同学随时可以加入；散修不计入任何宗门。拜入宗门以后有一次改投他宗的机会，改投时修为随你转到新宗门。${hasLords ? '宗主每周一推选一次：本宗这学期班级的弟子里修为最高的担任（不看境界；新学期开了新班以后，往届班级的同学不再当宗主），一任一周；连任最多两周，做满两周就换下一名，都轮过一遍以后再从头轮起。' : ''}</p>`;
   }
   async function openSect() {
     sectModal.innerHTML = sectShell('<p class="clp-rank-state">正在读取宗门榜……</p>');
@@ -7442,7 +7442,7 @@
     if (sectLoaded || LOCAL_ONLY || OFFLINE || !joined || !sectButton) return;
     if (!myRealm || (Number(myRealm.realm) || 0) < SECT_MIN) return;
     sectLoaded = true;
-    if ((Number(myRealm.realm) || 0) >= 3) loadSectRole(false);   // 宗主（元婴以上才可能）：境界旁的宗主标志
+    if ((Number(myRealm.realm) || 0) >= 1) loadSectRole(false);   // 宗主（2026-12-03 起不看境界，拜入宗门的同学都可能当选；拜入要到筑基）：境界旁的宗主标志
     try {
       const data = await loadSect();
       const mine = data && data.mine;
@@ -7471,7 +7471,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261202-355-pe' : '20261202-355-xjp';   // 2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261203-pets-pe' : '20261203-pets-xjp';   // 2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部

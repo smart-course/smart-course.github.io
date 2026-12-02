@@ -38,7 +38,9 @@
     chevronRight:'<path d="m9 5 7 7-7 7"/>',
     refresh:'<path d="M20 7A9 9 0 0 0 4 6L2 9m0-6v6h6m-4 8a9 9 0 0 0 16 1l2-3m0 6v-6h-6"/>'
   };
-  const icon = (name, extra='') => '<svg class="fx-icon '+extra+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name] || paths.leaf)+'</svg>';
+  // 智慧课堂（2026-12-02）：悟玉图标用灵田页面里新画的那一枚（#i-jade，和灵宠、灵契里的同一枚）；页面里没有它时（单独打开的离线版）照旧用线稿
+  const hostJade = () => typeof document !== 'undefined' && !!document.getElementById('i-jade');
+  const icon = (name, extra='') => name==='gem'&&hostJade() ? '<svg class="fx-icon fx-icon-jade '+extra+'" aria-hidden="true"><use href="#i-jade"/></svg>' : '<svg class="fx-icon '+extra+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name] || paths.leaf)+'</svg>';
   const actionButton = (action, label, extra='', kind='secondary') => '<button type="button" class="fx-button fx-button-'+kind+'" data-fx-action="'+action+'" '+extra+'>'+label+'</button>';
   const clock = ms => {
     const value = Math.max(0, Math.ceil(Number(ms || 0) / 1000));
@@ -112,7 +114,7 @@
           '<div class="fx-session-actions"><div class="fx-cycle" data-fx-ref="cycle"></div><div class="fx-primary-actions" data-fx-ref="actions"></div><p class="fx-action-note" data-fx-ref="action-note"></p></div>'+
         '</section>'+
       '</main>'+
-      '<footer class="fx-footer"><div class="fx-today"><span class="fx-today-icon">'+icon('book')+'</span><div><span>今日静修</span><strong data-fx-ref="today">0 分钟</strong></div><small data-fx-ref="today-rounds">尚未完成专注段</small></div><nav class="fx-utilities" aria-label="静修功能">'+(online?'<button type="button" data-fx-action="rooms">'+icon('people')+'<span>同修</span></button>':'')+'<button type="button" data-fx-action="wardrobe">'+icon('robe')+'<span>衣橱</span></button><button type="button" data-fx-action="shop">'+icon('shop')+'<span>衣装坊</span></button><button type="button" data-fx-action="history">'+icon('book')+'<span>修行录</span></button></nav><p class="fx-footer-verse">心定一处，自有回响</p></footer>'+
+      '<footer class="fx-footer"><div class="fx-today"><span class="fx-today-icon">'+icon('book')+'</span><div><span data-fx-ref="today-label">今日静修</span><strong data-fx-ref="today">0 分钟</strong></div><small data-fx-ref="today-rounds">尚未完成专注段</small></div><nav class="fx-utilities" aria-label="静修功能">'+(online?'<button type="button" data-fx-action="rooms">'+icon('people')+'<span>同修</span></button>':'')+'<button type="button" data-fx-action="wardrobe">'+icon('robe')+'<span>衣橱</span></button><button type="button" data-fx-action="shop">'+icon('shop')+'<span>衣装坊</span></button><button type="button" data-fx-action="history">'+icon('book')+'<span>修行录</span></button></nav><p class="fx-footer-verse">心定一处，自有回响</p></footer>'+
       '<div class="fx-panel-layer" data-fx-ref="panel-layer" hidden><button class="fx-panel-backdrop" type="button" data-fx-action="panel-close" aria-label="关闭面板"></button><section class="fx-panel" data-fx-ref="panel" role="dialog" aria-modal="true" aria-labelledby="'+uid+'panel-title" tabindex="-1"><header class="fx-panel-header"><div><span class="fx-eyebrow" data-fx-ref="panel-eyebrow">静修小记</span><h2 id="'+uid+'panel-title" data-fx-ref="panel-title"></h2></div><button type="button" class="fx-icon-button" data-fx-action="panel-close" aria-label="关闭面板">'+icon('close')+'</button></header><p class="fx-operation-status" data-fx-ref="operation-status" role="status" aria-live="polite" hidden></p><div class="fx-panel-content" data-fx-ref="panel-content"></div></section></div>'+
       '<div class="fx-toast" data-fx-ref="toast" role="status" aria-live="polite" hidden></div>'+
     '</div>';
@@ -176,7 +178,11 @@
     const settings = () => snapshot.settings || {};
     const currentScene = () => C.SCENES.find(entry=>entry.id===snapshot.sceneId) || C.SCENES[0];
     const chosenMinutes = () => draft.mode==='pomodoro' ? Number(settings().pomodoroFocusMinutes || 25) : Number(draft.minutes);
-    const rewardFor = minutes => Math.floor(Number(minutes)*0.4);
+    // 智慧课堂（2026-12-02）：每满 5 分钟专注得 1 悟玉（与 focus-core.js 的 reward、pet-rules.js 的 focusBase 同口径）
+    const rewardFor = minutes => Math.floor(Number(minutes)/5);
+    // 今日悟玉（快照的 jadeToday：今天学习日已得、上限）；离线版没有这一项
+    const jadeToday = () => { const j=online&&snapshot.jadeToday; return j&&Number.isInteger(j.cap)&&j.cap>0?{earned:integer(j.earned),cap:integer(j.cap)}:null; };
+    const jadeFull = () => { const j=jadeToday(); return !!j&&j.earned>=j.cap; };
     const displayActive = () => snapshot.active && snapshot.active.status!=='cancelled' && !preparingNext ? snapshot.active : null;
     const pausedReason = reason => ({network:'连接中断，本段已暂停。连接恢复后请手动继续。',disconnected:'同步中断，本段已暂停。准备好后请手动继续。',connection:'连接中断，本段已暂停。',reconnect:'连接已恢复，准备好后点击继续静修。',owner:'另一设备正在使用此会话，请先在那里暂停。',room:'雅室已更换，请重新入席后继续。'}[reason] || C.PAUSE_REASONS?.[reason] || '计时已暂停，原进度已保留。');
 
@@ -393,7 +399,7 @@
     function renderActions() {
       if(destroyed)return;
       const a=displayActive(), seated=Number.isInteger(snapshot.seatId), disabled=busy?' disabled':'';
-      const key=[a?.id,a?.kind,a?.status,a?.settlementPending,preparingNext,consoleExpanded,busy,seated,snapshot.lockConflict,snapshot.connection,snapshot.room?.id,snapshot.pomodoro?.nextBreakMinutes,settings().shortBreakMinutes].join(':');
+      const key=[a?.id,a?.kind,a?.status,a?.settlementPending,preparingNext,consoleExpanded,busy,seated,snapshot.lockConflict,snapshot.connection,snapshot.room?.id,snapshot.pomodoro?.nextBreakMinutes,settings().shortBreakMinutes,jadeFull()].join(':');
       if(key===actionsKey)return; actionsKey=key;
       let html='', note='';
       if(online&&snapshot.connection!=='connected'){
@@ -404,10 +410,10 @@
         note='选一间雅室，与同窗各自用功';
       }else if(!a){
         html=actionButton('start',icon('play')+(consoleExpanded?'开始静修':'立愿静修'),disabled+(seated&&!snapshot.lockConflict?'':' disabled'),'primary');
-        note=seated?'离开自动暂停 · 返回点击继续':'先点选一处空席，再立愿静修';
+        note=seated?(jadeFull()?'今天的悟玉已经领满，专注时长照常记':'离开自动暂停 · 返回点击继续'):'先点选一处空席，再立愿静修';
       }else if(a.status==='running'){
         html=actionButton('pause',icon('pause')+'暂歇片刻',disabled,'primary')+actionButton(a.kind==='break'?'end-break':'cancel',a.kind==='break'?'结束休息':'结束本段',disabled,'quiet');
-        note=a.kind==='break'?'休息不累计专注时长与悟玉':'离开自动暂停 · 已学进度保留';
+        note=a.kind==='break'?'休息不累计专注时长与悟玉':jadeFull()?'今天的悟玉已经领满，专注时长照常记':'离开自动暂停 · 已学进度保留';
       }else if(a.status==='paused'){
         html=actionButton('resume',icon('play')+(a.kind==='break'?'继续小憩':'继续静修'),disabled+(seated&&!snapshot.lockConflict?'':' disabled'),'primary')+actionButton(a.kind==='break'?'end-break':'cancel',a.kind==='break'?'结束休息':'结束本段',disabled,'quiet');
         note=seated?'准备好了，就接着学':'先选一处座位，再继续';
@@ -417,7 +423,7 @@
       }else if(a.status==='completed'&&a.kind==='focus'){
         const mins=Number(snapshot.pomodoro?.nextBreakMinutes || a.shortBreakMinutes || settings().shortBreakMinutes || 5);
         html=actionButton('break',icon('tea')+(snapshot.pomodoro?.nextBreakKind==='long'&&a.mode==='pomodoro'?'长歇 ':'小憩 ')+mins+' 分钟',disabled,'primary')+actionButton('next',a.mode==='pomodoro'?'准备下一轮':'再学一段',disabled,'quiet');
-        note='悟玉已入囊 · 此段只结算一次';
+        note=a.capped?'今天的悟玉已经领满，专注时长照常记':'悟玉已入囊 · 此段只结算一次';
       }else{
         html=actionButton('end-break',icon('leaf')+'准备下一轮',disabled,'primary');
         note='小憩已毕，下一段由你开始';
@@ -433,10 +439,10 @@
       const people=online?(snapshot.participants||[]).map(participantView):null;
       // 秒表与其余界面分别刷新，四次心跳式计时不再重复改写座位、按钮和奖励内容。
       const nextLayoutKey=JSON.stringify([snapshot.sceneId,snapshot.seatId,snapshot.nickname,currentIdentity(),snapshot.jade,
-        duration(snapshot.todayFocusMs),snapshot.todayCompletedCount,snapshot.lockConflict,snapshot.connection,
+        duration(snapshot.todayFocusMs),snapshot.todayCompletedCount,jadeToday(),snapshot.lockConflict,snapshot.connection,
         snapshot.connectionError,snapshot.storageError,roomView(snapshot.room),st,snapshot.pomodoro,
         a&&[a.id,a.kind,a.status,a.target,a.minutes,a.breakKind,a.pauseReason,a.reward,a.earnedReward,
-          a.friendBonus,a.bonusReward,a.settlementPending,a.round,a.cycle,a.roundsPerCycle,a.shortBreakMinutes],
+          a.friendBonus,a.bonusReward,a.capped,a.settlementPending,a.round,a.cycle,a.roundsPerCycle,a.shortBreakMinutes],
         draft.mode,draft.minutes,draft.custom,preparingNext,snapshot.owned,snapshot.equipped,snapshot.participantId,people]);
       if(nextLayoutKey!==layoutKey){
         layoutKey=nextLayoutKey;
@@ -457,6 +463,8 @@
         setText(refs['seat-label'],Number.isInteger(snapshot.seatId)?'已入第 '+(snapshot.seatId+1)+' 席':'择一空席');
         controls.seats.forEach(button=>{const index=Number(button.dataset.seat), selected=index===snapshot.seatId, occupant=online?(snapshot.participants||[]).find(p=>p.seatId===index):null;button.setAttribute('aria-pressed',String(selected));button.classList.toggle('is-selected',selected);button.classList.toggle('is-occupied',!!occupant&&!selected);button.classList.toggle('is-friend',!!occupant?.isFriend);button.setAttribute('aria-label',occupant?'第 '+(index+1)+' 席，'+occupant.nickname+(selected?'，我的座位':'，已入座'):'选择第 '+(index+1)+' 席');button.title=occupant?(occupant.nickname+(occupant.isFriend?' · 道友':'')):'第 '+(index+1)+' 席空闲';button.disabled=online&&snapshot.connection!=='connected';});
         setText(refs.today,duration(snapshot.todayFocusMs));
+        // 智慧课堂（2026-12-02）：“今日悟玉 x／21”放在页脚“今日静修”的小标题里，不另占一行；悟玉余额上悬停也能看到
+        {const j=jadeToday();setText(refs['today-label'],j?'今日静修 · 悟玉 '+j.earned+'／'+j.cap:'今日静修');refs.jade.parentNode.title=j?'今日悟玉 '+j.earned+'／'+j.cap+(j.earned>=j.cap?'，今天的悟玉已经领满，专注时长照常记':''):'';}
         setText(refs['today-rounds'],snapshot.todayCompletedCount?'已完成 '+snapshot.todayCompletedCount+' 段':'从一段静心时光开始');
         refs.setup.hidden=!!a;refs.summary.hidden=!a;
         controls.modes.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.mode===draft.mode)));
@@ -469,7 +477,7 @@
           setText(refs['summary-title'],a.kind==='break'?(a.breakKind==='long'?'四时有序，长歇片刻':'小憩片刻，再启书卷'):a.target);
           setText(refs['summary-note'],a.kind==='break'?'放松肩颈，看看远处。休息结束后，主动开始下一段。':a.status==='paused'?pausedReason(a.pauseReason):a.status==='completed'?'每一分专注，都已留在修行录。':'一灯一卷，只做好眼前这一件事。');
           const bonus=integer(a.friendBonus??a.bonusReward??0), cofocus=online&&a.kind==='focus'&&a.status==='running'&&(snapshot.participants||[]).some(p=>p.isFriend&&['focus','focusing','running'].includes(p.status));
-          const benefit=a.kind==='break'?icon('tea')+'休息不产生悟玉':a.status==='completed'?(a.settlementPending?icon('gem')+'正在核对悟玉与共修加成…':icon('gem')+'<strong>+'+number(a.earnedReward)+'</strong> 悟玉已入囊'+(bonus?' <small>含共修 +'+number(bonus)+'</small>':'')):icon('gem')+'本段基础 <strong>'+number(a.reward)+'</strong> 悟玉'+(cofocus?'<span class="fx-cofocus">'+icon('star')+'道友共修 ×1.5</span>':'');
+          const benefit=a.kind==='break'?icon('tea')+'休息不产生悟玉':a.status==='completed'?(a.settlementPending?icon('gem')+'正在核对悟玉与共修加成…':icon('gem')+'<strong>+'+number(a.earnedReward)+'</strong> 悟玉已入囊'+(bonus?' <small>含加成 +'+number(bonus)+'</small>':'')+(a.capped?' <small>今日已领满</small>':'')):icon('gem')+'本段基础 <strong>'+number(a.reward)+'</strong> 悟玉'+(cofocus?'<span class="fx-cofocus">'+icon('star')+'道友同室 每满 25 分钟 +1</span>':'')+(online&&snapshot.room?.sectBonus?'<span class="fx-cofocus">'+icon('star')+'本宗 +1</span>':'');
           if(benefitKey!==benefit){benefitKey=benefit;refs['session-benefit'].innerHTML=benefit;}
         }
         renderActions();renderCycle();
@@ -588,9 +596,14 @@
         const has=owned.has(entry.id),wearing=snapshot.equipped?.[entry.slot]===entry.id,afford=snapshot.jade>=entry.price,limited=!!entry.achievementId;
         const entryAction=has?'equip':limited?'view-achievement':'buy',entryLabel=wearing?'已穿戴':has?'穿戴':limited?'成就解锁':afford?'置办':'差 '+number(entry.price-snapshot.jade);
         return '<article class="fx-item '+(wearing?'is-equipped':'')+' '+(limited?'is-limited':'')+' '+(previewItem===entry.id?'is-previewing':'')+'"><button type="button" class="fx-item-preview" data-fx-action="preview" data-item="'+E(entry.id)+'" aria-label="试穿'+E(entry.name)+'">'+itemAppearance(entry)+'<span class="fx-item-status">'+(wearing?'已穿戴':has?'已拥有':limited?'修行限定 · 可试穿':'点击试穿')+'</span></button><h3>'+E(entry.name)+'</h3><p>'+E(entry.description || '为修行添一抹新意')+'</p><div class="fx-item-bottom"><span class="fx-item-price">'+(has?'永久拥有':limited?icon('trophy')+'修行限定':icon('gem')+number(entry.price))+'</span>'+actionButton(entryAction,entryLabel,'data-item="'+E(entry.id)+'" data-achievement="'+E(entry.achievementId||'')+'"'+(wearing||!has&&!limited&&!afford?' disabled':''),has||limited?'secondary':'primary')+'</div></article>';
-      }).join('')+'</div>'+(shopping?'<p class="fx-panel-footnote">完整完成 25 分钟静修可得 10 悟玉。衣装永久拥有，随时免费换穿。</p>':'<p class="fx-panel-footnote">已拥有 '+owned.size+' 件衣装。更多心仪衣装，可在衣装坊试穿置办。</p>')+'</div></div>';
+      }).join('')+'</div>'+(shopping?'<p class="fx-panel-footnote">每满 5 分钟专注得 1 悟玉（25 分钟得 5），每天最多 21。衣装永久拥有，随时免费换穿。</p>':'<p class="fx-panel-footnote">已拥有 '+owned.size+' 件衣装。更多心仪衣装，可在衣装坊试穿置办。</p>')+'</div></div>';
     }
 
+    // 智慧课堂（2026-12-02）：宗门静修处（每宗一间，就是主殿）的卡片用主殿的画（洞天小景的同一套画法）
+    function sectArt(r) {
+      const id = r && r.sect && {gate:'sectGate',spring:'sectSpring',library:'sectLibrary'}[r.sectStage];
+      try { return id && typeof window.spiritHomesteadArt==='function' ? String(window.spiritHomesteadArt(id,{themeId:r.sect,label:r.title}) || '').replace('<svg ','<svg preserveAspectRatio="xMidYMid slice" ') : ''; } catch (error) { return ''; }
+    }
     function roomsMarkup() {
       const room=snapshot.room, people=snapshot.participants||[], connected=snapshot.connection==='connected';
       const tabNames=[['public','同修雅室'],['invite','凭帖相邀'],['friends','我的道友']];
@@ -604,8 +617,8 @@
         (room.inviteCode?'<div class="fx-invite-code"><span>雅室邀请码</span><strong>'+E(room.inviteCode)+'</strong>'+actionButton('copy-invite','复制邀请码')+(room.isOwner?actionButton('rotate-invite','更换邀请码','','quiet'):'')+'</div>':'')+
         '<div class="fx-room-people">'+people.map(p=>'<article><span class="fx-person-seal '+(p.isFriend?'is-friend':'')+'">'+personPortrait(p)+'</span><div><strong>'+E(p.nickname)+(p.isSelf?' <small>我</small>':'')+'</strong><p>'+E(p.target||'择卷待修')+'</p><small>'+participantStatus(p.status)+(Number.isInteger(p.seatId)?' · 第 '+(p.seatId+1)+' 席':' · 尚未入席')+'</small></div>'+(!p.isSelf&&!p.isFriend&&!hasFriendRequest(p.id)?actionButton('friend-person','结为道友','data-person="'+E(p.id)+'"','quiet'):p.isFriend?'<span class="fx-friend-label">'+icon('star')+'道友</span>':'')+'</article>').join('')+'</div></section>':'';
       const rooms=(snapshot.rooms||[]).filter(r=>r.privacy!=='private');
-      const list=rooms.length?'<div class="fx-room-grid">'+rooms.map(r=>{const isCurrent=r.id===room?.id,full=integer(r.onlineCount)>=8, sceneName=C.SCENES.find(s=>s.id===r.sceneId)?.name||'藏经阁';return '<article class="fx-room-card '+(isCurrent?'is-current':'')+'"><div class="fx-room-card-art" data-scene="'+E(r.sceneId)+'">'+icon(r.sceneId==='rain'?'tea':'book')+'<span>'+E(sceneName)+'</span></div><div class="fx-room-card-body"><div><h3>'+E(r.title)+'</h3><p>'+E(r.subject)+'</p></div><div class="fx-room-card-bottom"><span><i aria-hidden="true"></i>'+integer(r.onlineCount)+' / 8 人</span>'+actionButton('join-room',isCurrent?'已在此间':full?'暂时满席':'进入雅室','data-room="'+E(r.id)+'"'+(isCurrent||full||!connected?' disabled':''),isCurrent?'secondary':'primary')+'</div></div></article>';}).join('')+'</div>':'<div class="fx-empty">'+icon('people')+'<h3>雅室正在展开</h3><p>稍候刷新，或开一间自己的雅室。</p></div>';
-      return tabs+connection+current+'<div class="fx-room-section-title"><div><h3>择室同修</h3><p>各自专注，也能彼此陪伴。</p></div>'+actionButton('refresh-rooms',icon('refresh')+'刷新',connected?'':'disabled','quiet')+'</div>'+list+'<div class="fx-rule-note">'+icon('star')+'<p><strong>与道友同室专注，重叠时段悟玉 ×1.5。</strong>需双方确认道友关系；暂停或离线不产生加成，多位道友不叠加。完整完成本段后统一结算。</p></div>';
+      const list=rooms.length?'<div class="fx-room-grid">'+rooms.map(r=>{const isCurrent=r.id===room?.id,full=integer(r.onlineCount)>=8, sceneName=C.SCENES.find(s=>s.id===r.sceneId)?.name||'藏经阁';return '<article class="fx-room-card '+(isCurrent?'is-current':'')+'">'+(sectArt(r)?'<div class="fx-room-card-art fx-room-card-sect" data-scene="'+E(r.sceneId)+'">'+sectArt(r)+'<span>宗门主殿 · 本宗弟子</span></div>':'<div class="fx-room-card-art" data-scene="'+E(r.sceneId)+'">'+icon(r.sceneId==='rain'?'tea':'book')+'<span>'+E(sceneName)+'</span></div>')+'<div class="fx-room-card-body"><div><h3>'+E(r.title)+(r.sectBonus?' <small class="fx-sect-tag">本宗 +1</small>':'')+'</h3><p>'+E(r.subject)+'</p></div><div class="fx-room-card-bottom"><span><i aria-hidden="true"></i>'+integer(r.onlineCount)+' / 8 人</span>'+actionButton('join-room',isCurrent?'已在此间':full?'暂时满席':'进入雅室','data-room="'+E(r.id)+'"'+(isCurrent||full||!connected?' disabled':''),isCurrent?'secondary':'primary')+'</div></div></article>';}).join('')+'</div>':'<div class="fx-empty">'+icon('people')+'<h3>雅室正在展开</h3><p>稍候刷新，或开一间自己的雅室。</p></div>';
+      return tabs+connection+current+'<div class="fx-room-section-title"><div><h3>择室同修</h3><p>各自专注，也能彼此陪伴。</p></div>'+actionButton('refresh-rooms',icon('refresh')+'刷新',connected?'':'disabled','quiet')+'</div>'+list+'<div class="fx-rule-note">'+icon('star')+'<p><strong>每满 5 分钟专注得 1 悟玉（25 分钟得 5）；与道友同室专注，每满 25 分钟再加 1；在本宗主殿专注，每满 25 分钟再加 1。</strong>需双方确认道友关系；休息、暂停或离线不算，多位道友不叠加。每天最多得 21 悟玉，到了上限照常计时。完整完成本段后统一结算。</p></div>';
     }
 
     function participantStatus(status) {

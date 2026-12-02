@@ -1916,6 +1916,18 @@
         }
         // 猜词游戏大屏（2026-11-26，规则同 cloudbase-pg-20261126-猜词游戏大屏.sql 的 ck_wg_live／join／vote／pick／control）：本机表 wgrounds（一轮一行）、wgmembers（每轮每人一行）。
         // 本机测试时同一个浏览器常常既登录了工作台又以学生登录了课堂：投屏页（页面里有猜词词组）和 ck_wg_control 按老师算，学生页按学生算
+        // 课堂完整版：这个课堂猜词游戏各天的第一名（2026-12-03，规则同后台 ck_wg_winners：得分最高的一组、并列都算，最高分是 0 不算）
+        if (name === 'ck_wg_winners') {
+          if (!localStorage.getItem(prefix + 'teacher')) throw new Error('只有教师账号可以查看猜词游戏的名次');
+          const done = read('wgrounds').filter((x) => String(x.classroom) === String(params.p_classroom) && x.phase === 'done');
+          const dayList = Array.from(new Set(done.map((x) => x.day))).sort();
+          return { days: dayList.map((day) => {
+            const list = done.filter((x) => x.day === day), top = Math.max(0, ...list.map((x) => Number(x.score) || 0));
+            return { day, rounds: list.length, top,
+              winners: top > 0 ? list.filter((x) => Number(x.score) === top).sort((a, b) => a.round_no - b.round_no)
+                .map((x) => ({ no: x.round_no, group: x.group_name || '', score: x.score, people: (x.players || []).map((p) => ({ name: p.name, role: p.role })) })) : [] };
+          }) };
+        }
         if (/^ck_wg_(live|join|vote|pick|control)$/.test(name)) {
           const uid = await this.ensureAnonymous();
           const cid = params.p_classroom;
@@ -2681,14 +2693,20 @@
               hidden: row.hidden, sect: row.sect, realm: row.realm, stage: row.stage, points: Number(row.points), me: sid !== null && row.sid === sid })),
             mine: mine ? { rank: mine.rank, realm: mine.realm, stage: mine.stage, points: Number(mine.points), hidden: mine.hidden, can_hide: Number(mine.realm) === 2, locked: Number(mine.realm) >= 3, sect: mine.sect } : null };
         }
-        // 宗主任期（2026-11-22，规则同 cloudbase-pg.sql 的 ck_sect_terms_roll）：每周一推选，本宗元婴以上、班级还在的弟子里修为最高的担任；
+        // 宗主任期（2026-11-22，规则同 cloudbase-pg.sql 的 ck_sect_terms_roll）：每周一推选，本宗这学期班级的弟子里修为最高的担任（2026-12-03 起不看境界）；
         //   连任最多两周，做满的这一轮不再当；都轮过一遍以后开新一轮（刚做满两周的排到最后）。本周已经定好、人也还够格的不动。返回本课程本周的宗主
         const sectTermsOf = (course) => {
           const now8 = new Date(Date.now() + 8 * 3600000);
           const monday = Date.UTC(now8.getUTCFullYear(), now8.getUTCMonth(), now8.getUTCDate() - ((now8.getUTCDay() + 6) % 7));
           const week = new Date(monday).toISOString().slice(0, 10), prevWeek = new Date(monday - 7 * 86400000).toISOString().slice(0, 10);
-          const classes = new Set(read('classes').map((row) => Number(row.id)));
-          const members = read('sectmembers').filter((m) => m.course === course && SECTS.some((item) => item.key === m.sect) && Number(m.realm) >= 3 && classes.has(Number(m.class_id)));
+          // 2026-12-02：只在当前学期的班级里推选（规则同 ck_sect_eligible、ck_sect_term：最新建的班级在哪个学期，现在就是哪个学期；政经、习经合在一起看）
+          const termAt = (at) => { const d = new Date((at ? new Date(at).getTime() : Date.now()) + 8 * 3600000), y = d.getUTCFullYear(), m = d.getUTCMonth() + 1; return m >= 2 && m <= 7 ? `${y}S` : `${m >= 8 ? y : y - 1}A`; };
+          const LT_COURSES = ['political-economy', 'xjp-economy'];
+          const domain = read('classes').filter((row) => row.course === course || (LT_COURSES.includes(course) && LT_COURSES.includes(row.course)));
+          const newest = domain.reduce((best, row) => (!best || new Date(row.created_at || 0) > new Date(best.created_at || 0) ? row : best), null);
+          const sectTermNow = newest ? termAt(newest.created_at) : '';
+          const classes = new Set(read('classes').filter((row) => !sectTermNow || termAt(row.created_at) === sectTermNow).map((row) => Number(row.id)));
+          const members = read('sectmembers').filter((m) => m.course === course && SECTS.some((item) => item.key === m.sect) && classes.has(Number(m.class_id)));   // 2026-12-03：不再要求元婴以上
           const same = (a, b) => Boolean(a && b) && Number(a.class_id) === Number(b.class_id) && String(a.sid) === String(b.sid);
           let terms = read('sectterms');
           let changed = false;
@@ -2710,7 +2728,9 @@
             changed = true;
           });
           if (changed) write('sectterms', terms);
-          return { week, terms: terms.filter((t) => t.course === course && t.week === week), all: terms.filter((t) => t.course === course) };
+          return { week, terms: terms.filter((t) => t.course === course && t.week === week), all: terms.filter((t) => t.course === course), term: sectTermNow,
+            termClasses: read('classes').filter((row) => row.course === course && classes.has(Number(row.id))).map((row) => row.name),
+            pastClasses: read('classes').filter((row) => row.course === course && !classes.has(Number(row.id))).map((row) => row.name) };
         };
         const sectLord = (course, term) => {   // 宗主现在的修为、境界、小境界
           const m = read('sectmembers').find((row) => row.course === course && Number(row.class_id) === Number(term.class_id) && String(row.sid) === String(term.sid)) || term;
@@ -2720,8 +2740,8 @@
         // 教师：本课程本周的宗主和任期记录（规则同 cloudbase-pg.sql 的 ck_sect_leader_list）
         if (name === 'ck_sect_leader_list') {
           if (!localStorage.getItem(prefix + 'teacher')) throw new Error('只有教师账号可以查看宗主任期');
-          const { week, terms, all } = sectTermsOf(params.p_course);
-          return { week,
+          const { week, terms, all, term, termClasses, pastClasses } = sectTermsOf(params.p_course);
+          return { week, term, term_classes: termClasses, past_classes: pastClasses,
             leaders: terms.map((t) => ({ sect: t.sect, class_id: t.class_id, sid: t.sid, weeks: t.streak, round: t.round, ...sectLord(params.p_course, t) })),
             history: all.slice().sort((a, b) => String(b.week).localeCompare(String(a.week))).map((t) => ({ week: t.week, sect: t.sect, class_id: t.class_id, sid: t.sid, name: t.name, points: t.points, weeks: t.streak, round: t.round, class_name: sectLord(params.p_course, t).class_name })) };
         }
@@ -4098,6 +4118,18 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 2026-12-03 上线的灵宠板块（阶段 359，12-02 开始做）：静修悟玉新规则对所有同学生效；灵宠按课程由老师开放
+        ['云间灵田 · 灵宠（老师开放后可见）', '云间灵田新添“灵宠”：七只灵宠从低到高是鹿、狐、虎、凤、麟、龙、兔，炼气可以挑战鹿，筑基挑战狐，结丹挑战虎，元婴再往上。'
+          + '每只灵宠对应课程的几章：缴灵石、草药、丹药开启一章（后四章另缴悟玉），闯过四关——“问心”读故事答题，“论道”出道藏卡答题'
+          + '（要用到本章的道藏卡，收藏并参悟到要求的阶段才能上场，每位同学抽到的卡不一样，缺的可以去卡牌坊市换）。第一次完成一章得 3—10 点修为；'
+          + '鹿、狐、虎完成后用悟玉召唤，后四只要四章都完成、开宝箱得其中一只（每人最多两只）。结缘以后用灵石买宠粮和水喂养，'
+          + '成长够了做突破试炼（连续答对 5、10、15 题）。灵石可以按牌价换成悟玉（悟玉不能按牌价换回灵石），牌价每天早上 6 点浮动一次；悟玉也可以在“悟玉集市”里挂单卖给同学，价格自己定。'
+          + '灵宠由老师按课程开放，开放后灵田右下角会出现“灵宠”按钮。', '2026-12-03'],
+        ['宗门共建 · 每个新学期重开', '云间灵田里的宗门共建（三处建筑）以后每个新学期重开一次：新学期开了新班以后进度清零，由新学期班级的同门重新建，宗主也在新学期班级的同门里推选，而且不再要求元婴以上——本宗这学期班级的弟子里修为最高的担任；往届班级的同学可以看进度，不再参与共建。以前领过的建成纪念照旧留着；这学期已经建的进度不受影响，建成了还没领的纪念记得在这学期领。', '2026-12-03'],
+        ['云间灵田 · 手机横屏', '手机竖着打开云间灵田时，点右上角的全屏按钮就进入全屏横屏：能自己横过来的手机直接全屏横屏；转不过来的（苹果手机、微信里打开的网页）会把画面转过来，把手机横着拿就行（浏览器能全屏的同样全屏，苹果手机的浏览器不能全屏，只转画面）。再点一下回到竖屏；要打字的时候画面会先转回竖屏，打完再转回去。竖屏下面那一排工具也改成了图标加名字，不再挤出格子。', '2026-12-03'],
+        ['静修 · 悟玉新规则和宗门主殿静修处', '静修得悟玉的规则改了：每满 5 分钟专注得 1（25 分钟得 5，原来是 10）；和道友同室专注，每满 25 分钟再加 1；'
+          + '在本宗主殿（千里修业阁、明辨藏经阁、会友讲学堂、精微观星阁）里专注，每满 25 分钟再加 1：宗门共建把主殿建成以后，底栏“同修”里才有这一间，只有本宗弟子进得去。'
+          + '休息、暂停不算。每人每天最多得 21 悟玉（每天从早上 6 点算起），到了上限照常计时、照常记专注时长。已经得到的悟玉不变。', '2026-12-03'],
         // 2026-12-02 阶段 355：修炼场每个案例补 12 道新题；乾坤袋“全部售给药铺”先确认
         ['修炼场新题 · 每个案例多 12 道', '修炼场每个案例新增 12 道题：易错判断、情境辨析、思考辨析各 4 道（政经案例 01—14、习经第一至八章的 10 个案例）；'
           + '云间灵田里浇水、锄草、种地、收获和守田阵法抽的也是这些题，题多了，重复也就少了。另外，云间灵田乾坤袋里的“全部售给药铺”'
