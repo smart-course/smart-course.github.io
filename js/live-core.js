@@ -842,6 +842,8 @@
     };
     const memberOk = (uid, classroom, sid, name) => {
       const me = myCheckin(uid, classroom);
+      const room = read('classrooms').find((row) => String(row.id) === String(classroom));
+      if (room && studentsClosed(room.course)) return false;
       return Boolean(me) && sidKey(me.sid) === sidKey(sid) && nameKey(me.name) === nameKey(name);
     };
     // 请假补做（规则同 cloudbase-pg.sql 的 ck_leave_makeup / ck_makeup_open，2026-11-19）：这个学号在本班有请假，请假的日子里这个课堂上过课（别的同学正式登录过）；
@@ -908,6 +910,14 @@
     };
     const isoDay = (ts) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date(Number(ts) || 0));
     const teacherOnly = () => { if (!localStorage.getItem(prefix + 'teacher')) throw new Error('只有教师账号可以管理课堂'); };
+    // 学生暂停登录（2026-12-02，规则同 cloudbase-pg.sql 的 ck_students_closed）：这门课的开关关着时，教师以外一律当作没登录；
+    // 课程认不出来（课堂码填错）时，只有全部课程都关着才算关着
+    const studentsClosed = (courseSlug) => {
+      if (localStorage.getItem(prefix + 'teacher')) return false;
+      const rows = read('switches');
+      if (courseSlug) { const row = rows.find((r) => r.course === courseSlug); return Boolean(row && row.closed); }
+      return rows.length > 0 && rows.every((r) => r.closed);
+    };
     const newCode = () => {
       const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
       let code = '';
@@ -987,6 +997,7 @@
           if (tooMany(uid)) return { status: 'too_many' };
           const code = normalizeCode(params.p_code).replace(/[^A-Z0-9]/g, '');
           const room = read('classrooms').find((row) => row.code === code);   // 历史课堂的码也认，最后只给查看（规则同 cloudbase-pg.sql）
+          if (studentsClosed(room ? room.course : null)) return { status: 'closed' };
           if (!room) { secLog('bad_code', { owner: uid, detail: code.slice(0, 12) }); return { status: 'bad_code' }; }
           const sid = sidKey(params.p_sid);
           const nm = plain(params.p_name);
@@ -1659,6 +1670,20 @@
             };
           }
         }
+        // 课程卡片上的“学生登录”开关（2026-12-02，规则同 cloudbase-pg.sql 的 ck_course_switches／ck_set_students_closed）
+        if (name === 'ck_course_switches') {
+          teacherOnly();
+          return read('switches').map((r) => ({ course: r.course, closed: Boolean(r.closed), at: r.at }));
+        }
+        if (name === 'ck_set_students_closed') {
+          teacherOnly();
+          const slug = String(params.p_course || '');
+          if (!/^[a-z0-9-]{2,40}$/.test(slug)) throw new Error('课程编号不正确');
+          const rows = read('switches').filter((r) => r.course !== slug);
+          rows.push({ course: slug, closed: Boolean(params.p_closed), at: new Date().toISOString() });
+          write('switches', rows);
+          return { course: slug, closed: Boolean(params.p_closed), tickets: 0 };
+        }
         // 期中考查作业打分（规则同 cloudbase-pg.sql 的 ck_save_exam_score）
         if (name === 'ck_save_exam_score') {
           teacherOnly();
@@ -1830,6 +1855,7 @@
         }
         // 章节页核对本人是否已登录本课堂；每天第一次打开补记一次加入
         if (name === 'ck_checkin_today') {
+          { const shut = read('classrooms').find((row) => String(row.id) === String(params.p_classroom)); if (studentsClosed(shut ? shut.course : null)) return ['login']; }
           const uid = await this.ensureAnonymous();
           const open = classroomState(params.p_classroom) !== null;
           let me = myCheckin(uid, params.p_classroom);

@@ -329,14 +329,43 @@
     const current = !mustPick && item.slug === course.slug;
     const tone = pickOf(item).tone;
     return `
+      <div class="tw-pick-item">
       <button type="button" class="tw-pick${current ? ' is-current' : ''}" data-course="${esc(item.slug)}"${tone ? ` data-tone="${esc(tone)}"` : ''}>
         <span class="tw-pick-top"><span class="tw-pick-icon" aria-hidden="true">${pickIcon(item)}</span>${current ? '<span class="tw-pick-now">当前课程</span>' : ''}</span>
         <span class="tw-pick-kind">${esc(item.kind_label || (item.kind === 'concept-html' ? '概念学习案例' : '章节案例'))}</span>
         <strong class="tw-pick-title">${esc(item.title)}</strong>
         <span class="tw-pick-facts">${pickFacts(item).map((fact) => `<span>${esc(fact)}</span>`).join('')}</span>
         <span class="tw-pick-foot"><span class="tw-pick-live" data-course-room>正在读取课堂……</span><span class="tw-pick-go">进入<b aria-hidden="true">→</b></span></span>
-      </button>`;
+      </button>
+      <label class="tw-switch tw-pick-switch" data-student-switch="${esc(item.slug)}">
+        <input type="checkbox" disabled aria-label="${esc(item.title)}：学生可以登录">
+        <span class="tw-switch-track" aria-hidden="true"><i></i></span>
+        <span class="tw-switch-text"><b>学生登录</b><small data-switch-note>读取中……</small></span>
+      </label>
+      </div>`;
   };
+  // 学生登录开关（2026-12-02，用户：“教师控制端，选择课程的课程卡片上也可以设置一个开关按钮，可以一键不让学生登录”）：
+  // 每张课程卡片下面一个开关。关掉＝这门课的学生不能登录，已经登录的也写不进任何数据（答题、弹幕、签到、在线、灵田……），
+  // 正在玩的灵田 1 分钟内退出；教师账号和学生版测试页照常。后台 ck_course_switches 读、ck_set_students_closed 设
+  function paintSwitch(label, isClosed, enabled) {
+    const input = label.querySelector('input');
+    input.checked = !isClosed;
+    input.disabled = !enabled;
+    label.classList.toggle('is-closed', isClosed);
+    label.querySelector('[data-switch-note]').textContent = isClosed ? '已暂停：学生不能登录，也写不进数据' : '开放：学生可以登录';
+  }
+  async function paintSwitches(list) {
+    let rows;
+    try {
+      rows = await backend.rpc('ck_course_switches', {});
+    } catch (error) {
+      console.warn('[学生登录开关] 读不到：', error);
+      list.querySelectorAll('[data-student-switch] [data-switch-note]').forEach((note) => { note.textContent = '开关状态读不到，请刷新页面'; });
+      return;
+    }
+    const closed = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.course, Boolean(row.closed)]));
+    list.querySelectorAll('[data-student-switch]').forEach((label) => paintSwitch(label, closed.get(label.dataset.studentSwitch) || false, true));
+  }
   function showPicker() {
     $('[data-app]').hidden = true;
     $('[data-class-picker]').hidden = true;
@@ -356,6 +385,7 @@
         ${group.name ? `<h2 class="tw-pick-group-title">${esc(group.name)}<small>${group.items.length} 门</small></h2>` : ''}
         <div class="tw-pick-grid">${group.items.map(pickCard).join('')}</div>
       </section>`).join('');
+    paintSwitches(list);
     DATA.courses.forEach(async (item) => {
       const label = list.querySelector(`[data-course="${item.slug}"] [data-course-room]`);
       try {
@@ -367,6 +397,26 @@
       }
     });
   }
+  $('[data-course-list]').addEventListener('change', async (event) => {
+    const input = event.target.closest('[data-student-switch] input');
+    if (!input) return;
+    const label = input.closest('[data-student-switch]');
+    const slug = label.dataset.studentSwitch;
+    const item = DATA.courses.find((entry) => entry.slug === slug);
+    const title = item ? item.title : slug;
+    const close = !input.checked;
+    input.disabled = true;
+    label.querySelector('[data-switch-note]').textContent = close ? '正在暂停……' : '正在开放……';
+    try {
+      const out = await backend.rpc('ck_set_students_closed', { p_course: slug, p_closed: close });
+      paintSwitch(label, Boolean(out && out.closed), true);
+      setLive(close ? `已暂停《${title}》学生登录` : `已开放《${title}》学生登录`);
+    } catch (error) {
+      console.error(error);
+      paintSwitch(label, !close, true);
+      setLive(`开关没有拨成：${failReason(error)}`, true);
+    }
+  });
   $('[data-course-list]').addEventListener('click', (event) => {
     const button = event.target.closest('[data-course]');
     if (!button) return;

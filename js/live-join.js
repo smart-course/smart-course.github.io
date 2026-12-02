@@ -217,6 +217,8 @@
     no_roster: ['老师还没有上传本班点名册，暂时不能登录。请告诉老师。'],
     bad_name: ['姓名与本班点名册上的不一致：请填写点名册上的姓名，并再核对一遍学号。', 'name'],
     too_many: ['尝试次数过多，请 10 分钟后再试。'],
+    // 2026-12-02 学生暂停登录（后台 ck_site_switch 打开时 ck_join／申请旁听／忘记口令都返回 closed）
+    closed: ['平台暂停开放，学生暂时不能登录。恢复开放时老师会通知大家。'],
   };
   const commonError = (status) => {
     const [text, focus] = COMMON_ERRORS[status] || ['没有成功，请再试一次。'];
@@ -520,6 +522,7 @@
             : `这个学号的口令输错次数过多，已暂时锁定，${result.until ? `${hhmm(result.until)} 以后` : '稍后'}再试（再锁定会更久）；也可以请老师在工作台解锁。`);
           return;
         case 'too_many':
+        case 'closed':
           commonError(status);
           return;
         // 2026-11-27 阶段 344：自动控制的浏览器、新设备上限
