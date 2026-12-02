@@ -205,7 +205,7 @@
             ' 颗 · 每颗 +' + F(pill.qi) + ' 修为</span></div><div class="econ-pill-actions">' +
             button('consume-pill', reason || '服用 1 颗 · +' + pill.qi, attr('pill', pill.id), !!reason || !!actionBusy, true) +
             button('sell-item', '挂单', attr('item', 'pill:' + pill.id), !!actionBusy, true) + '</div></div>';
-        }).join('') + '</div><p class="econ-fineprint">所有丹药合计每天最多服用 3 颗，且增加修为不超过 30。北京时间每日 00:00 重置，剩余额度不累积。今日修为额度不足以容纳整颗丹药时，不会消耗该丹药。</p></section>';
+        }).join('') + '</div><p class="econ-fineprint">所有丹药合计每天最多服用 3 颗，且增加修为不超过 30。北京时间每天早上 06:00 重置（凌晨 0—6 点还算前一天），剩余额度不累积。今日修为额度不足以容纳整颗丹药时，不会消耗该丹药。</p></section>';
     }
 
     function alchemyMarkup(info) {

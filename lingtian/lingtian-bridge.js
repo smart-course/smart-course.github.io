@@ -2,7 +2,7 @@
  * 1. 进入：学生在课程页面“宗门 → 云间灵田”打开本页（?room=课堂编号）。本页凭课程页同一个云开发登录，向数据库换一张凭证（lt_ticket，
  *    核对课堂码登录、点名册、设备，并要求已入宗门、老师已开放），之后游戏的每个请求都带着凭证调用云函数 lingtian；
  * 2. 道号：第一次进入时请同学起个道号（道友们看到道号，老师在工作台能对上是谁）；提醒文明取名，敏感词（含谐音）由云函数挡下，不文明的老师会销号；
- * 3. 修炼场答题：浇水、锄草、额外刷新道友名单时抽到的题在这里作答，答对才执行；作答后显示正确答案和解析（同修炼场）；
+ * 3. 修炼场答题：浇水、锄草、种地、收获、额外刷新道友名单时抽到的题在这里作答（2026-12-01 起题目上方标出“护阵第几重”：按开垦的灵田数，田越多题越难），答对才执行；作答后显示正确答案和解析（同修炼场）；
  * 4. 境界以课程网站为准：隐藏游戏原来的“修为进度、尝试突破”，说明服丹折算网站修为的规则；
  * 5. 学生版测试页的老师（王不凡，2026-11-16）：宗门是老师在测试页替他选的（记在这台设备上，随每次请求带给云函数）；只看不交换、别人看不到他，
  *    页面上标明“测试 · 只看”，第一次进入时说明一次。
@@ -345,6 +345,7 @@
     const refresh = quiz.purpose === 'refresh';
     const node = openLayer(`<p class="lt-eyebrow">修 炼 场 · ${esc(quiz.subject || '课堂题目')}</p>
       <h2>答对才能${esc(quiz.purposeText || '继续')}</h2>
+      ${quiz.level && quiz.level.name ? `<p class="lt-level"><b>护阵${esc(quiz.level.name)}</b><span>已开垦 ${esc(quiz.level.plots)} 块灵田 · 田越多，题越难</span></p>` : ''}
       <p class="lt-stem">${esc(quiz.stem)}</p>
       <div class="lt-options">${quiz.options.map((option, i) => `<button type="button" class="lt-option" data-lt-option="${esc(option.id)}"><b>${LETTERS[i] || i + 1}</b><span>${esc(option.text)}</span></button>`).join('')}</div>
       <p class="lt-status" role="status"></p>

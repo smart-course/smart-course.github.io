@@ -190,7 +190,7 @@
         <b>${esc(u.title)}</b><em>${status}</em><span class="lp-bar"><i style="width:${pct}%"></i></span></button></li>`;
     }).join('');
     body.innerHTML = `<p class="lp-note">这是《${esc(COURSE[home.course] || '')}》自己的修炼场。老师开过的每一次课，对应的题都在这里，课上课后都能练，以前的课也能拿来复习；提前发布、还没开课的只能先看页面，题目开课后才开放。
-      这里的题都是另写的新题，和课堂上的题不重复：专攻一块、混合乱炼做情境辨析、思考辨析和易错判断（思考辨析要先判断、再说出道理，选项先遮住，自己想好了再看），讲给别人听另有专门的题。<b>每题第一次答对得修为：${esc(PRACTICE.text(ctx.config.course))}</b>（当天先答错的，隔天再答对也算）；<b>隔 ${gap} 天以上再答对，还能再得一次</b>（复习巩固，每题最多两次）；${pe ? '案例页里的“课后自修”也计修为（只算一次），和这里共用每日上限；' : ''}<b>每天最多 ${home.cap} 修为</b>。
+      这里的题都是另写的新题，和课堂上的题不重复：专攻一块、混合乱炼做情境辨析、思考辨析和易错判断（思考辨析要先判断、再说出道理，选项先遮住，自己想好了再看），讲给别人听另有专门的题。<b>每题第一次答对得修为：${esc(PRACTICE.text(ctx.config.course))}</b>（当天先答错的，隔天再答对也算）；<b>隔 ${gap} 天以上再答对，还能再得一次</b>（复习巩固，每题最多两次）；${pe ? '案例页里的“课后自修”也计修为（只算一次），和这里共用每日上限；' : ''}<b>每天最多 ${home.cap} 修为</b>（北京时间早上 6 点换新的一天）。
       修为天天攒：平时练得早、练得勤的同学，能更早冲上「化神」；临时突击受每日上限所限，补不回来。</p>
       <div class="lp-methods">
         ${card('simon', { name: '西蒙学习法', title: '专攻一块', text: '选下面一个单元，一口气攻下来：答错的题排到这一轮最后再来一遍，直到全部答对。', disabled: !open.length })}
@@ -316,7 +316,7 @@
       earned: Number(res.most) === 1 ? '这题已经得过修为，课后自修每题只算一次。' : '这题已经得过两次修为（第一次答对、隔几天再答对巩固），不再加分。',
       wait: `这题 ${Number(res.wait) || gap} 天后再答对，还能再得一次修为（间隔重复：隔几天再想起来，记得更牢）。`,
       today: '今天先答错过这题：隔天再答对才计修为（间隔重复）。',
-      cap: `今天的修为已满 ${res.cap} 点，明天再来；答题照样能练。`,
+      cap: `今天的修为已满 ${res.cap} 点，北京时间早上 6 点以后再来；答题照样能练。`,
     }[res.reason] || (res.points && Number(res.times) === 1 && Number(res.most) > 1 ? `隔 ${gap} 天以上再答对这题，还能再得一次修为。` : '');
     const gainText = res.points ? `+${res.points} 修为${Number(res.times) > 1 ? ' · 巩固' : ''}` : '';
     const answerText = it.kind === 'transfer' ? ok.map((v) => String((it.body.options || [])[v] || '').split(' ')[0]).join(' 或 ') : ok.map((v) => LET(v)).join(' 或 ');

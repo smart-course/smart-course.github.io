@@ -6,7 +6,7 @@
   const COURSE_KEY = KEY + '-course';
   const DEFAULT_COURSE = 'political-economy';
   const storageKey = id => id === DEFAULT_COURSE ? KEY : KEY + ':' + id;
-  const DAY = 86400000, OFFSET = 28800000;
+  const DAY = 86400000, OFFSET = 28800000 - 21600000;   // 2026-12-01 每天的三卷从北京时间早上 6 点换新（时差 8 小时减 6 小时）
   const RULES = Object.freeze({dailyPacks:3,cardsPerPack:3,guaranteeEvery:10,guaranteeMinimumRarity:'SR',
     rarityOdds:Object.freeze({C:55,R:27,SR:12,SSR:5,UR:1}),
     trading:Object.freeze({feePercent:3,minimumFee:1,minimumPrice:1,maximumPrice:1000000,maximumQuantity:99,maximumOpenListings:10,validityHours:24})});
@@ -91,7 +91,7 @@
       const {course,saved}=active;
       if (active.protectedSave) return fail(active.error);
       if (!course) return {ok:false,message:'本课程道藏暂未开放。'};
-      if (view().daily.remaining <= 0) return {ok:false,message:'今日三包已启封，明日北京时间零点再来。'};
+      if (view().daily.remaining <= 0) return {ok:false,message:'今日三包已启封，北京时间早上六点后再来。'};
       busy = true; active.error = ''; change();
       try {
         const next = JSON.parse(JSON.stringify(saved));

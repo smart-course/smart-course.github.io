@@ -151,13 +151,13 @@
     function periodMarkup(period, data) {
       if (!period) return '';
       const p = period.period, seasonal = p === 'seasonal';
-      const intro = p === 'daily' ? '今日三件小事，任选两项领取奖励。照自己的节奏来。' : p === 'weekly' ? '种田、炼丹，为宗门备些药材，也去坊市向道友采买。每周一换新。' : period.calendarTransition ? '旧历的进度与领奖记录为你保留到下一次换季。之后，雅集将随你初次入境起算的四季轮转。' : '四时有雅集，随初次入境起算的七日季节轮转，完成目标即可收藏应季庭幡。';
+      const intro = p === 'daily' ? '今日三件小事，任选两项领取奖励。照自己的节奏来。' : p === 'weekly' ? '种田、炼丹，为宗门备些药材，也去坊市向道友采买。每周一早上 6 点换新。' : period.calendarTransition ? '旧历的进度与领奖记录为你保留到下一次换季。之后，雅集将随你初次入境起算的四季轮转。' : '四时有雅集，随初次入境起算的七日季节轮转，完成目标即可收藏应季庭幡。';
       const heading = seasonal && period.festival ? `${period.calendarTransition?'旧历雅集 · ':''}${period.seasonName} · ${period.festival}` : period.label || (p === 'daily' ? '今日委托' : p === 'weekly' ? '本周委托' : '四时雅集');
       return `<section class="journey-period${seasonal ? ' journey-season-period' : ''}"${seasonal ? ` data-season="${E(period.seasonId || 'spring')}"` : ''}>
         <div class="journey-section-heading"><div>${seasonal ? `<span class="journey-season-seal" aria-hidden="true">${SEASON_GLYPHS[period.seasonId] || '季'}</span>` : ''}<div><span class="journey-eyebrow">${p === 'daily' ? '每日 · 一点积累' : p === 'weekly' ? '每周 · 一步长进' : '七日一季 · 山中雅事'}</span><h3>${E(heading)}</h3></div></div><span class="journey-quota">已领 <b>${F(period.claimedCount)}</b> / ${F(period.claimLimit)}</span></div>
         <p class="journey-section-intro">${intro}</p>
         <div class="journey-quest-grid${(period.quests || []).length === 1 ? ' has-one' : (period.quests || []).length === 4 ? ' has-four' : ''}">${(period.quests || []).map((q, i) => questCard(q, period, i, data)).join('')}</div>
-        <div class="journey-period-footer"><span>${I('clock')}<time data-journey-until="${integer(period.endsAt)}"></time>后换新</span><span>北京时间 · ${p === 'daily' ? '每日 00:00' : p === 'weekly' ? '每周一 00:00' : '随洞天四季'}</span></div>
+        <div class="journey-period-footer"><span>${I('clock')}<time data-journey-until="${integer(period.endsAt)}"></time>后换新</span><span>北京时间 · ${p === 'daily' ? '每日 06:00' : p === 'weekly' ? '每周一 06:00' : '随洞天四季'}</span></div>
       </section>`;
     }
     function achievementsMarkup(data) {

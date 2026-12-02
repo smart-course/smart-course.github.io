@@ -2019,6 +2019,11 @@
         ltPct('[data-lt-water]', set.water_quiz_pct ?? 30);
         ltPct('[data-lt-clear]', set.clear_quiz_pct ?? 30);
         ltPct('[data-lt-steal]', set.steal_quiz_pct ?? 40);
+        // 2026-12-01 阶段 354：种地、收获时抽题。后台还没有这两列（SQL 没执行）时这两项先锁住，保存时也不传
+        lt.newPcts = Object.prototype.hasOwnProperty.call(set, 'plant_quiz_pct');
+        ltPct('[data-lt-plant]', set.plant_quiz_pct ?? 30);
+        ltPct('[data-lt-harvest]', set.harvest_quiz_pct ?? 30);
+        ['[data-lt-plant]', '[data-lt-harvest]'].forEach((sel) => { const input = $(sel); if (input) { input.disabled = !lt.newPcts; input.title = lt.newPcts ? '' : '后台还没更新，暂时不能设置'; } });
         ltSwitchNote();
       }
       lt.players = Array.isArray(row.players) ? row.players : [];
@@ -2066,7 +2071,7 @@
     { key: 'harvest', label: '收获', tip: '亲手收获成熟灵田的次数' },
     { key: 'stealOk', label: '偷菜成/败', tip: '偷菜成功的次数／失败的次数（守田阵法答错、超时、放弃等）' },
     { key: 'stolen', label: '被偷', tip: '自己的灵田被别人偷走的次数' },
-    { key: 'quizRate', label: '答题', tip: '灵田里抽到的修炼场题（浇水、锄草、换道友名单、守田阵法）：答对／答了（正确率）' },
+    { key: 'quizRate', label: '答题', tip: '灵田里抽到的修炼场题（浇水、锄草、种地、收获、换道友名单、守田阵法）：答对／答了（正确率）' },
     { key: 'brew', label: '炼丹', tip: '从丹炉领取的丹药颗数' },
     { key: 'pillsTaken', label: '服丹', tip: '服用的丹药颗数' },
     { key: 'qi', label: '折算修为', tip: '服丹折算的网站修为（被销号的不计）' },
@@ -2168,7 +2173,7 @@
     I.tableView(c2, ['姓名', '道号', '灵石', '开垦', '收获'], rich.map((p) => [p.name, p.aliasText, p.stones, p.plots, p.harvest]));
     // 3 灵田答题
     const right = sum('quizRight'), asked = sum('quizTotal');
-    const [c3, h3] = add('灵田答题', `浇水、锄草、换道友名单和守田阵法抽到的修炼场题，共 ${ltFmt(asked)} 道。`);
+    const [c3, h3] = add('灵田答题', `浇水、锄草、种地、收获、换道友名单和守田阵法抽到的修炼场题，共 ${ltFmt(asked)} 道。`);
     I.donut(h3, c3, [{ label: '答对', value: right, color: T.green }, { label: '答错', value: Math.max(0, asked - right), color: T.red }],
       { unit: ' 道', center: asked ? `${Math.round(right * 100 / asked)}%` : '—', centerSub: '正确率', empty: '还没有同学在灵田里答过题。', aria: '灵田答题正确率环形图' });
     // 4 开垦了几块灵田
@@ -2947,7 +2952,7 @@
     const num = (sel) => Math.max(0, Math.min(100, Math.round(Number($(sel).value) || 0)));
     $('[data-lt-status]').textContent = '正在保存……';
     try {
-      await backend.rpc('lt_admin_set', { p_course: course.slug, p_enabled: $('[data-lt-enabled]').checked, p_water: num('[data-lt-water]'), p_clear: num('[data-lt-clear]'), p_steal: num('[data-lt-steal]') });
+      await backend.rpc('lt_admin_set', { p_course: course.slug, p_enabled: $('[data-lt-enabled]').checked, p_water: num('[data-lt-water]'), p_clear: num('[data-lt-clear]'), p_steal: num('[data-lt-steal]'), ...(lt.newPcts ? { p_plant: num('[data-lt-plant]'), p_harvest: num('[data-lt-harvest]') } : {}) });
       lt.dirty = false;
       ltOpenState($('[data-lt-enabled]').checked);
       $('[data-lt-status]').textContent = `已保存（${clock(Date.now())}）：${$('[data-lt-enabled]').checked ? '本课程已开放云间灵田' : '本课程不开放云间灵田'}。学生约 20 秒内生效。`;
@@ -3014,7 +3019,7 @@
   if (ltTab) {
     // 2026-11-18 用户：“教师工作台点击‘云间灵田’后自动刷新内容”：每次点开都重读开放设置、谁是谁和数据统计（开放设置改了没保存的不覆盖）
     ltTab.addEventListener('click', () => { ltLoad(); });
-    ['[data-lt-enabled]', '[data-lt-water]', '[data-lt-clear]', '[data-lt-steal]'].forEach((sel) => { const input = $(sel); if (input) ['input', 'change'].forEach((type) => input.addEventListener(type, () => { lt.dirty = true; })); });
+    ['[data-lt-enabled]', '[data-lt-water]', '[data-lt-clear]', '[data-lt-steal]', '[data-lt-plant]', '[data-lt-harvest]'].forEach((sel) => { const input = $(sel); if (input) ['input', 'change'].forEach((type) => input.addEventListener(type, () => { lt.dirty = true; })); });
     // 开关一拨就保存（2026-11-22 用户：“我开了以后刷新一下又关了”——原来拨了开关还要点“保存设置”才算数）；关掉会让学生进不了灵田，先确认
     $('[data-lt-enabled]').addEventListener('change', () => {
       const box = $('[data-lt-enabled]');
@@ -3025,7 +3030,7 @@
       ltSwitchNote();
       ltSave();
     });
-    ltPct('[data-lt-water]', 30); ltPct('[data-lt-clear]', 30); ltPct('[data-lt-steal]', 40);
+    ltPct('[data-lt-water]', 30); ltPct('[data-lt-clear]', 30); ltPct('[data-lt-steal]', 40); ltPct('[data-lt-plant]', 30); ltPct('[data-lt-harvest]', 30);
     $('[data-lt-save]').addEventListener('click', ltSave);
     // 刷新页面时工作台会自动回到上次的标签（上面“标签页”一段替你点一下），那一下在这段代码之前，这里收不到，“云间灵田”就没读开放设置，
     // 开关停在默认的“关”（2026-11-22 用户：“为什么现在云间灵田开放的按钮是默认关闭的？”“我开了以后刷新一下又关了”；后台其实一直开着）。

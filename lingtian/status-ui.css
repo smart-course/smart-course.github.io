@@ -265,3 +265,17 @@
 .game-dialog[data-kind="uproot"] .dialog-intro b { color: #a45c43; font-weight: 700; }
 .game-dialog[data-kind="uproot"] .uproot-actions { justify-content: flex-end; flex-wrap: nowrap; gap: 8px; }
 .game-dialog[data-kind="uproot"] .uproot-actions .button { flex: 0 0 auto; min-width: 84px; }
+/* 全部售给药铺的确认框（2026-12-02 用户：“全部出售草药的按钮新增一个确认环节，否则可能引发误触”）：同铲除确认框一个样子，多一张清单 */
+.game-dialog[data-kind="sell-confirm"] { width: min(400px, calc(100vw - 32px)); max-width: 400px; }
+.game-app .game-dialog[data-kind="sell-confirm"] { width: min(400px, calc(100vw - var(--game-window-left, 12px) - var(--game-window-right, 12px))); }
+.game-dialog[data-kind="sell-confirm"] .dialog-intro { margin-bottom: 12px; }
+.game-dialog[data-kind="sell-confirm"] .dialog-intro strong { color: #7d6534; font-weight: 700; }
+.game-dialog[data-kind="sell-confirm"] .dialog-intro b { color: #a45c43; font-weight: 700; }
+.game-dialog[data-kind="sell-confirm"] .sell-confirm-list { display: grid; gap: 4px; max-height: 38vh; margin: 0 0 12px; padding: 0; overflow: auto; list-style: none; }
+.game-dialog[data-kind="sell-confirm"] .sell-confirm-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; gap: 12px;
+  padding: 6px 10px; border-radius: 10px; background: #f6f1e2; font-size: 13px; }
+.game-dialog[data-kind="sell-confirm"] .sell-confirm-list b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.game-dialog[data-kind="sell-confirm"] .sell-confirm-list em { min-width: 5em; color: #7d6534; font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.game-dialog[data-kind="sell-confirm"] .bag-market-tip { margin: 0 0 12px; }
+.game-dialog[data-kind="sell-confirm"] .sell-confirm-actions { justify-content: flex-end; flex-wrap: nowrap; gap: 8px; }
+.game-dialog[data-kind="sell-confirm"] .sell-confirm-actions .button { flex: 0 0 auto; min-width: 84px; }

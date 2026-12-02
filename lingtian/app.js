@@ -146,6 +146,33 @@
     if (!p || p.cropId !== target.cropId || p.withered || mature(p) || !window.SpiritGame.canUproot(p)) { toast('这块田的情况刚刚变了，没有铲除。请再看一眼。','info'); plotSignature = ''; render(true); return; }
     return performFarmAction('uproot',target.index);
   }
+  // 2026-12-02 “全部售给药铺”先确认（用户：“全部出售草药的按钮新增一个确认环节，否则可能引发误触”）：
+  // 乾坤袋底部“全部售给药铺”（袋里所有灵草）和每味灵草卡片上的“全部售给药铺”（这一味全卖）都先弹小确认框，写明卖多少份、得多少灵石；
+  // 点“确认卖出”时袋里的数量和弹框时不一样（刚收了一批、坊市成交了），就不卖，回到乾坤袋再看一眼。按份数卖（“卖 N 份”）不用确认
+  let pendingSale = null;
+  function saleSnapshot(cropId) {
+    const items = crops.filter(c => (!cropId || c.id === cropId) && engine.state.bag[c.id] > 0);
+    return {items, qty: items.reduce((n, c) => n + engine.state.bag[c.id], 0), stones: items.reduce((n, c) => n + c.sellPrice * engine.state.bag[c.id], 0),
+      key: items.map(c => `${c.id}:${engine.state.bag[c.id]}`).join(',')};
+  }
+  function requestSellAll(cropId) {
+    const sale = saleSnapshot(cropId);
+    if (!sale.qty) return cropId ? engine.sell(cropId, 'all') : engine.sellAll();   // 袋里没有：照原样让游戏提示
+    pendingSale = {cropId, key: sale.key};
+    const name = cropId ? (cropMap[cropId]?.name || '这味灵草') : '', higher = sale.items.filter(bagBid);
+    const list = cropId ? '' : `<ul class="sell-confirm-list">${sale.items.map(c => `<li><span>${esc(c.name)}</span><b>×${fmt(engine.state.bag[c.id])}</b><em>+${fmt(c.sellPrice * engine.state.bag[c.id])}</em></li>`).join('')}</ul>`;
+    openDialog('sell-confirm', '全部卖出？',
+      `<p class="dialog-intro">${cropId ? `共 ${fmt(sale.qty)} 份${esc(name)}` : `乾坤袋里 ${sale.items.length} 味灵草，共 ${fmt(sale.qty)} 份`}，按药铺回收价可得 <strong>${fmt(sale.stones)}</strong> 灵石。<b>卖出后不能撤回。</b></p>${list}`
+      + (higher.length ? `<p class="bag-market-tip">${icon('gem')}${higher.map(c => esc(c.name)).join('、')}在坊市有人出价比药铺高，可以先去坊市看看。</p>` : '')
+      + `<div class="settings-actions sell-confirm-actions" data-no-rename><button class="button button-quiet" data-settings-back>先不卖</button><button class="button button-danger" data-sell-confirm>${icon('gem')}确认卖出</button></div>`);
+  }
+  function confirmSellAll() {
+    const target = pendingSale; pendingSale = null;
+    closeDialog();   // 回到乾坤袋
+    if (!target) return;
+    if (saleSnapshot(target.cropId).key !== target.key) { toast('乾坤袋里的灵草刚刚有变动，这次没有卖出。请再看一眼。','info'); return; }
+    return target.cropId ? engine.sell(target.cropId, 'all') : engine.sellAll();
+  }
   async function performFarmAction(action, index, bulk = false) {
     if (decorEditor?.isOpen()) return;
     if (mode !== 'home' || !Number.isInteger(index) || index < 0 || index >= plotCount) return;
@@ -231,14 +258,25 @@
     const stack = $('toast-stack'), detail = $('plot-detail');
     if (!stack) return;
     ['left','right','top','bottom','width','transform'].forEach(key => stack.style.removeProperty(key));
-    if (!stack.childElementCount || !detail || detail.hidden || $('game-dialog')?.open || $('fullscreen-orientation')?.open) return;
+    if (!stack.childElementCount || $('fullscreen-orientation')?.open) return;
+    const gap = 10, edge = 8, readable = 240, W = window.innerWidth, H = window.innerHeight;
+    const hits = (a, b) => a.left < b.right + 4 && a.right > b.left - 4 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
+    const put = (style) => Object.entries(style).forEach(([key, value]) => stack.style.setProperty(key, value));
+    // 2026-12-02 对话框开着时（比如在乾坤袋里卖完灵草），提示让开对话框右上角的“×”：放到“×”左边，左边放不下就放到“×”下面
+    if ($('game-dialog')?.open) {
+      const close = $('dialog-close'), s = stack.getBoundingClientRect();
+      const c = close && !close.hidden ? close.getBoundingClientRect() : null;
+      if (!c || !c.width || !s.width || !s.height || !hits(s, c)) return;
+      const room = c.left - gap - edge;
+      if (room >= readable) put({left:'auto',right:`${Math.round(W - c.left + gap)}px`,width:`${Math.round(Math.min(s.width, room))}px`,transform:'none'});
+      else put({top:`${Math.round(c.bottom + gap)}px`,bottom:'auto'});
+      return;
+    }
+    if (!detail || detail.hidden) return;
     const d = detail.getBoundingClientRect(), s = stack.getBoundingClientRect();
     const x = (detail.querySelector('[data-close-plot]') || detail).getBoundingClientRect();
     if (!d.width || !d.height || !s.width || !s.height) return;
-    const gap = 10, edge = 8, readable = 240, W = window.innerWidth, H = window.innerHeight;
-    const hits = (a, b) => a.left < b.right + 4 && a.right > b.left - 4 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
     if (!hits(s, d)) return;
-    const put = (style) => Object.entries(style).forEach(([key, value]) => stack.style.setProperty(key, value));
     const room = d.left - gap - edge;
     if (room >= readable) { put({left:'auto',right:`${Math.round(W - d.left + gap)}px`,width:`${Math.round(Math.min(s.width, room))}px`,transform:'none'}); return; }
     if (d.bottom + gap + s.height <= H - edge) { put({top:`${Math.round(d.bottom + gap)}px`,bottom:'auto'}); return; }
@@ -969,8 +1007,8 @@
     if (!sameWindow) noteNavigation();
     setFullscreenPanel('');
     dialogKind = kind;
-    const symbols = {uproot:'hoe',rich:'gem',journey:'book',arrival:'leaf',bag:'bag',alchemy:'fire',market:'gem',tools:'workshop',codex:'book',guide:'leaf',settings:'gear',about:'mountain',reset:'reset',import:'upload',plots:'grid',guard:'formation',environment:'sun','farm-directory':'users','farm-history':'book'};
-    const overlines = {uproot:'刚种下可重种 · 种子钱不退',rich:'灵石在手 · 每分钟更新',bag:'收获入囊 · 灵石有余',alchemy:'八方灵药 · 一炉仙缘',market:'灵植丹药 · 道藏互通',tools:'精工良器 · 耕有所得',codex:'草木有灵 · 五境药谱',guide:'一方灵田 · 四时有序',settings:'洞天小记 · 仙途常在',plots:'掌中一圃 · 轻点照料',guard:'以学问道 · 破阵采灵',environment:'晨昏往复 · 草木知时','farm-directory':'仙山有邻 · 草木有缘','farm-history':'一来一往 · 仙缘有记'};
+    const symbols = {uproot:'hoe','sell-confirm':'gem',rich:'gem',journey:'book',arrival:'leaf',bag:'bag',alchemy:'fire',market:'gem',tools:'workshop',codex:'book',guide:'leaf',settings:'gear',about:'mountain',reset:'reset',import:'upload',plots:'grid',guard:'formation',environment:'sun','farm-directory':'users','farm-history':'book'};
+    const overlines = {uproot:'刚种下可重种 · 种子钱不退','sell-confirm':'药铺回收 · 卖出后不能撤回',rich:'灵石在手 · 每分钟更新',bag:'收获入囊 · 灵石有余',alchemy:'八方灵药 · 一炉仙缘',market:'灵植丹药 · 道藏互通',tools:'精工良器 · 耕有所得',codex:'草木有灵 · 五境药谱',guide:'一方灵田 · 四时有序',settings:'洞天小记 · 仙途常在',plots:'掌中一圃 · 轻点照料',guard:'以学问道 · 破阵采灵',environment:'晨昏往复 · 草木知时','farm-directory':'仙山有邻 · 草木有缘','farm-history':'一来一往 · 仙缘有记'};
     $('game-dialog').dataset.kind = kind;
     $('dialog-emblem').innerHTML = icon(symbols[kind] || 'leaf');
     $('dialog-overline').textContent = kind === 'journey' ? '日有所获 · 山中有伴' : kind === 'arrival' ? '重返云间 · 仙途有记' : overlines[kind] || '云 间 灵 田';
@@ -1261,6 +1299,7 @@
     if (b.hasAttribute('data-close-plot')) { selectedPlot = null; stealPick = null; scene?.focusPlot?.(null); renderGarden(); return; }
     if (b.hasAttribute('data-uproot-request')) return requestUproot(selectedPlot);
     if (b.dataset.uprootConfirm !== undefined) { if (event.detail > 1) return; return confirmUproot(); }
+    if (b.dataset.sellConfirm !== undefined) { if (event.detail > 1) return; return confirmSellAll(); }
     if (b.dataset.action) {
       const i = selectedPlot; if (i === null) return;
       const action = b.dataset.action;
@@ -1281,8 +1320,8 @@
       return;
     }
     if (b.dataset.gotoMarket) return economy.openMarket(b.dataset.gotoMarket,{side:'sell',price:b.dataset.price});
-    if (b.dataset.sell) return engine.sell(b.dataset.sell,b.dataset.qty === 'all' ? 'all' : sellCountOf(b.dataset.sell));
-    if (b.hasAttribute('data-sell-all')) return engine.sellAll();
+    if (b.dataset.sell) return b.dataset.qty === 'all' ? requestSellAll(b.dataset.sell) : engine.sell(b.dataset.sell,sellCountOf(b.dataset.sell));   // 整味卖光先确认（12-02）
+    if (b.hasAttribute('data-sell-all')) return requestSellAll(null);   // 全部灵草卖光先确认（12-02）
     if (b.dataset.open) return openNamed(b.dataset.open);
     if (b.hasAttribute('data-return-home')) { dismissDialog(); setView('home'); return; }
     if (b.hasAttribute('data-export')) return exportFile();

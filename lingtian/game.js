@@ -46,8 +46,12 @@
   const DAILY_LIMITS = Object.freeze({ pillsTaken: 3, pillQi: 30, stealAttempts: 10 });
   const BATCH_STEAL_MIN_REALM = 3;
   const DAY_FORMAT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
+  // 2026-12-01 用户：“把每天修炼场吃丹药等活动刷新改到早上六点后”——游戏里的“一天”（学习日）从北京时间早上 6 点算起，
+  // 凌晨 0—6 点还算前一天（3:00—6:00 休田，6 点开田就是新的一天）：服丹、偷采次数、宗门日委托都在 6 点换新，周委托在周一 6 点换新。
+  // 改的时候正在白天（6 点以后）不会多给一次额度：白天的学习日和自然日是同一天。
+  const DAY_SHIFT = 6 * 3600000;
   function dayKey(now = Date.now()) {
-    const parts = Object.fromEntries(DAY_FORMAT.formatToParts(now).map(p => [p.type, p.value]));
+    const parts = Object.fromEntries(DAY_FORMAT.formatToParts(now - DAY_SHIFT).map(p => [p.type, p.value]));
     return `${parts.year}-${parts.month}-${parts.day}`;
   }
   const newDaily = now => ({ day: dayKey(now), pillsTaken: 0, pillQi: 0, stealAttempts: 0 });
@@ -120,7 +124,7 @@
   const isMature = (p, now = Date.now()) => getGrowthInfo(p, now).mature;
   const isRecord = x => !!x && typeof x === 'object' && !Array.isArray(x);
   const JOURNEY_DAY = 86400000;
-  const JOURNEY_ZONE = 8 * 3600000;
+  const JOURNEY_ZONE = 8 * 3600000 - DAY_SHIFT;   // 北京时差减去 6 小时：日委托每天早上 6 点、周委托每周一早上 6 点换新（2026-12-01）
   // Only used to read the preceding calendar's unfinished seasonal commission.
   // New seasonal periods use the account's original createdAt. A transition
   // preserves old progress and claim receipts until the next personal season.
@@ -1368,7 +1372,7 @@
         const pill = typeof pillId === 'string' && PILL_MAP[pillId];
         if (!pill) return fail('请选择一种有效丹药。');
         if (state.pills[pill.id] < 1) return fail(`暂无${pill.name}，可自行炼制或前往市场购买。`);
-        if (state.daily.pillsTaken >= DAILY_LIMITS.pillsTaken) return fail(`今日已服用 ${DAILY_LIMITS.pillsTaken} 颗丹药，请于北京时间次日再来。`);
+        if (state.daily.pillsTaken >= DAILY_LIMITS.pillsTaken) return fail(`今日已服用 ${DAILY_LIMITS.pillsTaken} 颗丹药，请于北京时间早上六点后再来。`);
         const qiLeft = DAILY_LIMITS.pillQi - state.daily.pillQi;
         if (pill.qi > qiLeft) return fail(`今日服丹修为额度还剩 ${qiLeft}，不足以服用增加 ${pill.qi} 修为的${pill.name}。`);
         if (state.qi + pill.qi > MAX_VALUE) return fail('当前修为已达存放上限，请先突破。');
@@ -1534,7 +1538,7 @@
         const p = n.plots[index];
         if (p.stolen || p.attempted) return fail('此田本轮已探访，待仙友重新栽种再来。');
         if (!isMature(p)) return fail('这株灵植尚未成熟，先看看别的灵田。');
-        if (state.daily.stealAttempts >= DAILY_LIMITS.stealAttempts) return fail(`今日已用完 ${DAILY_LIMITS.stealAttempts} 次偷采机会，请于北京时间次日再来。`);
+        if (state.daily.stealAttempts >= DAILY_LIMITS.stealAttempts) return fail(`今日已用完 ${DAILY_LIMITS.stealAttempts} 次偷采机会，请于北京时间早上六点后再来。`);
         const result = stealOne(n, index);
         if (!result.success) {
           const message = `触动${n.name}的护田灵阵，留下 ${result.penalty} 灵石赔礼。本轮不可再试此田。`;
@@ -1547,7 +1551,7 @@
         if (state.realm < BATCH_STEAL_MIN_REALM) return fail('一键偷采于元婴期解锁，请逐块偷采。');
         const n = getNeighbor(neighborId);
         if (!n) return fail('请先拜访一位仙友。');
-        if (state.daily.stealAttempts >= DAILY_LIMITS.stealAttempts) return fail(`今日已用完 ${DAILY_LIMITS.stealAttempts} 次偷采机会，请于北京时间次日再来。`);
+        if (state.daily.stealAttempts >= DAILY_LIMITS.stealAttempts) return fail(`今日已用完 ${DAILY_LIMITS.stealAttempts} 次偷采机会，请于北京时间早上六点后再来。`);
         const items = [];
         for (let i = 0; i < PLOT_COUNT && state.daily.stealAttempts < DAILY_LIMITS.stealAttempts; i++) { const result = stealOne(n, i); if (result) items.push(result); }
         if (!items.length) return fail('暂无可偷采的成熟灵植，稍后再来吧。');
