@@ -852,6 +852,9 @@
     mergeEnvironmentDetails(vergeDetails);
 
     const courtyardDecor = window.createSpiritDecorations?.({THREE:T,parent:main,material,mergeDetails:mergeEnvironmentDetails});
+    // 智慧课堂（2026-12-02）灵宠：田里跟着的那只灵宠由灵宠包的 SpiritPetScene 画（pets-host.js 按需加载后挂进来）。
+    // 这里只留三个接缝：同一棵场景树（main）、同一条动画循环（animate 里每帧 update）、只在自己的灵田里显示。
+    let petLayer=null;
     // 小景摆好（或布置时每挪一步）以后：被压住的松树、灵石、小石头收起来；自己的洞天和拜访别人时都按当前看到的布置算
     function refreshCoveredScenery(){
       const layout=courtyardDecor?.getLayout?.()||[],footprints=window.SpiritGame?.DECOR_LAYOUT_RULES?.footprints||{};
@@ -1984,12 +1987,13 @@
       residenceTerrace.visible=showResidence;residenceCourt.visible=showResidence;residenceBridge.visible=showResidence;
       for(const cloud of clouds)if(cloud.residence)cloud.g.visible=showResidence;
       if(changedDecor)refreshCoveredScenery();
+      if(changedDecor)petLayer?.refreshObstacles?.();   // 小景搬动、小屋安放或收起后，灵宠重新认路
       if(changedDecor||changedResidence||changedResidenceGround){refreshHomesteadLamps();renderer.invalidate?.();renderer.shadowMap.needsUpdate=true;}
       if(changedResidence&&residenceDecor?.getFramingModel)updateCamera();
       // A cloud sync replaces the array during a multi-field animation. Only an
       // actual garden change cancels the tool; fresh saved state keeps it alive.
       if(currentView.kind!==previousView.kind||currentView.neighborId!==previousView.neighborId)clearActions();
-      if(nextPlots!==currentPlots)hover=null;currentPlots=nextPlots;sceneMode=currentView.kind||sceneMode;selected=Number.isInteger(currentView.selectedPlot)?currentView.selectedPlot:null;
+      if(nextPlots!==currentPlots)hover=null;currentPlots=nextPlots;sceneMode=currentView.kind||sceneMode;petLayer?.setVisible?.(sceneMode==='home');selected=Number.isInteger(currentView.selectedPlot)?currentView.selectedPlot:null;
       if(inspectedPlot!==null){const next=currentPlots[inspectedPlot];if(selected!==inspectedPlot||currentView.kind!==previousView.kind||currentView.neighborId!==previousView.neighborId||!next?.cropId||next.cropId!==previousPlot?.cropId||!growthInfo(next).mature)resetCamera();}
       for(let i=0;i<PLOT_COUNT;i++)buildPlant(i,currentPlots[i]||{unlocked:false});refreshLabels(true);refreshHighlight();positionLabels();
       scheduleFrame();
@@ -2041,6 +2045,7 @@
         studyDecor?.update?.(t);
       }
       if(time-lastPlantTime>900){lastPlantTime=time;for(let i=0;i<PLOT_COUNT;i++)buildPlant(i,currentPlots[i]||{unlocked:false});refreshLabels();refreshHighlight();}
+      if(petLayer){petLayer.update(time);if(renderer.isSoftware)renderer.invalidate?.();}   // 灵宠的走动和动作跟着这条循环（毫秒时间戳）
       renderer.render(scene,camera);
       matureEffects?.render();
       weatherEffects?.render();
@@ -2052,6 +2057,15 @@
       plotCount:PLOT_COUNT,
       update,
       setEnvironment,
+      // 智慧课堂（2026-12-02）灵宠：factory 拿到场景的接缝后返回 {update(毫秒),setVisible(布尔),refreshObstacles(),dispose()}（见 pets-host.js）
+      attachPetLayer(factory){
+        try{petLayer?.dispose?.();}catch(_){/* 忽略 */}petLayer=null;
+        const layer=factory({THREE:T,parent:main,camera,container,software:!!renderer.isSoftware,reducedMotion:!!reduced,
+          invalidate:()=>{renderer.invalidate?.();scheduleFrame();},
+          getDecorationLayout:()=>courtyardDecor?.getLayout?.()||[],getPetHomes:()=>courtyardDecor?.getPetHomes?.()||[]});
+        petLayer=layer||null;petLayer?.setVisible?.(sceneMode==='home');renderer.invalidate?.();scheduleFrame();return petLayer;
+      },
+      detachPetLayer(){try{petLayer?.dispose?.();}catch(_){/* 忽略 */}petLayer=null;renderer.invalidate?.();scheduleFrame();},
       setWeatherEffectsEnabled,
       setStudyDecor(value){if(studyDecor?.set(value)){renderer.invalidate?.();renderer.shadowMap.needsUpdate=true;scheduleFrame();}},
       setDecorationEdit,

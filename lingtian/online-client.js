@@ -2,8 +2,8 @@
 (function (global) {
   'use strict';
   const PENDING_KEY = 'yunjian-cloud-pending-action-v1';
-  const READ_METHODS = ['getUnlockInfo','getToolInfo','getToolTargets','getGrowthInfo','getQuests','getStats','getAlchemyInfo','isMature','getJourneyInfo','getCodexInfo','getDecorInfo','getResidenceInfo','getStoryInfo'];
-  const WRITE_METHODS = ['plant','water','clear','uproot','harvest','harvestAll','sell','sellAll','breakthrough','unlock','claimQuest','upgradeTool','startBrew','claimBrew','consumePill','claimCommission','claimAchievement','buyDecoration','equipDecoration','buyResidence','equipResidence','saveDecorLayout','readStory'];
+  const READ_METHODS = ['getUnlockInfo','getToolInfo','getToolTargets','getGrowthInfo','getQuests','getStats','getAlchemyInfo','isMature','getJourneyInfo','getCodexInfo','getDecorInfo','getResidenceInfo','getStoryInfo','getItemsInfo'];
+  const WRITE_METHODS = ['plant','water','clear','uproot','useTonic','harvest','harvestAll','sell','sellAll','breakthrough','unlock','claimQuest','upgradeTool','startBrew','claimBrew','consumePill','claimCommission','claimAchievement','buyDecoration','equipDecoration','buyResidence','equipResidence','saveDecorLayout','readStory'];
   async function create(options = {}) {
     let view, account = null, accountKey = null, accountChanged = false, authRequired = false, revision = -1, connected = true, busy = false, polling = null;
     let serverAnchor = 0, monotonicAnchor = performance.now(), lastPoll = 0, pending = null;

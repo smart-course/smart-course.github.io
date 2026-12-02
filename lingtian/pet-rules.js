@@ -1,0 +1,580 @@
+/* 云间灵田 · 灵宠“灵契”规则（智慧课堂，2026-12-02）。网页和云函数共用；线上只由云函数调用会改档案的函数。
+ * 包内 pets/pet-core.js 管灵宠本身（成长、喂养、试炼）；这里管宿主加的一层：
+ *   等级与境界门槛、挑战（入场、阵图、故事关、斗法关）、召唤、宝箱、灵石⇄悟玉兑换、饮水与照料、试炼费、悟玉怎么得。
+ * 规则与数值的说明见工作副本 _灵宠/灵宠系统设计.md（上线后并入《网站开发与维护手册》）。
+ * 依赖（云函数里先加载）：SpiritPetCore、SpiritCards、SpiritStudyCourseBanks（完整题库，带答案）、SpiritPetStories。
+ * 网页上的题库副本没有答案，所以出题、判题只在云函数里做。 */
+(function (global) {
+  'use strict';
+  const MINUTE = 60000, HOUR = 60 * MINUTE, VERSION = 1;
+  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  const integer = (value, min = 0, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= min && value <= max;
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+  function freeze(value) { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } return value; }
+  function fail(code, message) { const error = new Error(message); error.code = code; throw error; }
+  function hash(text) { let n = 2166136261; for (let i = 0; i < text.length; i++) { n ^= text.charCodeAt(i); n = Math.imul(n, 16777619); } return n >>> 0; }
+  /** 由一串文字得到的固定随机数列（同一个种子每次结果相同，便于重放和测试） */
+  function seeded(seed) { let n = hash(String(seed)) || 1; return () => { n ^= n << 13; n >>>= 0; n ^= n >>> 17; n ^= n << 5; n >>>= 0; return n / 4294967296; }; }
+  function shuffled(list, random) { const out = list.slice(); for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; } return out; }
+
+  const PE = 'political-economy', XJ = 'xi-jinping-economic-thought';
+  const REALM_NAMES = ['炼气', '筑基', '结丹', '元婴', '化神'];
+  const STUDY_STAGES = ['未读', '初识', '明辨', '会用', '巩固'];
+  const HIGH = ['SR', 'SSR'], LOW = ['C', 'R'];
+  const POWER = { C: 12, R: 15, SR: 20, SSR: 26, UR: 34 };
+
+  // ---------- 一、等级阶梯：从小到大 鹿、狐、虎、凤、麟、龙、兔（用户 2026-12-02 定的顺序和境界门槛） ----------
+  // realm：要到这个境界才能挑战（0 炼气 1 筑基 2 结丹 3 元婴）。chapters：这一章对应的课程章节（道藏卡牌的 chapterId），'all'＝全书。
+  // fee：开一轮挑战缴的灵石、草药、丹药、悟玉。lineup：阵图要几张高阶（玄品、地品）、几张低阶（凡品、灵品）卡，各要参悟到第几阶段。
+  // 草药丹药不要九曲灵参、归真丹、九转玄元丹：化神才种得出，元婴拿不到。
+  const LADDER = freeze([
+    { speciesId: 'deer', tier: 1, realm: 0, title: '瑶林寻踪', chapters: { [PE]: ['ch0', 'ch1', 'ch2'], [XJ]: ['ch0', 'ch1', 'ch2'] },
+      stages: ['story', 'story', 'duel', 'story'], fee: { stones: 50000, herbs: { huangjing: 30 }, pills: { yangyuan: 3 }, jade: 0 }, summonJade: 147, qi: 3,
+      lineup: { high: 1, low: 3, needHigh: 1, needLow: 1 } },
+    { speciesId: 'cloudfox', tier: 2, realm: 1, title: '青丘听风', chapters: { [PE]: ['ch3', 'ch4'], [XJ]: ['ch3', 'ch4'] },
+      stages: ['story', 'duel', 'story', 'story'], fee: { stones: 60000, herbs: { huangjing: 30, zihou: 20 }, pills: { qingling: 3, juqi: 2 }, jade: 0 }, summonJade: 168, qi: 4,
+      lineup: { high: 2, low: 3, needHigh: 2, needLow: 1 } },
+    { speciesId: 'tiger', tier: 3, realm: 2, title: '雷泽试胆', chapters: { [PE]: ['ch5', 'ch6', 'ch7'], [XJ]: ['ch5', 'ch6', 'ch7'] },
+      stages: ['story', 'duel', 'story', 'duel'], fee: { stones: 70000, herbs: { zihou: 30, tianling: 20 }, pills: { juqi: 3, ningshen: 2 }, jade: 0 }, summonJade: 189, qi: 5,
+      lineup: { high: 2, low: 4, needHigh: 2, needLow: 2 } },
+    { speciesId: 'moonhare', tier: 4, realm: 3, title: '丹穴朝霞', chapters: { [PE]: ['ch8', 'ch9', 'ch10'], [XJ]: ['ch8', 'ch9'] },
+      stages: ['story', 'duel', 'story', 'story'], fee: { stones: 80000, herbs: { tianling: 30, yueyang: 15 }, pills: { ningshen: 3, peiyuan: 2 }, jade: 294 }, summonJade: 0, qi: 6,
+      lineup: { high: 3, low: 4, needHigh: 3, needLow: 2 } },
+    { speciesId: 'sproutdeer', tier: 5, realm: 3, title: '玄岳问道', chapters: { [PE]: ['ch11', 'ch12', 'ch13'], [XJ]: ['ch10', 'ch11', 'ch12'] },
+      stages: ['story', 'story', 'duel', 'duel'], fee: { stones: 90000, herbs: { tianling: 40, yueyang: 25 }, pills: { peiyuan: 3, yusui: 2 }, jade: 308 }, summonJade: 0, qi: 7,
+      lineup: { high: 3, low: 5, needHigh: 3, needLow: 2 } },
+    { speciesId: 'dragon', tier: 6, realm: 3, title: '沧海伏波', chapters: { [PE]: ['ch14', 'ch15', 'ch16', 'ch17'], [XJ]: ['ch13', 'ch14', 'ch15'] },
+      stages: ['story', 'duel', 'duel', 'story'], fee: { stones: 100000, herbs: { yueyang: 40 }, pills: { peiyuan: 4, yusui: 3 }, jade: 322 }, summonJade: 0, qi: 8,
+      lineup: { high: 4, low: 5, needHigh: 3, needLow: 2 } },
+    { speciesId: 'rabbit', tier: 7, realm: 3, title: '广寒寻月', chapters: { [PE]: 'all', [XJ]: 'all' },
+      stages: ['story', 'story', 'story', 'duel'], fee: { stones: 120000, herbs: { yueyang: 50 }, pills: { yusui: 5 }, jade: 336 }, summonJade: 0, qi: 10,
+      lineup: { high: 4, low: 6, needHigh: 3, needLow: 2, requireSSR: 1, allowUR: true } }
+  ]);
+  const LADDER_MAP = freeze(Object.fromEntries(LADDER.map(item => [item.speciesId, item])));
+  /** 后四只：四章全部完成才开宝箱 */
+  const CHEST_SPECIES = freeze(['moonhare', 'sproutdeer', 'dragon', 'rabbit']);
+
+  // ---------- 二、可在教师工作台调整的参数（config_json 里只写要改的项） ----------
+  const DEFAULTS = freeze({
+    // 比例：所有灵石费用、所有悟玉费用各乘一个系数（0.1—10），不用逐项改
+    scale: { stones: 1, jade: 1 },
+    quest: { triesPerDay: 3, storyPassPct: 60, duelHearts: 3, duelBarrierPct: 50, rerolls: [2000, 5000] },
+    chest: { maxOwned: 2, rabbitFirstPct: 10, rabbitSecondPct: 33.4, tonic: 5, feeCoupon: 3, doubleQi: true },
+    // 悟玉怎么得（静修模块按这里算）：每满 5 分钟 1（25 分钟 5）；道友同室、本宗静室各每满 25 分钟 1；每个学习日封顶
+    focus: { perFiveMinutes: 1, friendPer25: 1, sectPer25: 1, dailyCap: 21 },
+    // 兑换：牌价（灵石／悟玉）、上下限、买卖差价、每天按净流向最多涨跌多少、每人每天买卖上限
+    // 2026-12-02 夜 用户：“灵石能换悟玉，但是悟玉不能换灵石，设置成单项的？”——单向：只能用灵石换悟玉（dailySell 为 0）。
+    // 悟玉换回灵石等于凭空多出灵石（两个番茄钟就能换出比全班首富还多的灵石），所以关掉；牌价照旧每天浮动：前一天换入的超过 targetDaily 就涨，不到就慢慢回落
+    exchange: { baseRate: 10000, minRate: 500, maxRate: 100000, spreadPct: 5, stepPct: 10, smoothing: 50, targetDaily: 20, dailyBuy: 10, dailySell: 0 },
+    // 悟玉数（老师在工作台“云间灵田 → 灵宠”里可以改）：鹿、狐、虎是完成本章后召唤要的；凤、麟、龙、兔是开启这一章另缴的
+    jade: { deer: 147, cloudfox: 168, tiger: 189, moonhare: 294, sproutdeer: 308, dragon: 322, rabbit: 336 },
+    // 开启一章要缴的灵石（2026-12-02 用户：“召唤的灵石要求也可以修改，跟悟玉一样”）：老师在工作台逐个可改；不再乘“灵石价格”那个比例
+    stones: { deer: 50000, cloudfox: 60000, tiger: 70000, moonhare: 80000, sproutdeer: 90000, dragon: 100000, rabbit: 120000 },
+    // 悟玉集市（2026-12-02 用户：“悟玉上架坊市也做一下……教师控制台有个开关”）：同学之间挂单卖悟玉、价格自己定，灵石只在同学之间转手。
+    // enabled：老师的开关（1 开 0 关）；feePct：成交时从卖家所得里扣的手续费；单价上下限；每人最多同时挂几单、每单最多几枚
+    jadeMarket: { enabled: 1, feePct: 2, minPrice: 100, maxPrice: 100000, maxOpen: 5, maxPerListing: 100 },
+    // 照料：食物和水的灵石价；吃饱喝足的线；没人照料多久没精神、多久回灵契休养；调养费
+    care: { food: { cloudgrain: 800, dewfruit: 2000, spiritcake: 3600 }, water: { springwater: 300, morningdew: 800 }, fullLine: 90,
+      listlessHours: 24, dormantHours: 72, reviveStones: 2000, hydrationMinutes: 30 },
+    // 成长试炼（连续答对 5／10／15 题）开一次收的灵石和丹药
+    trial: { 2: { stones: 5000, pills: { juqi: 1 } }, 3: { stones: 15000, pills: { peiyuan: 1 } }, 4: { stones: 30000, pills: { yusui: 2 } } }
+  });
+  const WATERS = freeze([
+    { id: 'springwater', name: '灵泉水', hydration: 40, purity: 0, description: '清冽的灵泉水，解渴最快。' },
+    { id: 'morningdew', name: '晨露', hydration: 70, purity: 5, description: '清晨从叶尖收来的露水，喝了还带一点净化。' }
+  ]);
+  const WATER_MAP = freeze(Object.fromEntries(WATERS.map(item => [item.id, item])));
+
+  function mergeNumbers(base, patch, limits) {
+    const out = {};
+    for (const key of Object.keys(base)) {
+      const value = base[key], next = record(patch) && own(patch, key) ? patch[key] : undefined;
+      if (record(value)) out[key] = mergeNumbers(value, next, limits);
+      else if (Array.isArray(value)) out[key] = Array.isArray(next) && next.length === value.length && next.every(n => Number.isFinite(n) && n >= 0 && n <= 1e7) ? next.map(n => Math.round(n)) : value.slice();
+      else if (typeof value === 'boolean') out[key] = typeof next === 'boolean' ? next : value;
+      else out[key] = Number.isFinite(next) && next >= 0 && next <= 1e7 ? next : value;
+    }
+    return out;
+  }
+  /** 把老师改过的参数并进默认值；不认识的键、不是数字的值一律丢掉（按默认） */
+  function config(patch) {
+    const merged = mergeNumbers(DEFAULTS, record(patch) ? patch : {});
+    merged.scale.stones = Math.min(10, Math.max(0.1, merged.scale.stones || 1));
+    merged.scale.jade = Math.min(10, Math.max(0, merged.scale.jade));
+    merged.exchange.minRate = Math.max(1, Math.round(merged.exchange.minRate));
+    merged.exchange.maxRate = Math.max(merged.exchange.minRate, Math.round(merged.exchange.maxRate));
+    merged.exchange.baseRate = Math.min(merged.exchange.maxRate, Math.max(merged.exchange.minRate, Math.round(merged.exchange.baseRate)));
+    merged.exchange.stepPct = Math.min(50, merged.exchange.stepPct);
+    merged.exchange.spreadPct = Math.min(50, merged.exchange.spreadPct);
+    merged.quest.triesPerDay = Math.max(1, Math.round(merged.quest.triesPerDay));
+    merged.quest.duelHearts = Math.min(9, Math.max(1, Math.round(merged.quest.duelHearts)));
+    for (const id of Object.keys(merged.jade)) merged.jade[id] = Math.min(9999, Math.max(0, Math.round(merged.jade[id])));
+    for (const id of Object.keys(merged.stones)) merged.stones[id] = Math.min(10000000, Math.max(0, Math.round(merged.stones[id] / 10) * 10));
+    const jm = merged.jadeMarket;
+    jm.enabled = jm.enabled ? 1 : 0; jm.feePct = Math.min(20, Math.max(0, jm.feePct)); jm.minPrice = Math.max(1, Math.round(jm.minPrice)); jm.maxPrice = Math.max(jm.minPrice, Math.round(jm.maxPrice));
+    jm.maxOpen = Math.min(20, Math.max(1, Math.round(jm.maxOpen))); jm.maxPerListing = Math.min(1000, Math.max(1, Math.round(jm.maxPerListing)));
+    merged.exchange.targetDaily = Math.max(0, Math.round(merged.exchange.targetDaily));
+    return merged;
+  }
+  const stonesOf = (value, cfg) => Math.max(0, Math.round(value * cfg.scale.stones / 10) * 10);
+  const jadeOf = (value, cfg) => Math.max(0, Math.round(value * cfg.scale.jade));
+  /** 这只灵宠开一轮挑战要缴什么（已按比例换算） */
+  function feeOf(speciesId, cfg) {
+    const item = LADDER_MAP[speciesId];
+    return { stones: cfg.stones[speciesId], herbs: { ...item.fee.herbs }, pills: { ...item.fee.pills }, jade: CHEST_SPECIES.includes(speciesId) ? jadeOf(cfg.jade[speciesId], cfg) : 0 };
+  }
+  const summonJadeOf = (speciesId, cfg) => (CHEST_SPECIES.includes(speciesId) ? 0 : jadeOf(cfg.jade[speciesId], cfg));
+
+  // ---------- 三、档案 ----------
+  function emptyAccount(now) {
+    const Pets = global.SpiritPetCore;
+    return { schema: 'yunjian-pet-state', version: VERSION, createdAt: Math.floor(now), updatedAt: Math.floor(now), pets: Pets.empty(),
+      care: { water: Object.fromEntries(WATERS.map(w => [w.id, 0])), hydration: {}, revived: {} },
+      quests: {}, chest: { rounds: [] }, buffs: { doubleQiDay: null }, exchange: { day: '', bought: 0, sold: 0 }, gifts: { starter: false } };
+  }
+  const QUEST_STATUS = ['running', 'cleared'], STAGE_STATUS = ['locked', 'open', 'active', 'done'];
+  function validAccount(value) {
+    const Pets = global.SpiritPetCore;
+    if (!record(value) || value.schema !== 'yunjian-pet-state' || value.version !== VERSION || !integer(value.createdAt) || !integer(value.updatedAt) || !Pets.valid(value.pets)) return false;
+    if (!record(value.care) || !record(value.care.water) || WATERS.some(w => !integer(value.care.water[w.id], 0, 9999)) || !record(value.care.hydration) || !record(value.care.revived)) return false;
+    for (const [petId, h] of Object.entries(value.care.hydration)) if (!own(LADDER_MAP, petId) || !record(h) || !integer(h.value, 0, 100) || !integer(h.at)) return false;
+    if (!record(value.quests) || !record(value.chest) || !Array.isArray(value.chest.rounds) || value.chest.rounds.length > 2 || !record(value.buffs) || !record(value.exchange) || !record(value.gifts)) return false;
+    for (const [speciesId, q] of Object.entries(value.quests)) {
+      if (!own(LADDER_MAP, speciesId) || !record(q) || !integer(q.round, 1, 2) || !QUEST_STATUS.includes(q.status) || typeof q.runId !== 'string' || !Array.isArray(q.lineup) || !Array.isArray(q.stages)
+        || q.stages.length !== LADDER_MAP[speciesId].stages.length || q.stages.some((s, i) => !record(s) || s.type !== LADDER_MAP[speciesId].stages[i] || !STAGE_STATUS.includes(s.status))) return false;
+    }
+    if (!(value.buffs.doubleQiDay === null || /^\d{4}-\d{2}-\d{2}$/.test(value.buffs.doubleQiDay))) return false;
+    if (typeof value.exchange.day !== 'string' || !integer(value.exchange.bought, 0, 1e6) || !integer(value.exchange.sold, 0, 1e6)) return false;
+    return true;
+  }
+  function touch(account, now) { account.updatedAt = Math.max(account.updatedAt, Math.floor(now)); }
+  const owns = (account, speciesId) => account.pets.collection.some(pet => pet.id === speciesId);
+  const chestOwned = account => CHEST_SPECIES.filter(id => owns(account, id));
+
+  // ---------- 四、阵图：这一章要用哪几张道藏卡（每人每轮随机） ----------
+  /** 这一章能用的卡：对应章节 ∩ 本班启用的卡池。allowed 为 null＝不限（离线练习） */
+  function chapterPool(speciesId, courseId, allowedCardIds) {
+    const cards = global.SpiritCards, course = cards && cards.getCourse(courseId), item = LADDER_MAP[speciesId];
+    if (!course || !item) return [];
+    const chapters = item.chapters[courseId], allowed = Array.isArray(allowedCardIds) ? new Set(allowedCardIds) : null;
+    return course.cards.filter(card => (chapters === 'all' || (Array.isArray(chapters) && chapters.includes(card.chapterId))) && (!allowed || allowed.has(card.id)))
+      .map(card => ({ id: card.id, rarity: card.rarity, title: card.title, chapterId: card.chapterId }));
+  }
+  /** 卡池够不够开这一章：阵图的高阶、低阶张数之外，故事关还要另有几张卡出题 */
+  function poolEnough(speciesId, pool) {
+    const spec = LADDER_MAP[speciesId].lineup;
+    const high = pool.filter(c => HIGH.includes(c.rarity) || (spec.allowUR && c.rarity === 'UR')).length, low = pool.filter(c => LOW.includes(c.rarity)).length;
+    const ssr = pool.filter(c => c.rarity === 'SSR' || c.rarity === 'UR').length;
+    return high >= spec.high && low >= spec.low && (!spec.requireSSR || ssr >= spec.requireSSR) && pool.length >= spec.high + spec.low + 3;
+  }
+  function drawLineup(speciesId, pool, seed) {
+    const spec = LADDER_MAP[speciesId].lineup, random = seeded(seed);
+    const highPool = shuffled(pool.filter(c => HIGH.includes(c.rarity) || (spec.allowUR && c.rarity === 'UR')), random), lowPool = shuffled(pool.filter(c => LOW.includes(c.rarity)), random);
+    const high = [];
+    if (spec.requireSSR) high.push(...highPool.filter(c => c.rarity === 'SSR' || c.rarity === 'UR').slice(0, spec.requireSSR));
+    for (const card of highPool) { if (high.length >= spec.high) break; if (!high.includes(card)) high.push(card); }
+    const low = lowPool.slice(0, spec.low);
+    if (high.length < spec.high || low.length < spec.low) fail('pet_quest_pool', '这一章对应的道藏卡牌还不够，等老师讲到这里再来。');
+    return [...high.map(card => ({ cardId: card.id, grade: 'high', need: spec.needHigh })), ...low.map(card => ({ cardId: card.id, grade: 'low', need: spec.needLow }))];
+  }
+  /** 阵图里每张卡现在备好没有。holdings：{ inventory: {卡号: 张数}, stages: {卡号: 参悟阶段} } */
+  function lineupView(quest, holdings) {
+    const cards = global.SpiritCards;
+    return quest.lineup.map((slot, index) => {
+      const card = cards.getCard(slot.cardId), have = integer(holdings.inventory?.[slot.cardId], 1) ? holdings.inventory[slot.cardId] : 0, stage = integer(holdings.stages?.[slot.cardId], 0, 4) ? holdings.stages[slot.cardId] : 0;
+      return { slot: index, cardId: slot.cardId, title: card?.title || slot.cardId, rarity: card?.rarity || 'C', chapterId: card?.chapterId || '', grade: slot.grade, need: slot.need, needName: STUDY_STAGES[slot.need],
+        owned: have > 0, stage, stageName: STUDY_STAGES[stage], ready: have > 0 && stage >= slot.need };
+    });
+  }
+
+  // ---------- 五、挑战 ----------
+  function questOf(account, speciesId) { const q = account.quests[speciesId]; if (!q) fail('pet_quest_missing', '还没有开启这一章的挑战。'); return q; }
+  /** 这只灵宠现在处在哪一步（给界面和后台判断用） */
+  function ladderStatus(account, speciesId, realm) {
+    const item = LADDER_MAP[speciesId], q = account.quests[speciesId], draws = account.chest.rounds.length, top = CHEST_SPECIES.includes(speciesId);
+    const has = owns(account, speciesId), reached = Number.isInteger(realm) && realm >= item.realm;
+    if (!top) {   // 鹿、狐、虎：完成本章 → 用悟玉召唤 → 结缘，只走一遍
+      if (has) return 'owned';
+      if (q?.status === 'running') return 'running';
+      if (q?.status === 'cleared') return 'summonable';
+      return reached ? 'available' : 'locked';
+    }
+    // 凤、麟、龙、兔：四章都完成一轮开一次宝箱，最多两轮。第二轮四章都要再闯一遍——连第一轮已经开出来、已经结缘的那一只也要
+    //（2026-12-02 用户：“如果再完成一轮四灵宠的挑战任务，可以再抽一轮”），所以“已结缘”不挡第二轮；两轮开完（或已有两只）才算到头
+    if (q?.status === 'running') return 'running';
+    if (q?.status === 'cleared' && q.round > draws) return 'cleared';   // 这一轮已完成，等另外几章或等开宝箱
+    if (draws >= 2 || chestOwned(account).length >= 2) return has ? 'owned' : 'closed';
+    return reached ? 'available' : 'locked';
+  }
+  /** 开一轮挑战：只改档案里的挑战记录；灵石、草药、丹药、悟玉由云函数在同一笔事务里扣 */
+  function startQuest(account, speciesId, env, now) {
+    if (!own(LADDER_MAP, speciesId)) fail('pet_species_unknown', '请选择图鉴中的灵宠。');
+    const item = LADDER_MAP[speciesId], status = ladderStatus(account, speciesId, env.realm);
+    if (status === 'locked') fail('pet_quest_realm', `修为到${REALM_NAMES[item.realm]}才能挑战这一章。`);
+    if (status !== 'available') fail('pet_quest_state', status === 'running' ? '这一章的挑战正在进行。' : status === 'owned' ? '这只灵宠已经与你结缘。' : status === 'cleared' ? '这一章这一轮已经完成，等另外几章完成就能开宝箱。' : status === 'summonable' ? '这一章已经完成，可以召唤了。' : '这一章现在不能再开启。');
+    if (!poolEnough(speciesId, env.pool)) fail('pet_quest_pool', '这一章对应的道藏卡牌还不够，等老师讲到这里再来。');
+    const previous = account.quests[speciesId], round = previous ? previous.round + 1 : 1;
+    if (round > 2) fail('pet_quest_state', '这一章最多挑战两轮。');
+    const runId = 'pq.' + speciesId + '.' + round + '.' + Math.floor(now).toString(36);
+    const quest = { round, status: 'running', runId, courseId: env.courseId, startedAt: Math.floor(now), clearedAt: 0, awarded: previous ? previous.awarded === true : false, rerolls: 0, seed: String(env.seed),
+      lineup: drawLineup(speciesId, env.pool, env.seed + ':lineup:0'), seen: [],
+      stages: item.stages.map((type, index) => ({ type, status: index === 0 ? 'open' : 'locked', tries: { day: '', count: 0 }, play: null })) };
+    account.quests[speciesId] = quest; touch(account, now);
+    return { ok: true, speciesId, round, runId, fee: feeOf(speciesId, env.config) };
+  }
+  /** 换掉阵图里的一张（同档里再抽一张不重复的）；费用由云函数扣灵石 */
+  function rerollCard(account, speciesId, slot, env, now) {
+    const quest = questOf(account, speciesId), costs = env.config.quest.rerolls;
+    if (quest.status !== 'running') fail('pet_quest_state', '这一章已经完成。');
+    if (!integer(slot, 0, quest.lineup.length - 1)) fail('pet_quest_slot', '请选择阵图里的一张卡。');
+    if (quest.rerolls >= costs.length) fail('pet_quest_reroll_limit', `每轮最多换 ${costs.length} 张。`);
+    if (quest.stages.some(s => s.type === 'duel' && (s.status === 'active' || s.status === 'done'))) fail('pet_quest_locked', '斗法已经开始，阵图不能再换。');
+    const target = quest.lineup[slot], spec = LADDER_MAP[speciesId].lineup, taken = new Set(quest.lineup.map(item => item.cardId));
+    const candidates = env.pool.filter(card => !taken.has(card.id) && (target.grade === 'high' ? (HIGH.includes(card.rarity) || (spec.allowUR && card.rarity === 'UR')) : LOW.includes(card.rarity)));
+    if (!candidates.length) fail('pet_quest_pool', '这一档没有别的卡可以换了。');
+    const pick = shuffled(candidates, seeded(quest.seed + ':reroll:' + quest.rerolls + ':' + slot))[0];
+    const stones = stonesOf(costs[quest.rerolls], env.config);
+    quest.lineup[slot] = { cardId: pick.id, grade: target.grade, need: target.need }; quest.rerolls++; touch(account, now);
+    return { ok: true, speciesId, slot, cardId: pick.id, stones };
+  }
+
+  // ----- 出题（只在云函数里：要完整题库） -----
+  function bankQuestions(courseId, cardId) {
+    const bank = global.SpiritStudyCourseBanks?.[courseId]?.cards?.[cardId]?.questions;
+    return Array.isArray(bank) ? bank.filter(q => record(q) && typeof q.id === 'string' && Array.isArray(q.options) && integer(q.answer, 0, q.options.length - 1)) : [];
+  }
+  /** 从给定的几张卡里抽一道这一轮还没出过的题；选项顺序打乱。都出过了就从最早出过的里再抽 */
+  function drawQuestion(quest, cardIds, tag) {
+    const random = seeded(quest.seed + ':q:' + tag + ':' + quest.seen.length), cards = global.SpiritCards;
+    let candidates = [];
+    for (const cardId of shuffled(cardIds, random)) { const fresh = bankQuestions(quest.courseId, cardId).filter(q => !quest.seen.includes(q.id)); if (fresh.length) { candidates = fresh.map(q => ({ cardId, q })); break; } }
+    if (!candidates.length) for (const cardId of cardIds) candidates.push(...bankQuestions(quest.courseId, cardId).map(q => ({ cardId, q })));
+    if (!candidates.length) fail('pet_questions_unavailable', '这一章的题目暂时取不到，请稍后再试。');
+    const { cardId, q } = candidates[Math.floor(random() * candidates.length)];
+    const order = shuffled(q.options.map((text, index) => index), random), card = cards.getCard(cardId);
+    quest.seen = [...quest.seen.filter(id => id !== q.id), q.id].slice(-240);
+    return { sourceId: q.id, cardId, cardTitle: card?.title || '', prompt: q.prompt, options: order.map((index, position) => ({ id: 'o' + position, text: q.options[index] })),
+      answerId: 'o' + order.indexOf(q.answer), explanation: typeof q.explanation === 'string' ? q.explanation : '' };
+  }
+  const publicQuestion = q => q ? { cardId: q.cardId, cardTitle: q.cardTitle, prompt: q.prompt, options: q.options.map(o => ({ id: o.id, text: o.text })), second: q.second === true } : null;
+  const storyOf = (speciesId, stageIndex) => { const stage = global.SpiritPetStories?.species?.[speciesId]?.stages?.[stageIndex]; if (!stage) fail('pet_story_missing', '这一关的故事还没有准备好。'); return stage; };
+
+  function stageOf(quest, stageIndex) {
+    if (!integer(stageIndex, 0, quest.stages.length - 1)) fail('pet_quest_stage', '请选择这一章里的一关。');
+    return quest.stages[stageIndex];
+  }
+  /** 开始（或重来）一关。day：学习日（云函数给）。斗法关要先核对阵图备齐 */
+  function beginStage(account, speciesId, stageIndex, env, now) {
+    const quest = questOf(account, speciesId), stage = stageOf(quest, stageIndex), cfg = env.config;
+    if (quest.status !== 'running') fail('pet_quest_state', '这一章已经完成。');
+    if (stage.status === 'locked') fail('pet_quest_locked', '先完成前面的关。');
+    if (stage.status === 'done') fail('pet_quest_state', '这一关已经过了。');
+    if (stage.status === 'active' && stage.play) return { ok: true, resumed: true };
+    if (stage.tries.day !== env.day) stage.tries = { day: env.day, count: 0 };
+    if (stage.tries.count >= cfg.quest.triesPerDay) fail('pet_quest_tries', `这一关今天已经试过 ${cfg.quest.triesPerDay} 次，明天早上 6 点以后再来。`);
+    if (stage.type === 'story') {
+      const story = storyOf(speciesId, stageIndex), quizzes = story.nodes.filter(node => node.kind === 'quiz').length;
+      stage.play = { node: 0, score: 0, max: quizzes * 2, answered: 0, quiz: null, feedback: null };
+    } else {
+      const view = lineupView(quest, env.holdings), missing = view.filter(item => !item.ready);
+      if (missing.length) fail('pet_quest_lineup', `阵图还没备齐：${missing.slice(0, 3).map(item => `《${item.title}》${item.owned ? '要参悟到“' + item.needName + '”' : '还没有收藏'}`).join('；')}${missing.length > 3 ? '……' : ''}。`);
+      const hand = view.map(item => ({ cardId: item.cardId, power: Math.round(POWER[item.rarity] * (1 + 0.1 * Math.max(0, item.stage - 1))), left: 2 }));
+      const potential = hand.reduce((sum, card) => sum + card.power * 2, 0), barrier = Math.max(10, Math.round(potential * cfg.quest.duelBarrierPct / 100));
+      stage.play = { hearts: cfg.quest.duelHearts, heartsMax: cfg.quest.duelHearts, barrier, barrierMax: barrier, hand, round: 0, quiz: null, feedback: null, last: null };
+    }
+    stage.status = 'active'; stage.tries.count++; touch(account, now);
+    return { ok: true, resumed: false };
+  }
+  function finishStage(account, speciesId, quest, stageIndex, passed, now) {
+    const stage = quest.stages[stageIndex];
+    stage.play = null;
+    if (!passed) { stage.status = 'open'; return { passed: false, cleared: false }; }
+    stage.status = 'done';
+    if (stageIndex + 1 < quest.stages.length) { quest.stages[stageIndex + 1].status = 'open'; return { passed: true, cleared: false }; }
+    quest.status = 'cleared'; quest.clearedAt = Math.floor(now);
+    return { passed: true, cleared: true };
+  }
+  /** 故事关往下走到下一道题（或读完）。叙述和选择节点不用问后台：网页自己有故事脚本，一段段显示、选择只影响回应的话；
+   * 这样一关只有“开始、到每道题、作答、读完”几次请求（灵田每人每天有操作次数上限，后台按次计费）。读完时按灵契值判定过没过 */
+  function advanceStory(account, speciesId, stageIndex, env, now) {
+    const quest = questOf(account, speciesId), stage = stageOf(quest, stageIndex), play = stage.play;
+    if (stage.type !== 'story' || stage.status !== 'active' || !play) fail('pet_quest_state', '这一关还没有开始。');
+    if (play.quiz) fail('pet_quest_pending', '先回答眼前这道题。');
+    const story = storyOf(speciesId, stageIndex);
+    while (play.node < story.nodes.length && story.nodes[play.node].kind !== 'quiz') play.node++;
+    play.feedback = null;
+    if (play.node >= story.nodes.length) {   // 读完了：按灵契值判定
+      const need = Math.ceil(play.max * env.config.quest.storyPassPct / 100), passed = play.score >= need, score = play.score, max = play.max;
+      const done = finishStage(account, speciesId, quest, stageIndex, passed, now); touch(account, now);
+      return { ok: true, finished: true, score, max, need, ...done };
+    }
+    const lineupIds = quest.lineup.map(item => item.cardId), others = env.pool.map(card => card.id).filter(id => !lineupIds.includes(id));
+    play.quiz = { ...drawQuestion(quest, others.length ? others : lineupIds, 's' + stageIndex + 'n' + play.node), second: false };
+    touch(account, now);
+    return { ok: true, finished: false, node: play.node };
+  }
+  /** 作答：故事关的题，或斗法关出牌以后的题 */
+  function answerStage(account, speciesId, stageIndex, optionId, env, now) {
+    const quest = questOf(account, speciesId), stage = stageOf(quest, stageIndex), play = stage.play;
+    if (stage.status !== 'active' || !play || !play.quiz) fail('pet_quest_state', '现在没有要回答的题。');
+    const q = play.quiz;
+    if (typeof optionId !== 'string' || !q.options.some(option => option.id === optionId)) fail('pet_quest_option', '请选择本题中的一个选项。');
+    const correct = optionId === q.answerId, feedback = { correct, selectedOptionId: optionId, correctOptionId: q.answerId, explanation: q.explanation, cardId: q.cardId, cardTitle: q.cardTitle };
+    if (stage.type === 'story') {
+      if (correct) { play.score += q.second ? 1 : 2; play.quiz = null; play.answered++; play.node++; }
+      else if (!q.second) {   // 第一次答错：看解析，换一题再答，这一题只算一半
+        const lineupIds = quest.lineup.map(item => item.cardId), others = env.pool.map(card => card.id).filter(id => !lineupIds.includes(id));
+        play.quiz = { ...drawQuestion(quest, others.length ? others : lineupIds, 's' + stageIndex + 'n' + play.node + 'b'), second: true };
+      } else { play.quiz = null; play.answered++; play.node++; }
+      play.feedback = feedback; touch(account, now);
+      return { ok: true, correct, feedback, finished: false };
+    }
+    const card = play.hand.find(item => item.cardId === q.cardId);
+    play.quiz = null; play.round++;
+    let damage = 0;
+    if (correct) { damage = card ? card.power : 0; play.barrier = Math.max(0, play.barrier - damage); } else play.hearts = Math.max(0, play.hearts - 1);
+    play.feedback = feedback; play.last = { correct, damage, cardId: q.cardId };
+    const exhausted = play.hand.every(item => item.left <= 0), final = { barrier: play.barrier, barrierMax: play.barrierMax, hearts: play.hearts, heartsMax: play.heartsMax };
+    let result = { finished: false };
+    if (play.barrier <= 0) result = { finished: true, final, ...finishStage(account, speciesId, quest, stageIndex, true, now) };
+    else if (play.hearts <= 0 || exhausted) result = { finished: true, final, reason: play.hearts <= 0 ? 'hearts' : 'cards', ...finishStage(account, speciesId, quest, stageIndex, false, now) };
+    touch(account, now);
+    return { ok: true, correct, damage, feedback, ...result };
+  }
+  /** 斗法关出一张卡：出题（这张卡的题） */
+  function playCard(account, speciesId, stageIndex, cardId, env, now) {
+    const quest = questOf(account, speciesId), stage = stageOf(quest, stageIndex), play = stage.play;
+    if (stage.type !== 'duel' || stage.status !== 'active' || !play) fail('pet_quest_state', '斗法还没有开始。');
+    if (play.quiz) fail('pet_quest_pending', '先回答眼前这道题。');
+    const card = play.hand.find(item => item.cardId === cardId);
+    if (!card) fail('pet_quest_card', '请从阵图里选一张卡。');
+    if (card.left <= 0) fail('pet_quest_card_used', '这张卡这一关已经出过两次了。');
+    card.left--; play.feedback = null;
+    play.quiz = { ...drawQuestion(quest, [cardId], 'd' + stageIndex + 'r' + play.round), second: false };
+    touch(account, now);
+    return { ok: true, cardId };
+  }
+  function publicStage(stage, index, speciesId, cfg, day) {
+    const story = global.SpiritPetStories?.species?.[speciesId]?.stages?.[index], tries = stage.tries.day === day ? stage.tries.count : 0;
+    const out = { index, type: stage.type, title: story?.title || (stage.type === 'duel' ? '斗法' : '故事'), status: stage.status, triesLeft: Math.max(0, cfg.quest.triesPerDay - tries), play: null };
+    const play = stage.play;
+    if (play && stage.type === 'story') out.play = { node: play.node, total: story?.nodes?.length || 0, score: play.score, max: play.max, need: Math.ceil(play.max * cfg.quest.storyPassPct / 100), answered: play.answered, quiz: publicQuestion(play.quiz), feedback: play.feedback ? { ...play.feedback } : null };
+    if (play && stage.type === 'duel') out.play = { hearts: play.hearts, heartsMax: play.heartsMax, barrier: play.barrier, barrierMax: play.barrierMax, round: play.round, hand: play.hand.map(card => ({ ...card })), quiz: publicQuestion(play.quiz), feedback: play.feedback ? { ...play.feedback } : null, last: play.last ? { ...play.last } : null };
+    return out;
+  }
+
+  // ---------- 六、召唤与宝箱 ----------
+  /** 把一只灵宠放进档案（字段与包内 adoptPet 生成的一致）；第一次得到灵宠时送 3 份云露灵谷、3 份灵泉水 */
+  function grantPet(account, speciesId, now) {
+    const Pets = global.SpiritPetCore, data = account.pets, species = Pets.SPECIES_MAP[speciesId];
+    if (!species) fail('pet_species_unknown', '请选择图鉴中的灵宠。');
+    if (owns(account, speciesId)) fail('pet_already_owned', '这只灵宠已经与你结缘。');
+    now = Math.floor(now);
+    const first = !data.starterClaimed;
+    data.collection.push({ id: speciesId, speciesId, name: species.name, stage: 1, growth: 0, purity: 0, bond: 10, satiety: 80, resting: false, adoptedAt: now, evolvedAt: 0, lastFedAt: now,
+      lastInteractionAt: now, lastInteractionKind: 'adopt', lastBondAt: 0, trial: null, lastForageAt: 0, lastForage: null });
+    data.starterClaimed = true; data.activeId = speciesId;
+    account.care.hydration[speciesId] = { value: 80, at: now };
+    const gifts = {};
+    if (first && !account.gifts.starter) { data.inventory.cloudgrain = Math.min(9999, data.inventory.cloudgrain + 3); account.care.water.springwater = Math.min(9999, account.care.water.springwater + 3); account.gifts.starter = true; gifts.cloudgrain = 3; gifts.springwater = 3; }
+    if (!Pets.valid(data)) fail('pet_save_invalid', '灵宠档案暂无法保存，请稍后再试。');
+    touch(account, now);
+    return { petId: speciesId, gifts };
+  }
+  /** 鹿、狐、虎：完成本章以后用悟玉召唤（悟玉由云函数在同一笔事务里扣） */
+  function summonPet(account, speciesId, env, now) {
+    if (!own(LADDER_MAP, speciesId) || CHEST_SPECIES.includes(speciesId)) fail('pet_summon_chest', '这只灵宠要集齐四章、从宝箱里得。');
+    if (owns(account, speciesId)) fail('pet_already_owned', '这只灵宠已经与你结缘。');
+    if (account.quests[speciesId]?.status !== 'cleared') fail('pet_summon_locked', '先完成这一章的挑战，才能召唤。');
+    const granted = grantPet(account, speciesId, now);
+    return { ok: true, ...granted, jade: summonJadeOf(speciesId, env.config) };
+  }
+  /** 宝箱现在能不能开、各自的概率（公示用） */
+  function chestInfo(account, cfg) {
+    const draws = account.chest.rounds.length, owned = chestOwned(account), round = draws + 1;
+    const progress = CHEST_SPECIES.map(id => ({ speciesId: id, cleared: account.quests[id]?.status === 'cleared' && account.quests[id].round >= round }));
+    const closed = draws >= 2 || owned.length >= cfg.chest.maxOwned;
+    const candidates = CHEST_SPECIES.filter(id => !owned.includes(id));
+    let odds = [];
+    if (!closed && candidates.length) {
+      const rabbit = candidates.includes('rabbit') ? (draws === 0 ? cfg.chest.rabbitFirstPct : cfg.chest.rabbitSecondPct) : 0, others = candidates.filter(id => id !== 'rabbit');
+      odds = candidates.map(id => ({ speciesId: id, pct: id === 'rabbit' ? rabbit : (100 - rabbit) / Math.max(1, others.length) }));
+    }
+    return { round, draws, closed, eligible: !closed && progress.every(item => item.cleared), progress, odds, maxOwned: cfg.chest.maxOwned };
+  }
+  /** 三个宝箱选一个。random：0—1 的随机数（云函数用真随机）。返回开出的灵宠、另外两箱里是什么（只是展示）、附带奖励 */
+  function openChest(account, index, env, now) {
+    const cfg = env.config, info = chestInfo(account, cfg);
+    if (!integer(index, 0, 2)) fail('pet_chest_index', '请选三个宝箱里的一个。');
+    if (info.closed) fail('pet_chest_closed', `宝箱最多开两轮，这四只灵宠每人最多拥有 ${cfg.chest.maxOwned} 只。`);
+    if (!info.eligible) fail('pet_chest_locked', '凤、麟、龙、兔四章的挑战都完成这一轮，才能开宝箱。');
+    let roll = env.random() * 100, result = info.odds[info.odds.length - 1].speciesId;
+    for (const item of info.odds) { if (roll < item.pct) { result = item.speciesId; break; } roll -= item.pct; }
+    const rest = shuffled(info.odds.map(item => item.speciesId).filter(id => id !== result), env.random);
+    const boxes = [null, null, null]; boxes[index] = result;
+    let cursor = 0; for (let i = 0; i < 3; i++) if (boxes[i] === null) boxes[i] = rest[cursor++] || null;
+    const granted = grantPet(account, result, now);
+    const bonus = result === 'rabbit' ? null : { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi === true };
+    if (bonus?.doubleQi) account.buffs.doubleQiDay = env.day;
+    account.chest.rounds.push({ at: Math.floor(now), round: info.round, pick: index, result, boxes, bonus });
+    touch(account, now);
+    return { ok: true, round: info.round, pick: index, result, boxes, bonus, ...granted };
+  }
+
+  // ---------- 七、灵石 ⇄ 悟玉 ----------
+  /** 今天的牌价＝昨天的牌价按昨天的净流向调一步（买悟玉的多就涨，卖的多就跌），一天最多 stepPct%，限在上下限之间，取整到 10 */
+  function nextRate(previous, cfg) {
+    const e = cfg.exchange;
+    if (!previous || !integer(previous.rate, 1)) return e.baseRate;
+    const bought = Math.max(0, previous.bought || 0), sold = Math.max(0, previous.sold || 0), demand = bought - sold, target = Math.max(0, e.targetDaily || 0);
+    // 前一天净换入的悟玉比 targetDaily 多就涨、少就落（没人换时每天回落一小步，直到有人愿意换）
+    const drift = (demand - target) / (Math.abs(demand) + target + e.smoothing);
+    const raw = previous.rate * (1 + e.stepPct / 100 * drift);
+    return Math.min(e.maxRate, Math.max(e.minRate, Math.round(raw / 10) * 10));
+  }
+  /** side：buy＝用灵石买悟玉，sell＝卖悟玉换灵石。返回这一笔的灵石数 */
+  function quote(rate, side, jade, cfg) {
+    const spread = cfg.exchange.spreadPct / 100;
+    return side === 'buy' ? Math.ceil(rate * (1 + spread) * jade) : Math.floor(rate * (1 - spread) * jade);
+  }
+  function exchange(account, side, jade, env, now) {
+    const e = env.config.exchange;
+    if (!['buy', 'sell'].includes(side) || !integer(jade, 1, 1000)) fail('pet_exchange_invalid', '请填写要兑换的悟玉数量。');
+    if (account.exchange.day !== env.day) account.exchange = { day: env.day, bought: 0, sold: 0 };
+    const used = side === 'buy' ? account.exchange.bought : account.exchange.sold, limit = side === 'buy' ? e.dailyBuy : e.dailySell;
+    if (e.dailyBuy <= 0 && e.dailySell <= 0) fail('pet_exchange_closed', '老师没有开放灵石和悟玉的兑换。');
+    if (side === 'sell' && e.dailySell <= 0) fail('pet_exchange_oneway', '悟玉不能换回灵石：只能用灵石换悟玉。');
+    if (side === 'buy' && e.dailyBuy <= 0) fail('pet_exchange_oneway', '现在不能用灵石换悟玉。');
+    if (used + jade > limit) fail('pet_exchange_limit', `每人每天最多${side === 'buy' ? '换入' : '换出'} ${limit} 悟玉，今天还能${side === 'buy' ? '换入' : '换出'} ${Math.max(0, limit - used)}。`);
+    if (side === 'buy') account.exchange.bought += jade; else account.exchange.sold += jade;
+    touch(account, now);
+    return { ok: true, side, jade, stones: quote(env.rate, side, jade, env.config), rate: env.rate };
+  }
+
+  // ----- 悟玉集市：上架前的核对、手续费（挂单本身在云函数的表里，不在个人档案里） -----
+  function listingCheck(jade, price, openCount, cfg) {
+    const m = cfg.jadeMarket;
+    if (!m.enabled) fail('pet_market_closed', '老师没有开放悟玉集市。');
+    if (!integer(jade, 1, m.maxPerListing)) fail('pet_market_amount', `每单上架 1—${m.maxPerListing} 枚悟玉。`);
+    if (!integer(price, m.minPrice, m.maxPrice)) fail('pet_market_price', `单价要在 ${m.minPrice}—${m.maxPrice} 灵石之间。`);
+    if (openCount >= m.maxOpen) fail('pet_market_limit', `每人最多同时挂 ${m.maxOpen} 单，先撤掉一单或等卖完。`);
+    return true;
+  }
+  const marketFee = (gross, cfg) => Math.floor(Math.max(0, gross) * cfg.jadeMarket.feePct / 100);
+
+  // ---------- 八、照料：饮水、没精神、休养 ----------
+  function hydrationAt(account, petId, now, cfg) {
+    const h = account.care.hydration[petId];
+    if (!h) return 0;
+    return Math.max(0, h.value - Math.floor(Math.max(0, now - h.at) / ((cfg?.care?.hydrationMinutes || 30) * MINUTE)));
+  }
+  /** 照料状态：ok、listless（没精神）、dormant（回灵契休养）。饱食和饮水都到 0 的时刻起算 */
+  function condition(account, pet, now, cfg) {
+    const Pets = global.SpiritPetCore, h = account.care.hydration[pet.id] || { value: 0, at: pet.adoptedAt };
+    const hungryAt = pet.lastFedAt + pet.satiety * 45 * MINUTE, thirstyAt = h.at + h.value * cfg.care.hydrationMinutes * MINUTE, since = Math.max(hungryAt, thirstyAt);
+    const hours = Pets.satietyAt(pet, now) === 0 && hydrationAt(account, pet.id, now, cfg) === 0 ? (now - since) / HOUR : 0;
+    return { state: hours >= cfg.care.dormantHours ? 'dormant' : hours >= cfg.care.listlessHours ? 'listless' : 'ok', neglectedHours: Math.max(0, Math.floor(hours)) };
+  }
+  const petOf = (account, petId) => { const pet = account.pets.collection.find(item => item.id === petId); if (!pet) fail('pet_not_owned', '请先与这只灵宠结缘。'); return pet; };
+  /** 买宠粮（灵石价）。只改库存，灵石由云函数扣 */
+  function buyFood(account, foodId, quantity, env, now) {
+    const Pets = global.SpiritPetCore;
+    if (typeof foodId !== 'string' || !own(Pets.FOOD_MAP, foodId)) fail('pet_food_unknown', '请选择有效宠粮。');
+    if (!integer(quantity, 1, 20)) fail('pet_quantity_invalid', '每次可购买 1—20 份。');
+    if (account.pets.inventory[foodId] + quantity > 9999) fail('pet_inventory_full', '这份宠粮已达到存放上限。');
+    account.pets.inventory[foodId] += quantity; touch(account, now);
+    return { ok: true, foodId, quantity, stones: stonesOf(env.config.care.food[foodId], env.config) * quantity };
+  }
+  function buyWater(account, waterId, quantity, env, now) {
+    if (typeof waterId !== 'string' || !own(WATER_MAP, waterId)) fail('pet_water_unknown', '请选择灵泉水或晨露。');
+    if (!integer(quantity, 1, 20)) fail('pet_quantity_invalid', '每次可购买 1—20 份。');
+    if (account.care.water[waterId] + quantity > 9999) fail('pet_inventory_full', '这种水已达到存放上限。');
+    account.care.water[waterId] += quantity; touch(account, now);
+    return { ok: true, waterId, quantity, stones: stonesOf(env.config.care.water[waterId], env.config) * quantity };
+  }
+  /** 喂食：吃饱了不肯再吃；没精神时这一口的成长、净化减半。state：包内规则要的 {jade,totalFocusMs,revision,updatedAt,active,pets} */
+  function feed(account, state, petId, foodId, env, now) {
+    const Pets = global.SpiritPetCore, pet = petOf(account, petId), cfg = env.config, cond = condition(account, pet, now, cfg);
+    if (cond.state === 'dormant') fail('pet_dormant', '它太久没人照料，回灵契里休养了，先替它调养。');
+    if (Pets.satietyAt(pet, now) >= cfg.care.fullLine) fail('pet_full', '它已经吃饱了，过一阵再喂。');
+    const before = { growth: pet.growth, purity: pet.purity };
+    const result = Pets.feedPet(state, petId, foodId, Math.floor(now));
+    if (cond.state === 'listless') {
+      const stageInfo = Pets.STAGES[pet.stage - 1];
+      pet.growth = Math.max(stageInfo.growthRequired, before.growth + Math.floor((pet.growth - before.growth) / 2));
+      pet.purity = Math.max(stageInfo.purityRequired, before.purity + Math.floor((pet.purity - before.purity) / 2));
+    }
+    touch(account, now);
+    return { ...result, listless: cond.state === 'listless', growthAdded: pet.growth - before.growth, purityAdded: pet.purity - before.purity };
+  }
+  function giveWater(account, petId, waterId, env, now) {
+    const pet = petOf(account, petId), cfg = env.config, water = WATER_MAP[waterId];
+    if (!water) fail('pet_water_unknown', '请选择灵泉水或晨露。');
+    if (!account.care.water[waterId]) fail('pet_water_empty', '还没有这种水，先用灵石置办。');
+    if (condition(account, pet, now, cfg).state === 'dormant') fail('pet_dormant', '它太久没人照料，回灵契里休养了，先替它调养。');
+    const current = hydrationAt(account, petId, now, cfg);
+    if (current >= cfg.care.fullLine) fail('pet_full', '它已经喝足了，过一阵再喂。');
+    account.care.water[waterId]--;
+    account.care.hydration[petId] = { value: Math.min(100, current + water.hydration), at: Math.floor(now) };
+    if (water.purity) pet.purity = Math.min(100000, pet.purity + water.purity);
+    pet.lastInteractionAt = Math.floor(now); pet.lastInteractionKind = 'feed'; touch(account, now);
+    return { ok: true, petId, waterId, hydration: account.care.hydration[petId].value, purityAdded: water.purity };
+  }
+  /** 调养：把回灵契休养的灵宠接出来（灵石由云函数扣） */
+  function revive(account, petId, env, now) {
+    const pet = petOf(account, petId), cfg = env.config;
+    if (condition(account, pet, now, cfg).state !== 'dormant') fail('pet_not_dormant', '它现在不用调养。');
+    now = Math.floor(now);
+    pet.satiety = 40; pet.lastFedAt = now; pet.resting = false; pet.lastInteractionAt = now; pet.lastInteractionKind = 'wake';
+    account.care.hydration[petId] = { value: 40, at: now }; account.care.revived[petId] = now; touch(account, now);
+    return { ok: true, petId, stones: stonesOf(cfg.care.reviveStones, cfg) };
+  }
+  /** 开一次成长试炼要缴什么（答错重来不再收） */
+  function trialFee(targetStage, cfg) {
+    const fee = cfg.trial[targetStage];
+    return fee ? { stones: stonesOf(fee.stones, cfg), pills: { ...fee.pills } } : { stones: 0, pills: {} };
+  }
+
+  // ---------- 九、悟玉怎么得（静修模块按这里算） ----------
+  /** 一段专注（分钟）本身得多少悟玉：每满 5 分钟 1 */
+  function focusBase(minutes, cfg) { return Math.floor(Math.max(0, minutes) / 5) * (cfg || DEFAULTS).focus.perFiveMinutes; }
+  /** 道友同室、本宗静室的加成：各按重叠毫秒数每满 25 分钟算 */
+  function focusBonus(friendMs, sectMs, cfg) {
+    const f = (cfg || DEFAULTS).focus, unit = 25 * MINUTE;
+    return { friend: Math.floor(Math.max(0, friendMs) / unit) * f.friendPer25, sect: Math.floor(Math.max(0, sectMs) / unit) * f.sectPer25 };
+  }
+
+  // ---------- 十、给界面的公开视图（不含答案） ----------
+  /** env：{ realm, config, day, courseId, pools:{物种: 卡池}, holdings, stones, bag, pills, jade, rate, exchangeDay } */
+  function view(account, env, now) {
+    const Pets = global.SpiritPetCore, cfg = env.config, stories = global.SpiritPetStories?.species || {};
+    const ladder = LADDER.map(item => {
+      const quest = account.quests[item.speciesId], status = ladderStatus(account, item.speciesId, env.realm), pool = env.pools?.[item.speciesId] || [], fee = feeOf(item.speciesId, cfg);
+      const hidden = item.speciesId === 'rabbit' && !owns(account, 'rabbit');
+      return { speciesId: item.speciesId, tier: item.tier, name: hidden ? '神秘灵契' : Pets.SPECIES_MAP[item.speciesId].name, hidden, owned: owns(account, item.speciesId), realm: item.realm, realmName: REALM_NAMES[item.realm], title: item.title,
+        intro: stories[item.speciesId]?.intro || '', status, poolReady: poolEnough(item.speciesId, pool), chest: CHEST_SPECIES.includes(item.speciesId),
+        fee, summonJade: summonJadeOf(item.speciesId, cfg), qi: item.qi, lineupSpec: { ...item.lineup, needHighName: STUDY_STAGES[item.lineup.needHigh], needLowName: STUDY_STAGES[item.lineup.needLow] },
+        stageTypes: item.stages.slice(), round: quest?.round || 0, awarded: quest?.awarded === true,
+        quest: quest ? { runId: quest.runId, round: quest.round, status: quest.status, rerolls: quest.rerolls, rerollCosts: cfg.quest.rerolls.map(n => stonesOf(n, cfg)),
+          lineup: lineupView(quest, env.holdings || {}), stages: quest.stages.map((stage, index) => publicStage(stage, index, item.speciesId, cfg, env.day)), clearedAt: quest.clearedAt } : null };
+    });
+    const care = { fullLine: cfg.care.fullLine, foods: Pets.FOODS.map(food => ({ id: food.id, name: food.name, stones: stonesOf(cfg.care.food[food.id], cfg), growth: food.growth, purity: food.purity, satiety: food.satiety, bond: food.bond, description: food.description, owned: account.pets.inventory[food.id] })),
+      waters: WATERS.map(water => ({ ...water, stones: stonesOf(cfg.care.water[water.id], cfg), owned: account.care.water[water.id] })), reviveStones: stonesOf(cfg.care.reviveStones, cfg),
+      pets: Object.fromEntries(account.pets.collection.map(pet => [pet.id, { hydration: hydrationAt(account, pet.id, now, cfg), ...condition(account, pet, now, cfg) }])) };
+    const mine = account.exchange.day === env.day ? account.exchange : { bought: 0, sold: 0 };
+    return { version: VERSION, realm: env.realm, realmName: Number.isInteger(env.realm) ? REALM_NAMES[env.realm] : '', ladder, chest: { ...chestInfo(account, cfg), history: account.chest.rounds.map(item => ({ ...item })), bonus: { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi } },
+      care, trialFees: Object.fromEntries([2, 3, 4].map(stage => [stage, trialFee(stage, cfg)])),
+      exchange: { rate: env.rate, buyPrice: quote(env.rate, 'buy', 1, cfg), sellPrice: quote(env.rate, 'sell', 1, cfg), dailyBuy: cfg.exchange.dailyBuy, dailySell: cfg.exchange.dailySell, bought: mine.bought, sold: mine.sold,
+        market: env.exchangeDay || null, spreadPct: cfg.exchange.spreadPct, stepPct: cfg.exchange.stepPct, oneWay: cfg.exchange.dailySell <= 0, targetDaily: cfg.exchange.targetDaily },
+      jadeMarket: { enabled: !!cfg.jadeMarket.enabled, feePct: cfg.jadeMarket.feePct, minPrice: cfg.jadeMarket.minPrice, maxPrice: cfg.jadeMarket.maxPrice, maxOpen: cfg.jadeMarket.maxOpen, maxPerListing: cfg.jadeMarket.maxPerListing,
+        listings: env.market ? env.market.listings : [], mine: env.market ? env.market.mine : [], recent: env.market ? env.market.recent : [] },
+      questRules: { triesPerDay: cfg.quest.triesPerDay, storyPassPct: cfg.quest.storyPassPct, duelHearts: cfg.quest.duelHearts, duelBarrierPct: cfg.quest.duelBarrierPct, rerolls: cfg.quest.rerolls.length },
+      buffs: { doubleQi: account.buffs.doubleQiDay === env.day }, focusRules: { ...cfg.focus } };
+  }
+
+  global.SpiritPetRules = Object.freeze({ VERSION, LADDER, LADDER_MAP, CHEST_SPECIES, DEFAULTS, WATERS, WATER_MAP, REALM_NAMES, STUDY_STAGES, POWER,
+    config, feeOf, summonJadeOf, emptyAccount, validAccount, owns, chapterPool, poolEnough, drawLineup, lineupView, ladderStatus, startQuest, rerollCard,
+    beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,
+    hydrationAt, condition, buyFood, buyWater, feed, giveWater, revive, trialFee, focusBase, focusBonus, listingCheck, marketFee, view, seeded });
+})(typeof globalThis !== 'undefined' ? globalThis : window);

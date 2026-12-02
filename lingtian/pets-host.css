@@ -1,0 +1,69 @@
+/* 云间灵田 · 灵宠接入层的样式（智慧课堂，2026-12-02）：入口圆钮、新图标的大小、灵宠面板里宿主加的几样东西。
+   灵宠面板本身的样式在 lingpets/pets/pet-ui.css（包内，按需加载），灵契界面在 pet-quest.css。 */
+
+/* 灵石、悟玉新图标：跟着文字大小走（1.15em），自带颜色，不吃 .icon 的线稿描边 */
+.lp-icon { width: 1.15em; height: 1.15em; flex: 0 0 auto; vertical-align: -0.18em; }
+.lp-icon-paw { fill: currentColor; }
+.pet-money-icon { display: inline-flex; align-items: center; }
+.pet-money-icon .lp-icon { width: 20px; height: 20px; }
+
+/* 入口：田块照料旁边的圆钮，大小跟着“田块照料”那颗在各种屏幕下的尺寸 */
+.game-app .garden-actions #pet-entry { position: relative; display: flex; width: 58px; height: 58px; background: #fffaf0ed; border-color: #e2cf9c; color: #94783a; }
+.game-app .garden-actions #pet-entry .icon { width: 21px; height: 21px; fill: currentColor; stroke: none; }
+.game-app .garden-actions #pet-entry.is-loading { opacity: .65; pointer-events: none; }
+.game-app .garden-actions #pet-entry .pet-entry-dot { position: absolute; top: 3px; right: 3px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fffaf0; background: #d9a441; }
+.game-app .garden-actions #pet-entry .pet-entry-dot[data-kind="care"] { background: #d0694f; }
+.game-app .garden-actions #pet-entry .pet-entry-dot[hidden] { display: none; }
+@media (max-width: 1050px) { .game-app .garden-actions #pet-entry { width: 54px; height: 54px; } }
+@media (max-height: 520px) and (orientation: landscape) {
+  .game-app .garden-actions #pet-entry { width: 48px; height: 48px; padding: 5px 3px; gap: 3px; font-size: 9px; }
+  .game-app .garden-actions #pet-entry .icon { width: 19px; height: 19px; }
+}
+@media (max-width: 600px) and (orientation: portrait) { .game-app .garden-actions #pet-entry { width: 51px; height: 51px; } }
+
+/* 田里灵宠头顶的心情泡泡：灵田的镜头比包内示例的远、灵宠显得小，泡泡收小一些，免得盖住田块上的字（手机上再小一号） */
+.game-app .spirit-pet-label .spirit-pet-touch { transform: scale(.8); transform-origin: 50% 100%; }
+@media (max-width: 600px), (max-height: 520px) { .game-app .spirit-pet-label .spirit-pet-touch { transform: scale(.66); } }
+
+/* 面板的落脚处：盖在灵田上面（灵宠面板自己是 fixed、z-index 12000） */
+.lp-host { position: relative; z-index: 12000; }
+body.lp-panel-open { overflow: hidden; }
+
+/* 灵宠面板里宿主加的：顶上灵石、三个入口、调养提示、饮水那一组 */
+.pet-home .pet-home-tools { display: flex; align-items: center; gap: 8px; }
+.pet-home .pet-wallet-stones { background: #eef0dc; border-color: #d8d6b4; color: #6b6a3d; }
+.pet-home .lp-panel-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 1260px; width: 100%; margin: 0 auto; padding: 6px 3px 2px; flex: none; }
+.pet-home .lp-panel-links .pet-button { min-height: 40px; padding: 7px 16px; font-size: 14px; }
+.pet-home .pet-home-shell.is-trial .lp-panel-links { display: none; }   /* 答题时收起，专心答题 */
+.pet-home .lp-panel-links .lp-short { display: none; }
+.pet-home .pet-care-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 12px auto 0; padding: 12px 14px; border-radius: 14px; border: 1px solid #e3c9a8; background: #fbf1df; color: #7a5a2c; text-align: left; }
+.pet-home .pet-care-alert > .pet-icon { width: 24px; height: 24px; flex: 0 0 auto; }
+.pet-home .pet-care-alert > div { flex: 1 1 200px; min-width: 0; }
+.pet-home .pet-care-alert strong { display: block; font-size: 15px; }
+.pet-home .pet-care-alert p { margin: 2px 0 0; font-size: 13px; }
+.pet-home .pet-water-heading { margin-top: 22px; }
+.pet-home .pet-water-card .pet-food-icon { color: #5d93a5; background: #e3eff2; }
+.pet-home .pet-vitals { flex-wrap: wrap; gap: 8px 22px; }
+@media (max-width: 600px) {
+  .pet-home .pet-home-tools { gap: 4px; flex-direction: column; align-items: stretch; }
+  .pet-home .pet-wallet > span:not(.pet-money-icon) { display: none; }   /* 手机上顶栏窄：只留图标和数字（图标也是 span，别一起藏了） */
+  .pet-home .pet-wallet { min-height: 0; padding: 4px 9px; justify-content: flex-end; }
+  .pet-home .pet-wallet strong { font-size: 14px; }
+  .pet-home .pet-money-icon .lp-icon { width: 17px; height: 17px; }
+  .pet-home .pet-wallet > .pet-money-icon { display: inline-flex; }   /* 包内样式在 380px 以下把钱包里的 span 全藏了：图标要留着 */
+  .pet-home .pet-home-back { white-space: nowrap; padding-left: 9px; padding-right: 11px; }
+  .pet-home .pet-home-back span { max-width: none; }
+  .pet-home .lp-panel-links { gap: 6px; padding-top: 4px; }
+  .pet-home .lp-panel-links .pet-button { flex: 1 1 30%; padding: 6px 8px; font-size: 13px; }
+  .pet-home .lp-panel-links .lp-long { display: none; }
+  .pet-home .lp-panel-links .lp-short { display: inline; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .game-app .garden-actions #pet-entry .pet-entry-dot { animation: lp-dot 2.4s ease-in-out infinite; }
+  @keyframes lp-dot { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25); } }
+}
+
+/* 神秘灵契的徽记在灵宠面板里：小卡上的缩略、详情里的大图 */
+.pet-home .lp-mystery-thumb { background: none !important; padding: 0; width: 64px; height: 64px; border-radius: 50%; box-shadow: 0 4px 12px rgba(20, 24, 60, .35), 0 0 14px rgba(120, 132, 220, .35); }
+.pet-home .lp-mystery-thumb .lp-mystery, .pet-home .lp-mystery-hero .lp-mystery { display: block; width: 100%; height: 100%; }
+.pet-home .lp-mystery-hero { display: block; width: 132px; height: 132px; margin: 0 auto 6px; border-radius: 50%; box-shadow: 0 10px 26px rgba(20, 24, 60, .4), 0 0 30px rgba(130, 142, 235, .45); }

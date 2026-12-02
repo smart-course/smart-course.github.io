@@ -147,6 +147,8 @@
 
   // 从课程页面“进入云间灵田”是新开的标签页（只有这一页历史，可以由脚本关闭）：关掉回到课程页面；否则后退
   function goBack() {
+    // 手机“旋转画面”的横屏：游戏在 landscape.html 的框里，关页面、后退都要由外面那一页来做
+    if (global.LingtianFrame && global.LingtianFrame.framed) return global.LingtianFrame.close();
     if (history.length <= 1) { global.close(); setTimeout(() => { if (!global.closed) location.href = '/'; }, 300); return; }
     history.back();
   }

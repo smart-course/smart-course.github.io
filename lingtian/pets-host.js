@@ -1,0 +1,262 @@
+/* 云间灵田 · 灵宠接入层（智慧课堂，2026-12-02）。
+ * 用户：“你先理解一下压缩包中的说明和项目，帮我把压缩包中的灵宠板块加入到现有云间灵田中。”
+ * 灵宠包（lingpets/，补充包 v158）自带界面和三维模型；这里做四件事：
+ *   1. 和云函数 /api/pets 说话的“引擎”：读快照、发操作（一次只发一个；网络不通时用同一个操作编号重发，后台不会重复执行）；
+ *   2. 入口：灵田右下角“田块照料”旁边的圆钮“灵宠”（老师在工作台开放了本课程的灵宠才出现）；
+ *   3. 按需加载灵宠包（51 个脚本和模型只在点开灵宠、或已经有灵宠跟着时才下载），打开包内的灵宠面板；
+ *   4. 把正在陪伴的那只灵宠挂进灵田的三维场景（scene.js 的 attachPetLayer），小屋的床位、门口从洞天小景那一层取。
+ * 结缘走“灵契”（挑战、召唤、宝箱）和兑换：界面在 pet-quest-ui.js，这里只负责打开它。
+ * 灵宠居（四款小屋）并入洞天小景：买、安放、摆位都是原来的那一套，这里只给一个去洞天的入口。 */
+(function (global) {
+  'use strict';
+  const doc = global.document;
+  if (!doc) return;
+  const BASE = new URL('lingpets/', doc.baseURI).href;
+  const host = () => global.LingtianHost || null, bridge = () => global.LingtianBridge || null;
+  const uuid = () => (global.crypto && global.crypto.randomUUID ? global.crypto.randomUUID() : 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+  function freeze(value) { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); } return value; }
+  /** 灵石、悟玉的新图标（index.html 的雪碧图里）；别的名字返回空串，由各界面自己兜底 */
+  const icon = name => (name === 'stone' || name === 'jade' || name === 'paw') ? '<svg class="lp-icon lp-icon-' + name + '" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-' + name + '"/></svg>' : '';
+  const toast = (message, type) => { try { host()?.toast?.(message, type === 'error' ? 'error' : type === 'success' ? 'success' : 'info'); } catch (_) { /* 忽略 */ } };
+
+  // ---------- 一、引擎 ----------
+  const listeners = new Set();
+  let snapshot = null, accountKey = '', queue = Promise.resolve(), closed = false;
+  function emptySnapshot() {
+    const Pets = global.SpiritPetCore;
+    return freeze({ profileId: 'pending', online: true, connection: 'connected', connectionError: '', jade: 0, totalFocusMs: 0, active: null, lockConflict: false, revision: 0, enabled: false, observer: false,
+      wallet: { stones: 0, bag: {}, pills: {}, focusAccount: false }, ext: null,
+      pets: Pets ? Pets.snapshot({ totalFocusMs: 0, pets: Pets.empty() }, Date.now()) : { version: 1, collection: [], inventory: {}, activeId: null, starterClaimed: false, effectiveFocusMinutes: 0 } });
+  }
+  const getSnapshot = () => snapshot || emptySnapshot();
+  function emit() { for (const fn of [...listeners]) { try { fn(getSnapshot()); } catch (error) { console.error('灵宠界面更新出错', error); } } }
+  function accept(data) {
+    if (data.accountKey) accountKey = data.accountKey;
+    if (!data.snapshot) return;
+    // 没开放时后台只回 {enabled:false}：补成完整的空快照，界面不用到处判断
+    snapshot = data.snapshot.enabled === false ? freeze({ ...emptySnapshot(), enabled: false, observer: !!data.snapshot.observer }) : freeze({ connectionError: '', lockConflict: false, ...data.snapshot });
+    emit(); syncEntry();
+  }
+  async function call(body) {
+    const out = await bridge().request('/api/pets', body);
+    const data = out && out.body;
+    if (!data || typeof data !== 'object') return { ok: false, code: 'bad_response', message: '云端暂时没有回应，请稍后再试。' };
+    if ((out.status || 200) >= 400 || data.ok === false) return { ok: false, code: data.code || 'request_failed', message: data.message || '这次操作没有完成。', status: out.status };
+    accept(data);
+    return { ok: true, serverTime: data.serverTime, snapshot: getSnapshot(), result: data.result || {} };
+  }
+  const offline = body => ({ ok: false, code: 'network_error', message: body ? '网络不通，这次操作的结果还不确定：稍后重新打开看看，同一个操作不会算两次。' : '暂时读不到灵宠，请检查网络后再试。' });
+  function enqueue(work) { const task = queue.then(work, work); queue = task.then(() => undefined, () => undefined); return task; }
+  function refreshPets() { return enqueue(() => call().catch(() => offline(null))); }
+  function command(action, args) {
+    const requestId = uuid();
+    const run = async () => {
+      if (closed) return { ok: false, message: '灵宠已经关闭。' };
+      if (!accountKey) { const first = await call().catch(() => offline(null)); if (!first.ok) return first; }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const result = await call({ accountKey, requestId, action, args });
+          // 灵石、草药、丹药动过：让灵田那边马上读一次新存档（顶上的灵石、乾坤袋跟着变）
+          if (result.ok && (result.result.pet || action === 'openChest')) { try { void host()?.engine?.refresh?.({ settlePending: false }); } catch (_) { /* 忽略 */ } }
+          return result;
+        } catch (_) { if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 900)); }
+      }
+      return { ...offline(true), retry: () => enqueue(run) };
+    };
+    return enqueue(run);
+  }
+  const engine = Object.freeze({
+    getSnapshot, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }, refreshPets,
+    // 包内界面原有的十个动作（结缘改走灵契，这里不再受理）
+    adoptPet: () => Promise.resolve({ ok: false, code: 'pet_quest_required', message: '先完成它的一章挑战，再召唤或开宝箱。' }),
+    buyPetFood: (foodId, quantity) => command('buyPetFood', { foodId, quantity: quantity ?? 1 }), feedPet: (petId, foodId) => command('feedPet', { petId, foodId }),
+    evolvePet: petId => command('evolvePet', { petId }), setPetCompanion: petId => command('setPetCompanion', { petId: petId ?? null }),
+    interactPet: (petId, kind) => command('interactPet', { petId, kind }), renamePet: (petId, name) => command('renamePet', { petId, name }),
+    startPetTrial: petId => command('startPetTrial', { petId }), answerPetTrial: (petId, trialId, questionId, optionId) => command('answerPetTrial', { petId, trialId, questionId, optionId }),
+    cancelPetTrial: petId => command('cancelPetTrial', { petId }),
+    // 宿主加的：饮水、调养、灵契（挑战、召唤、宝箱）、兑换
+    buyPetWater: (waterId, quantity) => command('buyPetWater', { waterId, quantity: quantity ?? 1 }), givePetWater: (petId, waterId) => command('givePetWater', { petId, waterId }),
+    revivePet: petId => command('revivePet', { petId }),
+    startQuest: speciesId => command('startQuest', { speciesId }), rerollQuestCard: (speciesId, slot) => command('rerollQuestCard', { speciesId, slot }),
+    beginQuestStage: (speciesId, stage) => command('beginQuestStage', { speciesId, stage }), advanceQuestStory: (speciesId, stage) => command('advanceQuestStory', { speciesId, stage }),
+    answerQuestStage: (speciesId, stage, optionId) => command('answerQuestStage', { speciesId, stage, optionId }), playQuestCard: (speciesId, stage, cardId) => command('playQuestCard', { speciesId, stage, cardId }),
+    summonPet: speciesId => command('summonPet', { speciesId }), openChest: index => command('openChest', { index }), exchange: (side, jade) => command('exchange', { side, jade }),
+    listJade: (jade, price) => command('listJade', { jade, price }), cancelJadeListing: listingId => command('cancelJadeListing', { listingId }), buyJade: (listingId, jade) => command('buyJade', { listingId, jade }),
+    // 答题前静修要停着：静修只在它自己的页面开着时计时，这里读一次最新状态；还在计时就请同学先去暂停
+    async pause() {
+      if (getSnapshot().active?.status !== 'running') return { ok: true };
+      const fresh = await refreshPets();
+      if (fresh.ok && getSnapshot().active?.status !== 'running') return { ok: true };
+      return { ok: false, message: '静修正在计时：先到静修里暂停，再来答题。' };
+    },
+    resetAccount() { snapshot = null; accountKey = ''; emit(); }, destroy() { closed = true; listeners.clear(); }
+  });
+
+  // ---------- 二、入口：田块照料旁边的圆钮 ----------
+  let entry = null;
+  function needsCare(value) {
+    const care = value.ext?.care?.pets || {};
+    return (value.pets?.collection || []).some(pet => Number(pet.satiety) < 25 || Number(care[pet.id]?.hydration) < 25 || care[pet.id]?.state === 'dormant');
+  }
+  function hasNews(value) { return !!value.ext && (value.ext.chest?.eligible || value.ext.ladder.some(item => item.status === 'summonable')); }
+  function syncEntry() {
+    const value = getSnapshot(), actions = doc.querySelector('.garden-actions');
+    if (!actions) return;
+    if (!value.enabled) { entry?.remove(); entry = null; return; }
+    if (!entry) {
+      entry = doc.createElement('button'); entry.type = 'button'; entry.id = 'pet-entry'; entry.className = 'button button-secondary pet-entry';
+      entry.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-paw"/></svg><span>灵宠</span><b class="pet-entry-dot" hidden></b>';
+      entry.addEventListener('click', () => { void openPets(); });
+      actions.insertBefore(entry, actions.firstChild);
+    }
+    const care = needsCare(value), news = hasNews(value), dot = entry.querySelector('.pet-entry-dot');
+    dot.hidden = !(care || news); dot.dataset.kind = care ? 'care' : 'news';
+    entry.setAttribute('aria-label', '打开灵宠' + (care ? '（有灵宠饿了或渴了）' : news ? '（有灵宠可以召唤或宝箱可开）' : ''));
+    entry.title = care ? '有灵宠饿了或渴了' : news ? '有灵宠可以召唤，或宝箱可以开了' : '灵宠';
+  }
+
+  // ---------- 神秘灵契的徽记（2026-12-02 用户：“神秘灵契的图标再设计一下，要有神秘感，豪华感”）----------
+  // 一枚金边的夜色圆章：满月的光里一个长耳的剪影，只见轮廓不见真容；星屑、云气、四角金菱。灵契界面和灵宠面板共用
+  global.SpiritMysteryArt = function () {
+    return '<svg class="lp-mystery" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs>' +
+      '<radialGradient id="lp-my-sky" cx=".5" cy=".36" r=".78"><stop offset="0" stop-color="#46539c"/><stop offset=".5" stop-color="#232a60"/><stop offset="1" stop-color="#0c0f2e"/></radialGradient>' +
+      '<linearGradient id="lp-my-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3c2"/><stop offset=".42" stop-color="#e6c064"/><stop offset=".7" stop-color="#b98d2f"/><stop offset="1" stop-color="#f1d58a"/></linearGradient>' +
+      '<radialGradient id="lp-my-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe3" stop-opacity="1"/><stop offset=".45" stop-color="#f6e2a0" stop-opacity=".5"/><stop offset="1" stop-color="#f6e2a0" stop-opacity="0"/></radialGradient>' +
+      '<radialGradient id="lp-my-moon" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fffdf0"/><stop offset="1" stop-color="#f3dfa0"/></radialGradient>' +
+      '<linearGradient id="lp-my-veil" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2156"/><stop offset="1" stop-color="#070920"/></linearGradient>' +
+      '<clipPath id="lp-my-clip"><circle cx="60" cy="60" r="51"/></clipPath></defs>' +
+      '<circle cx="60" cy="60" r="59" fill="url(#lp-my-gold)"/><circle cx="60" cy="60" r="55.5" fill="#12163a"/><circle cx="60" cy="60" r="53.5" fill="url(#lp-my-gold)"/><circle cx="60" cy="60" r="51.5" fill="url(#lp-my-sky)"/>' +
+      '<g clip-path="url(#lp-my-clip)"><circle cx="60" cy="47" r="40" fill="url(#lp-my-glow)"/><circle cx="60" cy="47" r="23" fill="url(#lp-my-moon)"/>' +
+      '<path d="M22 86q14-9 30-4 12-8 26-3 12-5 22 2v32H22Z" fill="#8f9de6" opacity=".16"/>' +
+      '<path d="M35 114c0-22 8-33 17-37-6-10-9-27-4-38 4 1 8 13 9 27 1-.2 2-.2 3-.2s2 0 3 .2c1-14 5-26 9-27 5 11 2 28-4 38 9 4 17 15 17 37Z" fill="url(#lp-my-veil)" stroke="url(#lp-my-gold)" stroke-width="1.1" stroke-linejoin="round"/>' +
+      '<path d="M60 86c-4.6 0-7.6 2.6-7.8 6.4h4.2c.2-1.6 1.5-2.6 3.5-2.6 2 0 3.3 1 3.3 2.6 0 1.4-.8 2.2-2.6 3.3-2.2 1.3-3.1 2.8-3 5.3v.9h4.1v-.7c0-1.5.6-2.3 2.6-3.5 2.1-1.300 3.300-3.100 3.300-5.500 0-3.700-3.100-6.200-7.600-6.200Zm-.5 18.600a2.600 2.600 0 1 0 0 5.200 2.600 2.600 0 0 0 0-5.200Z" fill="url(#lp-my-gold)"/></g>' +
+      '<circle cx="60" cy="60" r="51.5" fill="none" stroke="#fff3c2" stroke-width=".8" stroke-dasharray=".8 4.6" opacity=".75"/>' +
+      '<path d="M24 38l1.7 4.6 4.6 1.7-4.6 1.700L24 52.300l-1.700-4.600-4.600-1.700 4.600-1.700Z" fill="#ffeeb4"/><path d="M95 28l1.2 3.300 3.300 1.200-3.300 1.200L95 37l-1.200-3.300-3.300-1.200 3.300-1.200Z" fill="#ffeeb4" opacity=".92"/>' +
+      '<path d="M90 66l.9 2.400 2.400.9-2.400.9-.9 2.400-.9-2.400-2.400-.9 2.400-.9Z" fill="#fff" opacity=".8"/><circle cx="30" cy="68" r="1.2" fill="#fff" opacity=".8"/><circle cx="82" cy="20" r="1" fill="#fff" opacity=".75"/><circle cx="40" cy="22" r=".9" fill="#fff" opacity=".6"/>' +
+      '<path d="M60 0l3.200 4.500L60 9l-3.200-4.500ZM60 111l3.200 4.500L60 120l-3.200-4.500ZM0 60l4.500-3.200L9 60l-4.500 3.200ZM111 60l4.500-3.200L120 60l-4.500 3.200Z" fill="#fff3c2" stroke="#9c7426" stroke-width=".5"/></svg>';
+  };
+
+  // ---------- 三、按需加载灵宠包、打开面板 ----------
+  let module = null, loading = null, questUI = null, layer = null, panelOpen = 0, companionRef = null, resumeView = null;
+  function container() {
+    let node = doc.getElementById('lp-host');
+    if (!node) { node = doc.createElement('div'); node.id = 'lp-host'; node.className = 'lp-host'; doc.body.appendChild(node); }
+    return node;
+  }
+  /** 灵宠面板、灵契界面开着时暂停灵田的三维画面（它们盖住了整屏）；都关了再恢复 */
+  function panelChanged(open) {
+    panelOpen = Math.max(0, panelOpen + (open ? 1 : -1));
+    doc.body.classList.toggle('lp-panel-open', panelOpen > 0);
+    try { if (panelOpen > 0) host()?.scene?.setModalPaused?.(true); else host()?.syncRendering?.(); } catch (_) { /* 忽略 */ }
+  }
+  function ensureModule() {
+    if (module) return Promise.resolve(module);
+    if (!loading) loading = (async () => {
+      if (!global.SpiritPetsBundle) throw new Error('灵宠资源没有加载上，请刷新页面再试。');
+      const loaded = await global.SpiritPetsBundle.load({ baseURL: BASE });
+      const petUI = global.SpiritPetUI.create({ engine, container: container(), title: '灵宠', assetBase: loaded.assetBase, icon,
+        onFocus: openFocus, onQuest: speciesId => openQuest({ quest: speciesId }), onOpen: () => panelChanged(true), onClose: () => panelChanged(false) });
+      addPanelLinks(petUI);
+      module = { loaded, petUI };
+      attachScene();
+      return module;
+    })().catch(error => { loading = null; throw error; });
+    return loading;
+  }
+  /** 灵宠面板顶上（标题栏下面）加三个入口：灵契（挑战与召唤）、灵石悟玉兑换、灵宠居（去洞天小景里置办和摆放小屋）。
+   * 不放页脚：包内样式在手机上把页脚收起来了；也不放正文里：正文每次重画都会清掉 */
+  function addPanelLinks(petUI) {
+    const content = petUI.element.querySelector('.pet-home-content');
+    if (!content || petUI.element.querySelector('[data-lp-link]')) return;
+    const box = doc.createElement('nav'); box.className = 'lp-panel-links'; box.setAttribute('aria-label', '灵契与灵宠居');
+    box.innerHTML = '<button type="button" class="pet-button pet-button-primary" data-lp-link="quest"><span class="lp-long">灵契 · 挑战与召唤</span><span class="lp-short">灵契挑战</span></button><button type="button" class="pet-button pet-button-soft" data-lp-link="exchange">灵石 ⇄ 悟玉</button><button type="button" class="pet-button pet-button-soft" data-lp-link="market" hidden>悟玉集市</button><button type="button" class="pet-button pet-button-soft" data-lp-link="homes">灵宠居</button>';
+    box.addEventListener('click', event => {
+      const target = event.target.closest('[data-lp-link]'); if (!target) return;
+      event.stopPropagation();
+      if (target.dataset.lpLink === 'quest') openQuest('ladder');
+      else if (target.dataset.lpLink === 'exchange') openQuest('exchange');
+      else if (target.dataset.lpLink === 'market') openQuest('market');
+      else { petUI.close(); openHomes(); }
+    });
+    content.parentNode.insertBefore(box, content);
+    // 老师没开放兑换（每日上限为 0）时不显示“灵石 ⇄ 悟玉”
+    const syncLinks = value => { const x = value?.ext?.exchange, link = box.querySelector('[data-lp-link="exchange"]'); if (!link) return; link.hidden = !!x && !(x.dailyBuy > 0 || x.dailySell > 0); link.textContent = x && !(x.dailySell > 0) ? '灵石换悟玉' : '灵石 ⇄ 悟玉';
+      const m = value?.ext?.jadeMarket, shop = box.querySelector('[data-lp-link="market"]'); if (shop) shop.hidden = !(m && (m.enabled || (m.mine || []).length)); };
+    syncLinks(getSnapshot()); engine.subscribe(syncLinks);
+  }
+  async function openPets(speciesId) {
+    const value = getSnapshot();
+    if (!value.enabled) { toast('老师还没有开放本课程的灵宠。', 'info'); return; }
+    entry?.classList.add('is-loading');
+    try {
+      const current = await ensureModule();
+      questUI?.close?.();
+      // 刚才从灵契里跳去卡册、卡牌坊市或静修：回来时接着看那一章
+      if (resumeView && !speciesId && global.SpiritPetQuestUI) { const view = resumeView; resumeView = null; openQuest(view); return; }
+      // 一只都还没有：直接进灵契（阶梯总览），从第一只的挑战开始
+      if (!(getSnapshot().pets?.collection || []).length && !speciesId && global.SpiritPetQuestUI) { openQuest('ladder'); return; }
+      await current.petUI.open({ returnLabel: '返回灵田', ...(speciesId ? { speciesId } : {}) });
+    } catch (error) { toast(error?.message || '灵宠暂时打不开，请稍后再试。', 'error'); }
+    finally { entry?.classList.remove('is-loading'); }
+  }
+  function openQuest(view) {
+    if (!global.SpiritPetQuestUI) { toast('灵契界面还没有准备好，请刷新页面再试。', 'error'); return; }
+    resumeView = null;
+    if (!questUI) questUI = global.SpiritPetQuestUI.create({ engine, container: container(), baseURL: BASE, icon, toast,
+      // 去卡册、去卡牌坊市：先把灵契、灵宠面板收起来（它们盖着整屏），记下是从哪一章去的，再点“灵宠”就回到那一章
+      openCards: cardId => { leaveFor(cardId); host()?.openCards?.(cardId); }, openCardMarket: cardId => { leaveFor(cardId); host()?.openCardsMarket?.(cardId); }, openFocus,
+      openPets: speciesId => { questUI.close(); void openPets(speciesId); }, onOpen: () => panelChanged(true), onClose: () => panelChanged(false) });
+    questUI.open(view || 'ladder');
+  }
+  /** 从灵契跳到别处之前：记下是哪一章（阵图里有这张卡、正在挑战的那一章），收起灵契和灵宠面板 */
+  function leaveFor(cardId) {
+    const ladder = getSnapshot().ext?.ladder || [];
+    const from = cardId ? ladder.find(item => item.quest?.status === 'running' && item.quest.lineup.some(card => card.cardId === cardId)) : ladder.find(item => item.status === 'summonable');
+    module?.petUI.close(); questUI?.close?.();
+    resumeView = from ? { quest: from.speciesId } : null;
+  }
+  function openFocus() { leaveFor(null); doc.querySelector('[data-focus-open-entry]')?.click(); }
+  /** 灵宠居并入洞天小景：关掉面板，打开“洞天”（原来的小景铺和摆放） */
+  function openHomes() { questUI?.close?.(); doc.querySelector('[data-fullscreen-command="decor"]')?.click(); toast('四款灵宠小屋在洞天小景里置办和摆放：灵宠困了会自己回屋。', 'info'); }
+
+  // ---------- 四、田里跟着的那只灵宠 ----------
+  function attachScene() {
+    const scene = host()?.scene;
+    if (!module || layer || !scene?.attachPetLayer || !global.SpiritPetScene?.create) return;
+    try {
+      layer = scene.attachPetLayer(seams => {
+        // 灵宠认路用的规则：原圆岛（半径 13.2、地面高 .24）；洞天小景的占地都算障碍
+        const rules = { terrainRadius: 13.2, groundY: .24, obstacles: [], footprints: Object.fromEntries((global.SpiritHomestead?.scenery || []).filter(item => item.footprint).map(item => [item.id, { width: item.footprint.width, depth: item.footprint.depth }])) };
+        const companion = global.SpiritPetScene.create({ THREE: seams.THREE, parent: seams.parent, camera: seams.camera, container: seams.container, software: seams.software, reducedMotion: seams.reducedMotion,
+          assetBase: module.loaded.assetBase, layoutRules: rules, invalidate: seams.invalidate,
+          onInteract: (id, kind) => { void engine.interactPet(id, kind).then(result => { if (!result.ok && result.message) toast(result.message, 'info'); }); },
+          onOpen: id => { void openPets(id); } });
+        // 回灵契休养的灵宠不出来：给场景的档案里把它当作没有放出
+        const visiblePets = value => { const pets = value.pets, care = value.ext?.care?.pets || {}; return pets && pets.activeId && care[pets.activeId]?.state === 'dormant' ? { ...pets, activeId: null } : pets; };
+        const obstacles = () => { try { companion.setObstacles(seams.getDecorationLayout(), seams.getPetHomes()); } catch (error) { console.error('灵宠认路更新出错', error); } };
+        companionRef = companion;
+        companion.set(visiblePets(getSnapshot())); obstacles();
+        const stop = engine.subscribe(value => { companion.set(visiblePets(value)); companion.setFocus(false); seams.invalidate(); });
+        return { update: time => companion.update(time), setVisible(visible) { companion.setVisible(!!visible); if (visible) companion.resetTime?.(); }, refreshObstacles: obstacles,
+          dispose() { stop(); companionRef = null; companion.dispose(); } };
+      });
+    } catch (error) { console.error('灵宠没能挂进灵田', error); layer = null; }
+  }
+
+  // ---------- 五、启动：灵田进得去以后读一次；已经有灵宠跟着就在后台把包加载好 ----------
+  async function start() {
+    if (!bridge() || !global.SpiritPetCore) return;
+    const first = await refreshPets();
+    if (!first.ok) return;   // 读不到（比如还没起道号、后台还没更新）：不显示入口，不打扰种田
+    syncEntry();
+    const value = getSnapshot();
+    if (value.enabled && value.pets?.activeId) { const idle = global.requestIdleCallback || (fn => setTimeout(fn, 1500)); idle(() => { void ensureModule().catch(() => undefined); }); }
+  }
+  function boot() { if (host()) { void start(); return true; } return false; }
+  if (!boot()) { let tries = 0; const timer = setInterval(() => { if (boot() || ++tries > 240) clearInterval(timer); }, 500); }
+  // 回到页面时读一次（饱食、饮水会随时间降）；面板开着时包内界面自己会读
+  doc.addEventListener('visibilitychange', () => { if (!doc.hidden && snapshot?.enabled && panelOpen === 0) void refreshPets(); });
+
+  // status()：田里那只灵宠现在的状态（模型加载、位置、动作），排查和自动测试用
+  global.LingtianPets = Object.freeze({ engine, openPets, openQuest, openHomes, icon, get snapshot() { return getSnapshot(); }, status() { try { return companionRef?.getStatus?.() || null; } catch (_) { return null; } } });
+})(typeof window !== 'undefined' ? window : globalThis);

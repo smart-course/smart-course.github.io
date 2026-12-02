@@ -279,3 +279,24 @@
 .game-dialog[data-kind="sell-confirm"] .bag-market-tip { margin: 0 0 12px; }
 .game-dialog[data-kind="sell-confirm"] .sell-confirm-actions { justify-content: flex-end; flex-wrap: nowrap; gap: 8px; }
 .game-dialog[data-kind="sell-confirm"] .sell-confirm-actions .button { flex: 0 0 auto; min-width: 84px; }
+
+/* 道具（智慧课堂 2026-12-02）：田块详情里的“小绿瓶”次要按钮（同“铲除”，淡绿）；用小绿瓶的确认框同铲除确认框一个样子；乾坤袋最上面的“道具”小块 */
+.plot-action-buttons > .button.plot-tonic-button { flex: 0 0 auto; min-width: 0; color: #4c7c53; border-color: #c8dcc0; background: transparent; }
+.game-app .plot-detail .plot-action-buttons > .button.plot-tonic-button { flex: 0 0 auto; }
+.plot-action-buttons > .button.plot-tonic-button:hover { background: #eaf3e2; }
+.game-dialog[data-kind="tonic"] { width: min(380px, calc(100vw - 32px)); max-width: 380px; }
+.game-app .game-dialog[data-kind="tonic"] { width: min(380px, calc(100vw - var(--game-window-left, 12px) - var(--game-window-right, 12px))); }
+.game-dialog[data-kind="tonic"] .dialog-intro { margin-bottom: 16px; }
+.game-dialog[data-kind="tonic"] .dialog-intro b { color: #4f7d4f; font-weight: 700; }
+.game-dialog[data-kind="tonic"] .tonic-actions { justify-content: flex-end; flex-wrap: nowrap; gap: 8px; }
+.game-dialog[data-kind="tonic"] .tonic-actions .button { flex: 0 0 auto; min-width: 84px; }
+.game-dialog .bag-items { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #d6e2cc; border-radius: 10px; background: #f6faf1; }
+.game-dialog .bag-items h3 { margin: 0 0 6px; font-size: 13px; color: #4f6f45; }
+.game-dialog .bag-items ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 14px; margin: 0; padding: 0; list-style: none; }
+.game-dialog .bag-items .bag-item { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.game-dialog .bag-items .bag-item-icon { flex: 0 0 auto; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #e3efd9; color: #4c7c53; }
+.game-dialog .bag-items .bag-item-icon .icon { width: 16px; height: 16px; }
+.game-dialog .bag-items strong { font-size: 12px; color: #3f5a37; font-weight: 600; }
+.game-dialog .bag-items strong b { font-variant-numeric: tabular-nums; color: #4f7d4f; }
+.game-dialog .bag-items p { margin: 2px 0 0; font-size: 11px; line-height: 1.6; color: #687961; }
+.game-dialog .bag-items small { display: block; margin-top: 6px; font-size: 11px; color: #7c8a74; }
