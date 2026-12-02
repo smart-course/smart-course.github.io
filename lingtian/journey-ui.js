@@ -363,7 +363,7 @@
         <p class="journey-sect-gesture"><span class="sect-desktop-hint">拖动旋转 · 滚轮远近 · 点选景观</span><span class="sect-mobile-hint">单指滑动页面 · 双指旋转、缩放 · 也可使用上方按钮</span></p>
       </section>`;
     }
-    // 智慧课堂：宗主由课程网站每周一推选（本课程本宗、修为元婴以上、修为最高；每门课各一位）。
+    // 智慧课堂：宗主由课程网站每周一推选（本课程本宗这学期班级的弟子里修为最高的；2026-12-03 起不看境界；每门课各一位）。
     // 2026-11-22 用户：“宗门能显示宗主的境界和分值。然后宗主最多连续做两个礼拜……换成第二名的同学来做以此类推”——
     // 道号下面显示境界、修为和连任第几周（terms：一般一项；同一位同学两门课都当选时每门课一行）；规则说明同步改成任期制
     function siteGovernanceMarkup(sect, visit, school, governance) {
@@ -371,7 +371,7 @@
       const greeting=courtCatalog().getGreeting(visit?.greetingId), initiative=courtCatalog().getInitiative(visit?.initiativeId);
       const active=leaders.length>0;
       const points=value=>typeof value==='number'&&Number.isFinite(value)?value.toLocaleString('zh-CN',{maximumFractionDigits:1}):'—';
-      const termLine=(term,many)=>`<p class="journey-leader-term journey-leader-standing">${many&&term.course?`<small>${E(term.course)}</small>`:''}<b>${E(term.realmName||'元婴')}</b><span>修为 <strong>${E(points(term.points))}</strong></span>${Number.isInteger(term.weeks)&&term.weeks>0?`<span>${term.weeks>1?`连任第 ${E(term.weeks)} 周`:'本周新任'}</span>`:''}</p>`;
+      const termLine=(term,many)=>`<p class="journey-leader-term journey-leader-standing">${many&&term.course?`<small>${E(term.course)}</small>`:''}<b>${E(term.realmName||'本宗弟子')}</b><span>修为 <strong>${E(points(term.points))}</strong></span>${Number.isInteger(term.weeks)&&term.weeks>0?`<span>${term.weeks>1?`连任第 ${E(term.weeks)} 周`:'本周新任'}</span>`:''}</p>`;
       const names=leaders.map(item=>{
         const terms=(Array.isArray(item.terms)?item.terms:[]).filter(term=>term&&typeof term==='object');
         return `<h4>${E(item.name)}${(item.courses||[]).map(course=>`<small>${E(course)}</small>`).join('')}${item.isSelf?'<small>我 · 宗主</small>':''}</h4>${terms.map(term=>termLine(term,terms.length>1)).join('')}`;
@@ -380,7 +380,7 @@
         <div class="journey-leader-card${active?' is-active':''}"><span class="journey-leader-seal" aria-hidden="true">${active?'宗':'候'}</span><div><span class="journey-small-label">${active?'本周宗主':'宗主公示'}</span>${active?names:'<h4>宗主暂缺</h4>'}<p>${active?'每周一按课程网站的修为推选：本宗元婴以上的同门里修为最高的担任（每门课各一位）；连任最多两周，做满就换下一名。':'本宗暂时还没有修为达到元婴的同门；有人达到元婴，就按课程网站的修为推选宗主。'}</p></div></div>
         <div class="journey-sect-welcome"><span>${I('leaf')}${greeting?E(greeting.name):'山门迎客'}</span><p>${greeting?E(greeting.text):'山门常开，欢迎道友慢赏一山风物。'}</p></div>
         ${initiative?`<div class="journey-sect-initiative"><span>本宗倡议</span><div><h4>${E(initiative.name)}</h4><p>${E(initiative.description)}</p></div></div>`:''}
-        <details class="journey-details journey-leader-rules" data-journey-detail="leader-rules"${detailState.get('leader-rules')?' open':''}><summary><span>如何推选 · 宗主能做什么</span>${I('arrow')}</summary><div><p>宗主由课程网站的修为境界决定：每周一（北京时间）推选一次，在本课程的本宗门里，修为达到元婴及以上的同门中修为最高的担任，一任一周。两门课各推选一位，所以一座山门可能有两位宗主。</p><p>连任最多两周：做满两周的同学，即使修为仍是最高，也换下一名来做；本宗元婴以上的同门都轮过一遍以后，再从头轮起。一周之内不换人。当选的同学在课程网站的境界标志旁会显示“宗主”标志。</p><ul><li>布置六处公共庭位，挑选已开放的小景。</li><li>选择一项本宗共修倡议，引导同门交流与共建。</li><li>选择山门欢迎语，迎接来访道友。</li></ul><p>宗主权力用于公共建设；不增加个人修为、灵石或材料，也不改变同门归属。</p></div></details>
+        <details class="journey-details journey-leader-rules" data-journey-detail="leader-rules"${detailState.get('leader-rules')?' open':''}><summary><span>如何推选 · 宗主能做什么</span>${I('arrow')}</summary><div><p>宗主由课程网站的修为境界决定：每周一（北京时间）推选一次，在本课程本宗门这学期班级的同门里，修为最高的担任（不看境界），一任一周。新学期开了新班以后，往届班级的同学不再当宗主。两门课各推选一位，所以一座山门可能有两位宗主。</p><p>连任最多两周：做满两周的同学，即使修为仍是最高，也换下一名来做；本宗这学期的同门都轮过一遍以后，再从头轮起。一周之内不换人。当选的同学在课程网站的境界标志旁会显示“宗主”标志。</p><ul><li>布置六处公共庭位，挑选已开放的小景。</li><li>选择一项本宗共修倡议，引导同门交流与共建。</li><li>选择山门欢迎语，迎接来访道友。</li></ul><p>宗主权力用于公共建设；不增加个人修为、灵石或材料，也不改变同门归属。</p></div></details>
         ${mayManage(sect,visit)&&courtDraft?.sectId!==school.id?button('court-start','以宗主身份布置山门',key('court-start'),false,'primary'):''}
         ${courtDraft?.sectId===school.id?courtEditorMarkup(sect,visit):''}
       </section>`;
@@ -479,6 +479,8 @@
       return `<article class="journey-sect-stage${status.phase==='completed' ? ' is-complete' : active ? ' is-current' : ''}${authoritative ? '' : ' is-plan'}" data-phase="${E(status.phase)}"><div class="journey-sect-stage-heading"><span class="journey-stage-number">${['壹', '贰', '叁'][ordinal] || ordinal + 1}</span><div><h4>${E(plan.name)}</h4></div><span class="journey-state-tag${active ? ' is-ready' : ''}">${state}${authoritative?' · '+E(status.percent)+'%':''}</span></div><div class="journey-sect-stage-body"><div class="journey-sect-stage-copy"><p>${E(plan.description)}</p>${plan.features?.length ? `<ul class="journey-sect-features" aria-label="景观特色">${plan.features.map(feature => `<li>${E(feature)}</li>`).join('')}</ul>` : ''}${materials}</div></div><div class="journey-sect-stage-footer"><span>${I('spark')}完工纪念 · ${E(plan.rewardDecoration.name)}</span>${button('sect-focus', '游览此景', attr('id',stage.id) + key(`visit-${stage.id}`),false,'quiet')}${shared ? button('claim-sect-reward', title, attr('id', stage.id) + key(`sect-reward-${stage.id}`), stage.claimed || !stage.eligible || sectRefreshing || engine.sectLoading, stage.eligible && !stage.claimed ? 'primary' : 'secondary') : '<small>本宗成员可参与共建与收藏</small>'}</div></article>`;
     }
     function donationMarkup(sect) {
+      // 智慧课堂（2026-12-02 用户：“宗门共建在新学期，新建一个班级后重新开始，之前学期班级的学生无法参与到共建中”）
+      if (sect.group.term && sect.group.term.open === false) return `<div class="journey-sect-finished">${I('users')}<div><h4>这学期的共建由新学期的同门来建</h4><p>宗门共建每个新学期重开一次，由新学期班级的同门参与；往届班级的同学可以看进度，不再捐献。以前领过的纪念装饰都还在。</p></div></div>`;
       if (sect.group.maintenance && Number(sect.group.maintenance.remaining) === 0) return `<div class="journey-sect-finished">${I('check')}<div><h4>本宗工程已完成</h4><p>你的养护参与已达标，可在“工程与纪念”中查看收藏。</p></div></div>`;
       const info = donationInfo(sect);
       if (!info) return `<div class="journey-sect-finished">${I('check')}<div><h4>这一山，已由同门共修圆满</h4><p>三处宗门景观已落成，记得收下可领取的共建纪念。</p></div></div>`;

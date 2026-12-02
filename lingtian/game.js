@@ -104,6 +104,14 @@
     { name: '化神', short: '化神', qiNeeded: 0, color: '#b08a3b' }
   ].map(Object.freeze));
   const CROP_MAP = Object.assign(Object.create(null), Object.fromEntries(CROPS.map(c => [c.id, c])));
+  // 智慧课堂（2026-12-02）道具：小绿瓶（tonic）、坊市免手续费券（feeCoupon）。只从灵宠宝箱里得（云函数灵宠模块直接给 state.items 加数），
+  // 不卖、引擎也没有“获得道具”的动作（学生不能自己加）。存档字段 state.items = { tonic, feeCoupon }，旧档没有这一项读成全 0。
+  // 小绿瓶：一块正在生长的田一茬用一瓶，这一茬记 boost: true——正在等的那一段剩下的时间减半，之后每一段等待也减半（waitMs）。
+  const ITEM_KEYS = Object.freeze(['tonic', 'feeCoupon']);
+  const MAX_ITEMS = 9999;
+  const TONIC = Object.freeze({ name: '小绿瓶', factor: 0.5 });
+  // 浇过第 stage 遍水以后要等多久才能浇下一遍：这一茬用了小绿瓶的减半（向上取整到毫秒）
+  const waitMs = (crop, stage, boosted) => boosted ? Math.ceil(crop.waterIntervals[stage - 1] * TONIC.factor) : crop.waterIntervals[stage - 1];
   const NEIGHBOR_DEFS = Object.freeze([
     { id: 'qingyao', name: '青瑶仙子', title: '青竹居 · 筑基', realm: 1, unlockedCount: 10, avatar: '瑶', color: '#ac90b6', guard: 5, penalty: 8, sentence: '山中无事，来尝一盏新茶。' },
     { id: 'yunzhou', name: '云舟散人', title: '听雨轩 · 结丹', realm: 2, unlockedCount: 15, avatar: '舟', color: '#82a8aa', guard: 18, penalty: 15, sentence: '今日云淡，正宜论道。' },
@@ -555,6 +563,21 @@
     const rain = Number.isInteger(p.rainWaterings) ? p.rainWaterings : 0;
     return p.stage === 0 || (p.stage === 1 && rain >= 1);
   }
+  // 小绿瓶能不能用在这块田上（界面 app.js 和引擎 useTonic 共用，2026-12-02）：自己的田（有生长阶段）、正在生长（没成熟、没枯）、
+  // 这一茬还没用过；并且还有时间可省——已经浇到第三遍、现在就能浇最后一遍的不算（浇了就成熟，用了白用）。
+  // 还没浇第一遍水的灵种、到点待浇的田可以用：以后各段等待都减半
+  function canTonic(p, now = Date.now()) {
+    if (!p || !p.unlocked || !CROP_MAP[p.cropId] || p.withered === true || p.boost === true || !Number.isInteger(p.stage) || p.stage < 0 || p.stage >= WATERINGS_REQUIRED) return false;
+    return p.stage < WATERINGS_REQUIRED - 1 || (finite(p.nextWaterAt) && p.nextWaterAt > now);
+  }
+  // 这一茬用小绿瓶能省多少毫秒：正在等的那一段剩下的减掉一半，加上以后各段各省一半
+  function tonicSaves(p, now = Date.now()) {
+    const crop = CROP_MAP[p.cropId];
+    const left = p.stage > 0 && p.nextWaterAt > now ? p.nextWaterAt - now : 0;
+    let saved = left - Math.ceil(left * TONIC.factor);
+    for (let stage = p.stage + 1; stage < WATERINGS_REQUIRED; stage++) saved += crop.waterIntervals[stage - 1] - waitMs(crop, stage, true);
+    return saved;
+  }
   function getGrowthInfo(p, now = Date.now()) {
     const info = { stage: 0, stageName: p && p.unlocked === false ? '待开垦' : '空田', waterings: 0, wateringsNeeded: WATERINGS_REQUIRED, withered: false, witheredReason: null, frostAt: null, ready: false, mature: false, canWater: false, remainingMs: 0, nextWaterAt: 0, progress: 0 };
     if (!p || !p.unlocked || !CROP_MAP[p.cropId]) return info;
@@ -592,6 +615,7 @@
       schema: 'yunjian-lingtian', version: VERSION, growthRulesVersion: GROWTH_RULES_VERSION,
       stones: 520, qi: 35, realm: 0, dew: 5, dewUpdatedAt: now,
       tools: { hoe: 1, wateringCan: 1 },
+      items: { tonic: 0, feeCoupon: 0 },
       plots, bag: Object.fromEntries(CROPS.map(c => [c.id, 0])),
       pills: Object.fromEntries(PILLS.map(p => [p.id, 0])), brew: null, daily: newDaily(now),
       stats: Object.fromEntries(STAT_KEYS.map(k => [k, 0])),
@@ -649,6 +673,13 @@
     }
     retiredTierRefund = Math.min(retiredTierRefund, MAX_VALUE - state.stones);
     state.stones += retiredTierRefund;
+    // 道具（2026-12-02）：以前的存档没有这一项＝都是 0；有就只认 tonic／feeCoupon 两个键，各是 0—9999 的整数
+    if (input.items !== undefined) {
+      const items = input.items;
+      if (!isRecord(items) || Object.keys(items).some(key => !ITEM_KEYS.includes(key))
+        || ITEM_KEYS.some(key => items[key] !== undefined && (!Number.isInteger(items[key]) || items[key] < 0 || items[key] > MAX_ITEMS))) throw new Error('存档中的道具数量无效。');
+      ITEM_KEYS.forEach(key => { state.items[key] = items[key] === undefined ? 0 : items[key]; });
+    }
     if (input.version >= ALCHEMY_VERSION) {
       if (!isRecord(input.pills) || !isRecord(input.daily)) throw new Error('存档中的丹药或每日额度资料不完整。');
       for (const pill of PILLS) {
@@ -741,6 +772,11 @@
               !Number.isSafeInteger(p.lastRainAt) || p.lastRainAt < state.weatherEffects.activatedAt || p.lastRainAt < result.plantedAt || p.lastRainAt > state.weatherEffects.settledAt) throw new Error('灵植的雨水照料记录无效。');
           result.rainWaterings = p.rainWaterings; result.lastRainAt = p.lastRainAt;
         }
+        // 小绿瓶（2026-12-02）：只认引擎自己写的 true（没有这一项＝这一茬没用过）；成熟、枯了的田不再带着它
+        if (p.boost !== undefined) {
+          if (p.boost !== true || !staged) throw new Error('灵植的小绿瓶记录无效。');
+          if (p.stage < WATERINGS_REQUIRED && !p.withered) result.boost = true;
+        }
       }
       if (neighbor) {
         if (growthMigration) {
@@ -755,7 +791,7 @@
         // A balance upgrade scales only a pending wait, once. Due stages stay
         // due; mature and withered plots never lose their earned status.
         const pendingAt = growthMigration && p.nextWaterAt > now ? now + Math.ceil((p.nextWaterAt - now) / GROWTH_SPEEDUP) : p.nextWaterAt;
-        const nextWaterAt = p.stage > 0 && p.stage < WATERINGS_REQUIRED ? Math.min(pendingAt, now + crop.waterIntervals[p.stage - 1]) : 0;
+        const nextWaterAt = p.stage > 0 && p.stage < WATERINGS_REQUIRED ? Math.min(pendingAt, now + waitMs(crop, p.stage, result.boost === true)) : 0;
         Object.assign(result, { stage: p.stage, nextWaterAt, withered: p.withered, watered: p.stage > 0 && !p.withered });
       } else {
         const oldFinish = p.plantedAt + p.duration;
@@ -905,7 +941,7 @@
               plot.frostCheckedWinter = weather.winterIndex; changed = true;
               if (sky.frostRoll(plot.weatherSeed, weather.winterIndex) < sky.CONFIG.frostChance) {
                 plot.stage = WATERINGS_REQUIRED; plot.nextWaterAt = 0; plot.watered = false;
-                plot.withered = true; plot.witheredReason = 'frost'; plot.frostAt = checkAt; frozen++;
+                plot.withered = true; plot.witheredReason = 'frost'; plot.frostAt = checkAt; delete plot.boost; frozen++;
                 continue;
               }
             }
@@ -919,7 +955,8 @@
               const at = Math.max(cursor, exposedAt, due);
               if (at > current || at >= end) break;
               plot.stage++; plot.watered = true;
-              plot.nextWaterAt = plot.stage < WATERINGS_REQUIRED ? at + crop.waterIntervals[plot.stage - 1] : 0;
+              plot.nextWaterAt = plot.stage < WATERINGS_REQUIRED ? at + waitMs(crop, plot.stage, plot.boost === true) : 0;
+              if (plot.stage === WATERINGS_REQUIRED) delete plot.boost;
               plot.rainWaterings = (plot.rainWaterings || 0) + 1; plot.lastRainAt = at;
               changed = true;
             }
@@ -1254,6 +1291,7 @@
       p.withered = true;
       p.witheredReason = 'harvest';
       p.watered = false;
+      delete p.boost;
       return { index, cropId: crop.id, name: crop.name, qty, qi: 0 };
     }
     function getUnlockInfo(index) {
@@ -1425,7 +1463,8 @@
           const plot = state.plots[i], crop = CROP_MAP[plot.cropId];
           plot.stage++;
           plot.watered = true;
-          plot.nextWaterAt = plot.stage < WATERINGS_REQUIRED ? now + crop.waterIntervals[plot.stage - 1] : 0;
+          plot.nextWaterAt = plot.stage < WATERINGS_REQUIRED ? now + waitMs(crop, plot.stage, plot.boost === true) : 0;
+          if (plot.stage === WATERINGS_REQUIRED) delete plot.boost;
           recordJourney('water', crop.id);
           return { index: i, cropId: plot.cropId, stage: plot.stage, nextWaterAt: plot.nextWaterAt };
         });
@@ -1466,6 +1505,37 @@
         const cropId = p.cropId;
         state.plots[index] = emptyPlot(true);
         return complete('已铲掉，这块田可以重新播种了。', { index, cropId, removed: true });
+      },
+      // 道具（2026-12-02）：袋里的小绿瓶、免手续费券各有几个；哪些田现在能用小绿瓶、各能早多久成熟；哪些田这一茬已经用上了。界面用
+      getItemsInfo() {
+        const now = Date.now(), eligible = [], boosted = [], saves = {};
+        state.plots.forEach((p, i) => {
+          if (canTonic(p, now)) { eligible.push(i); saves[i] = tonicSaves(p, now); }
+          else if (p.boost === true && p.unlocked && CROP_MAP[p.cropId] && !p.withered && p.stage < WATERINGS_REQUIRED) boosted.push(i);
+        });
+        return { tonic: state.items.tonic, feeCoupon: state.items.feeCoupon, factor: TONIC.factor, eligible, boosted, saves };
+      },
+      // 小绿瓶用在第 index 块田上（2026-12-02）：这一茬记 boost；正在等的那一段剩下的时间减半，以后每一段也减半。用了不退。
+      // 不出题；结果里不带 cost／earned／reward（老师端“种田行为分析”lt_behavior 按这几个键记账，这一步不花灵石、不进账）
+      useTonic(index) {
+        refreshWeather();
+        if (weatherCatchupPending) return weatherPending();
+        const now = Date.now(), p = getPlot(index);
+        if (!p || !p.unlocked) return fail('这块灵田尚未开垦。');
+        if (!p.cropId || !CROP_MAP[p.cropId]) return fail(`这块田是空的：种下灵植以后再用${TONIC.name}。`);
+        if (p.withered) return fail(`这里是枯草，用不了${TONIC.name}。`);
+        if (p.stage === WATERINGS_REQUIRED) return fail('灵植已经成熟，可以直接采收了。');
+        if (p.boost === true) return fail(`这一茬已经用过${TONIC.name}了：一块田一茬用一瓶就够。`);
+        if (!canTonic(p, now)) return fail(`这块田现在浇最后一遍水就成熟了，不用${TONIC.name}。`);
+        if (state.items.tonic < 1) return fail(`袋里没有${TONIC.name}了。`);
+        const saved = tonicSaves(p, now);
+        const left = p.stage > 0 && p.nextWaterAt > now ? p.nextWaterAt - now : 0;
+        if (left > 0) p.nextWaterAt = now + Math.ceil(left * TONIC.factor);
+        p.boost = true;
+        state.items.tonic--;
+        const crop = CROP_MAP[p.cropId];
+        return complete(`给${crop.name}用了${TONIC.name}：这一茬${left > 0 ? '正在等的这一段和' : ''}以后每一段等待都减半。袋里还有 ${state.items.tonic} 瓶。`,
+          { index, cropId: crop.id, stage: p.stage, nextWaterAt: p.nextWaterAt, saved, tonic: state.items.tonic });
       },
       harvest(index) {
         refreshWeather();
@@ -1611,7 +1681,7 @@
     if (loadNotice) notify(loadNotice, 'info');
     return api;
   }
-  return Object.freeze({ create, CROPS, REALMS, NEIGHBORS: NEIGHBOR_DEFS, STORAGE_KEY, DEW_MAX, DEW_INTERVAL, NEIGHBOR_INTERVAL, isMature, getGrowthInfo, canUproot, VERSION, GROWTH_RULES_VERSION, SUPPORTED_VERSIONS, PLOT_COUNT, STARTER_PLOTS, PLOT_UNLOCK_COSTS, WATERINGS_REQUIRED, GROWTH_STAGES, TOOL_CAPACITIES, TOOL_DEFS, PILLS, PILL_MAP, DAILY_LIMITS, BATCH_STEAL_MIN_REALM, dayKey, COMMISSION_PERIODS, JOURNEY_LIMITS, JOURNEY_SEASONS, DECORATIONS, DECOR_REALM_LIMITS, decorationLimitForRealm, RESIDENCES, DECOR_LAYOUT_RULES, getDefaultDecorLayout, validateDecorLayout, coveredDecorObstacles, ACHIEVEMENTS, STORY_CHAPTERS });
+  return Object.freeze({ create, CROPS, REALMS, NEIGHBORS: NEIGHBOR_DEFS, STORAGE_KEY, DEW_MAX, DEW_INTERVAL, NEIGHBOR_INTERVAL, isMature, getGrowthInfo, canUproot, canTonic, TONIC, VERSION, GROWTH_RULES_VERSION, SUPPORTED_VERSIONS, PLOT_COUNT, STARTER_PLOTS, PLOT_UNLOCK_COSTS, WATERINGS_REQUIRED, GROWTH_STAGES, TOOL_CAPACITIES, TOOL_DEFS, PILLS, PILL_MAP, DAILY_LIMITS, BATCH_STEAL_MIN_REALM, dayKey, COMMISSION_PERIODS, JOURNEY_LIMITS, JOURNEY_SEASONS, DECORATIONS, DECOR_REALM_LIMITS, decorationLimitForRealm, RESIDENCES, DECOR_LAYOUT_RULES, getDefaultDecorLayout, validateDecorLayout, coveredDecorObstacles, ACHIEVEMENTS, STORY_CHAPTERS });
   }
   global.createSpiritGameRuntime = createSpiritGameRuntime;
   if (typeof window !== 'undefined' && global === window) global.SpiritGame = createSpiritGameRuntime(window);

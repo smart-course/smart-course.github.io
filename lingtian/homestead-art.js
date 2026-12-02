@@ -11,7 +11,7 @@
     sectGate: ['同心山门','#5e8265','#e7eddb'], sectSpring: ['共济灵泉','#65937c','#e4eddf'],
     sectLibrary: ['藏书小阁','#5c806b','#e5ecdc']
   };
-  const ids = new Set(['lotusPond','moonArch','jadePavilion','blossomTree','verdantPine','banyanTree','weepingWillow','bambooResidence','mapleCourtyard','moonResidence','starResidence',...Object.keys(legacy)]);
+  const ids = new Set(['lotusPond','moonArch','jadePavilion','blossomTree','verdantPine','banyanTree','weepingWillow','bambooResidence','mapleCourtyard','moonResidence','starResidence','bambooPetHouse','lotusPetHouse','maplePetHouse','starPetHouse',...Object.keys(legacy)]);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[char]));
   const line = (d,color,width=2,extra='') => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
   const path = (d,fill,extra='') => `<path d="${d}" fill="${fill}" ${extra}/>`;
@@ -368,10 +368,56 @@
     s+=`<path d="m169 257 5-10 14 2 6 10-16 4Z" fill="#b9b89b"/><path d="m287 267 5-8 11-2 10 8-16 4Z" fill="#aaaE95"/>`;
     return s;
   }
+  // ---- 灵宠小屋（智慧课堂 2026-12-02；用户：“灵宠小屋在洞天中的图标再设计一下，跟其它的统一风格”）----
+  // 用上面同一套画具：石台基、瓦顶（roof）、木柱、檐灯；屋身小一号，正面一个敞开的拱门，门里一只卧垫，门楣一块小爪印牌。四款各配自己的小景
+  function pawPlaque(x,y) {
+    return circle(x,y,9.5,'#f6ecc8','stroke="#b79c5e" stroke-width="1.6"')+ellipse(x,y+2.6,3.6,2.9,'#8a6f49')+circle(x-4.3,y-1.6,1.55,'#8a6f49')+circle(x,y-3.6,1.65,'#8a6f49')+circle(x+4.3,y-1.6,1.55,'#8a6f49');
+  }
+  function petHut(uid,{x=240,y=250,w=166,h=74,cushion='#e3c98f',rise=54}={}) {
+    const l=x-w/2,r=x+w/2,top=y-h,depth=24,dw=w*.44,dh=h*.86,dx=x-dw/2;
+    let s=slab(x+3,y+8,w+66,26,uid,true);
+    s+=path(`M${r} ${top}l${depth} ${-depth*.45}v${h}l${-depth} ${depth*.45}Z`,'#a3b396');
+    s+=rect(l,top,w,h,paint(uid,'wall'))+rect(l,top,w,9,'#6b7856',0,'opacity=".22"');
+    s+=path(`M${dx} ${y}v${-(dh-dw/2)}a${dw/2} ${dw/2} 0 0 1 ${dw} 0v${dh-dw/2}Z`,'#4d4b3b')+path(`M${dx+5} ${y}v${-(dh-dw/2)}a${dw/2-5} ${dw/2-5} 0 0 1 ${dw-10} 0v${dh-dw/2}Z`,'#6a6650','opacity=".55"');
+    s+=line(`M${dx} ${y}v${-(dh-dw/2)}a${dw/2} ${dw/2} 0 0 1 ${dw} 0v${dh-dw/2}`,'#c2ac72',3.2);
+    s+=ellipse(x,y-6,dw*.37,7.6,cushion)+ellipse(x-2,y-8.4,dw*.26,4.2,'#fff6d8','opacity=".5"')+line(`M${x-dw*.3} ${y-4}q${dw*.3} 5 ${dw*.6} 0`,'#9b8455',1.1,'opacity=".6"');
+    for(const px of [l+5,r-5])s+=post(px,y,h,uid,6);
+    s+=line(`M${l} ${y-3}H${dx-2}M${dx+dw+2} ${y-3}H${r}l${depth} ${-depth*.45}`,'#92805b',4);
+    s+=windowPanel(r+8,top+(h-22)/2,10,22,uid);
+    s+=roof(x-3,top+5,w+56,rise,uid,32)+pawPlaque(x,top+17)+lamp(r-15,top+31,uid,.68);
+    return s;
+  }
+  function leafPad(x,y,rx,ry,turn=0) {   // 水面上的一片圆叶（带一个小缺口），只画叶不画花
+    return `<g transform="rotate(${turn} ${x} ${y})">${ellipse(x,y,rx,ry,'#7fa873')}${path(`M${x} ${y}l${rx*.95} ${-ry*.55}v${ry*1.1}Z`,'#a9c9ae')}${line(`M${x-rx*.7} ${y}H${x+rx*.2}M${x} ${y-ry*.7}V${y+ry*.7}`,'#b9d39c',.8,'opacity=".8"')}</g>`;
+  }
+  function crescent(x,y,r,fill='#f6e6b0') { return path(`M${x} ${y-r}a${r} ${r} 0 1 0 ${r*.95} ${r*1.55}a${r*.78} ${r*.78} 0 1 1 ${-r*.95} ${-r*1.55}Z`,fill); }
+  function star(x,y,r,fill='#e9d59a',extra='') { return path(`M${x} ${y-r}l${r*.28} ${r*.72} ${r*.72} ${r*.28}-${r*.72} ${r*.28}-${r*.28} ${r*.72}-${r*.28}-${r*.72}-${r*.72}-${r*.28} ${r*.72}-${r*.28}Z`,fill,extra); }
+  function bambooPetHouse(uid) {
+    return ground(240,264,158)+bambooClump(88,248,uid,1.12)+bambooClump(404,240,uid,.82)+petHut(uid,{cushion:'#dcd08f'})+rock(112,266,.8,uid)+tuft(372,266,.7)+sprig(132,264,.42);
+  }
+  function lotusPetHouse(uid) {
+    let s=ground(240,264,158)+ellipse(118,268,78,15,paint(uid,'water'))+ellipse(118,266,72,12,'#eaf3dd','opacity=".28"');
+    s+=leafPad(86,266,17,6.5,-6)+leafPad(128,272,13,5,8)+leafPad(154,262,10,4,-10)+line('M70 274q14 4 28 0m30 4q12 3 22 0','#f4f7e6',1.2,'opacity=".8"');
+    s+=petHut(uid,{x:282,cushion:'#cfe0c4'})+crescent(104,92,15)+rock(414,262,.8,uid)+tuft(396,268,.62)+bambooClump(428,238,uid,.5);
+    return s;
+  }
+  function maplePetHouse(uid) {
+    let s=ground(240,264,158)+smallTree(92,256,uid,.92,'maple')+petHut(uid,{x:262,cushion:'#f0c58a'});
+    for(const [x,y,t] of [[128,270,-20],[154,276,24],[384,272,-12],[408,266,30],[110,278,8]])s+=path(`M${x} ${y}q5-7 10 0-5 6-10 0Z`,paint(uid,'maple'),`transform="rotate(${t} ${x+5} ${y})" opacity=".9"`);
+    return s+rock(414,264,.85,uid)+tuft(70,270,.6);
+  }
+  function starPetHouse(uid) {
+    let s=ground(240,262,150);
+    for(const [x,y,rx] of [[98,262,48],[156,272,34],[352,270,44],[410,260,30]])s+=ellipse(x,y,rx,9,'#ffffff','opacity=".5"')+ellipse(x+8,y-5,rx*.6,7,'#ffffff','opacity=".42"');
+    s+=line('M236 128v-17','#b79c5e',2.2)+petHut(uid,{cushion:'#c9d6e2'})+crescent(232,88,11,'#f3e3a8');
+    s+=star(98,92,9)+star(140,126,5,'#e9d59a','opacity=".8"')+star(384,98,7)+star(420,138,4.5,'#e9d59a','opacity=".75"')+star(66,150,4,'#e9d59a','opacity=".7"');
+    return s+rock(96,268,.72,uid)+smallTree(424,254,uid,.5);
+  }
   const draw = {
     lotusPond,moonArch,jadePavilion,blossomTree,
     verdantPine:uid=>greenTree('verdantPine',uid),banyanTree:uid=>greenTree('banyanTree',uid),weepingWillow:uid=>greenTree('weepingWillow',uid),
     bambooResidence,mapleCourtyard,moonResidence,starResidence,bambooFence,stoneLantern,spiritPond,masterStele,
+    bambooPetHouse,lotusPetHouse,maplePetHouse,starPetHouse,
     springBanner:uid=>banner(uid,'springBanner'),summerBanner:uid=>banner(uid,'summerBanner'),autumnBanner:uid=>banner(uid,'autumnBanner'),winterBanner:uid=>banner(uid,'winterBanner'),
     sectGate,sectSpring,sectLibrary
   };
@@ -380,6 +426,10 @@
     mapleCourtyard:{roofLight:'#dfbb7e',roof:'#b68151',roofDark:'#83533d',woodLight:'#c69566',wood:'#9e6348',woodDark:'#705140',wallLight:'#f3e5c3',wall:'#ddc6a0'},
     moonResidence:{roofLight:'#a7c4b6',roof:'#729e94',roofDark:'#3e6b6a',woodLight:'#b9c3a0',wood:'#8ba394',woodDark:'#5d7e75',wallLight:'#f0ebd4',wall:'#d1d9be'},
     starResidence:{roofLight:'#9db5b7',roof:'#678c9e',roofDark:'#385b74',woodLight:'#bbc1ab',wood:'#8c9e9a',woodDark:'#5c7a79',wallLight:'#f1e9d1',wall:'#cdd5c7'},
+    bambooPetHouse:{roofLight:'#a3b583',roof:'#6b8c5c',roofDark:'#3f6348',woodLight:'#c7bb84',wood:'#9d9565',woodDark:'#69764e'},
+    lotusPetHouse:{roofLight:'#a7c4b6',roof:'#729e94',roofDark:'#3e6b6a',woodLight:'#b9c3a0',wood:'#8ba394',woodDark:'#5d7e75',wallLight:'#f0ebd4',wall:'#d1d9be'},
+    maplePetHouse:{roofLight:'#dfbb7e',roof:'#b68151',roofDark:'#83533d',woodLight:'#c69566',wood:'#9e6348',woodDark:'#705140',wallLight:'#f3e5c3',wall:'#ddc6a0'},
+    starPetHouse:{roofLight:'#9db5b7',roof:'#678c9e',roofDark:'#385b74',woodLight:'#bbc1ab',wood:'#8c9e9a',woodDark:'#5c7a79',wallLight:'#f1e9d1',wall:'#cdd5c7'},
     summerBanner:{clothLight:'#b8d1b7',cloth:'#6caaa1',clothDark:'#3c7778'},
     autumnBanner:{clothLight:'#edc789',cloth:'#c69354',clothDark:'#9b6341'},
     winterBanner:{clothLight:'#d3a999',cloth:'#af7a72',clothDark:'#795960'}

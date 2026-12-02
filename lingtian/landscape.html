@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>云间灵田</title>
+<!--
+  云间灵田 · 手机“旋转画面”的全屏横屏（2026-12-02 用户：“手机上点击截图中的按钮，就进入横屏模式”；
+  12-03：“全屏按钮进的是全屏模式的横屏”）。
+  苹果手机、微信里的网页不让网页自己把屏幕横过来。这一页把整页游戏（index.html?…&framed=1）放进一个框里，
+  手机竖着时把框顺时针转 90 度、宽高对调：框里的游戏看到的就是一块横屏，版式、点击位置、对话框都照横屏来，游戏本身不用改版式。
+  浏览器支持全屏的，横屏同时进全屏（进全屏要在手指点按的那一下里做：游戏里的按钮替这一页去要；没要到时这一页请同学再点一下）；
+  用系统的返回退出全屏，横屏也一起退出。手机真的横过来了就不转；游戏里右上角的按钮在“横屏／竖屏”之间切换；
+  打字时先转回竖屏（系统键盘不会跟着转），打完再转回去。这一页不读写任何账号数据，只管摆放这个框。
+-->
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #dfe6d3; overscroll-behavior: none; touch-action: none; -webkit-text-size-adjust: 100%; }
+  #stage { position: fixed; left: 0; top: 0; width: 100%; height: 100%; border: 0; background: #dfe6d3; transform-origin: 0 0; }
+  #probe { position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+  #ask { position: fixed; z-index: 5; left: 0; top: 0; width: 100%; height: 100%; display: grid; place-items: center; background: rgba(31, 43, 37, .56);
+    color: #fffbe9; font: 500 16px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #ask[hidden] { display: none; }
+  #ask .card { display: grid; justify-items: center; gap: 8px; max-width: 78vmin; padding: 20px 26px; border: 1px solid rgba(255, 251, 233, .5); border-radius: 18px;
+    background: rgba(46, 66, 54, .94); box-shadow: 0 12px 40px rgba(0, 0, 0, .3); text-align: center; }
+  html[data-rotated="true"] #ask .card { transform: rotate(90deg); }
+  #ask b { font-size: 20px; font-weight: 600; letter-spacing: .08em; }
+  #ask small { font-size: 13px; opacity: .85; }
+  #skip { margin-top: 6px; padding: 7px 16px; border: 1px solid rgba(255, 251, 233, .55); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="probe" aria-hidden="true"></div>
+<iframe id="stage" title="云间灵田" allow="fullscreen; autoplay; clipboard-read; clipboard-write" allowfullscreen></iframe>
+<div id="ask" hidden><div class="card"><b>点一下，进入全屏</b><small>全屏以后没有浏览器的地址栏，横屏看得更完整</small><button type="button" id="skip">不用全屏</button></div></div>
+<script>
+(function () {
+  'use strict';
+  var frame = document.getElementById('stage'), probe = document.getElementById('probe'), ask = document.getElementById('ask'), root = document.documentElement;
+  var want = true;       // 要不要横屏（游戏里右上角的按钮切换）
+  var typing = false;    // 游戏里正在打字：先转回竖屏
+  var rotated = false;
+  // 全屏：浏览器有这个功能才做（苹果手机的浏览器没有，只转画面）
+  var request = root.requestFullscreen || root.webkitRequestFullscreen || root.webkitRequestFullScreen;
+  var canFullscreen = typeof request === 'function';
+  var skipFullscreen = false, wasFullscreen = false;
+  function fullscreenOn() { return !!(document.fullscreenElement || document.webkitFullscreenElement || document.webkitCurrentFullScreenElement); }
+  function lockLandscape() {
+    // 进了全屏再试一次让屏幕自己横过来：成了的话窗口变成横的，下面的 layout 就不转了
+    try { var lock = window.screen && screen.orientation && screen.orientation.lock; if (typeof lock === 'function') { var done = lock.call(screen.orientation, 'landscape'); if (done && done.catch) done.catch(function () {}); } } catch (_) { /* 不支持 */ }
+  }
+  function unlockOrientation() { try { if (window.screen && screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (_) { /* 不支持 */ } }
+  function enterFullscreen() {   // 要在手指点按的那一下里调用
+    if (!canFullscreen || fullscreenOn()) return;
+    try { var result = request.call(root); if (result && typeof result.then === 'function') result.then(function () {}, function () { /* 浏览器没同意：留在不全屏的横屏 */ }); } catch (_) { /* 同上 */ }
+  }
+  function leaveFullscreen() {
+    unlockOrientation();
+    if (!fullscreenOn()) return;
+    try { var leave = document.exitFullscreen || document.webkitExitFullscreen || document.webkitCancelFullScreen; var result = leave && leave.call(document); if (result && result.catch) result.catch(function () {}); } catch (_) { /* 已经退出 */ }
+  }
+
+  function insets() {
+    var cs = window.getComputedStyle(probe);
+    return { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
+  }
+  function tell() {
+    try { frame.contentWindow.postMessage({ lingtianShell: 1, rotated: rotated, want: want }, location.origin); } catch (_) { /* 框里还没载入 */ }
+  }
+  function layout() {
+    var w = Math.round(window.innerWidth), h = Math.round(window.innerHeight), style = frame.style;
+    var next = want && !typing && h > w;
+    if (next) {
+      // 顺时针转 90 度：框的宽＝屏幕的高（让开上面的刘海和下面的横条），框的高＝屏幕的宽；以左上角为轴，先摆到右上角再转
+      var inset = insets(), width = Math.max(1, h - inset.top - inset.bottom);
+      style.width = width + 'px'; style.height = w + 'px'; style.left = w + 'px'; style.top = inset.top + 'px'; style.transform = 'rotate(90deg)';
+    } else {
+      style.width = w + 'px'; style.height = h + 'px'; style.left = '0px'; style.top = '0px'; style.transform = 'none';
+    }
+    rotated = next;
+    root.setAttribute('data-rotated', String(rotated));
+    // 要横屏、浏览器能全屏、现在还没全屏（游戏里的按钮没要到，或者是刚换到这一页）：请同学点一下
+    ask.hidden = !(want && canFullscreen && !fullscreenOn() && !skipFullscreen && !typing);
+    tell();
+  }
+  function onFullscreenChange() {
+    var now = fullscreenOn();
+    if (now && want) lockLandscape();
+    if (wasFullscreen && !now && want) want = false;   // 用系统的返回、Esc 退出了全屏：横屏也一起退出，回到竖屏
+    wasFullscreen = now;
+    layout();
+  }
+  function leave() {
+    // 游戏里的“返回课程页面”：这一页是从课程页面新开的标签页（只有一页历史）时直接关掉，否则后退
+    leaveFullscreen();
+    if (history.length <= 1) { window.close(); setTimeout(function () { if (!window.closed) location.href = '/'; }, 300); return; }
+    history.back();
+  }
+  ask.addEventListener('click', function (event) {
+    if (event.target && event.target.id === 'skip') { skipFullscreen = true; layout(); return; }
+    enterFullscreen();
+  });
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (event.origin !== location.origin || event.source !== frame.contentWindow || !data || data.lingtianFrame !== 1) return;
+    if (data.ready) tell();
+    if (data.toggle) { want = !want; if (!want) leaveFullscreen(); layout(); }
+    if (typeof data.typing === 'boolean' && data.typing !== typing) { typing = data.typing; layout(); }
+    if (data.close) leave();
+  });
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', function () { setTimeout(layout, 60); setTimeout(layout, 400); });
+  layout();
+  var query = new URLSearchParams(location.search);
+  query.set('framed', '1');
+  frame.src = 'index.html?' + query.toString() + location.hash;
+})();
+</script>
+</body>
+</html>

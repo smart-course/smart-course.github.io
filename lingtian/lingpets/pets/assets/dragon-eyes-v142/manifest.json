@@ -1,0 +1,305 @@
+{
+  "revision": 142,
+  "assetSet": "dragon-eyes-v142",
+  "kind": "surface-fitted-iris-repair",
+  "sourceAssetSet": "dragon-arms-v141",
+  "provenance": {
+    "source": "Existing v141 white dragon, retaining its v120 source surfaces and textures",
+    "generator": "dev/build-dragon-eyes-v142.py",
+    "sourceImagesModified": false,
+    "newGeometry": "Only paired fitted irises, vertical pupils and small highlights",
+    "rights": "Original model permissions retained; added eye geometry and colours authored in this project"
+  },
+  "sourceModels": [
+    {
+      "key": "dragon-3",
+      "file": "../dragon-arms-v141/models/dragon-3.glb",
+      "bytes": 2020360,
+      "sha256": "69379f661bd96729ecf53283dc74992d5b6abe27ad176e673e08b5191dcd76ed"
+    }
+  ],
+  "models": [
+    {
+      "keys": [
+        "dragon-3",
+        "dragon-4"
+      ],
+      "model": "models/dragon-3.glb",
+      "bytes": 2136060,
+      "sha256": "e4141616679d24a90db9bc985c4992adc90ce7cb4c1e5a027dad78fb7074a8c2",
+      "sourceKey": "dragon-3",
+      "sourceAssetSet": "dragon-arms-v141",
+      "addedVertices": 1350,
+      "addedTriangles": 2448,
+      "originalBinaryBytesPreserved": 1919500,
+      "originalAnimationsPreserved": 8
+    }
+  ],
+  "portraits": [
+    {
+      "keys": [
+        "dragon-3",
+        "dragon-4"
+      ],
+      "image": "portraits/dragon-3.preview.png",
+      "sha256": "9b5a00e0ae357d6a9469eb34be2e314280ef27e4dd661bc770a17054a6dde998",
+      "bytes": 315592,
+      "width": 512,
+      "height": 512,
+      "alpha": true,
+      "sourceModel": "models/dragon-3.glb",
+      "sourceSha256": "e4141616679d24a90db9bc985c4992adc90ce7cb4c1e5a027dad78fb7074a8c2",
+      "renderer": "Blender 4.3.2 / Cycles CPU, 24 samples",
+      "generator": "dev/render-dragon-portrait-v142.py",
+      "pose": "Original Idle first keyframe",
+      "idleActions": [
+        {
+          "object": "dragon-3_Rig",
+          "action": "Idle_dragon-3_Rig",
+          "firstFrame": 0.8000000715255737
+        }
+      ],
+      "boundsBlender": {
+        "min": [
+          -0.2813171148300171,
+          -0.4964649975299835,
+          -1.4424938576951263e-08
+        ],
+        "max": [
+          0.2813171148300171,
+          0.48696500062942505,
+          0.8400008678436279
+        ]
+      },
+      "vertices": 10951,
+      "cameraForward": "Three-quarter view from +X,+Z in GLB coordinates",
+      "stage4ReuseReason": "Stages 3 and 4 share this physical GLB; the stage-4 eye flames remain independent runtime effects."
+    }
+  ],
+  "eyes": {
+    "settings": [
+      {
+        "side": "L",
+        "center": [
+          -0.0987,
+          0.6125,
+          0.37
+        ],
+        "normal": [
+          -0.88,
+          0.1,
+          0.46
+        ],
+        "radii": [
+          0.0085,
+          0.0106
+        ]
+      },
+      {
+        "side": "R",
+        "center": [
+          0.0171,
+          0.614,
+          0.379
+        ],
+        "normal": [
+          0.88,
+          0.1,
+          0.46
+        ],
+        "radii": [
+          0.0076,
+          0.0102
+        ]
+      }
+    ],
+    "parts": [
+      {
+        "side": "L",
+        "component": "iris",
+        "vertices": 385,
+        "triangles": 720,
+        "sourceTriangles": [
+          336,
+          345,
+          461,
+          465
+        ],
+        "centerSurfaceUV": [
+          0.0681007144058719,
+          0.8850119379588549
+        ],
+        "centerSurfacePosition": [
+          -0.09870701265853823,
+          0.6125007968930157,
+          0.37000366570787224
+        ],
+        "surfaceOffsetRange": [
+          0.00036,
+          0.00058
+        ],
+        "vertexStart": 0
+      },
+      {
+        "side": "R",
+        "component": "iris",
+        "vertices": 385,
+        "triangles": 720,
+        "sourceTriangles": [
+          1756,
+          1799,
+          1840,
+          2066,
+          2189,
+          2280
+        ],
+        "centerSurfaceUV": [
+          0.16617996282205028,
+          0.5071119230755846
+        ],
+        "centerSurfacePosition": [
+          0.017966159722187118,
+          0.6140984272411576,
+          0.37945276530932504
+        ],
+        "surfaceOffsetRange": [
+          0.00036,
+          0.00058
+        ],
+        "vertexStart": 385
+      },
+      {
+        "side": "L",
+        "component": "pupil",
+        "vertices": 193,
+        "triangles": 336,
+        "sourceTriangles": [
+          336,
+          345
+        ],
+        "centerSurfaceUV": [
+          0.0681007144058719,
+          0.8850119379588549
+        ],
+        "centerSurfacePosition": [
+          -0.09870701265853823,
+          0.6125007968930157,
+          0.37000366570787224
+        ],
+        "surfaceOffsetRange": [
+          0.00078,
+          0.00078
+        ],
+        "vertexStart": 0
+      },
+      {
+        "side": "R",
+        "component": "pupil",
+        "vertices": 193,
+        "triangles": 336,
+        "sourceTriangles": [
+          2066,
+          2189
+        ],
+        "centerSurfaceUV": [
+          0.16617996282205028,
+          0.5071119230755846
+        ],
+        "centerSurfacePosition": [
+          0.017966159722187118,
+          0.6140984272411576,
+          0.37945276530932504
+        ],
+        "surfaceOffsetRange": [
+          0.00078,
+          0.00078
+        ],
+        "vertexStart": 193
+      },
+      {
+        "side": "L",
+        "component": "glint",
+        "vertices": 97,
+        "triangles": 168,
+        "sourceTriangles": [
+          336
+        ],
+        "centerSurfaceUV": [
+          0.06613324394043636,
+          0.8828377685991815
+        ],
+        "centerSurfacePosition": [
+          -0.09994700321451155,
+          0.6159300477371655,
+          0.3680622080718703
+        ],
+        "surfaceOffsetRange": [
+          0.001,
+          0.001
+        ],
+        "vertexStart": 0
+      },
+      {
+        "side": "R",
+        "component": "glint",
+        "vertices": 97,
+        "triangles": 168,
+        "sourceTriangles": [
+          2066
+        ],
+        "centerSurfaceUV": [
+          0.16469112767973088,
+          0.5013417875417705
+        ],
+        "centerSurfacePosition": [
+          0.015848611976382886,
+          0.6172463292430791,
+          0.38066130327285036
+        ],
+        "surfaceOffsetRange": [
+          0.001,
+          0.001
+        ],
+        "vertexStart": 97
+      }
+    ],
+    "skinBones": [
+      "Head",
+      "Neck",
+      "Spine.03",
+      "Spine.04"
+    ],
+    "binding": "Original eye triangle barycentric skin weights; includes Head and its upper-neck chain",
+    "geometry": "48-segment curved iris and tapered vertical pupil; 24-segment small highlight",
+    "textureEditing": false,
+    "sleepClosure": "Original Sleep clip preserved; pet-blink-surface-v142.js supplies the fitted runtime eyelid cover",
+    "stage4": "Same physical model; existing ascension eye flames remain a runtime effect"
+  },
+  "checks": {
+    "modelSha256": "e4141616679d24a90db9bc985c4992adc90ce7cb4c1e5a027dad78fb7074a8c2",
+    "sourceSha256": "69379f661bd96729ecf53283dc74992d5b6abe27ad176e673e08b5191dcd76ed",
+    "generator": "dev/verify-dragon-eyes-v142.cjs",
+    "sourceBinaryPrefixBytes": 1919500,
+    "originalMeshesAndMaterialsUnchanged": true,
+    "originalSkinAndBonesUnchanged": true,
+    "boneCount": 22,
+    "originalAnimationsUnchanged": [
+      "Idle",
+      "Walk",
+      "Run",
+      "Play",
+      "Sleep",
+      "Stretch",
+      "HeadRaise",
+      "WhiskerTail"
+    ],
+    "weightSumMaximumError": 4.470348358154297e-08,
+    "poseSampling": {
+      "clipCount": 8,
+      "samples": 14528,
+      "minimumSignedClearance": 0.00018809713321565807,
+      "maximumSurfaceDistance": 0.0009653504737522272,
+      "penetrations": 0
+    }
+  }
+}

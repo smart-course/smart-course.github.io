@@ -1123,3 +1123,19 @@ body.game-app { --hud-sky-clear: calc(var(--hud-top) + 102px); }
 .game-dialog .bag-market-tip { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: #7d6534; font-size: 11px; line-height: 1.6; }
 .game-dialog .bag-market-tip .icon { width: 14px; height: 14px; flex: 0 0 auto; }
 @media (max-width: 600px) { .game-app .game-dock .market-day-tag { top: -4px; left: -2px; width: 15px; height: 15px; font-size: 8px; } .game-dialog .bag-market-go { min-height: 32px; } }
+
+/* 智慧课堂（2026-12-02 用户：“手机版上面的排版，你看看有些是不是只显示图标就行，文字都溢出去了，可以优化一下”）：
+   竖屏手机上快捷栏只有两百八十来像素宽，工具栏每格六十来像素，图标和两行字并排放不下，字都挤出格子。
+   改成图标在上、名字在下（和上面一排灵种一样）；“自动照料”“清理 1 田 / 次”这类小字和等级不在这里显示（点“工坊”能看到）。 */
+@media (max-width: 600px) and (orientation: portrait) {
+  .game-app .field-quickbar .farm-tools-row { grid-template-columns: minmax(0, 3fr) minmax(44px, 1fr); gap: 5px; }
+  .game-app .field-quickbar .farm-tool,
+  .game-app .field-quickbar .farm-tools-links .button { flex-direction: column; justify-content: center; gap: 3px; height: 54px; min-height: 54px; padding: 5px 2px 4px; font-size: 10px; line-height: 1.2; }
+  .game-app .field-quickbar .farm-tool > span { align-items: center; gap: 0; max-width: 100%; }
+  .game-app .field-quickbar .farm-tool strong,
+  .game-app .field-quickbar .farm-tools-links .button > span { font-size: 10px; line-height: 1.2; white-space: nowrap; }
+  .game-app .field-quickbar .farm-tool small,
+  .game-app .field-quickbar .farm-tool em { display: none; }
+  .game-app .field-quickbar .farm-tool > .icon,
+  .game-app .field-quickbar .farm-tools-links .icon { width: 22px; height: 22px; }
+}
