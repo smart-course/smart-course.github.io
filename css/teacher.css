@@ -450,6 +450,8 @@ em { color: var(--muted); font-style: normal; font-size: 14px; white-space: nowr
 .tw-realm-table td:not(:last-child) { white-space: nowrap; }
 .tw-realm-table td small { color: #8a7f74; }
 .tw-realm-table tr.is-muted td { color: #9a8f84; }
+/* 灵宠那张表（2026-12-02）：还没碰过灵宠的同学淡一些 */
+.tw-lt-block .tw-table tr.is-muted td { color: #9a8f84; }
 .tw-realm-flags { color: #a4492d; font-size: 12.5px; }
 .tw-realm-rules { margin-top: 14px; font-size: 13.5px; line-height: 1.7; color: #4a423b; }
 .tw-realm-rules summary { cursor: pointer; font-weight: 700; color: #23655f; }
@@ -1837,3 +1839,16 @@ details.tw-up-sec > ul > li { min-width: 0; }
 .tw-pick-switch .tw-switch-text small { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .tw-pick-switch.is-closed .tw-switch-text b, .tw-pick-switch.is-closed .tw-switch-text small { color: #a3392b; }
 @media (max-width: 640px) { .tw-pick-item > .tw-pick-switch { left: 18px; right: 18px; } }
+
+/* 灵宠设置（2026-12-02）：今天的牌价、七个悟玉数 */
+.tw-lt-rate { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tw-lt-rate input { width: 110px; min-height: 40px; padding: 6px 10px; border: 1px solid rgba(70, 51, 34, .22); border-radius: 10px; background: #fff; font: inherit; }
+.tw-lt-jade { display: grid; gap: 10px; margin: 4px 0 12px; padding: 12px 14px; border: 1px solid rgba(70, 51, 34, .14); border-radius: 12px; background: #fffdf8; }
+.tw-lt-jade > b { font-size: 15px; }
+.tw-lt-jade-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.tw-lt-jade-row > span { min-width: 108px; font-weight: 700; }
+.tw-lt-jade-row > span small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.tw-lt-jade-row label { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.tw-lt-jade-row input { width: 84px; min-height: 38px; padding: 5px 8px; border: 1px solid rgba(70, 51, 34, .22); border-radius: 10px; background: #fff; font: inherit; text-align: right; }
+
+.tw-lt-jade-row input[data-lt-pet-s] { width: 96px; }
