@@ -1,0 +1,951 @@
+{
+  "name": "云间灵田·灵宠板块补充包",
+  "release": 158,
+  "sourceCommit": "658d9bbe57949d8a028f1738ca53e8b3b75daaec",
+  "threeRevision": "160",
+  "assetBase": "pets/assets/",
+  "scripts": [
+    "vendor/three.min.js",
+    "vendor/three-gltf-r160.min.js",
+    "integration/renderer-support.js",
+    "pets/pet-emotions.js",
+    "pets/pet-personality.js",
+    "pets/pet-sleep.js",
+    "pets/pet-home-navigation.js",
+    "pets/pet-final-assets.js",
+    "pets/pet-rabbit-v121.js",
+    "pets/pet-deer-v122.js",
+    "pets/pet-deer-coat-v147.js",
+    "pets/pet-rabbit-ribbon-v144.js",
+    "pets/pet-natural-gait-v121.js",
+    "pets/pet-phoenix-tail-v132.js",
+    "pets/pet-fur-v143.js",
+    "pets/pet-rabbit-couture-v146.js",
+    "pets/pet-rabbit-luxe-v153.js",
+    "pets/pet-rabbit-moonmark-v146.js",
+    "pets/pet-feather-surface-v143.js",
+    "pets/pet-dragon-scales-v144.js",
+    "pets/pet-lineage-palette-v144.js",
+    "pets/pet-surface-v143.js",
+    "pets/pet-surface-canvas-v143.js",
+    "pets/pet-blink-surface-v142.js",
+    "pets/pet-blink-v142.js",
+    "pets/pet-mouth-v151.js",
+    "pets/pet-dragon-arms-v151.js",
+    "pets/pet-qilin-habits-v158.js",
+    "pets/pet-tiger-habits-v157.js",
+    "pets/pet-life-v157.js",
+    "pets/pet-rabbit-ears-v154.js",
+    "pets/pet-final-motion-v157.js",
+    "pets/pet-motion.js",
+    "pets/pet-water-fx.js",
+    "pets/pet-flame-fx.js",
+    "pets/pet-radiance-fx.js",
+    "pets/pet-inferno-fx-v136.js",
+    "pets/pet-storm-fx-v136.js",
+    "pets/pet-verdant-fx-v137.js",
+    "pets/pet-frost-fx-v137.js",
+    "pets/pet-rainbow-fx-v137.js",
+    "pets/pet-mist-fx-v139.js",
+    "pets/pet-ascension-fx.js",
+    "pets/pet-eye-fx-v134.js",
+    "pets/pet-restored-fx-v121.js",
+    "pets/pet-scene.js",
+    "pets/pet-showroom.js",
+    "pets/pet-ui.js"
+  ],
+  "styles": [
+    "pets/pet-ui.css",
+    "pets/pet-garden.css",
+    "pets/pet-catalog.css",
+    "pets/pet-showroom-theme.css"
+  ],
+  "runtimeChecks": [
+    {
+      "global": "THREE",
+      "property": "REVISION",
+      "expected": "160"
+    },
+    {
+      "global": "FocusGLTF",
+      "property": "revision",
+      "expected": "160"
+    },
+    {
+      "global": "SpiritPetCore"
+    },
+    {
+      "global": "SpiritPetScene",
+      "property": "create"
+    },
+    {
+      "global": "SpiritPetShowroom",
+      "property": "create"
+    },
+    {
+      "global": "SpiritPetUI",
+      "property": "create"
+    },
+    {
+      "global": "SpiritPetLife",
+      "property": "version",
+      "expected": 157
+    },
+    {
+      "global": "SpiritPetQilinHabits",
+      "property": "version",
+      "expected": 158
+    },
+    {
+      "global": "SpiritPetTigerHabits",
+      "property": "version",
+      "expected": 157
+    },
+    {
+      "global": "SpiritPetRabbitLuxe",
+      "property": "version",
+      "expected": 153
+    },
+    {
+      "global": "SpiritPetRabbitEars",
+      "property": "version",
+      "expected": 154
+    },
+    {
+      "global": "SpiritPetVerdantFX",
+      "property": "version",
+      "expected": 156
+    },
+    {
+      "global": "SpiritPetAscensionFX",
+      "property": "effectAssignmentRevision",
+      "expected": 155
+    },
+    {
+      "global": "SpiritPetEyeFX",
+      "property": "rainbowRevision",
+      "expected": 156
+    },
+    {
+      "global": "createSpiritPetCameraFraming"
+    },
+    {
+      "global": "createSpiritSceneRenderer"
+    },
+    {
+      "global": "createSpiritPetHouseModel"
+    }
+  ],
+  "logicalForms": [
+    {
+      "speciesId": "cloudfox",
+      "family": "fox",
+      "stage": 1,
+      "key": "fox-1",
+      "model": "pets/assets/final-v120/models/field/fox-1.glb",
+      "portrait": "pets/assets/final-v120/portraits/fox-1.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "cloudfox",
+      "family": "fox",
+      "stage": 2,
+      "key": "fox-2",
+      "model": "pets/assets/final-v120/models/field/fox-2.glb",
+      "portrait": "pets/assets/final-v120/portraits/fox-2.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "cloudfox",
+      "family": "fox",
+      "stage": 3,
+      "key": "fox-3",
+      "model": "pets/assets/final-v120/models/field/fox-3.glb",
+      "portrait": "pets/assets/final-v120/portraits/fox-3.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "cloudfox",
+      "family": "fox",
+      "stage": 4,
+      "key": "fox-4",
+      "model": "pets/assets/final-v120/models/field/fox-4.glb",
+      "portrait": "pets/assets/final-v120/portraits/fox-4.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "dragon",
+      "family": "dragon",
+      "stage": 1,
+      "key": "dragon-1",
+      "model": "pets/assets/final-v120/models/field/dragon-1.glb",
+      "portrait": "pets/assets/final-v120/portraits/dragon-1.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "dragon",
+      "family": "dragon",
+      "stage": 2,
+      "key": "dragon-2",
+      "model": "pets/assets/final-v120/models/field/dragon-2.glb",
+      "portrait": "pets/assets/lineage-v144/portraits/dragon-2.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "dragon",
+      "family": "dragon",
+      "stage": 3,
+      "key": "dragon-3",
+      "model": "pets/assets/dragon-eyes-v142/models/dragon-3.glb",
+      "portrait": "pets/assets/lineage-v144/portraits/dragon-3.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "dragon",
+      "family": "dragon",
+      "stage": 4,
+      "key": "dragon-4",
+      "model": "pets/assets/dragon-eyes-v142/models/dragon-3.glb",
+      "portrait": "pets/assets/lineage-v144/portraits/dragon-3.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "moonhare",
+      "family": "phoenix",
+      "stage": 1,
+      "key": "phoenix-1",
+      "model": "pets/assets/final-v120/models/field/phoenix-1.glb",
+      "portrait": "pets/assets/final-v120/portraits/phoenix-1.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "moonhare",
+      "family": "phoenix",
+      "stage": 2,
+      "key": "phoenix-2",
+      "model": "pets/assets/final-v120/models/field/phoenix-2.glb",
+      "portrait": "pets/assets/final-v120/portraits/phoenix-2.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "moonhare",
+      "family": "phoenix",
+      "stage": 3,
+      "key": "phoenix-3",
+      "model": "pets/assets/final-v120/models/field/phoenix-3.glb",
+      "portrait": "pets/assets/final-v120/portraits/phoenix-3.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "moonhare",
+      "family": "phoenix",
+      "stage": 4,
+      "key": "phoenix-4",
+      "model": "pets/assets/final-v120/models/field/phoenix-4.glb",
+      "portrait": "pets/assets/final-v120/portraits/phoenix-4.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "sproutdeer",
+      "family": "qilin",
+      "stage": 1,
+      "key": "qilin-1",
+      "model": "pets/assets/final-v120/models/field/qilin-1.glb",
+      "portrait": "pets/assets/final-v120/portraits/qilin-1.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "sproutdeer",
+      "family": "qilin",
+      "stage": 2,
+      "key": "qilin-2",
+      "model": "pets/assets/final-v120/models/field/qilin-2.glb",
+      "portrait": "pets/assets/lineage-v144/portraits/qilin-2.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "sproutdeer",
+      "family": "qilin",
+      "stage": 3,
+      "key": "qilin-3",
+      "model": "pets/assets/final-v120/models/field/qilin-3.glb",
+      "portrait": "pets/assets/lineage-v144/portraits/qilin-3.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "sproutdeer",
+      "family": "qilin",
+      "stage": 4,
+      "key": "qilin-4",
+      "model": "pets/assets/final-v120/models/field/qilin-4.glb",
+      "portrait": "pets/assets/lineage-v144/portraits/qilin-3.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "tiger",
+      "family": "tiger",
+      "stage": 1,
+      "key": "tiger-1",
+      "model": "pets/assets/final-v120/models/field/tiger-1.glb",
+      "portrait": "pets/assets/pet-refinement-v148/portraits/tiger-1.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "tiger",
+      "family": "tiger",
+      "stage": 2,
+      "key": "tiger-2",
+      "model": "pets/assets/final-v120/models/field/tiger-2.glb",
+      "portrait": "pets/assets/pet-refinement-v148/portraits/tiger-2.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "tiger",
+      "family": "tiger",
+      "stage": 3,
+      "key": "tiger-3",
+      "model": "pets/assets/final-v120/models/field/tiger-3.glb",
+      "portrait": "pets/assets/pet-refinement-v148/portraits/tiger-3.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "tiger",
+      "family": "tiger",
+      "stage": 4,
+      "key": "tiger-4",
+      "model": "pets/assets/final-v120/models/field/tiger-4.glb",
+      "portrait": "pets/assets/pet-refinement-v148/portraits/tiger-3.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "deer",
+      "family": "deer",
+      "stage": 1,
+      "key": "deer-1",
+      "model": "pets/assets/restored-deer-v122/models/deer-1.glb",
+      "portrait": "pets/assets/pet-refinement-v148/portraits/deer-1.preview.png",
+      "extraTextures": [
+        "pets/assets/restored-deer-v122/textures/deer-1.sleep.jpg"
+      ]
+    },
+    {
+      "speciesId": "deer",
+      "family": "deer",
+      "stage": 2,
+      "key": "deer-2",
+      "model": "pets/assets/final-v120/models/field/deer-2.glb",
+      "portrait": "pets/assets/pet-refinement-v148/portraits/deer-2.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "deer",
+      "family": "deer",
+      "stage": 3,
+      "key": "deer-3",
+      "model": "pets/assets/final-v120/models/field/deer-3.glb",
+      "portrait": "pets/assets/pet-refinement-v148/portraits/deer-3.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "deer",
+      "family": "deer",
+      "stage": 4,
+      "key": "deer-4",
+      "model": "pets/assets/final-v120/models/field/deer-4.glb",
+      "portrait": "pets/assets/pet-refinement-v148/portraits/deer-4.preview.png",
+      "extraTextures": []
+    },
+    {
+      "speciesId": "rabbit",
+      "family": "rabbit",
+      "stage": 1,
+      "key": "rabbit-1",
+      "model": "pets/assets/restored-rabbit-v121/models/rabbit-1.glb",
+      "portrait": "pets/assets/rabbit-gold-v153/portraits/rabbit-1.preview.png",
+      "extraTextures": [
+        "pets/assets/rabbit-moon-v128/textures/rabbit-1.color.webp",
+        "pets/assets/rabbit-moon-v128/textures/rabbit-1.sleep.webp"
+      ]
+    },
+    {
+      "speciesId": "rabbit",
+      "family": "rabbit",
+      "stage": 2,
+      "key": "rabbit-2",
+      "model": "pets/assets/restored-rabbit-v121/models/rabbit-2.glb",
+      "portrait": "pets/assets/rabbit-gold-v153/portraits/rabbit-2.preview.png",
+      "extraTextures": [
+        "pets/assets/rabbit-moon-v128/textures/rabbit-2.color.webp",
+        "pets/assets/rabbit-moon-v128/textures/rabbit-2.sleep.webp"
+      ]
+    },
+    {
+      "speciesId": "rabbit",
+      "family": "rabbit",
+      "stage": 3,
+      "key": "rabbit-3",
+      "model": "pets/assets/restored-rabbit-v121/models/rabbit-3.glb",
+      "portrait": "pets/assets/rabbit-gold-v153/portraits/rabbit-3.preview.png",
+      "extraTextures": [
+        "pets/assets/rabbit-moon-v128/textures/rabbit-3.color.webp",
+        "pets/assets/rabbit-moon-v128/textures/rabbit-3.sleep.webp"
+      ]
+    },
+    {
+      "speciesId": "rabbit",
+      "family": "rabbit",
+      "stage": 4,
+      "key": "rabbit-4",
+      "model": "pets/assets/restored-rabbit-v121/models/rabbit-3.glb",
+      "portrait": "pets/assets/rabbit-gold-v153/portraits/rabbit-3.preview.png",
+      "extraTextures": [
+        "pets/assets/rabbit-moon-v128/textures/rabbit-3.color.webp",
+        "pets/assets/rabbit-moon-v128/textures/rabbit-3.sleep.webp"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "path": "pets/assets/dragon-eyes-v142/manifest.json",
+      "bytes": 7700,
+      "sha256": "ff42146caba6f2c6f19508ebbfb6b92c7f46b1eafb94c881fe414cdf13164487"
+    },
+    {
+      "path": "pets/assets/dragon-eyes-v142/models/dragon-3.glb",
+      "bytes": 2136060,
+      "sha256": "e4141616679d24a90db9bc985c4992adc90ce7cb4c1e5a027dad78fb7074a8c2"
+    },
+    {
+      "path": "pets/assets/dragon-eyes-v142/portraits/dragon-3.preview.png",
+      "bytes": 315592,
+      "sha256": "9b5a00e0ae357d6a9469eb34be2e314280ef27e4dd661bc770a17054a6dde998"
+    },
+    {
+      "path": "pets/assets/final-v120/integration-provenance.json",
+      "bytes": 7064,
+      "sha256": "5129fcffd212c7aaa72b53bb90af7b6dca1cc73e033370823d5783eba964f2af"
+    },
+    {
+      "path": "pets/assets/final-v120/manifest.json",
+      "bytes": 69558,
+      "sha256": "03852d75c24f7fab05e112427adca3366f159fc61866c76e32283ddfc1f261bd"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/deer-2.glb",
+      "bytes": 3715988,
+      "sha256": "b814d8d35fc55eeab347cb92b0e4d00d288b3471cbf152d0c65ade793326b478"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/deer-3.glb",
+      "bytes": 3694432,
+      "sha256": "489c99b00dfc10bfb9c8f2e8428bb5f974c29391c016c0e87b4f09d9af79a0b8"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/deer-4.glb",
+      "bytes": 3694432,
+      "sha256": "489c99b00dfc10bfb9c8f2e8428bb5f974c29391c016c0e87b4f09d9af79a0b8"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/dragon-1.glb",
+      "bytes": 4050280,
+      "sha256": "0cf3d0b9271dd82bcc43aebac3e3bb7e1c942795ba0543f464fbf8c32fa1dd96"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/dragon-2.glb",
+      "bytes": 1315332,
+      "sha256": "bcf675367a300754ac74d4655d69932b446c938b7d6957ba6fa6cb3053815cb1"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/fox-1.glb",
+      "bytes": 3446668,
+      "sha256": "c02631a8d7aa38989bc1906ac58724be1eacbc63c984ac05433e86cf07696e88"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/fox-2.glb",
+      "bytes": 3711940,
+      "sha256": "025a745b61ee165ffeb4f55733174245de985e57ed557015d2a983e23b8f27e3"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/fox-3.glb",
+      "bytes": 2951140,
+      "sha256": "40e3f8f9fcf4808ea6a071aa99717f140cfcd0c5e35c2d9ca45d31cf20001389"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/fox-4.glb",
+      "bytes": 2951140,
+      "sha256": "40e3f8f9fcf4808ea6a071aa99717f140cfcd0c5e35c2d9ca45d31cf20001389"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/phoenix-1.glb",
+      "bytes": 3240560,
+      "sha256": "c9ce81e9319c9df5182eb2011dc126a40914c8c71064fc11ac35c30d144a83cc"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/phoenix-2.glb",
+      "bytes": 1277636,
+      "sha256": "92de77006495825011e5e60047f4e04905c9551efe9ef031b2da4eaf302f218f"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/phoenix-3.glb",
+      "bytes": 1307692,
+      "sha256": "3c8d6243c301d042df79fb9d843e3168ea8bea5ed66c76e2487d23b0d05a8100"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/phoenix-4.glb",
+      "bytes": 1307692,
+      "sha256": "3c8d6243c301d042df79fb9d843e3168ea8bea5ed66c76e2487d23b0d05a8100"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/qilin-1.glb",
+      "bytes": 3712152,
+      "sha256": "77c3fe75c28494b31f62ac36347cd0df76efe38f8cc27c147388fe01be5e15e2"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/qilin-2.glb",
+      "bytes": 1181568,
+      "sha256": "b4ff8dacaaec823e1083eebe9c341ae29b24f0c617e697fc0b31f16e57bcb928"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/qilin-3.glb",
+      "bytes": 1311472,
+      "sha256": "463ca38b3141d07a726743dec4e6a4ba5209eb5eb755e4e83da8d617d7b29f05"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/qilin-4.glb",
+      "bytes": 1311472,
+      "sha256": "463ca38b3141d07a726743dec4e6a4ba5209eb5eb755e4e83da8d617d7b29f05"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/tiger-1.glb",
+      "bytes": 3032732,
+      "sha256": "4c2fe971f42f48da6b6303bbda834b9ec2d1c448785bf940470fb18dc0fd2381"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/tiger-2.glb",
+      "bytes": 1052964,
+      "sha256": "64e2145934596795bc3c53285f27907c901ca5fb292ea12fa1eb73094765aaca"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/tiger-3.glb",
+      "bytes": 1194700,
+      "sha256": "8a829feaf22d47769abd0477b3096bc70e4fdbd821f26fea1fc0bfdf56515f1a"
+    },
+    {
+      "path": "pets/assets/final-v120/models/field/tiger-4.glb",
+      "bytes": 1194700,
+      "sha256": "8a829feaf22d47769abd0477b3096bc70e4fdbd821f26fea1fc0bfdf56515f1a"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/deer-2.preview.png",
+      "bytes": 263222,
+      "sha256": "0b646be41f626731cf1b35498c4ed64a542ba4a026f89758d02574088d65f69a"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/deer-3.preview.png",
+      "bytes": 254746,
+      "sha256": "77606614532b7cdfb50bf7909b42580fc82c604afef326dc19c4d98f575faf16"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/deer-4.preview.png",
+      "bytes": 254746,
+      "sha256": "77606614532b7cdfb50bf7909b42580fc82c604afef326dc19c4d98f575faf16"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/dragon-1.preview.png",
+      "bytes": 364875,
+      "sha256": "8630d57b6b6c092ee13eadd3f2807ef4808f03fc3bd358ae68f3db3274d4106e"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/dragon-2.preview.png",
+      "bytes": 307243,
+      "sha256": "43b3d83a64db8a34f41869bebdb607d99d4536025b31b8c027ee25c60bc38aea"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/fox-1.preview.png",
+      "bytes": 340398,
+      "sha256": "5b1e5aa0fdb5ba8fb3c4ad722a27dd01f4bcb3aeb8be3e23c838e95fc1a4b039"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/fox-2.preview.png",
+      "bytes": 312681,
+      "sha256": "19cbd82602eb2900b37214d1d6f1688cc6978d4f5ec281ceb56501f8fd81a65a"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/fox-3.preview.png",
+      "bytes": 329651,
+      "sha256": "1534ee6b5af780d8456870f2e849ceb91c81aed61c3de292f9533dbd8f73c2f8"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/fox-4.preview.png",
+      "bytes": 329651,
+      "sha256": "1534ee6b5af780d8456870f2e849ceb91c81aed61c3de292f9533dbd8f73c2f8"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/phoenix-1.preview.png",
+      "bytes": 347722,
+      "sha256": "ed72b5d1892359f4bb31fa7ea192bc3b942705b7fa690212654f2208bf583c09"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/phoenix-2.preview.png",
+      "bytes": 309480,
+      "sha256": "0302ac92a1c55d8efd8e37eff7c0c88c5b3d2099bded435b1336aa5e718eb826"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/phoenix-3.preview.png",
+      "bytes": 289442,
+      "sha256": "e77143507bedbffdb6fe1ee59e437caaf1bb6e4068854d9f52905c3c61fcce50"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/phoenix-4.preview.png",
+      "bytes": 289442,
+      "sha256": "e77143507bedbffdb6fe1ee59e437caaf1bb6e4068854d9f52905c3c61fcce50"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/portrait-provenance.json",
+      "bytes": 21215,
+      "sha256": "a47d02b09b0def93c2f200fc83f707a69715cc718e372256dba727110717a5b0"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/qilin-1.preview.png",
+      "bytes": 352378,
+      "sha256": "5dfe26524d38e30d1755f808268038c13343aade8c28c5e5cbcb5c926832685c"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/qilin-2.preview.png",
+      "bytes": 309592,
+      "sha256": "aff0ea8bce55c70af97f99b55c444f694f99f78962d39d6b2efae7036b6f17ea"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/qilin-3.preview.png",
+      "bytes": 297979,
+      "sha256": "e9e7439c5c7320f769586ba95f9dd1b93b68cdfc50b3ddcf18a0344ea6f7e4a9"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/qilin-4.preview.png",
+      "bytes": 297979,
+      "sha256": "e9e7439c5c7320f769586ba95f9dd1b93b68cdfc50b3ddcf18a0344ea6f7e4a9"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/tiger-1.preview.png",
+      "bytes": 314372,
+      "sha256": "94117e5cca93d7c0ac73b791b225f3b765b7b3cea52369f6cf4e213922edd855"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/tiger-2.preview.png",
+      "bytes": 342926,
+      "sha256": "d9faa1a8f5846fd4ff53cdb332da7b2abbaf26bd9fb17da674efcf35dfa091ff"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/tiger-3.preview.png",
+      "bytes": 305730,
+      "sha256": "7ea673d76c1705478432aa5bf6347e75c8086a996b32d0b90300fbe11be3b8d0"
+    },
+    {
+      "path": "pets/assets/final-v120/portraits/tiger-4.preview.png",
+      "bytes": 305730,
+      "sha256": "7ea673d76c1705478432aa5bf6347e75c8086a996b32d0b90300fbe11be3b8d0"
+    },
+    {
+      "path": "pets/assets/lineage-v144/manifest.json",
+      "bytes": 3039,
+      "sha256": "04e392bd954e03e5a7b1f5c3eac8a619abb18f4612c4348387129b6637b7df4b"
+    },
+    {
+      "path": "pets/assets/lineage-v144/portraits/dragon-2.preview.png",
+      "bytes": 210691,
+      "sha256": "0711d14cd9d4c05f50a95f336e320363bae725c8b2560e969a3c8682794f1824"
+    },
+    {
+      "path": "pets/assets/lineage-v144/portraits/dragon-3.preview.png",
+      "bytes": 213446,
+      "sha256": "53f39223c5ea653ceaed7ad7d37e1aecf2c6eef510f4c682e25a08f891ec8a9a"
+    },
+    {
+      "path": "pets/assets/lineage-v144/portraits/qilin-2.preview.png",
+      "bytes": 189813,
+      "sha256": "58454df13b6f48b866c7acac14d4349cca31f05cec23ba35285f50670778d303"
+    },
+    {
+      "path": "pets/assets/lineage-v144/portraits/qilin-3.preview.png",
+      "bytes": 179482,
+      "sha256": "48f62c817968812418cacb078eb43e0fe1245d97198a66d815299ce0db47d225"
+    },
+    {
+      "path": "pets/assets/lineage-v144/portraits/tiger-2.preview.png",
+      "bytes": 255790,
+      "sha256": "9cd96f3a6138e5407e7872887789c4d85ea478fdd1885ec0e695bb3b6d2b7f07"
+    },
+    {
+      "path": "pets/assets/lineage-v144/portraits/tiger-3.preview.png",
+      "bytes": 207295,
+      "sha256": "770a53f3f5ad52deb44d564bd01dfdcc65b1df7c513fb0eb8a4b9ce806ad67c2"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/manifest.json",
+      "bytes": 7685,
+      "sha256": "4e665399c8a6aee4115866546a5474072ec5fb3e3503923193d578cd54c4cc5a"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/deer-1.preview.png",
+      "bytes": 98333,
+      "sha256": "db704c68b739f5890a6d7b711a223bfc88550bc521a76ff49141f3f19aed43f1"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/deer-2.preview.png",
+      "bytes": 104918,
+      "sha256": "3949385ffa09a33061611cc6b42a324320bbcf33e436c7c9958864502eec6120"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/deer-3.preview.png",
+      "bytes": 101069,
+      "sha256": "19a26fd5303d27b8f41322c41a3123758c61b9e5793248733d88882ee858cc91"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/deer-4.preview.png",
+      "bytes": 101069,
+      "sha256": "19a26fd5303d27b8f41322c41a3123758c61b9e5793248733d88882ee858cc91"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/rabbit-1.preview.png",
+      "bytes": 122682,
+      "sha256": "17d0651cda9cb229bd87229fc3a360ad2e1c3bb0a4a1396be703c251f476db76"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/rabbit-2.preview.png",
+      "bytes": 153777,
+      "sha256": "67c3e3e6d942f6d138724b803e0cbb4ab65adc37ade31ee08747c0b19d0c535d"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/rabbit-3.preview.png",
+      "bytes": 139850,
+      "sha256": "3ec7f317bc0347602166fbbc1cc9387574cb5bf88a067e86ce2943b2d870ed36"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/tiger-1.preview.png",
+      "bytes": 248369,
+      "sha256": "8edf9c479296b69800490164a257ffa4c046f81cc39b01b89b919c2f736acab3"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/tiger-2.preview.png",
+      "bytes": 277853,
+      "sha256": "e4794767afb850fb03ab1b94d4193cf84f4fb362c7ef26713ce097e443cb2140"
+    },
+    {
+      "path": "pets/assets/pet-refinement-v148/portraits/tiger-3.preview.png",
+      "bytes": 225145,
+      "sha256": "96b76dda687a061143f34ccc9f7dde7beafe7fa02282624e1cd7f5baeffb2e1e"
+    },
+    {
+      "path": "pets/assets/phoenix-fire-v144/fire-rolls.png",
+      "bytes": 1733258,
+      "sha256": "12c9b273ef7e78b922129ecd5b398f46ea8232bb58d949a0e2ecf901b838fe19"
+    },
+    {
+      "path": "pets/assets/phoenix-fire-v144/manifest.json",
+      "bytes": 590,
+      "sha256": "a82894c47f15b99163aed7136603a126c920edd9077bd522ffe569f809cf9c64"
+    },
+    {
+      "path": "pets/assets/rabbit-gold-v153/manifest.json",
+      "bytes": 4884,
+      "sha256": "0f4b5ed8f9d39819d08eaa61a393b3a47f6dd9ab336f96f5c77912aaa2ba9861"
+    },
+    {
+      "path": "pets/assets/rabbit-gold-v153/portraits/rabbit-1.preview.png",
+      "bytes": 122400,
+      "sha256": "91ff1a4fca613b8439f63a75bc114a944020f0f6f0a448c29974fada8cc04e31"
+    },
+    {
+      "path": "pets/assets/rabbit-gold-v153/portraits/rabbit-2.preview.png",
+      "bytes": 149882,
+      "sha256": "c195c526bfa6dbe0b5d3fa36018e104c7498032176aacf5aa8fffd9811dddac1"
+    },
+    {
+      "path": "pets/assets/rabbit-gold-v153/portraits/rabbit-3.preview.png",
+      "bytes": 137288,
+      "sha256": "ee2c3c5fc8e7a84801d245771d17d99be37aba6e0cae6dcc6d7ba9e4f609d18d"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/manifest.json",
+      "bytes": 11153,
+      "sha256": "46438d750b6c6bd5ab081ed0af24d61975f2139cd5109228d7f8da68378d5b82"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/portraits/rabbit-1.preview.png",
+      "bytes": 163639,
+      "sha256": "749350e7f01df180571fdd10ac6d8f06f6fb1e7ac34739405702fabddb1a0143"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/portraits/rabbit-2.preview.png",
+      "bytes": 174667,
+      "sha256": "e3a118dde56cf1f5322bd74b43ebf3b09f99ab7f75c6ca9ce1c1f4df2dfd034a"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/portraits/rabbit-3.preview.png",
+      "bytes": 158582,
+      "sha256": "5b0c397a36f5f31d2aead652e6af347984fb7e4beb3bda413a7535b842b63bcc"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/portraits/rabbit-4.preview.png",
+      "bytes": 158582,
+      "sha256": "5b0c397a36f5f31d2aead652e6af347984fb7e4beb3bda413a7535b842b63bcc"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/textures/rabbit-1.color.webp",
+      "bytes": 222252,
+      "sha256": "695650cbcb1e4c667870574b9c31f1255419dafec021561bc655a48990318e9a"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/textures/rabbit-1.sleep.webp",
+      "bytes": 229900,
+      "sha256": "44a2faa76e4d5da1ed5c75caedfd1b1e61da118af7c9e4e1bebe8104bdb56d25"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/textures/rabbit-2.color.webp",
+      "bytes": 471054,
+      "sha256": "09bbc2f9ffc6fdceee96868dc74c9853e3ed481bdb52fcb35690e2e9b5bcd09c"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/textures/rabbit-2.sleep.webp",
+      "bytes": 487242,
+      "sha256": "d83e7cba8f3672877f2511e9853fe241c5af254aaf16c576086757ec5faefb10"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/textures/rabbit-3.color.webp",
+      "bytes": 606218,
+      "sha256": "2f07fd7eaad7491d59456b34fd32400631bbbe94b17d4ce3235de87e8cc9db7d"
+    },
+    {
+      "path": "pets/assets/rabbit-moon-v128/textures/rabbit-3.sleep.webp",
+      "bytes": 646040,
+      "sha256": "b8e62990385c4fe7b29adaef8241d268a5d65946bbaa801a581dd6401f7045ce"
+    },
+    {
+      "path": "pets/assets/restored-deer-v122/manifest.json",
+      "bytes": 3709,
+      "sha256": "caa6d4dc7b202a9ad4e7b35bca9b98998c466d23e33fbc4f33a35b92d0d564ae"
+    },
+    {
+      "path": "pets/assets/restored-deer-v122/models/deer-1.glb",
+      "bytes": 3576252,
+      "sha256": "d86fd01474a51ac8e0a04cd9c0db0207f1843c8a81f3fede0b39f7f4c4f00d58"
+    },
+    {
+      "path": "pets/assets/restored-deer-v122/portraits/deer-1.preview.png",
+      "bytes": 86866,
+      "sha256": "6bddeb262a10beb60710df514dd6fe40c7d9fa8e11aa012a0a167fb68f7230bb"
+    },
+    {
+      "path": "pets/assets/restored-deer-v122/textures/deer-1.sleep.jpg",
+      "bytes": 602477,
+      "sha256": "3d7ca96f965c85b259052d71582f30f81c2d79702fd2aa4665b805b32fd9a492"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/manifest.json",
+      "bytes": 11362,
+      "sha256": "9ba248efe29a6e900939f0bf875807e6da504d85cfe15181c3957d888a14210f"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/models/rabbit-1.glb",
+      "bytes": 2773840,
+      "sha256": "b6dc7496a93c11240cd85c213eaaec300a0151302453bbd0a5550ab12a575c4f"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/models/rabbit-2.glb",
+      "bytes": 3490332,
+      "sha256": "683b12fd7f74c75a39ca29fca620118b0db4c100c948ea8c568898cd403231cc"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/models/rabbit-3.glb",
+      "bytes": 4003640,
+      "sha256": "67f6f12345312108cc5eae56096787df672c19e0303238de4e4077a47b59f976"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/portraits/rabbit-1.preview.png",
+      "bytes": 146080,
+      "sha256": "7ec2b4d295eece8e3cb12f815456ca69e569acdea6d68cdb93f512eb5dcd910a"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/portraits/rabbit-2.preview.png",
+      "bytes": 143729,
+      "sha256": "0ffb2d45091972e574ce904588b18900694c640a35023fa2554c5a3a7ae5251a"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/portraits/rabbit-3.preview.png",
+      "bytes": 155139,
+      "sha256": "41ca203723a9406ab48b56278ad06251ca7c67a9b0324ac80f513ac1c0ca4e35"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/textures/rabbit-1.color.jpg",
+      "bytes": 725141,
+      "sha256": "806f802981800cea9045ea79cfedbe398e65c248b7f0339d2fbfdb6c6e835349"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/textures/rabbit-1.sleep.jpg",
+      "bytes": 719257,
+      "sha256": "d46d8d268365f6bad907040a976dd34771a6f264392e9518bf7aa6882a6cac1a"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/textures/rabbit-2.color.jpg",
+      "bytes": 1014615,
+      "sha256": "1fd7819490dee16a59b1ee557018b9e66f390841c843fc482f1a06a91a3be991"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/textures/rabbit-2.sleep.jpg",
+      "bytes": 1052321,
+      "sha256": "e0685eff6d705b5e30d303113d2c45a1d94e2b2803fc6117259497beaebaaa0b"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/textures/rabbit-3.color.jpg",
+      "bytes": 1293672,
+      "sha256": "a97f4c8f95057c6fdb1c5f099e35c0f5c0764a2458f0c080f2215136ecf24416"
+    },
+    {
+      "path": "pets/assets/restored-rabbit-v121/textures/rabbit-3.sleep.jpg",
+      "bytes": 1344215,
+      "sha256": "4e2a2bd9d00ba50994b3112b201b67e1b3d1111df5bb3dc0f25b7a099e9daaa0"
+    }
+  ],
+  "credits": [
+    "pets/assets/SUPPLIED_CREDITS.md",
+    "pets/assets/motion-v102/CREDITS.md",
+    "pets/assets/motion-v103/CREDITS.md"
+  ],
+  "versions": {
+    "sourceRelease": 158,
+    "qilinRear": 158,
+    "tigerHabits": 157,
+    "life": 157,
+    "presentation": 157,
+    "mouth": 151,
+    "dragonArmsMotion": 151,
+    "rabbitEars": 154,
+    "rabbitGoldSilk": 153,
+    "effectAssignment": 155,
+    "deerVerdantGrass": 156,
+    "foxRainbowEyes": 156,
+    "dragonModelEyes": 142,
+    "dragonModelArms": 141,
+    "surface": 143,
+    "dragonScales": 144,
+    "deerCoat": 148,
+    "phoenixFire": 144
+  },
+  "integrationChanges": [
+    "pet-ui: removes the test-page link, configurable title and optional focus callback",
+    "pet-scene: accepts options.navigationFactory and options.layoutRules",
+    "renderer-support: extracts only the original camera framing and Canvas fallback",
+    "智慧课堂 2026-12-02：homestead-catalog.js、pet-houses-models.js、pets/pet-core.js 改由宿主 index.html 先行加载，这里的清单不再重复列出"
+  ],
+  "notIncluded": [
+    "pet-preview.html",
+    "pet-garden-preview.html",
+    "pet-preview.js",
+    "pet-garden-preview.js",
+    "pet-garden-herd.js",
+    "pet-garden-layout.js",
+    "pet-preview.css",
+    "pet-garden-preview.css",
+    "whole farm state and account services"
+  ]
+}

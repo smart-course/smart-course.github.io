@@ -1,0 +1,14 @@
+/* Match the supplied V2.1 daylight cloud-sea scene. Shared emotion stickers are supplied by pet-ui.css. */
+.pet-home .pet-showroom-frame{border-color:#c7c9ac;background:#ede6d3;color:#52604a;box-shadow:inset 0 0 0 1px #fffdf066}
+.pet-home .pet-showroom-host{background:#ede6d3}
+.pet-home .pet-showroom-caption{text-shadow:none}
+.pet-home .pet-showroom-caption>span:first-child{color:#59624c}
+.pet-home .pet-showroom-caption>span:last-child{color:#748068}
+.pet-home .pet-showroom-hint,.pet-home .pet-view-controls{background:#ecebd9;color:#66745a}
+.pet-home .pet-view-controls{border-top:1px solid #cbd1b680}
+.pet-home .pet-view-controls .pet-button{background:#faf7e8;border-color:#c1cbae;color:#526747}
+.pet-home .pet-view-controls .pet-button[aria-pressed="true"]{background:#d7e6c9;border-color:#9bb78b;color:#3e603d}
+.pet-home .pet-view-controls .pet-button:focus-visible{outline-color:#859e69}
+.pet-home .pet-showroom-status{background:#faf6e9ee;border-color:#c8ceb2;color:#596a4c}
+.pet-home .pet-showroom-host[data-showroom-state="error"] .pet-showroom-status{background:#fff0dfed;border-color:#cfa989;color:#835331}
+.pet-home .pet-showroom-fallback .pet-portrait-image{filter:drop-shadow(0 15px 12px #6d68443a)}

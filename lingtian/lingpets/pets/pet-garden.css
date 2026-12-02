@@ -1,0 +1,15 @@
+/* 田间只显示一个可点击的细腻情绪气泡，名称与照料语义保留在可访问标签。 */
+.spirit-pet-label{position:absolute;z-index:6;display:flex;align-items:center;transform:translate(-50%,-100%);pointer-events:auto;white-space:nowrap}
+.spirit-pet-label[hidden]{display:none!important}
+.spirit-pet-touch{position:relative;display:block;width:58px;height:56px;min-width:44px;min-height:44px;padding:0;border:0;border-radius:0;background:transparent;color:#756650;cursor:pointer;font-family:inherit}
+.spirit-pet-touch strong,.spirit-pet-touch small{display:none}
+.spirit-pet-mood.pet-pixel-bubble{position:relative;display:inline-grid;width:58px;height:56px}
+.spirit-pet-touch:hover{filter:brightness(1.035)}
+.spirit-pet-touch:focus-visible{outline:2px solid #91b6a0;outline-offset:3px;border-radius:12px}
+/* In the 28-pet overview every animal keeps its sticker. Smaller balloons
+   leave room between neighbours; the inspected pet retains the full size. */
+.pet-garden-preview.gp-all-stages.gp-expressions-visible .spirit-pet-label:not([data-selected="true"]) .spirit-pet-touch{display:grid;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px}
+.pet-garden-preview.gp-all-stages.gp-expressions-visible .spirit-pet-label:not([data-selected="true"]) .spirit-pet-mood.pet-pixel-bubble{width:40px;height:40px;min-width:40px;padding:2px 3px 4px;border-radius:15px}
+.pet-garden-preview.gp-all-stages.gp-expressions-visible .spirit-pet-label:not([data-selected="true"]) .pet-emotion-art{width:32px;height:32px}
+.pet-garden-preview.gp-all-stages.gp-expressions-visible .spirit-pet-label:not([data-selected="true"]) .pet-pixel-bubble::after{left:16px;width:6px;height:6px;bottom:-3px}
+.pet-garden-preview .spirit-pet-label[data-selected="true"],.spirit-pet-label:focus-within{z-index:7}

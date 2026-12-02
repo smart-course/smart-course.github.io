@@ -1,0 +1,16 @@
+/* Catalog and test-preview entry layout. Shared emotion stickers remain defined in pet-ui.css. */
+.pet-home .pet-home-tools{display:flex;align-items:center;gap:10px;flex:none}
+.pet-home .pet-preview-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 12px;border:1px solid #bbcbb0;border-radius:13px;background:#f6f8ec;color:#49664d;font-size:14px;font-weight:650;line-height:1.3;text-decoration:none;white-space:nowrap}
+.pet-home .pet-preview-link:hover{background:#e9f0df;border-color:#8fa980}
+.pet-home .pet-preview-link:focus-visible{outline:3px solid #e49d5b;outline-offset:4px}
+.pet-home .pet-species-rail{grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
+.pet-home .pet-species-card{padding-left:8px;padding-right:8px}
+.pet-home .pet-species-card.is-selected{padding-left:7px;padding-right:7px}
+@media(min-width:701px) and (max-width:1050px){.pet-home .pet-species-rail{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:700px){
+  .pet-home .pet-home-tools{flex-direction:column;align-items:stretch;gap:5px}
+  .pet-home .pet-preview-link{padding:7px 8px}
+  .pet-home .pet-home-tools .pet-wallet{justify-content:center;padding:6px 9px}
+  .pet-home .pet-species-rail{display:flex;overflow-x:auto;gap:9px;padding:3px 2px 10px;scroll-snap-type:x proximity;scrollbar-width:thin}
+  .pet-home .pet-species-card{flex:0 0 126px;scroll-snap-align:start}
+}
