@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const PENDING_KEY = 'yunjian-cloud-pending-action-v1';
-  const READ_METHODS = ['getUnlockInfo','getToolInfo','getToolTargets','getGrowthInfo','getQuests','getStats','getAlchemyInfo','isMature','getJourneyInfo','getCodexInfo','getDecorInfo','getResidenceInfo','getStoryInfo','getItemsInfo'];
+  const READ_METHODS = ['getUnlockInfo','getToolInfo','getToolTargets','getGrowthInfo','getQuests','getStats','getAlchemyInfo','isMature','getJourneyInfo','getCodexInfo','getDecorInfo','getResidenceInfo','getStoryInfo','getItemsInfo','getLessonsInfo'];
   const WRITE_METHODS = ['plant','water','clear','uproot','useTonic','harvest','harvestAll','sell','sellAll','breakthrough','unlock','claimQuest','upgradeTool','startBrew','claimBrew','consumePill','claimCommission','claimAchievement','buyDecoration','equipDecoration','buyResidence','equipResidence','saveDecorLayout','readStory'];
   async function create(options = {}) {
     let view, account = null, accountKey = null, accountChanged = false, authRequired = false, revision = -1, connected = true, busy = false, polling = null;
@@ -19,6 +19,8 @@
     let cardsQuery = {}, cardsReadPath = '/api/cards';
     const cardReads = new Map();
     let study = null, studyLoading = false, studyError = '', studyActive = false, studyClassroom = null, studyClassId = null;
+    // 每日功课（阶段 366）：云端给的今天的功课（静修分钟、第六项要云端算），领奖走 /api/lessons；别的进度随灵田存档同步
+    let lessons = null, lessonsLoading = null, lessonsError = '';
     const studyReads = new Map();
     let farmRules = {guardChance:40,maxStolenPerPlot:1,dailyAttempts:10,challengeSeconds:120,batchStealMinRealm:3,penalties:{huangjing:5,zihou:10,tianling:15,yueyang:20,jiuqu:30}};
     const farmCache = new Map(), farmReads = new Map();
@@ -117,6 +119,20 @@
       if(study&&study.courseId!==cards.courseId){study=null;studyClassroom=null;}
       changed();
     }
+    function hydrateLessons(payload) {
+      if (!payload || !payload.lessons || typeof payload.lessons !== 'object' || !Array.isArray(payload.lessons.items)) return;
+      lessons = {...payload.lessons, receivedAt: clock.now()}; lessonsError = ''; changed();
+    }
+    async function readLessons() {
+      if (accountChanged || authRequired) return null;
+      if (lessonsLoading) return lessonsLoading;
+      lessonsLoading = (async () => {
+        try { const data = await request('/api/lessons'); if (hydrate(data) || data.revision === revision) hydrateLessons(data); return data; }
+        catch (error) { lessonsError = error.message || '每日功课暂时读不到，请稍后再试。'; if (error.code === 'account_mismatch') { accountChanged = true; connected = false; } return null; }
+        finally { lessonsLoading = null; changed(); }
+      })();
+      return lessonsLoading;
+    }
     function hydrateStudy(payload) {
       if(payload.revision<revision||!payload.study||typeof payload.study.available!=='boolean')return;
       study=payload.study;studyError='';
@@ -152,7 +168,7 @@
     ingestFills(initial); fillsBooted = true;
     try {
       const stored = JSON.parse(global.localStorage.getItem(PENDING_KEY+':'+accountKey) || 'null');
-      if (stored && stored.body?.accountKey === accountKey && ['/api/game','/api/orders','/api/farms','/api/sect','/api/cards','/api/study'].includes(stored.path) && typeof stored.body?.requestId==='string' && JSON.stringify(stored).length<8000) pending = stored;
+      if (stored && stored.body?.accountKey === accountKey && ['/api/game','/api/orders','/api/farms','/api/sect','/api/cards','/api/study','/api/lessons'].includes(stored.path) && typeof stored.body?.requestId==='string' && JSON.stringify(stored).length<8000) pending = stored;
     } catch (_) {}
     async function settle(action) {
       let lastError;
@@ -160,7 +176,7 @@
       for (let attempt=0;attempt<2;attempt++) {
         try {
           const data = await request(action.path,action.body);
-          if (hydrate(data)) { hydrateFarms(data); hydrateSect(data); hydrateCards(data); hydrateStudy(data); }
+          if (hydrate(data)) { hydrateFarms(data); hydrateSect(data); hydrateCards(data); hydrateStudy(data); hydrateLessons(data); }
           rememberPending(null);
           if (action.path === '/api/sect' && sectActive && sectVisitId && data.sect?.publicVisit?.sectId !== sectVisitId) void readSect();
           const result = {...data.result,market:data.market,sect:data.sect,cardState:data.cards,studyState:data.study};
@@ -419,6 +435,12 @@
       refreshFarms(){return write('/api/farms',{action:'refresh'});},
       answerRefresh(quizId,optionId){return write('/api/farms',{action:'answerRefresh',quizId,optionId});},
       abandonRefresh(quizId){return write('/api/farms',{action:'abandonRefresh',quizId});},
+      // 每日功课（阶段 366）：读今天的功课、领一项或全勤（'bonus'）。领奖照常走“待确认”：断网后用同一个操作编号重发，云端只结算一次
+      get lessons(){return lessons;},
+      get lessonsLoading(){return !!lessonsLoading;},
+      get lessonsError(){return lessonsError;},
+      loadLessons(){return readLessons();},
+      claimLesson(id){return write('/api/lessons',{action:'claim',args:[id]});},
       // 灵田富豪榜（2026-11-26）：只读，按现有灵石排名；云函数每门课缓存 60 秒
       getRich(){return request('/api/rich');},
       get farmBatch(){return farmBatch;},

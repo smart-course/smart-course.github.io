@@ -139,7 +139,8 @@
         }
         if(!tap){blockClick();}
         else if(editingDecor){if(!was.decorId)options.onDecorationPlace?.(e);}
-        else if(!point.label){const index=options.pick(e);if(index!==null)options.onPlotClick?.(index,{pointerType:'touch'});}
+        // 智慧课堂（阶段 363）：轻点先问 onTap（双击灵宠看特写）；打中灵宠、或正在看灵宠特写时，这一下不落到田块上
+        else if(!point.label&&!options.onTap?.(e,{pointerType:'touch'})){const index=options.pick(e);if(index!==null)options.onPlotClick?.(index,{pointerType:'touch'});}
         canvas.style.cursor=editingDecor?'crosshair':'grab';
         return;
       }
@@ -151,7 +152,7 @@
         options.onDecorationDrag?.('end',e,was.decorId);
       }else if(!was.moved){
         if(editingDecor)options.onDecorationPlace?.(e);
-        else {const index=options.pick(e);if(index!==null)options.onPlotClick?.(index,{pointerType:e.pointerType||'mouse'});}
+        else if(!options.onTap?.(e,{pointerType:e.pointerType||'mouse'})){const index=options.pick(e);if(index!==null)options.onPlotClick?.(index,{pointerType:e.pointerType||'mouse'});}
       }
       canvas.style.cursor=editingDecor?'crosshair':'grab';
     }
@@ -452,6 +453,8 @@
     let currentState = {};
     let currentView = {};
     let decorationEdit = null, decorationEditCamera = null, decorationDrag = null;
+    // 智慧课堂（阶段 363）：双击灵宠看特写的状态（见下面“双击灵宠看特写”一节）；petShown＝上次告诉灵宠层的“看得见”
+    let petView = null, petShown = null;
     let width = 1;
     let height = 1;
     let lastLabelTime = 0;
@@ -1460,6 +1463,16 @@
     inspectionBack.type='button';inspectionBack.textContent='返回全景';inspectionBack.className='button button-secondary';
     inspectionBack.style.cssText=`padding:6px 10px;min-height:${mobileRendering?44:30}px;font-size:12px;`;inspectionBack.addEventListener('click',()=>resetCamera());
     inspection.appendChild(inspectionName);inspection.appendChild(inspectionBack);container.appendChild(inspection);
+    // 智慧课堂（阶段 363）：灵宠特写的提示条，和灵植近观的那条同一个样子（同一套行内样式、同一个类名，所以点它不算点画面）；
+    // 游戏页上它放在底部功能栏上面（灵植近观那条原位置会被功能栏挡住）
+    const petBar=document.createElement('div');petBar.className='spirit-inspection spirit-pet-closeup';petBar.hidden=true;
+    petBar.setAttribute('role','group');petBar.setAttribute('aria-label','灵宠特写');petBar.style.cssText=inspection.style.cssText;petBar.style.display='none';
+    const petBarName=document.createElement('span'),petBarBack=document.createElement('button');
+    petBarBack.type='button';petBarBack.textContent='返回全景';petBarBack.className='button button-secondary';petBarBack.style.cssText=inspectionBack.style.cssText;
+    // 双击进特写时，第二下的 click 事件会落在刚出现的提示条上：按钮只认在它上面按下的点击（键盘回车、空格照常）
+    let petBarPress=0;petBarBack.addEventListener('pointerdown',()=>{petBarPress=performance.now();});
+    petBarBack.addEventListener('click',e=>{if(e.detail>0&&performance.now()-petBarPress>1500)return;leavePetView(false,'button');});
+    petBar.appendChild(petBarName);petBar.appendChild(petBarBack);container.appendChild(petBar);
     const labelNodes=[],labelParts=[];
     function fieldIcon(name){
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -1474,7 +1487,16 @@
       row.className='plot-label-main';glyph.className='plot-label-glyph';caption.className='plot-label-caption';note.className='plot-label-note';
       glyph.setAttribute('aria-hidden','true');
       const symbol=fieldIcon('leaf');glyph.appendChild(symbol.svg);row.appendChild(glyph);row.appendChild(caption);b.appendChild(row);b.appendChild(note);
+      // 智慧课堂（阶段 363）：记下手指真正落下的位置。手机浏览器会把落在按钮旁边的轻点“吸”到按钮上，灵宠走到田块标签边上时，
+      // 双击灵宠的那两下就可能变成点标签（种、浇、收）。落点其实在标签外面、而那里正是灵宠时，当作点灵宠，不动这块田
+      b.addEventListener('pointerdown',e=>{const r=b.getBoundingClientRect();labelParts[i].down={x:e.clientX,y:e.clientY,at:performance.now(),touch:e.pointerType==='touch',inside:e.clientX>=r.left-1&&e.clientX<=r.right+1&&e.clientY>=r.top-1&&e.clientY<=r.bottom+1};});
       b.addEventListener('click',e=>{
+        const down=labelParts[i].down;labelParts[i].down=null;
+        if(performance.now()<petGuardUntil){e.stopPropagation();return;}   // 刚进出灵宠特写的那一下点击不算点标签
+        if(down&&down.touch&&!down.inside&&performance.now()-down.at<900&&sceneMode==='home'&&!decorationEdit&&petLayer){
+          const at={clientX:down.x,clientY:down.y};
+          if(lastTap?.pet&&performance.now()-lastTap.at<=PET_TAP_GAP||petHit(at,true)){e.stopPropagation();petTap(at,{pointerType:'touch'});return;}
+        }
         e.stopPropagation();if(e.detail>1&&(sceneMode!=='neighbor'||e.detail>2))return;   // 2026-11-30 道友的田：双击的第二下用来偷采（app.js handlePlot）
         if(decorationEdit)return;
         if(sceneMode==='home'&&currentView.farmBusy)return;
@@ -1595,6 +1617,7 @@
     }
     function positionLabels(){
       if(decorationEdit){positionDecorationLabels();return;}
+      if(petView)return;   // 智慧课堂（阶段 363）：看灵宠特写时田块标签都收着，镜头每帧跟着灵宠时也不必逐个摆
       // Measure only after a label's layout changes, then place all labels together.
       // The padding keeps wider clocks and their small pointer inside the garden.
       for(let i=0;i<PLOT_COUNT;i++)if(labelParts[i].needsMeasure){
@@ -1708,6 +1731,15 @@
       return Number.isFinite(minU)?{minU,maxU,minV,maxV}:null;
     }
     function updateCamera(){
+      // 智慧课堂（阶段 363）：看灵宠特写时镜头由 applyPetCamera 摆（含进出的过渡）；平常照旧，取景框的算法挪进 overviewFrustum
+      if(petView){applyPetCamera();return;}
+      overviewFrustum(camera);
+      const r=38*Math.cos(elevation);camera.position.set(Math.sin(angle)*r+target.x,38*Math.sin(elevation)+target.y,Math.cos(angle)*r+target.z);camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld();positionLabels();
+      if(renderer.invalidate)renderer.invalidate();
+      scheduleFrame();
+    }
+    // 全景（含灵植近观、洞天布置）的取景框：按当前 angle、elevation、zoom、target 算出 left/right/top/bottom 写进 out（平常 out 就是镜头本身）
+    function overviewFrustum(out){
       const aspect=width/height,grandFrame=grandResidenceFrame();
       if(fullscreenFieldOverview()){
         // Full-frame app views (and the older short fullscreen canvas) fit the
@@ -1755,8 +1787,8 @@
             centerU=Math.max(lowU,Math.min(centerU,grandFrame.minU-(titleHalfWidth+12)*unit));
           }
         }
-        camera.left=(centerU-width*unit*.5)/zoom;camera.right=(centerU+width*unit*.5)/zoom;
-        camera.top=(centerV+height*unit*.5)/zoom;camera.bottom=(centerV-height*unit*.5)/zoom;
+        out.left=(centerU-width*unit*.5)/zoom;out.right=(centerU+width*unit*.5)/zoom;
+        out.top=(centerV+height*unit*.5)/zoom;out.bottom=(centerV-height*unit*.5)/zoom;
       }else{
         const fittedSpan=aspect<1.05?(inspectedPlot===null?9.8:9.2)/aspect:Math.min(9.3,14.8/aspect);
         // A wider, shorter garden still needs vertical room for the front row and its labels.
@@ -1771,12 +1803,10 @@
         const sidePadding=portraitOverview?Math.max(0,11.9-halfWidth):0,verticalPadding=sidePadding/aspect;
         const residenceSide=(residenceSite.x-target.x)*Math.cos(angle)-(residenceSite.z-target.z)*Math.sin(angle);
         const sideShift=portraitOverview?Math.max(-1.7,Math.min(1.7,residenceSide*.32)):0;
-        camera.left=(-halfWidth-sidePadding+sideShift)/zoom;camera.right=(halfWidth+sidePadding+sideShift)/zoom;
-        camera.top=(span+headroom+verticalPadding)/zoom;camera.bottom=(-span-verticalPadding)/zoom;
+        out.left=(-halfWidth-sidePadding+sideShift)/zoom;out.right=(halfWidth+sidePadding+sideShift)/zoom;
+        out.top=(span+headroom+verticalPadding)/zoom;out.bottom=(-span-verticalPadding)/zoom;
       }
-      const r=38*Math.cos(elevation);camera.position.set(Math.sin(angle)*r+target.x,38*Math.sin(elevation)+target.y,Math.cos(angle)*r+target.z);camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld();positionLabels();
-      if(renderer.invalidate)renderer.invalidate();
-      scheduleFrame();
+      return out;
     }
     function resize(){
       const wasMobile=mobileRendering;mobileRendering=mobileScreen();
@@ -1785,6 +1815,7 @@
       if(nextPixelRatio!==renderPixelRatio){renderPixelRatio=nextPixelRatio;renderer.setPixelRatio(renderPixelRatio);}
       if(wasMobile!==mobileRendering)for(let i=0;i<PLOT_COUNT;i++)buildPlant(i,currentPlots[i]||{unlocked:false});
       inspectionBack.style.minHeight=mobileRendering?'44px':'30px';
+      petBarBack.style.minHeight=inspectionBack.style.minHeight;if(petView)placePetBar();   // 智慧课堂（阶段 363）：画面变了，特写重新量版式、取景
       pointerControls?.refreshMode();
       for(const part of labelParts)part.needsMeasure=true;
       renderer.setSize(width,height,false);matureEffects?.resize();weatherEffects?.resize();updateCamera();refreshLabels(true);
@@ -1802,6 +1833,7 @@
     function pick(event){const r=renderer.domElement.getBoundingClientRect();pointer.set((event.clientX-r.left)/r.width*2-1,-((event.clientY-r.top)/r.height)*2+1);raycaster.setFromCamera(pointer,camera);const study=decorationEdit?[]:studyDecor?.getPickTargets?.()||[];const hits=raycaster.intersectObjects(study.length?plotMeshes.concat(study):plotMeshes,false);if(!hits.length)return null;const data=hits[0].object.userData;return data.studyCardId?{studyCard:data.studyCardId}:data.plotIndex;}
     let studyHover=null;
     function hoverTarget(value){
+      if(petView)value=null;   // 智慧课堂（阶段 363）：看灵宠特写时不高亮田块
       const study=value&&typeof value==='object'&&!decorationEdit?value.studyCard||null:null;
       setHover(study?null:value);
       if(study!==studyHover){studyHover=study;if(studyDecor?.setHover?.(study)){renderer.invalidate?.();scheduleFrame();}}
@@ -1910,6 +1942,7 @@
       if(disposed||!courtyardDecor)return false;
       if(value){
         if(!Array.isArray(value.layout))return false;
+        if(petView)leavePetView(true,'decor');   // 智慧课堂（阶段 363）：进洞天布置前收起灵宠特写（布置完回到的是全景）
         const entering=!decorationEdit;
         if(entering){
           decorationEditCamera={angle,elevation,zoom,x:target.x,y:target.y,z:target.z,inspectedPlot};
@@ -1938,6 +1971,7 @@
       renderer.invalidate?.();renderer.shadowMap.needsUpdate=true;scheduleFrame();return true;
     }
     function resetCamera(){
+      if(petView){petView=null;lastLeave='reset';hidePetBar();labels.hidden=!!decorationEdit;}   // 智慧课堂（阶段 363）：复位视角时也收起灵宠特写
       const previous=inspectedPlot;inspectedPlot=null;target.set(defaultCamera.x,defaultCamera.y,defaultCamera.z);angle=defaultCamera.angle;elevation=defaultCamera.elevation;zoom=defaultCamera.zoom;
       inspection.hidden=true;inspection.style.display='none';
       if(previous!==null)buildPlant(previous,currentPlots[previous]||{unlocked:false});
@@ -1945,7 +1979,7 @@
     }
     function saveDefaultCamera(){
       if(decorationEdit)return {ok:false,persisted:false,message:'先完成洞天布置，再保存默认视角。'};
-      if(inspectedPlot!==null)return {ok:false,persisted:false,message:'先返回全景，再保存默认视角。'};
+      if(inspectedPlot!==null||petView)return {ok:false,persisted:false,message:'先返回全景，再保存默认视角。'};
       const wrappedAngle=((angle+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;
       defaultCamera={angle:wrappedAngle,elevation,zoom,x:target.x,y:target.y,z:target.z};
       let persisted=false;
@@ -1955,13 +1989,269 @@
     function inspectPlot(index){
       if(decorationEdit)return false;
       if(!Number.isInteger(index)||!currentPlots[index]?.cropId||!growthInfo(currentPlots[index]).mature)return false;
+      if(petView)leavePetView(true,'inspect');   // 智慧课堂（阶段 363）：改看灵植时先收起灵宠特写
       const previous=inspectedPlot;inspectedPlot=index;selected=index;
       if(previous!==null&&previous!==index)buildPlant(previous,currentPlots[previous]||{unlocked:false});
       buildPlant(index,currentPlots[index]);target.copy(plotPositions[index]);target.y=1.14;elevation=.68;zoom=width/height>1.4?4.1:5.2;
       inspectionName.textContent=(NAMES[currentPlots[index].cropId]||'灵植')+' · 拖动环看';inspection.hidden=false;inspection.style.display='flex';
       updateCamera();refreshHighlight();return true;
     }
-    function setZoom(value){if(Number.isFinite(value)){zoom=Math.max(.7,Math.min(inspectedPlot!==null?6:2.5,value));updateCamera();}return zoom;}
+    // ---------- 智慧课堂（阶段 363）：双击灵宠看特写 ----------
+    // 2026-12-03 用户：“灵田中双击灵宠，可以缩放到最大显示灵宠，再双击返回灵田全景”。
+    // · 只在自己的灵田（home）、灵宠看得见时：电脑双击、手机双击（两下相隔 330 毫秒以内、位置相近）打中灵宠——
+    //   petLayer.hitDistance 的射线比田块、书案卡框近才算；没打中模型本身时，屏幕上离它身子不远（电脑 5 像素、手机 16 像素以内）也算，
+    //   照顾手机上只有十几个像素高的初生灵宠。打中灵宠的这一下当作点灵宠，不交给田块（不会误种、误浇、误收）；
+    //   手机浏览器把落在田块标签旁边的轻点“吸”到标签上时，若落点其实是灵宠，也照点灵宠算（见田块标签的 click）。
+    //   灵宠头顶的心情泡泡连点两下也算双击灵宠（灵宠层在容器上发 spiritpetzoom；第一下照旧是摸摸）。
+    //   2026-12-03 老师：“单击身子也能摸摸。”——单击身子和单击泡泡一样马上摸摸（pokePet），双击的第二下只进出特写、不再摸。
+    // · 镜头平滑推到灵宠跟前：按它的高、身长（getStatus().frame）和当前俯角，在画面上没被游戏界面（标题卡、修行卡片、快捷栏、
+    //   底部功能栏、两侧按钮）和提示条盖住的地方，找能整只放下它的最大比例和位置（逐格量实际页面，横屏竖屏、电脑手机都按实际版式）；
+    //   方位角不变，俯角放低一点（0.42—0.72）。它走动时镜头跟着；软件渲染（Canvas）镜头一动整个场景都要重算，
+    //   所以它在画面中间一圈里走镜头不动，快走出去了才分几帧挪过去。
+    // · 特写里：拖动、滚轮、双指照常（绕着灵宠转、以它为中心放大缩小，zoom＝1 是刚好放下，0.5—2.4 倍）；单击灵宠身子摸摸，点别处什么都不做；
+    //   双击画面任何地方、或点提示条上的“返回全景”→ 平滑回到进特写前那一刻的视角（从灵植近观进来的回到默认全景）。
+    // · 切到道友的灵田、宗门等页面或打开面板（场景暂停）、洞天布置、灵植近观、选中田块、复位视角、换灵宠层、灵宠不见了（回灵契休养、
+    //   换了跟着的灵宠）时自动退出，镜头和标签都恢复原样。系统设了减少动态效果时不做过渡。
+    const PET_TAP_GAP=330,PET_FILL=.8,PET_IN_MS=720,PET_OUT_MS=620,PET_ZOOM=[.5,2.4];
+    const petAnchor=new T.Vector3(),petProbe=new T.Vector3(),petLift=new T.Vector3();
+    let lastTap=null,lastTapHow='',lastLeave='',lastEnter='',petGuardUntil=0;   // lastTapHow：上一下轻点是怎么判的（排查用）
+    const petEase=s=>s<.5?4*s*s*s:1-Math.pow(-2*s+2,3)/2;
+    function petStatus(){try{return petLayer?.getStatus?.()||null;}catch(_){return null;}}
+    function petAnchorWorld(out){
+      let a=null;try{a=petLayer?.getAnchor?.();}catch(_){a=null;}
+      if(!a||!Number.isFinite(a.x+a.y+a.z))return null;
+      out.copy(a);main.localToWorld(out);return out;
+    }
+    function petShape(info){
+      const f=info?.frame||{},num=(v,d)=>Number.isFinite(v)&&v>0?v:d;
+      const h=num(f.height,1.2),len=num(f.length,h*.9),wid=num(f.width,h*.45);
+      return {h,r:Math.max(len,wid)*.5,lift:f.flying?h*.14:0};   // 飞着的龙、凤身子离地一截
+    }
+    // 画面上方、下方被游戏界面（标题卡、快捷栏、底部功能栏等）盖住到哪里：沿竖线从画面中间往上、往下，看碰到的第一块界面
+    // （灵田自己的画布和容器里的标签、泡泡不算遮挡）。版式随手机竖屏、横屏、电脑不同，按实际页面量，不写死
+    const petFree=el=>!el||el===canvas||container.contains(el);
+    function petFreeAt(x,y){const box=container.getBoundingClientRect();try{return petFree(document.elementFromPoint(box.left+x,box.top+y));}catch(_){return true;}}
+    function petOpenBand(x){
+      const mid=Math.round(height*.45);
+      if(!petFreeAt(x,mid))return null;   // 中间也被挡着（比如弹出的提示）：这条线不算
+      let top=0,bottom=height;
+      for(let y=mid;y>2;y-=6)if(!petFreeAt(x,y)){top=y+6;break;}
+      for(let y=mid;y<height-2;y+=6)if(!petFreeAt(x,y)){bottom=y-6;break;}
+      return {top,bottom};
+    }
+    // 量一次版式（进特写、画面尺寸变了时）：把画面按 12（手机）或 16 像素一格，逐格看是露出灵田、还是被游戏界面盖着
+    // （标题卡、修行卡片、快捷栏、底部功能栏、两侧按钮……灵田自己的画布、标签、泡泡不算），提示条那一块也算盖着；
+    // 提示条贴在画面正中那条竖线下方界面的上沿。版式随手机竖屏、横屏、电脑不同，按实际页面量，不写死
+    function petLayout(){
+      const g=mobileRendering?12:16,cols=Math.max(1,Math.floor(width/g)),rows=Math.max(1,Math.floor(height/g));
+      const barBand=petOpenBand(width/2)||{top:0,bottom:height-60},barHeight=petBar.offsetHeight||(mobileRendering?54:42),barWidth=petBar.offsetWidth||240;
+      const barBottom=Math.max(8,height-barBand.bottom+8);petBar.style.bottom=barBottom+'px';
+      const bar={left:width/2-barWidth/2-8,right:width/2+barWidth/2+8,top:height-barBottom-barHeight-10,bottom:height-barBottom+4};
+      const sum=new Int32Array((cols+1)*(rows+1));   // 二维前缀和：任意一块里有几格被盖着
+      for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+        const x=(i+.5)*g,y=(j+.5)*g,covered=x>=bar.left&&x<=bar.right&&y>=bar.top&&y<=bar.bottom||!petFreeAt(x,y)?1:0;
+        sum[(j+1)*(cols+1)+i+1]=covered+sum[j*(cols+1)+i+1]+sum[(j+1)*(cols+1)+i]-sum[j*(cols+1)+i];
+      }
+      return {g,cols,rows,sum,headroom:mobileRendering?26:40,cache:null};
+    }
+    function placePetBar(){if(petView)petView.layout=petLayout();}
+    function showPetBar(){petBarName.textContent=(petView?.name||'灵宠')+' · 双击返回全景';petBar.hidden=false;petBar.style.display='flex';placePetBar();}
+    function hidePetBar(){petBar.hidden=true;petBar.style.display='none';}
+    // 刚好整只放下时的“每像素多少世界单位”和灵宠中心要落在的像素：在露出灵田的格子里找能放下它的最大比例，
+    // 一样大时挑离画面中间（略偏上）最近的位置——手机竖屏左上有修行卡片、横屏左边有快捷栏，灵宠就往空的地方靠。
+    // 只在灵宠身形或俯角变了时重算
+    function petFit(view){
+      if(!view.layout)view.layout=petLayout();
+      const L=view.layout,shape=view.shape,ce=Math.cos(elevation),se=Math.sin(elevation);
+      const tall=shape.h*ce+shape.r*2*se+shape.lift*ce,wide=shape.r*2,key=tall.toFixed(3)+':'+wide.toFixed(3);
+      if(L.cache?.key===key)return L.cache.fit;
+      const {g,cols,rows,sum}=L,covered=(i0,j0,i1,j1)=>sum[j1*(cols+1)+i1]-sum[j0*(cols+1)+i1]-sum[j1*(cols+1)+i0]+sum[j0*(cols+1)+i0];
+      // 身子中间那一块（宽的七成半、高的八成半）必须整块露在外面；连同四周留白和头顶泡泡的整个框只要不出画面，边上可以略压到界面
+      const place=wpp=>{
+        const wc=Math.max(1,Math.ceil(wide/wpp*.75/g)),hc=Math.max(1,Math.ceil(tall/wpp*.85/g)),fw=wide/wpp/PET_FILL,fh=tall/wpp/PET_FILL;
+        if(fw>width||fh+L.headroom>height)return null;
+        let best=null;const pi=cols/2,pj=rows*.46;
+        for(let j=0;j+hc<=rows;j++)for(let i=0;i+wc<=cols;i++){
+          const cx=(i+wc/2)*g,cy=(j+hc/2)*g;
+          if(cx-fw/2<0||cx+fw/2>width||cy-fh/2-L.headroom<0||cy+fh/2>height||covered(i,j,i+wc,j+hc))continue;
+          const d=Math.hypot(i+wc/2-pi,(j+hc/2-pj)*1.2);
+          if(!best||d<best.d)best={d,cx,cy};
+        }
+        return best&&{wpp,cx:best.cx,cy:best.cy,w:fw,h:fh,d:best.d*g};
+      };
+      let small=Math.max(wide,tall)/(g*1.5),big=small/400,fit=place(small);
+      if(fit)for(let k=0;k<16;k++){const mid=Math.sqrt(small*big),hit=place(mid);if(hit){fit=hit;small=mid;}else big=mid;}
+      // 最大的那个位置离画面中间太远（比如为了让开下面的提示条挤到一边）时，宁可小一点、放在中间
+      if(fit){const base=fit.wpp;let score=fit.d/width;for(const k of [.94,.88,.82]){const hit=place(base/k);if(hit&&(1-k)*1.2+hit.d/width<score){score=(1-k)*1.2+hit.d/width;fit=hit;}}}
+      if(!fit){const h=Math.max(80,height*.6);fit={wpp:Math.max(wide/(width*.8*PET_FILL),tall/(h*PET_FILL)),cx:width/2,cy:height*.45,w:width*.8,h};}   // 整个画面都被盖着时
+      L.cache={key,fit};
+      return fit;
+    }
+    function petPose(view){
+      const fit=petFit(view),u=fit.wpp/zoom;
+      return {angle,elevation,target:view.focus,left:-fit.cx*u,right:(width-fit.cx)*u,top:fit.cy*u,bottom:-(height-fit.cy)*u};
+    }
+    // 镜头现在的样子（过渡中途按最后一次真正摆上去的算，中途双击回去也不跳）
+    const petLastPose={angle:0,elevation:0,target:new T.Vector3(),left:0,right:0,top:0,bottom:0,valid:false};
+    function cameraPose(){
+      if(petView&&petLastPose.valid)return {...petLastPose,target:petLastPose.target.clone()};
+      return {angle,elevation,target:target.clone(),left:camera.left,right:camera.right,top:camera.top,bottom:camera.bottom};
+    }
+    function setCameraPose(p){
+      Object.assign(petLastPose,{angle:p.angle,elevation:p.elevation,left:p.left,right:p.right,top:p.top,bottom:p.bottom,valid:true});petLastPose.target.copy(p.target);
+      camera.left=p.left;camera.right=p.right;camera.top=p.top;camera.bottom=p.bottom;
+      const r=38*Math.cos(p.elevation);camera.position.set(Math.sin(p.angle)*r+p.target.x,38*Math.sin(p.elevation)+p.target.y,Math.cos(p.angle)*r+p.target.z);
+      camera.lookAt(p.target);camera.updateProjectionMatrix();camera.updateMatrixWorld();
+      if(renderer.invalidate)renderer.invalidate();scheduleFrame();
+    }
+    // 过渡：比例按对数插值；镜头中心的移动和缩放配合，让灵宠在屏幕上沿直线走到（或离开）画面正中，不会先被甩出画面
+    function blendPose(a,b,s,petAtEnd){
+      const wa=(a.right-a.left)/width,wb=(b.right-b.left)/width,w=Math.exp(Math.log(wa)+(Math.log(wb)-Math.log(wa))*s);
+      const ax=-a.left/wa,ay=a.top/wa,bx=-b.left/wb,by=b.top/wb,cx=ax+(bx-ax)*s,cy=ay+(by-ay)*s;
+      const p=petAtEnd?1-(1-s)*w/wa:s*w/wb,da=Math.atan2(Math.sin(b.angle-a.angle),Math.cos(b.angle-a.angle));
+      return {angle:a.angle+da*s,elevation:a.elevation+(b.elevation-a.elevation)*s,target:petProbe.copy(b.target).sub(a.target).multiplyScalar(p).add(a.target),
+        left:-cx*w,right:(width-cx)*w,top:cy*w,bottom:-(height-cy)*w};
+    }
+    function applyPetCamera(now=performance.now()){
+      const view=petView;
+      if(view.anim?.kind==='out'){
+        const s=Math.min(1,(now-view.anim.start)/view.anim.duration);
+        if(s>=1){finishPetView();return;}
+        setCameraPose(blendPose(view.anim.from,view.anim.to,petEase(s),false));return;
+      }
+      const pose=petPose(view);
+      target.copy(view.focus);
+      if(view.anim?.kind==='in'){
+        const s=Math.min(1,(now-view.anim.start)/view.anim.duration);
+        if(s<1){setCameraPose(blendPose(view.anim.from,pose,petEase(s),true));return;}
+        view.anim=null;
+      }
+      setCameraPose(pose);
+    }
+    function enterPetView(){
+      if(petView||!petLayer||sceneMode!=='home'||decorationEdit||modalPaused||disposed){lastEnter='blocked';return false;}
+      const info=petStatus();
+      if(!info||info.status!=='ready'||!info.visible||!petAnchorWorld(petAnchor)){lastEnter='no-pet:'+(info?.status||'none');return false;}
+      lastEnter='ok';petGuardUntil=performance.now()+450;
+      const shape=petShape(info);
+      let saved={angle,elevation,zoom,x:target.x,y:target.y,z:target.z};
+      if(inspectedPlot!==null){
+        // 从灵植近观进来：近观就此结束，回去时回到默认全景
+        const previous=inspectedPlot;inspectedPlot=null;inspection.hidden=true;inspection.style.display='none';
+        buildPlant(previous,currentPlots[previous]||{unlocked:false});saved={...defaultCamera};
+      }
+      petLastPose.valid=false;
+      const from=cameraPose(),now=performance.now();
+      petView={petId:info.petId,name:info.name||info.stageName||'灵宠',saved,info,infoAt:now,shape,layout:null,
+        focus:petAnchor.clone().add(petLift.set(0,shape.lift*.5,0)),anim:null,lastTime:now,glide:false};
+      elevation=Math.max(.42,Math.min(.72,saved.elevation-.16));zoom=1;
+      labels.hidden=true;setHover(null);showPetBar();
+      if(!reduced&&canRender())petView.anim={kind:'in',start:now,duration:PET_IN_MS,from};
+      updateCamera();
+      return true;
+    }
+    function finishPetView(){
+      if(!petView)return;
+      petGuardUntil=performance.now()+450;
+      const saved=petView.saved;petView=null;
+      angle=saved.angle;elevation=saved.elevation;zoom=saved.zoom;target.set(saved.x,saved.y,saved.z);
+      hidePetBar();labels.hidden=!!decorationEdit;
+      updateCamera();refreshLabels(true);refreshHighlight();
+    }
+    // 回全景：instant＝立刻回去（场景要暂停、换页面、进别的近观时），否则平滑拉回进特写前的视角
+    function leavePetView(instant,reason){
+      if(!petView)return;
+      lastLeave=reason||'';
+      lastTap=null;hidePetBar();
+      if(instant||reduced||!canRender()){finishPetView();return;}
+      if(petView.anim?.kind==='out')return;
+      const saved=petView.saved,from=cameraPose();
+      angle=saved.angle;elevation=saved.elevation;zoom=saved.zoom;target.set(saved.x,saved.y,saved.z);
+      const to={angle,elevation,target:target.clone()};overviewFrustum(to);
+      petView.anim={kind:'out',start:performance.now(),duration:PET_OUT_MS,from,to};
+      applyPetCamera();
+    }
+    // 每帧：看灵宠还在不在、身形变没变（回屋时会缩小），镜头跟着它
+    function stepPetView(){
+      const view=petView,now=performance.now(),dt=Math.min(.25,Math.max(0,(now-view.lastTime)/1000));view.lastTime=now;
+      if(view.anim?.kind==='out'){applyPetCamera(now);return;}
+      if(now-view.infoAt>700){
+        view.infoAt=now;const info=petStatus();
+        if(!info||info.petId!==view.petId||!info.visible||!['ready','loading'].includes(info.status)){leavePetView(false,'gone');return;}
+        view.info=info;view.shape=petShape(info);
+      }
+      if(!petAnchorWorld(petAnchor)){leavePetView(false,'gone');return;}
+      petAnchor.y+=view.shape.lift*.5;
+      let changed=!!view.anim;
+      if(renderer.isSoftware&&!view.anim){
+        // 在画面中间一圈里走动时镜头不动；离中心超过可用区域的 16% 才分几帧挪过去
+        const fit=petFit(view),u=fit.wpp/zoom,d=petProbe.copy(petAnchor).sub(view.focus),ca=Math.cos(angle),sa=Math.sin(angle),ce=Math.cos(elevation),se=Math.sin(elevation);
+        const du=Math.abs(d.x*ca-d.z*sa)/u,dv=Math.abs(d.y*ce-(d.x*sa+d.z*ca)*se)/u;
+        if(!view.glide&&(du>fit.w*.16||dv>fit.h*.16))view.glide=true;
+        if(view.glide){view.focus.lerp(petAnchor,.45);if(view.focus.distanceToSquared(petAnchor)<.0004){view.focus.copy(petAnchor);view.glide=false;}changed=true;}
+      }else if(view.focus.distanceToSquared(petAnchor)>1e-8){
+        view.focus.lerp(petAnchor,reduced?1:1-Math.exp(-dt/.32));changed=true;
+      }
+      if(changed)applyPetCamera(now);
+    }
+    function petHit(e,touch){
+      if(!petLayer?.hitDistance||sceneMode!=='home')return false;
+      const r=renderer.domElement.getBoundingClientRect();if(!r.width||!r.height)return false;
+      pointer.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);raycaster.setFromCamera(pointer,camera);
+      let distance=Infinity;try{distance=petLayer.hitDistance(raycaster);}catch(_){distance=Infinity;}
+      const study=studyDecor?.getPickTargets?.()||[],hits=raycaster.intersectObjects(study.length?plotMeshes.concat(study):plotMeshes,false),front=hits.length?hits[0].distance:Infinity;
+      if(Number.isFinite(distance)){lastTapHow=distance<=front+1e-4?'mesh':'mesh-behind';return lastTapHow==='mesh';}
+      // 没打中模型本身：手指（鼠标）落在它身子外面一小圈里也算，田块、卡框挡在它前面时不算
+      const info=petStatus();
+      if(!info||info.status!=='ready'||!info.visible||!petAnchorWorld(petAnchor))return false;
+      const shape=petShape(info),u=(camera.top-camera.bottom)/Math.max(1,r.height),ce=Math.cos(elevation),se=Math.sin(elevation),slop=touch?16:5;
+      const along=petProbe.copy(petAnchor).sub(raycaster.ray.origin).dot(raycaster.ray.direction);
+      petAnchor.y+=shape.lift*.5;petProbe.copy(petAnchor).project(camera);
+      const sx=(petProbe.x*.5+.5)*r.width+r.left,sy=(-petProbe.y*.5+.5)*r.height+r.top;
+      const rx=shape.r/u+slop,ry=(shape.h*.5*ce+shape.r*se+shape.lift*.5*ce)/u+slop,dx=(e.clientX-sx)/rx,dy=(e.clientY-sy)/ry;
+      lastTapHow=dx*dx+dy*dy>1?'miss':front>=along-shape.r?'near':'near-behind';
+      return lastTapHow==='near';
+    }
+    // 单击灵宠身子＝摸摸（2026-12-03 老师：“单击身子也能摸摸。”）：在容器上发 spiritpetpoke，灵宠层照点心情泡泡那样摸摸。
+    // 第一下就摸、不等双击的判定间隔（和心情泡泡原来一样：第一下摸摸，连上的第二下只进出特写、不再摸），所以双击只摸一下
+    let petPokes=0;
+    function pokePet(){
+      petPokes++;lastTapHow+='+poke';
+      try{container.dispatchEvent(new CustomEvent('spiritpetpoke',{detail:{petId:petStatus()?.petId||null}}));}catch(_){/* 忽略 */}
+    }
+    // 画面上的每一下轻点（不是拖动）都先到这里；返回 true 表示这一下已经处理，不再当作点田块
+    function petTap(e,info){
+      if(decorationEdit||disposed)return false;
+      lastTapHow='';
+      const now=performance.now(),touch=info?.pointerType==='touch',slop=touch?36:16;
+      const double=!!lastTap&&now-lastTap.at<=PET_TAP_GAP&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<=(lastTap.bubble?140:slop);
+      if(petView){
+        if(double){lastTap=null;leavePetView(false,'double');lastTapHow='double';return true;}
+        const hit=!!petLayer&&petHit(e,touch);
+        lastTap={at:now,x:e.clientX,y:e.clientY,pet:false};
+        if(hit)pokePet();
+        return true;   // 特写里单击灵宠身子是摸摸、点别处什么都不做；双击（画面任何地方）回全景，这第二下不再摸
+      }
+      const hit=sceneMode==='home'&&!!petLayer&&petHit(e,touch);
+      if(double&&lastTap.pet){lastTap=null;enterPetView();lastTapHow+='+double';return true;}
+      lastTap={at:now,x:e.clientX,y:e.clientY,pet:hit};
+      if(hit)pokePet();
+      return hit;   // 打中灵宠的这一下是摸摸，不落到它脚下的田块上（不会误种、误浇、误收）
+    }
+    // 灵宠层的“看得见”（只在自己的灵田）：值变了才告诉它；force＝画面恢复、刚挂上时照样告诉一次（接入层借此 resetTime，丢掉暂停的那段时间）
+    function syncPetVisible(force){
+      const next=sceneMode==='home';
+      if(!petLayer||!force&&next===petShown)return;
+      petShown=next;try{petLayer.setVisible?.(next);}catch(_){/* 忽略 */}
+    }
+    function zoomLimits(){return petView?PET_ZOOM:[.7,inspectedPlot!==null?6:2.5];}
+    function setZoom(value){
+      if(Number.isFinite(value)){
+        if(petView?.anim){if(petView.anim.kind==='out')finishPetView();else petView.anim=null;}
+        const [low,high]=zoomLimits();zoom=Math.max(low,Math.min(high,value));updateCamera();
+      }
+      return zoom;
+    }
     function wheel(e){
       if(!Number.isFinite(e.deltaY)||e.deltaY===0)return;
       e.preventDefault();
@@ -1974,9 +2264,28 @@
       container,canvas,pick,onPlotClick:pickClick,onHover:hoverTarget,isMobile:()=>mobileRendering,
       pickDecoration,onDecorationSelect:chooseDecoration,onDecorationDrag:dragDecoration,onDecorationPlace:placeDecoration,
       getCamera:()=>({angle,elevation,zoom}),
-      applyCamera(pose){angle=pose.angle;elevation=Math.min(1.15,Math.max(.55,pose.elevation));zoom=Math.max(.7,Math.min(inspectedPlot!==null?6:2.5,pose.zoom));updateCamera();}
+      // 智慧课堂（阶段 363）：看灵宠特写时俯角可以再低一些（0.34 起）、远近按特写的倍数；拖动打断进出的过渡（直接到位）
+      applyCamera(pose){
+        if(petView?.anim){if(petView.anim.kind==='out')finishPetView();else petView.anim=null;}
+        const [low,high]=zoomLimits();
+        angle=pose.angle;elevation=Math.min(1.15,Math.max(petView?.34:.55,pose.elevation));zoom=Math.max(low,Math.min(high,pose.zoom));updateCamera();
+      },
+      onTap:petTap
     });
     container.addEventListener('wheel',wheel,{passive:false});
+    // 智慧课堂（阶段 363）：灵宠的心情泡泡被连点两下（灵宠层在容器上发 spiritpetzoom）：全景里推近看特写，特写里回全景
+    function onPetZoom(){if(disposed||decorationEdit)return;lastTap=null;if(petView)leavePetView(false,'bubble');else enterPetView();}
+    container.addEventListener('spiritpetzoom',onPetZoom);
+    // 泡泡被点了一下（灵宠层发 spiritpettap）：和刚才点在灵宠身上（或特写里点在画面上）的那一下连成双击时，就推近（或回全景），
+    // 并取消这个事件、让泡泡这一下不再摸；否则记下来，下一下点在灵宠身上也能连成双击（泡泡在头顶，位置放宽到 140 像素）
+    function onPetBubbleTap(event){
+      if(disposed||decorationEdit)return;
+      const now=performance.now(),x=Number(event.detail?.x)||0,y=Number(event.detail?.y)||0;
+      const double=!!lastTap&&now-lastTap.at<=PET_TAP_GAP&&(lastTap.pet||petView)&&Math.hypot(x-lastTap.x,y-lastTap.y)<=140;
+      if(double){lastTap=null;event.preventDefault();if(petView)leavePetView(false,'double');else{enterPetView();lastTapHow='bubble+double';}return;}
+      lastTap={at:now,x,y,pet:!petView,bubble:true};
+    }
+    container.addEventListener('spiritpettap',onPetBubbleTap);
     function update(state,view){
       const previousView=currentView,previousPlot=inspectedPlot!==null?currentPlots[inspectedPlot]:null;
       currentState=state||{};currentView=view||{};const nextPlots=currentView.plots||currentState.plots||[];
@@ -1993,7 +2302,13 @@
       // A cloud sync replaces the array during a multi-field animation. Only an
       // actual garden change cancels the tool; fresh saved state keeps it alive.
       if(currentView.kind!==previousView.kind||currentView.neighborId!==previousView.neighborId)clearActions();
-      if(nextPlots!==currentPlots)hover=null;currentPlots=nextPlots;sceneMode=currentView.kind||sceneMode;petLayer?.setVisible?.(sceneMode==='home');selected=Number.isInteger(currentView.selectedPlot)?currentView.selectedPlot:null;
+      // 智慧课堂（阶段 363）：去道友的灵田（或换一家）时立刻收起灵宠特写
+      if(petView&&(currentView.kind!==previousView.kind||currentView.neighborId!==previousView.neighborId||(currentView.kind||sceneMode)!=='home'))leavePetView(true,'kind');
+      // 智慧课堂（阶段 363）：灵宠层的“看得见”只在真变了时才告诉它。原来每次刷新（游戏每秒刷一次）都调 setVisible，
+      // 接入层随之 resetTime，灵宠每秒有一帧零时长：走着的速度被清零、急停再起步，步态在走和跑之间来回闪
+      if(nextPlots!==currentPlots)hover=null;currentPlots=nextPlots;sceneMode=currentView.kind||sceneMode;syncPetVisible();
+      const previousSelected=selected;selected=Number.isInteger(currentView.selectedPlot)?currentView.selectedPlot:null;
+      if(petView&&selected!==null&&selected!==previousSelected)leavePetView(false,'select');   // 选中了田块（游戏里的按钮）就回全景
       if(inspectedPlot!==null){const next=currentPlots[inspectedPlot];if(selected!==inspectedPlot||currentView.kind!==previousView.kind||currentView.neighborId!==previousView.neighborId||!next?.cropId||next.cropId!==previousPlot?.cropId||!growthInfo(next).mature)resetCamera();}
       for(let i=0;i<PLOT_COUNT;i++)buildPlant(i,currentPlots[i]||{unlocked:false});refreshLabels(true);refreshHighlight();positionLabels();
       scheduleFrame();
@@ -2007,6 +2322,7 @@
       if(!canRender()){
         if(frame)cancelAnimationFrame(frame);frame=0;pointerControls?.cancel();return;
       }
+      syncPetVisible(true);   // 智慧课堂（阶段 363）：画面恢复时让灵宠丢掉暂停的那段时间（接入层 setVisible 里 resetTime），同原来每次刷新时的效果
       lastRender=-Infinity;lastPlantTime=0;
       if(renderer.invalidate)renderer.invalidate();
       refreshLabels(true);scheduleFrame();
@@ -2046,6 +2362,7 @@
       }
       if(time-lastPlantTime>900){lastPlantTime=time;for(let i=0;i<PLOT_COUNT;i++)buildPlant(i,currentPlots[i]||{unlocked:false});refreshLabels();refreshHighlight();}
       if(petLayer){petLayer.update(time);if(renderer.isSoftware)renderer.invalidate?.();}   // 灵宠的走动和动作跟着这条循环（毫秒时间戳）
+      if(petView)stepPetView();   // 智慧课堂（阶段 363）：灵宠特写的镜头跟着它（含进出的过渡）
       renderer.render(scene,camera);
       matureEffects?.render();
       weatherEffects?.render();
@@ -2059,13 +2376,14 @@
       setEnvironment,
       // 智慧课堂（2026-12-02）灵宠：factory 拿到场景的接缝后返回 {update(毫秒),setVisible(布尔),refreshObstacles(),dispose()}（见 pets-host.js）
       attachPetLayer(factory){
+        if(petView)leavePetView(true,'layer');   // 智慧课堂（阶段 363）：换灵宠层前收起特写
         try{petLayer?.dispose?.();}catch(_){/* 忽略 */}petLayer=null;
         const layer=factory({THREE:T,parent:main,camera,container,software:!!renderer.isSoftware,reducedMotion:!!reduced,
           invalidate:()=>{renderer.invalidate?.();scheduleFrame();},
           getDecorationLayout:()=>courtyardDecor?.getLayout?.()||[],getPetHomes:()=>courtyardDecor?.getPetHomes?.()||[]});
-        petLayer=layer||null;petLayer?.setVisible?.(sceneMode==='home');renderer.invalidate?.();scheduleFrame();return petLayer;
+        petLayer=layer||null;petShown=null;syncPetVisible(true);renderer.invalidate?.();scheduleFrame();return petLayer;
       },
-      detachPetLayer(){try{petLayer?.dispose?.();}catch(_){/* 忽略 */}petLayer=null;renderer.invalidate?.();scheduleFrame();},
+      detachPetLayer(){if(petView)leavePetView(true,'layer');try{petLayer?.dispose?.();}catch(_){/* 忽略 */}petLayer=null;petShown=null;renderer.invalidate?.();scheduleFrame();},
       setWeatherEffectsEnabled,
       setStudyDecor(value){if(studyDecor?.set(value)){renderer.invalidate?.();renderer.shadowMap.needsUpdate=true;scheduleFrame();}},
       setDecorationEdit,
@@ -2075,11 +2393,19 @@
         const vector=direction==='up'?{x:-s,z:-c}:direction==='down'?{x:s,z:c}:direction==='left'?{x:-c,z:s}:{x:c,z:-s};
         return {x:vector.x*step,z:vector.z*step};
       },
-      setMode(mode){if(sceneMode!==mode){hover=null;clearActions();}sceneMode=mode;refreshLabels(true);refreshHighlight();},
-      focusPlot(index){selected=Number.isInteger(index)?index:null;if(inspectedPlot!==null&&selected!==inspectedPlot)resetCamera();refreshHighlight();refreshLabels(true);},
+      // 智慧课堂（阶段 363）：离开自己的灵田时立刻收起灵宠特写；游戏里选中某块田（浇水、播种、看详情）时平滑回全景
+      setMode(mode){if(mode!=='home'&&petView)leavePetView(true,'mode');if(sceneMode!==mode){hover=null;clearActions();}sceneMode=mode;refreshLabels(true);refreshHighlight();},
+      focusPlot(index){if(petView&&Number.isInteger(index))leavePetView(false,'focus');selected=Number.isInteger(index)?index:null;if(inspectedPlot!==null&&selected!==inspectedPlot)resetCamera();refreshHighlight();refreshLabels(true);},
       inspectPlot,
       resetCamera,
       saveDefaultCamera,
+      // 智慧课堂（阶段 363）：灵宠特写的状态、灵宠身子中间在页面上的位置（排查和自动测试用）
+      getPetView(){return {lastTap:lastTapHow,pokes:petPokes,lastEnter,lastLeave,fit:petView?(f=>({wpp:+f.wpp.toFixed(5),cx:Math.round(f.cx),cy:Math.round(f.cy),w:Math.round(f.w),h:Math.round(f.h)}))(petFit(petView)):null,shape:petView?.shape||null,active:!!petView,phase:petView?(petView.anim?petView.anim.kind:'follow'):null,petId:petView?.petId||null,name:petView?.name||null,angle,elevation,zoom,target:{x:target.x,y:target.y,z:target.z}};},
+      getPetScreenPosition(){
+        if(!petLayer||!petAnchorWorld(petProbe))return null;
+        petProbe.project(camera);const r=renderer.domElement.getBoundingClientRect();
+        return {x:r.left+(petProbe.x*.5+.5)*r.width,y:r.top+(-petProbe.y*.5+.5)*r.height,inView:Math.abs(petProbe.x)<=1&&Math.abs(petProbe.y)<=1};
+      },
       setZoom,
       zoomBy(delta){return setZoom(zoom+(Number.isFinite(delta)?delta:0));},
       getZoom(){return zoom;},
@@ -2088,7 +2414,7 @@
         const next=!!expanded;if(fullscreenView===next)return;
         fullscreenView=next;for(const part of labelParts)part.needsMeasure=true;updateCamera();
       },
-      setModalPaused(paused){modalPaused=!!paused;refreshRenderingState();},
+      setModalPaused(paused){if(paused&&petView)leavePetView(true,'modal');modalPaused=!!paused;refreshRenderingState();},   // 智慧课堂（阶段 363）：面板、页面盖住灵田时收起灵宠特写
       resize,
       getScreenPosition,
       playAction,
@@ -2099,9 +2425,9 @@
         if(disposed)return;disposed=true;cancelAnimationFrame(frame);frame=0;clearActions();
         toolAnimator?.dispose();matureEffects?.dispose();matureWind?.dispose();weatherEffects?.dispose();courtyardDecor?.dispose();residenceDecor?.dispose();studyDecor?.dispose();homesteadLanterns.length=0;
         if(resizeObserver)resizeObserver.disconnect();else window.removeEventListener('resize',resize);
-        visibilityObserver?.disconnect();pointerControls.destroy();container.removeEventListener('wheel',wheel);
+        visibilityObserver?.disconnect();pointerControls.destroy();container.removeEventListener('wheel',wheel);container.removeEventListener('spiritpetzoom',onPetZoom);container.removeEventListener('spiritpettap',onPetBubbleTap);
         document.removeEventListener('visibilitychange',onVisibilityChange);window.removeEventListener('pagehide',onPageHide);window.removeEventListener('pageshow',onPageShow);window.removeEventListener('blur',onWindowBlur);
-        const geometries=new Set(),materials=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>materials.add(m));});sharedHarvestGeometries.forEach(g=>geometries.add(g));sharedHarvestGeometries.clear();Object.values(mats).forEach(m=>materials.add(m));cropNightMaterials.forEach(m=>materials.add(m));cropNightMaterials.clear();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());shadowTexture.dispose();renderer.dispose();canvas.remove();labels.remove();decorationLabels.remove();inspection.remove();distance.remove();nearMist.remove();
+        const geometries=new Set(),materials=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>materials.add(m));});sharedHarvestGeometries.forEach(g=>geometries.add(g));sharedHarvestGeometries.clear();Object.values(mats).forEach(m=>materials.add(m));cropNightMaterials.forEach(m=>materials.add(m));cropNightMaterials.clear();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());shadowTexture.dispose();renderer.dispose();canvas.remove();labels.remove();decorationLabels.remove();inspection.remove();petBar.remove();distance.remove();nearMist.remove();
       }
     };
   };

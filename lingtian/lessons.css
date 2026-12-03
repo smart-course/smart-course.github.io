@@ -1,0 +1,69 @@
+/* 云间灵田 · 每日功课（2026-12-03，阶段 366）：“今日修行”面板第一块。脚本在 lessons-ui.js。
+   照面板里“初入仙途”“山中有期”两块的样子（圆角卡、米色底、方块小图标、衬线标题）；字比它们大一号、颜色深一些，手机上看得清。
+   可以领：金边、金色“领 +50”；已领：绿色对勾、整行淡一些；全勤一行用金色的“勤”字印。领到时冒一圈金光（style.css 的 harvest-burst）。 */
+.game-app .activity-pane > .lesson-card { width: 100%; margin: 0 0 12px; }
+.lesson-card { position: relative; padding: 16px 15px 12px; border: 1px solid #dcd3ad; border-radius: 15px; background: linear-gradient(150deg, #fffdf3, #f6f2df 72%, #f1ead0); box-shadow: 0 6px 18px #7a6a3a14; }
+.lesson-card[hidden] { display: none; }
+.lesson-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.lesson-head h2 { margin: 0; color: #4f6b49; font: 500 18px/1.35 var(--serif, "Noto Serif SC", "Songti SC", serif); letter-spacing: 1px; }
+.lesson-head p { margin: 4px 0 0; color: #6c7660; font-size: 12px; line-height: 1.6; }
+.lesson-tally { flex: 0 0 auto; padding: 4px 11px; border: 1px solid #e2cf96; border-radius: 999px; background: #fff8e2; color: #8a6a2a; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lesson-tally b { font-size: 17px; color: #9c6a1d; }
+.lesson-list { display: grid; gap: 8px; margin: 12px 0 10px; padding: 0; list-style: none; }
+.lesson-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid #e6e1c8; border-radius: 12px; background: #fffdf6cc; transition: border-color .2s ease, background .2s ease; }
+.lesson-item.is-ready { border-color: #e0bf6e; background: linear-gradient(120deg, #fffaf0, #fff2cf); box-shadow: 0 0 0 1px #f3dc9d inset; }
+.lesson-item.is-claimed { background: #f6f7ee; border-color: #e3e6d3; }
+.lesson-item.is-claimed .lesson-text { opacity: .72; }
+.lesson-item.is-waiting { opacity: .7; }
+.lesson-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: #f5ecd3; color: #9a7638; }
+.lesson-item.is-claimed .lesson-icon { background: #e7efdc; color: #5f8a58; }
+.lesson-icon .icon { width: 17px; height: 17px; }
+.lesson-text { min-width: 0; display: grid; gap: 3px; }
+.lesson-text strong { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; color: #4d6447; font-size: 14px; font-weight: 600; line-height: 1.35; }
+.lesson-text strong em { font-style: normal; font-weight: 500; font-size: 12px; color: #8a7444; font-variant-numeric: tabular-nums; }
+.lesson-text small { color: #66705c; font-size: 12px; line-height: 1.55; }
+.lesson-bar { position: relative; display: block; height: 5px; margin-top: 3px; border-radius: 4px; background: #ebe6cf; overflow: hidden; }
+.lesson-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, #9dc98a, #4f9a6a); }
+.lesson-item.is-ready .lesson-bar i, .lesson-item.is-claimed .lesson-bar i { background: linear-gradient(90deg, #f0d27e, #c99636); }
+.lesson-side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 64px; }
+.lesson-reward { color: #9c7a34; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lesson-claim { min-height: 38px; padding: 6px 13px; border: 1px solid #c99a3e; border-radius: 999px; background: linear-gradient(180deg, #fde7a7, #eec45d); color: #5d3d0d; font-size: 13.5px; font-weight: 700; white-space: nowrap; cursor: pointer; box-shadow: 0 2px 6px #b8862f40; }
+.lesson-claim:hover:not(:disabled) { filter: brightness(1.04); }
+.lesson-claim:disabled { opacity: .55; cursor: default; }
+.lesson-claim:focus-visible, .lesson-go:focus-visible { outline: 3px solid #4f9a7c; outline-offset: 2px; }
+.lesson-go { min-height: 30px; padding: 3px 10px; border: 1px solid #c9d2b4; border-radius: 999px; background: #f6f8ee; color: #55704f; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.lesson-done { display: inline-flex; align-items: center; gap: 3px; color: #4f8a55; font-size: 12.5px; white-space: nowrap; }
+.lesson-done .icon { width: 15px; height: 15px; }
+.lesson-bonus { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px; border: 1px dashed #d8bd78; border-radius: 12px; background: #fffaeb; }
+.lesson-bonus.is-ready { border-style: solid; border-color: #d4a84a; background: linear-gradient(120deg, #fff4cf, #fde7a6); box-shadow: 0 0 14px #f0c96a66; }
+.lesson-bonus.is-claimed { border-style: solid; border-color: #d9dfc6; background: #f4f6ea; }
+.lesson-seal { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fbe9ad, #e8c46a 60%, #b98d2f); color: #6a430f; font: 700 15px/1 var(--serif, serif); box-shadow: 0 0 0 1.5px #8a6a1f inset; }
+.lesson-bonus.is-claimed .lesson-seal { filter: saturate(.6); }
+.lesson-claim-bonus { padding-inline: 15px; background: linear-gradient(180deg, #ffe6a0, #e8b443); }
+.lesson-foot { display: flex; align-items: center; gap: 6px; margin: 10px 2px 0; color: #6f7865; font-size: 12px; line-height: 1.5; }
+.lesson-foot .icon { flex: 0 0 auto; width: 14px; height: 14px; color: #9c7a34; }
+.lesson-foot b { color: #8a6a2a; }
+/* 领到时的一圈金光：在收获那一套上放大一点 */
+.lesson-burst { z-index: 5; }
+.lesson-burst .harvest-reward { font-size: 12.5px; font-weight: 700; color: #6b4513; }
+.lesson-burst.is-big .harvest-ring { left: -44px; top: -22px; width: 88px; height: 44px; border-width: 3px; }
+.lesson-burst.is-big .harvest-reward { font-size: 14px; padding: 6px 12px; }
+/* 左上角“今日修行”卡片：有每日功课可以领时，角上的数字圆点是红色的 */
+.game-app .game-quest-peek .badge.is-lesson { background: #d4553e; border-color: #fff3e6; box-shadow: 0 0 0 2px #d4553e33; }
+@media (max-width: 420px) {
+  .lesson-card { padding: 14px 12px 10px; }
+  .lesson-item, .lesson-bonus { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; padding: 8px; }
+  .lesson-icon, .lesson-seal { width: 28px; height: 28px; }
+  .lesson-text strong { font-size: 13.5px; }
+  .lesson-text small { font-size: 11.5px; }
+  .lesson-side { min-width: 56px; }
+  .lesson-claim { min-height: 40px; padding: 6px 11px; font-size: 13px; }
+}
+/* 矮的横屏（手机横放）：说明收成一行，省高度 */
+@media (max-height: 520px) and (orientation: landscape) {
+  .lesson-head p { display: none; }
+  .lesson-list { gap: 6px; margin: 9px 0 8px; }
+  .lesson-item { padding: 6px 9px; }
+  .lesson-text small { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+}
+@media (prefers-reduced-motion: reduce) { .lesson-item { transition: none; } }

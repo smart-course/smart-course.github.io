@@ -352,9 +352,9 @@
         const resolve = global.SpiritPetPersonality?.resolveEmotion || global.SpiritPetEmotions.resolve;
         return resolve(presentedPet, { now, feedback: napUntil > now ? 'sleeping' : localMood,
           feedbackAt: napUntil > now ? now : localAt, feedbackUntil: Math.max(napUntil, localUntil), touchCount,
-          walking: !!target && !activity?.pause, focused, idleTime: now - idleSince,activity });
+          walking: (!!target || !!roamTrip) && !activity?.pause, focused, idleTime: now - idleSince,activity });   // 智慧课堂（阶段 363）：自由活动的一程也算散步
       }
-      const key = pet?.resting || pet?.mood === 'sleeping' || napUntil > now ? 'sleeping' : localUntil > now ? localMood : finite(pet?.satiety, 70) < 25 ? 'hungry' : target ? 'walking' : 'content';
+      const key = pet?.resting || pet?.mood === 'sleeping' || napUntil > now ? 'sleeping' : localUntil > now ? localMood : finite(pet?.satiety, 70) < 25 ? 'hungry' : target || roamTrip ? 'walking' : 'content';
       return { key, glyph: { sleeping: 'zzZ', eating: '🍃', foraging: '🍃', happy: '♥', playing: '♪', hungry: '🍚', walking: '♫', content: '✦' }[key] || '✦', label: { sleeping: '正在小憩', eating: '吃得香香', foraging: '偷偷加餐啦', happy: '好喜欢你', playing: '开心玩耍', hungry: '想吃点心', walking: '田间散步', content: '悠闲相伴' }[key] || '悠闲相伴', color: '#d87d7a' };
     }
     function feedback(kind = 'pet') {
@@ -375,13 +375,57 @@
     function interact() {
       if (!pet || disposed) return;
       if (status === 'error') { modelKey = ''; setPet(pet); return; }
-      feedback('pet'); options.onInteract?.(pet.id, 'pet');
+      feedback('pet');
+      // 智慧课堂（阶段 363）：田里这只在好感冷却里的摸摸只在本地冒爱心、做反应，不发请求（见下面 pokeCooling）
+      if (!exhibition && !customRoute) { const now = Date.now(); if (pokeCooling(now)) { pokeStats.local++; return; } pokeSent(now); }
+      options.onInteract?.(pet.id, 'pet');
     }
-    touch.addEventListener('click', event => { event.stopPropagation(); interact(); });
+    // ---------- 智慧课堂（阶段 363，2026-12-03 老师：好感 30 秒冷却里的摸摸只在本地冒爱心、做反应动作，不发 interactPet 请求）----------
+    // 免得学生连点灵宠被“操作过于频繁”（每 2 秒 8 次、每分钟 60 次、每天 500 次，摸摸也算）挡住，又耽误田块操作。
+    // 冷却以后端规则为准（pet-core.js interactPet：摸摸、玩耍距上次加好感 lastBondAt 满 INTERACTION_COOLDOWN_MS＝30 秒才加），前端只是少发：
+    // · 只凭自己发出去的那一下摸摸推算：它回来的档案里 lastInteractionAt 变新、种类是“摸摸”，就用后端这两个时刻算出还剩多少冷却
+    //   （lastBondAt＋30 秒－lastInteractionAt，和后端回给的 cooldownMs 同一算法），从“发出那一刻”起算——后端记下的时刻一定不早于发出，
+    //   所以推算的到期只会偏早、不会偏晚：偏早只是多发一次（后端照样不加），绝不会把本该加好感的那一下拦下。
+    // · 那一下还在路上（最多等 5 秒）时也不再发；没等到回音（断网、夜里休田、被限流）5 秒后照常再发，由后端回话。
+    // · 刚进灵田、换了灵宠、没发过的，第一下照常发，由后端判。观灵台展示、自定路线预览不管（灵宠面板自己一次只发一个请求）。
+    const BOND_COOLDOWN_MS = Number(global.SpiritPetCore?.INTERACTION_COOLDOWN_MS) > 0 ? Number(global.SpiritPetCore.INTERACTION_COOLDOWN_MS) : 30000, POKE_FLIGHT_MS = 5000;
+    let pokeOut = null, pokeCoolUntil = 0;   // pokeOut：还没等到回音的摸摸（first 最早发出、last 最近发出、before 发出时档案里的 lastInteractionAt）
+    const pokeStats = { sent: 0, local: 0, echoes: 0 };
+    function pokeCooling(now) { return !!pokeOut && now - pokeOut.last < POKE_FLIGHT_MS || now < pokeCoolUntil; }
+    function pokeSent(now) { pokeStats.sent++; if (pokeOut) pokeOut.last = now; else pokeOut = { first: now, last: now, before: finite(pet?.lastInteractionAt, 0) }; }
+    function pokeEcho(value) {   // 新档案到了（同一只）：是不是自己那一下摸摸的回音
+      if (!pokeOut || value?.lastInteractionKind !== 'pet' || !(finite(value.lastInteractionAt, 0) > pokeOut.before)) return;
+      const left = Math.max(0, Math.min(BOND_COOLDOWN_MS, finite(value.lastBondAt, 0) + BOND_COOLDOWN_MS - finite(value.lastInteractionAt, 0)));
+      pokeCoolUntil = pokeOut.first + left; pokeOut = null; pokeStats.echoes++;
+    }
+    function pokeReset() { pokeOut = null; pokeCoolUntil = 0; }
+    // 智慧课堂（阶段 363）：心情泡泡连点两下（330 毫秒以内）也算“双击灵宠”——手机上初生的小灵宠常被它自己的泡泡和田块标签整个盖住。
+    // 第一下照旧是摸摸；第二下不再摸，改在容器上发一个 spiritpetzoom 事件（灵田 scene.js 收到后推近看特写、或从特写回全景）。
+    // 泡泡跟着灵宠的头走，一下点在身上、一下落在泡泡上也常有：每一下都先发 spiritpettap（可取消）问灵田，
+    // 灵田把它和刚才点在灵宠身上的那一下连成双击时会取消这个事件，这一下就不再摸。只在田里这只（非观灵台展示、非自定路线预览）上这样做
+    let bubbleTapAt=0;
+    touch.addEventListener('click', event => {
+      event.stopPropagation();
+      const now=Date.now(),field=!exhibition&&!customRoute&&status==='ready';
+      if(field&&now-bubbleTapAt<330){bubbleTapAt=0;container.dispatchEvent(new CustomEvent('spiritpetzoom',{detail:{petId:pet?.id||null}}));return;}
+      bubbleTapAt=now;
+      if(field&&!container.dispatchEvent(new CustomEvent('spiritpettap',{cancelable:true,detail:{petId:pet?.id||null,x:event.clientX,y:event.clientY}}))){bubbleTapAt=0;return;}
+      interact();
+    });
+    // 智慧课堂（阶段 363，2026-12-03 老师：“单击身子也能摸摸。”）：灵田（scene.js）判定一下轻点打中了灵宠身子、又不是双击的第二下时，
+    // 在容器上发 spiritpetpoke，这里照点心情泡泡那样摸摸（interact）。双击的第二下只进出特写、不发这个事件，所以双击只摸一下
+    function onPoke(event){
+      if(disposed||exhibition||customRoute||!pet||status!=='ready')return;
+      const id=event?.detail?.petId;if(id&&id!==pet.id)return;
+      interact();
+    }
+    container.addEventListener('spiritpetpoke',onPoke);
     label.addEventListener('pointerdown', event => event.stopPropagation());
     label.addEventListener('pointerenter',()=>{pointerHeld=true;});
     label.addEventListener('pointerleave',()=>{pointerHeld=false;});
-    label.addEventListener('focusin',()=>{focusHeld=true;});
+    // 智慧课堂（阶段 363）：只有键盘把焦点移到泡泡上（:focus-visible）时才让灵宠停步等着；鼠标、手指点过泡泡以后焦点会留在按钮上，
+    // 原来这样它就一直站着不走，直到点了别处
+    label.addEventListener('focusin',event=>{let keyboard=true;try{keyboard=!!event.target?.matches?.(':focus-visible');}catch(_){keyboard=true;}focusHeld=keyboard;});
     label.addEventListener('focusout',event=>{if(!label.contains?.(event.relatedTarget))focusHeld=false;});
     function blocked(x, z) {
       if (navigation) return !navigation.isWalkable({x,z});
@@ -461,12 +505,15 @@
     function finishHabit(now,phase='cancelled') {
       if(!habitEvent)return;
       if(habitEvent.run&&!['ended','cancelled'].includes(habitEvent.phase)){
-        if(habitEvent.phase==='travel'){target=null;roamPath=[];groundTurn=null;steeringSpeed=0;turnVelocity=0;steeringGait='Walk';}
+        // 智慧课堂（阶段 363）：自由活动里“短跑”“轻跳”到时只是不再跑，这一程接着走完，不急停
+        if(habitEvent.phase==='travel'&&roamField()){if(roamTrip&&roamTrip.habit===habitEvent.id){roamTrip.run=false;roamTrip.habit='';}}
+        else if(habitEvent.phase==='travel'){target=null;roamPath=[];groundTurn=null;steeringSpeed=0;turnVelocity=0;steeringGait='Walk';}
         nextWalkAt=Math.max(nextWalkAt,now+1000);
       }
       habitEvent.phase=phase;
     }
     function startHabitTravel(now) {
+      if(roamField()){roamHabitTravel(now);return;}   // 智慧课堂（阶段 363）：见 roamHabitTravel
       if(exhibiting()){
         const distance=chooseExhibitionTarget(now,true);
         if(!distance){finishHabit(now);nextWalkAt=Math.max(nextWalkAt,now+500);activity=null;return;}
@@ -539,7 +586,7 @@
       const p=dragonWatch.elapsed/dragonWatch.duration;
       turnIntent=dragonWatch.delta/.36*Math.sin(Math.PI*p)**2;
       turnVelocity=0;
-      if(p===1){dragonWatch=null;turnIntent=0;nextWalkAt=now+dragonPause();}
+      if(p===1){dragonWatch=null;turnIntent=0;if(!roamField())nextWalkAt=now+dragonPause();}   // 智慧课堂（阶段 363）：自由活动里望完就走，不再干等 9—18 秒
     }
     function setObstacles(layout = [], homes = []) {
       const rules = options.layoutRules || global.SpiritGame?.DECOR_LAYOUT_RULES;
@@ -553,8 +600,17 @@
       homeChanged = true; nextHomeRetryAt = 0;groundTurn=null;
       if(habitEvent?.run&&habitEvent.phase==='travel')finishHabit(Date.now());
       if (target && !clearPath(group.position, target)) { target = null;roamPath=[]; nextWalkAt = Date.now() + 1000; }
+      // 智慧课堂（阶段 363）：自由活动记下这份布置（原有松树、灵石有没有被小景压住要用它），“宽敞”的格子重算；
+      // 正走着的这一程剩下的路被新摆的东西挡住了，就停下来过一会儿重新找路
+      roamLayout=Array.isArray(layout)?layout:[];roamMap=null;
+      if(roamTrip&&navigation){
+        let a={x:group.position.x,z:group.position.z},ok=true;
+        for(let i=roamTrip.seg+1;i<roamTrip.points.length&&ok;i++){ok=navigation.clearPath(a,roamTrip.points[i]);a=roamTrip.points[i];}
+        if(!ok){roamTrip=null;steeringSpeed=0;roamPauseUntil=Date.now()+800;}
+      }
     }
     function resetHome() {
+      roamTrip=null;roamAction=null;roamLooked=false;   // 智慧课堂（阶段 363）
       home=null;homePhase='awake';homePath=[];homePathIndex=0;pathFrom=null;roamPath=[];
       homeScale=1;restState=null;restRequested=false;nextHomeRetryAt=0;localWakeUntil=0;steeringSpeed=0;turnVelocity=0;turnStep=0;turnIntent=0;steeringGait='Walk';groundTurn=null;lastHalfTurnSign=0;
       dragonWatch=null;dragonWatchAnchor=null;dragonWatchCount=0;dragonDecisions=0;dragonLastAngle=0;habitEvent=null;
@@ -562,6 +618,7 @@
     }
     function takePath(plan, phase) {
       finishHabit(Date.now());
+      roamTrip=null;roamAction=null;   // 智慧课堂（阶段 363）：回小屋、出小屋时放下手头的这一程和动作
       home=plan.home||home;homePhase=phase;homePath=plan.points;homePathIndex=0;
       pathFrom={x:group.position.x,y:group.position.y,z:group.position.z};target=null;roamPath=[];steeringSpeed=0;groundTurn=null;dragonWatch=null;
     }
@@ -792,8 +849,9 @@
       if (disposed) return;
       if (!value || !SPECIES.has(value.speciesId || value.id) || ![1, 2, 3, 4].includes(value.stage)) {
         clearAscensionFX();
-        generation++; loadController?.abort(); loadController=null; pet = null; personality = activity = null; currentHabit = ''; roamMoving = false; modelKey = ''; group.visible = false; shadow.setModel(null); label.hidden = true; disposeModel(model); model = null; preparedModel = null; physicalKey = ''; status = 'empty'; localMood = ''; localUntil = 0; napUntil = 0; touchCount = 0; resetHome(); invalidate(); return;
+        generation++; loadController?.abort(); loadController=null; pet = null; personality = activity = null; currentHabit = ''; roamMoving = false; modelKey = ''; group.visible = false; shadow.setModel(null); label.hidden = true; disposeModel(model); model = null; preparedModel = null; physicalKey = ''; status = 'empty'; localMood = ''; localUntil = 0; napUntil = 0; touchCount = 0; resetHome(); pokeReset(); invalidate(); return;
       }
+      if (pet?.id === value.id) pokeEcho(value); else pokeReset();   // 智慧课堂（阶段 363）：自己那一下摸摸的回音→推算好感冷却；换了灵宠就从头来
       const wasExhibiting=exhibiting();
       const evolved=!!pet&&pet.id===value.id&&pet.speciesId===value.speciesId&&value.stage>pet.stage;
       const nextSignature = JSON.stringify([value.id, value.name, value.stage, value.mood, value.resting, value.satiety, value.lastFedAt, value.lastInteractionAt, value.lastInteractionKind]);
@@ -821,6 +879,8 @@
         poseElapsed = poseAdvance = poseDistance = 0; poseSignature = ''; group.userData.softwarePoseRevision++;
         status = 'ready'; lastTime = null; exhibitionStartedAt=exhibiting()?Date.now():0;
         nextWalkAt = Date.now() + (exhibiting()?650+random()*550:family==='dragon'?5000+random()*4000:1100);
+        // 智慧课堂（阶段 363）：田里的换了模型（刚放出来、突破）就按新身形重来；龙也不必先等 5—9 秒
+        if(roamField()){roamReset();nextWalkAt=roamPauseUntil;}
         shadow.update({visible,scale:homeScale});
         labelHover=0;resolvedEmotion=currentEmotion(Date.now());refreshLabels();
         if (evolved) feedback('evolve');
@@ -842,10 +902,300 @@
       if (!next) poseSignature = '';
     }
     function setFocus(value) { focused = !!value; if (focused) { finishHabit(Date.now());target = null; napUntil = 0;groundTurn=null;dragonWatch=null; } invalidate(); }
+
+    // ---------- 智慧课堂（阶段 363，2026-12-03 用户：“灵宠要在灵田中自由活动，可以用上各种日常动作，不要一动不动”）----------
+    // 田里这只灵宠（宿主 pets-host.js 建的那一个；观灵台展示、自定路线的预览不走这里）原来只在七个固定路点之间走，
+    // 而且只去车头前 ±25° 以内的路点，走完一段至少歇 9 秒（没有路点可去时 9—18 秒后再看一次，朝向不变就一直站着），
+    // 走到路线尽头基本就不动了。这里换成：
+    //   1. 去处：在全岛能走的地方随机挑（远一些、最近没去过的、各个方位轮着去，偶尔就在近处转转），按身子大小留出余地，
+    //      绕开灵田、水渠、小景、小屋，以及灵宠认路规则里没有的原有松树、灵石和藏真书案；
+    //   2. 路线：0.5 格的 A* 找路再拉直；
+    //   3. 走法：沿路线看前面一小段来转向（边走边转，弯急就放慢，要掉头就原地踏步转身），快到时慢下来；转向、步频照包里原来的步态；
+    //   4. 停下：一般歇 2—6 秒，多半做一个这只灵宠现成的日常动作（SpiritPetPersonality.getActions 的清单：吃草、嗅闻、张望、哈欠、
+    //      伸懒腰、甩头、刨蹄、吼叫、理羽、展翅……按物种和阶段，初生的动作少），偶尔小跑一段（有“短跑”“轻跳”习性的就用它），龙歇脚时还会抬首张望。
+    // 困了照原来的规则回小屋睡、喂食摸摸哄玩的反应、到点的习性动作都照旧（走到一半到点了，停下来做完再接着走）。只改表现，不碰存档和规则数值。
+    const roamField=()=>!exhibition&&!customRoute&&!!navigation&&typeof navigation.isWalkable==='function';
+    const ROAM_STEP=.5,ROAM_LIMIT=11.6,ROAM_DIRS=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]];
+    let roamTrip=null,roamPauseUntil=0,roamAction=null,roamLastAction='',roamSerial=0,roamLooked=false,roamLayout=[],roamMap=null,roamDesk,roamDeskBox=null;
+    const roamVisits=[],roamSectors=[0,0,0,0,0,0,0,0,0],roamStats={trips:0,runs:0,actions:0,looks:0,replans:0,failed:0,planMs:0,planMaxMs:0};
+    const roamSmooth=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v);};
+    function roamReset(now=Date.now()){roamTrip=null;roamAction=null;roamLooked=false;roamMap=null;roamPauseUntil=now+(family==='dragon'?2200+random()*1600:1100);}
+    // 身子留出的余地：半个身宽和三成身长里取大的（初生约 0.3，化境的龙、鹿约 0.6）
+    function roamRadius(){
+      const size=preparedModel?.size,width=size?.x||fieldSize()*.45,length=size?.z||fieldSize()*.9;
+      return Math.max(.28,Math.min(.66,Math.max(width*.5,length*.28)+.08));
+    }
+    // 原有的松树、灵石（没被小景压住的）、藏真书案（显示时）和认路规则漏掉的小景：灵宠认路的规则里没有它们，散步时自己绕开
+    function roamBlocks(){
+      const blocks=[],list=global.SpiritGame?.DECOR_LAYOUT_RULES?.obstacles||[];
+      let covered=[];try{covered=global.SpiritGame?.coveredDecorObstacles?.(roamLayout)||[];}catch(_){covered=[];}
+      list.forEach((item,i)=>{if(!covered[i]&&Number.isFinite(item.x)&&Number.isFinite(item.z)){const a=finite(item.rotation)*Math.PI/180;blocks.push({x:item.x,z:item.z,c:Math.cos(a),s:Math.sin(a),hw:finite(item.width,1)/2,hd:finite(item.depth,1)/2});}});
+      // 洞天小景里接入层没交给认路规则的那几种（石灯、灵池、竹篱、碑、幡、宗门建筑……占地写在 SpiritGame.DECOR_LAYOUT_RULES.footprints）：
+      // 认路规则只收了灵宠小屋和花木亭台这些，散步时这几种也绕开，留的余地和认路规则一样（0.45）
+      const known=options.layoutRules?.footprints||{},sizes=global.SpiritGame?.DECOR_LAYOUT_RULES?.footprints||{};
+      for(const item of roamLayout){
+        const size=item&&!known[item.id]&&sizes[item.id];
+        if(size&&Number.isFinite(item.x)&&Number.isFinite(item.z)){const a=finite(item.rotation)*Math.PI/180;blocks.push({x:item.x,z:item.z,c:Math.cos(a),s:Math.sin(a),hw:size.width/2,hd:size.depth/2,pad:.45});}
+      }
+      if(roamDesk===undefined)roamDesk=parent.getObjectByName?.('spirit-study-corner')||null;
+      if(roamDesk?.visible){
+        if(!roamDeskBox){parent.updateWorldMatrix(true,true);const box=new T.Box3().setFromObject(roamDesk),a=parent.worldToLocal(box.min.clone()),b=parent.worldToLocal(box.max.clone());roamDeskBox={x:(a.x+b.x)/2,z:(a.z+b.z)/2,c:1,s:0,hw:Math.abs(b.x-a.x)/2,hd:Math.abs(b.z-a.z)/2};}
+        blocks.push(roamDeskBox);
+      }
+      return blocks;
+    }
+    const roamInside=(b,x,z,pad)=>{const dx=x-b.x,dz=z-b.z;return Math.abs(dx*b.c-dz*b.s)<b.hw+pad&&Math.abs(dx*b.s+dz*b.c)<b.hd+pad;};
+    const roamBridge=(x,z)=>Math.abs(x-1.28)<.70&&Math.abs(z-1.28)<.44;
+    // “宽敞”的格子按需算、按布置缓存（布置、身形、书案显示与否变了才重算）
+    function roamGrid(){
+      if(roamDesk===undefined)roamDesk=parent.getObjectByName?.('spirit-study-corner')||null;
+      const radius=roamRadius(),key=layoutKey+'|'+radius.toFixed(2)+'|'+(roamDesk?.visible?1:0);
+      if(roamMap?.key===key)return roamMap;
+      const limit=Math.min(ROAM_LIMIT,finite(navigation.radius,12.1)-.3),half=Math.ceil(limit/ROAM_STEP),side=half*2+1;
+      roamMap={key,radius,limit,half,side,blocks:roamBlocks(),open:new Int8Array(side*side).fill(-1)};
+      return roamMap;
+    }
+    function roamOpen(map,x,z){
+      const r=map.radius;
+      if(Math.hypot(x,z)>map.limit-r||!navigation.isWalkable({x,z}))return false;
+      for(const b of map.blocks)if(roamInside(b,x,z,r+(b.pad??.2)))return false;
+      for(let k=0;k<8;k++){
+        const a=k*Math.PI/4,px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;
+        if(!navigation.isWalkable({x:px,z:pz})&&!roamBridge(px,pz))return false;
+      }
+      return true;
+    }
+    function roamCell(map,ix,iz){
+      if(Math.abs(ix)>map.half||Math.abs(iz)>map.half)return false;
+      const i=(iz+map.half)*map.side+ix+map.half;
+      if(map.open[i]<0)map.open[i]=roamOpen(map,ix*ROAM_STEP,iz*ROAM_STEP)?1:0;
+      return map.open[i]===1;
+    }
+    function roamClear(map,a,b){
+      const steps=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.2));
+      for(let n=1;n<=steps;n++)if(!roamOpen(map,a.x+(b.x-a.x)*n/steps,a.z+(b.z-a.z)*n/steps))return false;
+      return true;
+    }
+    function roamRoute(map,from,goal){
+      const point=(ix,iz)=>({x:ix*ROAM_STEP,z:iz*ROAM_STEP}),cellOf=p=>({ix:Math.round(p.x/ROAM_STEP),iz:Math.round(p.z/ROAM_STEP)});
+      const s=cellOf(from);let start=null,lead=null;
+      if(roamOpen(map,from.x,from.z)&&roamCell(map,s.ix,s.iz)&&roamClear(map,from,point(s.ix,s.iz)))start=s;
+      else{
+        // 刚出小屋、贴着小景时起点不宽敞：先找近处一个宽敞、按认路规则又能直接走过去的格子
+        let best=null;
+        for(let ring=0;ring<=6&&!best;ring++)for(let dx=-ring;dx<=ring;dx++)for(let dz=-ring;dz<=ring;dz++){
+          if(Math.max(Math.abs(dx),Math.abs(dz))!==ring)continue;
+          const ix=s.ix+dx,iz=s.iz+dz,p=point(ix,iz),d=Math.hypot(p.x-from.x,p.z-from.z);
+          if(roamCell(map,ix,iz)&&navigation.clearPath(from,p)&&(!best||d<best.d))best={ix,iz,d};
+        }
+        if(!best)return null;
+        start=best;lead=point(best.ix,best.iz);
+      }
+      const g=cellOf(goal);
+      if(!roamCell(map,g.ix,g.iz))return null;
+      const side=map.side,half=map.half,count=side*side,index=(ix,iz)=>(iz+half)*side+ix+half;
+      const cost=new Float32Array(count).fill(Infinity),prev=new Int32Array(count).fill(-1),closed=new Uint8Array(count),heap=[];
+      const si=index(start.ix,start.iz),gi=index(g.ix,g.iz);
+      const push=(i,c,ix,iz)=>{const item={i,c,f:c+Math.hypot(ix-g.ix,iz-g.iz)};heap.push(item);let n=heap.length-1;while(n>0){const p=(n-1)>>1;if(heap[p].f<=item.f)break;heap[n]=heap[p];n=p;}heap[n]=item;};
+      const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){let n=0;for(;;){let c=n*2+1;if(c>=heap.length)break;if(c+1<heap.length&&heap[c+1].f<heap[c].f)c++;if(heap[c].f>=last.f)break;heap[n]=heap[c];n=c;}heap[n]=last;}return top;};
+      cost[si]=0;push(si,0,start.ix,start.iz);
+      let found=false,guard=0;
+      while(heap.length&&guard++<count*3){
+        const {i,c}=pop();if(closed[i])continue;closed[i]=1;
+        if(i===gi){found=true;break;}
+        const ix=i%side-half,iz=Math.floor(i/side)-half;
+        for(const [dx,dz] of ROAM_DIRS){
+          const nx=ix+dx,nz=iz+dz;
+          if(!roamCell(map,nx,nz)||dx&&dz&&(!roamCell(map,ix+dx,iz)||!roamCell(map,ix,iz+dz)))continue;
+          const ni=index(nx,nz);if(closed[ni])continue;
+          const nc=c+(dx&&dz?Math.SQRT2:1);
+          if(nc<cost[ni]){cost[ni]=nc;prev[ni]=i;push(ni,nc,nx,nz);}
+        }
+      }
+      if(!found)return null;
+      const cells=[];for(let i=gi;i>=0;i=prev[i]){cells.push(point(i%side-half,Math.floor(i/side)-half));if(i===si)break;}
+      cells.reverse();
+      const nodes=[{x:from.x,z:from.z}];
+      for(const p of [...cells,{x:goal.x,z:goal.z}]){const q=nodes[nodes.length-1];if(Math.hypot(p.x-q.x,p.z-q.z)>.02)nodes.push(p);}
+      if(nodes.length<2)return null;
+      // 拉直：从每个拐点出发，能直通（一路宽敞）就跳过中间的格子；起点不宽敞时第一段只按认路规则走到那个格子
+      const route=[nodes[0]];let i=0;
+      while(i<nodes.length-1){
+        let j=i+1;
+        if(!(i===0&&lead))while(j+1<nodes.length&&roamClear(map,nodes[i],nodes[j+1]))j++;
+        route.push(nodes[j]);i=j;
+      }
+      let length=0;for(let k=1;k<route.length;k++)length+=Math.hypot(route[k].x-route[k-1].x,route[k].z-route[k-1].z);
+      return {points:route,length};
+    }
+    const roamSectorOf=p=>Math.abs(p.z-1.28)<.7&&Math.abs(p.x)<6.6?8:((Math.round(Math.atan2(p.z,p.x)/(Math.PI/4))%8)+8)%8;
+    function roamRunChance(){return family==='tiger'?.30:family==='rabbit'?.24:family==='deer'&&visualStage===1?.20:family==='dragon'?.06:.12;}
+    // 找一程路（挑去处＋A*＋拉直）；顺便记下花了多少毫秒（planMs、planMaxMs，自测看耗时用）
+    function roamPlan(now,run){
+      const began=global.performance?.now?.()??Date.now(),ok=roamPlanTrip(now,run),spent=(global.performance?.now?.()??Date.now())-began;
+      roamStats.planMs=+spent.toFixed(2);roamStats.planMaxMs=Math.max(roamStats.planMaxMs,roamStats.planMs);
+      return ok;
+    }
+    function roamPlanTrip(now,run){
+      const map=roamGrid(),here={x:group.position.x,z:group.position.z},yaw=group.rotation.y,near=run||random()<.22,picks=[];
+      for(let tries=0;tries<80&&picks.length<16;tries++){
+        let p;
+        if(!near&&random()<.12)p={x:-6.4+random()*12.8,z:1.28+(random()-.5)*.2};   // 灵田中间那条横道（过木桥）
+        else{const r=map.limit*Math.sqrt(random()),a=random()*Math.PI*2;p={x:Math.cos(a)*r,z:Math.sin(a)*r};}
+        const d=Math.hypot(p.x-here.x,p.z-here.z);
+        if(near?(d<1.8||d>4.8):d<2.6)continue;
+        if(!roamOpen(map,p.x,p.z))continue;
+        let score=random()*.45+(near?.6:d<4?.25:d<=9.5?1:.55);
+        for(const v of roamVisits){const gap=Math.hypot(p.x-v.x,p.z-v.z);if(gap<3.2)score-=.8*(1-gap/3.2);}
+        score-=.16*roamSectors[roamSectorOf(p)];
+        score-=.35*Math.abs(angleGap(Math.atan2(p.x-here.x,p.z-here.z)-yaw))/Math.PI;
+        picks.push({p,d,score});
+      }
+      picks.sort((a,b)=>b.score-a.score);
+      for(const pick of picks.slice(0,5)){
+        const route=roamRoute(map,here,pick.p);
+        if(!route||route.points.length<2||route.length>pick.d*2.6+3)continue;   // 绕得太远的不去
+        roamTrip={points:route.points,seg:0,goal:pick.p,length:route.length,run:!!run,habit:'',startedAt:now,blocked:0};
+        roamStats.trips++;if(run)roamStats.runs++;
+        if(run&&!activity?.habit){
+          // 小跑一段：有“短跑”“轻跳”习性的，借这个习性的动作（虎的起跑、兔的轻跳、幼鹿的小跑）
+          const act=(global.SpiritPetPersonality?.getActions?.(pet)||[]).find(item=>item.run);
+          if(act){const startAt=now,duration=act.minMs+random()*(act.maxMs-act.minMs);roamAction={id:'roam:'+(++roamSerial)+':'+act.id,action:act,startAt,endAt:startAt+duration};roamStats.actions++;}
+        }
+        invalidate();return true;
+      }
+      roamStats.failed++;return false;
+    }
+    // 歇脚时做的日常动作：按物种、阶段的现成清单挑一个（不连着挑同一个；“轻轻张口”只当点缀）
+    function roamPickAction(now){
+      // 龙、麒麟、虎自己每 16—18 秒就有一个到点的习性动作，歇脚时少挑一些（三成），免得两个动作连着、一歇十来秒
+      const list=(global.SpiritPetPersonality?.getActions?.(pet)||[]).filter(item=>!item.run),busy=['dragon','sproutdeer','tiger'].includes(personality?.speciesId);
+      if(!list.length||random()>(busy?.3:list.length<=2?.55:.8))return;
+      let choices=list.filter(item=>item.id!==roamLastAction);if(!choices.length)choices=list;
+      const weights=choices.map(item=>item.id==='mouth'?.35:1),total=weights.reduce((a,b)=>a+b,0);
+      let pick=random()*total,act=choices[0];
+      for(let i=0;i<choices.length;i++){pick-=weights[i];if(pick<=0){act=choices[i];break;}}
+      // 时长取这个动作原定范围的前段（最多比最短多 1.5 秒），歇脚一般不超过 6 秒；做过动作的这一歇，龙就不再另外张望
+      const startAt=now+250+random()*450,duration=act.minMs+random()*Math.min(1500,act.maxMs-act.minMs);
+      roamAction={id:'roam:'+(++roamSerial)+':'+act.id,action:act,startAt,endAt:startAt+duration};
+      roamLastAction=act.id;roamStats.actions++;roamLooked=true;
+      roamPauseUntil=Math.max(roamPauseUntil,roamAction.endAt+350+random()*500);
+    }
+    // 自己挑的动作，做成和 SpiritPetPersonality.getActivity 一样的样子，交给原来的习性管线（表情泡泡、骨骼动作都照旧）
+    function roamActivity(now){
+      if(!roamAction)return null;
+      if(now>=roamAction.endAt){roamAction=null;return null;}
+      if(now<roamAction.startAt)return null;
+      const a=roamAction.action,p=(now-roamAction.startAt)/(roamAction.endAt-roamAction.startAt);
+      return {pause:!a.run,run:!!a.run,habit:a.id,habitProgress:p,habitWeight:roamSmooth(p/.20)*(1-roamSmooth((p-.72)/.28)),habitMood:a.mood,habitLabel:a.label,
+        eventId:roamAction.id,eventStartAt:roamAction.startAt,eventEndAt:roamAction.endAt,nextChangeAt:roamAction.endAt,idleTempo:personality?.idleTempo||1};
+    }
+    function roamArrive(now){
+      const trip=roamTrip;roamTrip=null;steeringSpeed=0;turnVelocity=0;steeringGait='Walk';
+      roamVisits.push({x:group.position.x,z:group.position.z});if(roamVisits.length>6)roamVisits.shift();
+      roamSectors[roamSectorOf(group.position)]++;
+      if(habitEvent&&trip?.habit===habitEvent.id&&habitEvent.phase==='travel')habitEvent.phase='settled';
+      // 歇多久按这只灵宠原来的性子（pauseMinMs—pauseMaxMs）缩到 2—6 秒之间：慢性子的鹿、麒麟、龙歇得长一点，虎、狐短一点；做动作时等动作做完
+      const lo=Math.max(2000,Math.min(4000,(personality?.pauseMinMs??1800)*.6)),hi=Math.max(lo+800,Math.min(6000,(personality?.pauseMaxMs??5000)*.75));
+      roamPauseUntil=now+lo+random()*(hi-lo);
+      if(!roamAction||now>=roamAction.endAt)roamPickAction(now);
+    }
+    // 到点的“短跑”“轻跳”习性：正在走就改成跑，正歇着就就近跑一小段
+    function roamHabitTravel(now){
+      habitEvent.phase='travel';habitEvent.short=false;
+      if(!roamTrip&&!roamPlan(now,true)){finishHabit(now);activity=null;return;}
+      roamTrip.run=true;roamTrip.habit=habitEvent.id;
+    }
+    function roamFollow(now,dt,running,stopping){
+      const trip=roamTrip,pts=trip.points,P={x:group.position.x,z:group.position.z},controller=preparedModel?.motion,tempo=personality?.idleTempo||1;
+      // 这一段走完（或已经贴近下一个拐点）就换下一段
+      while(trip.seg<pts.length-2){
+        const a=pts[trip.seg],b=pts[trip.seg+1],abx=b.x-a.x,abz=b.z-a.z,len2=abx*abx+abz*abz;
+        const t=len2>1e-9?((P.x-a.x)*abx+(P.z-a.z)*abz)/len2:1;
+        if(t<1&&Math.hypot(b.x-P.x,b.z-P.z)>.35)break;
+        trip.seg++;
+      }
+      // 路线上离自己最近的一点，再往前看一小段（走得快看得远）
+      const ld=Math.max(.45,Math.min(1.15,.42+steeringSpeed*.6));
+      const a0=pts[trip.seg],b0=pts[trip.seg+1],len0=Math.hypot(b0.x-a0.x,b0.z-a0.z)||1e-9;
+      const t0=Math.max(0,Math.min(1,((P.x-a0.x)*(b0.x-a0.x)+(P.z-a0.z)*(b0.z-a0.z))/(len0*len0)));
+      let remaining=len0*(1-t0);for(let j=trip.seg+2;j<pts.length;j++)remaining+=Math.hypot(pts[j].x-pts[j-1].x,pts[j].z-pts[j-1].z);
+      let from={x:a0.x+(b0.x-a0.x)*t0,z:a0.z+(b0.z-a0.z)*t0},left=ld,next=trip.seg+1,look=null;
+      for(;;){
+        const to=pts[next],d=Math.hypot(to.x-from.x,to.z-from.z);
+        if(d>=left||next===pts.length-1){const f=d>1e-9?Math.min(1,left/d):1;look={x:from.x+(to.x-from.x)*f,z:from.z+(to.z-from.z)*f};break;}
+        left-=d;from=to;next++;
+      }
+      const end=pts[pts.length-1],toEnd=Math.hypot(end.x-P.x,end.z-P.z),rest=Math.max(remaining,toEnd);
+      if(!stopping&&rest<.05){roamArrive(now);return;}
+      // 转向：照这只灵宠的性子，弯急了先转身；龙、凤飞着转得更从容
+      const flying=visualStage>1&&(family==='dragon'||family==='phoenix');
+      const maxTurn=flying?(family==='dragon'?.55:.8):Math.max(.7,Math.min(1.2,.95+(tempo-1)*.5));
+      const desired=Math.atan2(look.x-P.x,look.z-P.z),err=Math.hypot(look.x-P.x,look.z-P.z)<.02?0:angleGap(desired-group.rotation.y);
+      const wantTurn=Math.max(-maxTurn,Math.min(maxTurn,err*2.4));
+      turnVelocity+=Math.max(-2*dt,Math.min(2*dt,wantTurn-turnVelocity));
+      let yawStep=turnVelocity*dt;
+      if(Math.sign(yawStep)===Math.sign(err)&&Math.abs(yawStep)>=Math.abs(err)){yawStep=err;turnVelocity=0;}
+      group.rotation.y+=yawStep;turnStep+=yawStep;turnIntent=Math.max(-1,Math.min(1,err/.65));
+      // 速度：方向偏得多就放慢，偏过 60° 原地转身；弯越急越慢（转向跟得上）；快到时刹住。
+      // 平常走路用走的步态，最快到这只灵宠走路步频的 1.2 倍（初生的小个子不会走着走着变成小跑）；小跑才换跑的步态
+      const after=angleGap(desired-group.rotation.y),walkRequest=personality?.walkSpeed??.84;
+      const walk=controller?.locomotion(walkRequest,false,homeScale,true),walkBase=walk?.baseSpeed||walk?.speed||walkRequest,walkCruise=Math.min(walkRequest,walkBase*1.2);
+      const run=running||steeringGait==='Run'?controller?.locomotion(personality?.runSpeed??1.65,true,homeScale,false):null;
+      const cruise=running?Math.max(walkCruise,run?.speed??personality?.runSpeed??1.65):walkCruise;
+      let wanted=stopping||Math.abs(after)>1.05?0:cruise*Math.max(0,Math.min(1,Math.cos(after)*1.2-.2));
+      const bend=Math.abs(Math.sin(after));if(bend>.02)wanted=Math.min(wanted,maxTurn*ld/(2*bend));
+      const braking=Math.max(1.3,Math.min(2.8,tempo*2.2)),acceleration=Math.max(.85,Math.min(2,tempo*1.5));
+      if(!stopping)wanted=Math.min(wanted,Math.sqrt(2*braking*Math.max(0,rest-.02)));
+      const before=steeringSpeed,change=(wanted<before?braking:acceleration)*dt;
+      steeringSpeed+=Math.max(-change,Math.min(change,wanted-steeringSpeed));
+      const step=Math.max(0,Math.min(stopping?Infinity:rest,(before+steeringSpeed)*.5*dt));
+      if(step<=1e-6)return;
+      const x=P.x+Math.sin(group.rotation.y)*step,z=P.z+Math.cos(group.rotation.y)*step;
+      if(blocked(x,z)){
+        // 前面忽然走不通（刚摆了小景等）：停下，过一会儿重新找路
+        steeringSpeed=0;turnVelocity=0;
+        if(++trip.blocked>2){roamTrip=null;roamStats.replans++;roamPauseUntil=now+600+random()*600;}
+        return;
+      }
+      group.position.x=x;group.position.z=z;walked+=step;roamMoving=true;
+      // 步态：快过走路速度一成才换跑，慢回走路速度（不跑了就早一点）才换回走，免得在两种步态之间来回闪
+      const actual=step/Math.max(1e-6,dt);
+      if(steeringGait==='Run'&&actual<walkCruise*(running?.9:1.05))steeringGait='Walk';
+      else if(steeringGait==='Walk'&&running&&run?.mode==='Run'&&actual>walkCruise*1.1)steeringGait='Run';
+      const gait=steeringGait==='Run'&&run?run:walk;
+      movementMotion=gait?{...gait,mode:gait===run?'Run':'Walk',speed:actual,rate:actual/Math.max(.0001,gait.baseSpeed||gait.speed/Math.max(.0001,gait.rate))}:null;
+    }
+    function roamAdvance(now,dt,state){
+      if(status!=='ready'||homePhase!=='awake'||restRequested||state.sleeping||options.reducedMotion){
+        if(homePhase!=='awake'||restRequested||state.sleeping){roamTrip=null;roamAction=null;}
+        return;
+      }
+      if(state.held)return;
+      // 吃东西、害羞、好奇、亲昵、到点的习性动作等要站定：走着的先刹住，路线留着，做完接着走
+      if(state.settled||state.eating){if(roamTrip&&steeringSpeed>.0001)roamFollow(now,dt,false,true);return;}
+      if(dragonWatch){updateDragonWatch(now,dt);return;}
+      const playful=state.mood==='playing'&&!activity?.habit;
+      if(!roamTrip){
+        if(!playful&&(now<Math.max(roamPauseUntil,nextWalkAt)||roamAction&&now<roamAction.endAt))return;
+        // 龙起身前常先昂首望一望（原有的“张望”：只转头颈，不转身子）
+        if(family==='dragon'&&!playful&&!roamLooked&&random()<.3){
+          if(dragonWatchAnchor===null)dragonWatchAnchor=group.rotation.y;
+          const delta=(.12+random()*.24)*(random()<.5?-1:1);
+          dragonWatch={delta,elapsed:0,duration:3.2+random()*1.6};dragonWatchCount++;dragonDecisions++;dragonLastAngle=delta;
+          roamLooked=true;roamStats.looks++;turnVelocity=0;steeringSpeed=0;invalidate();return;
+        }
+        roamLooked=false;
+        if(!roamPlan(now,playful||random()<roamRunChance())){roamPauseUntil=now+1200+random()*1200;return;}
+      }
+      roamFollow(now,dt,!!roamTrip.run||state.habitTravel||playful,false);
+    }
     function advanceNavigation(now,dt) {
       movementMotion = null;turnStep=0;turnIntent=0;
       const held=pointerHeld||focusHeld,homeMoving=updateHome(now,held?0:dt);
       activity = homePhase === 'awake' && !restRequested ? global.SpiritPetPersonality?.getActivity(pet, { now,exhibition:exhibiting(),exhibitionStartedAt }) || null : null;
+      // 智慧课堂（阶段 363）：没有到点的习性时，换上歇脚时自己挑的日常动作（roamActivity，形状和 getActivity 的一样）
+      if(roamField()&&homePhase==='awake'&&!restRequested&&!activity?.habit){const local=roamActivity(now);if(local)activity=local;}
       resolvedEmotion = currentEmotion(now);
       const careAt = finite(pet.lastInteractionAt), careDuration = global.SpiritPetPersonality?.feedbackDuration(pet.lastInteractionKind, pet) || 5500;
       const reacting = localAt <= now && localUntil > now || careAt > 0 && careAt <= now && now - careAt < careDuration && ['pet','play','wake','feed','evolve'].includes(pet.lastInteractionKind);
@@ -864,7 +1214,9 @@
       if(sleeping||eating||homePhase!=='awake'||restRequested)dragonWatch=null;
       const finishingStep=groundPet&&settled&&!eating&&!focused&&!!target&&steeringSpeed>.0001;
       const finishingLook=!!dragonWatch&&!eating&&!focused;
-      if (status === 'ready' && homePhase==='awake' && !restRequested && !sleeping && (!settled||finishingStep||finishingLook) && !held && !options.reducedMotion) {
+      // 智慧课堂（阶段 363）：田里那只走新的自由活动（roamAdvance）；观灵台展示、自定路线的预览照原来的走法
+      if(roamField())roamAdvance(now,dt,{held,settled,sleeping,eating,mood,habitTravel});
+      else if (status === 'ready' && homePhase==='awake' && !restRequested && !sleeping && (!settled||finishingStep||finishingLook) && !held && !options.reducedMotion) {
         if (!target && !dragonWatch && !settled && !habitTravel && now >= nextWalkAt) { if(family==='dragon'&&!exhibiting())chooseDragonAction(now);else chooseTarget(now); }
         if(dragonWatch)updateDragonWatch(now,dt);
         if (target) {
@@ -896,8 +1248,10 @@
         }
       }
       const moving = homeMoving || roamMoving;
-      if(!moving)steeringSpeed=0;
-      if(Math.abs(turnStep)<1e-8)turnVelocity=0;
+      // 智慧课堂（阶段 363）：零时长的一帧（刚 resetTime、同一时刻又调一次）什么都没发生，不把速度、转速清零——
+      // 否则每次清零都会让走着的灵宠急停再起步，步态在走、跑之间来回闪
+      if(!moving&&dt>0)steeringSpeed=0;
+      if(Math.abs(turnStep)<1e-8&&dt>0)turnVelocity=0;
       {
         const wrapped=angleGap(group.rotation.y),offset=group.rotation.y-wrapped;
         group.rotation.y=wrapped;if(groundTurn)groundTurn.yaw-=offset;
@@ -1020,15 +1374,21 @@
     return {
       set, setPet, setVisible, setObstacles, setFocus, setPoseInterval, update, refreshView, refreshLabels, pick, hitDistance, feedback, interact,
       setRenderPriority(value) { group.userData.petSelected = !!value; },
-      getAnchor() { return pet ? group.position.clone().add(new T.Vector3(0, modelHeight * .5, 0)) : null; },
-      getStatus() { return { status, petId: pet?.id || null, modelKey, assetKey: physicalKey, visualStage, ascended:pet?.stage===4, mood: resolvedEmotion?.key || null, position: { x: group.position.x, y: group.position.y, z: group.position.z }, visible: group.visible,
+      // 智慧课堂（阶段 363）：身子中间那一点按回屋时缩小的比例算；getStatus 多给名字、身形（frame：高、宽、长、是否飞着）和自由活动的情况（roam），给灵田双击特写和自测用
+      getAnchor() { return pet ? group.position.clone().add(new T.Vector3(0, modelHeight * homeScale * .5, 0)) : null; },
+      getStatus() { return { status, petId: pet?.id || null, name: pet?.name || '', stageName: pet?.stageName || '', modelKey, assetKey: physicalKey, visualStage, ascended:pet?.stage===4, mood: resolvedEmotion?.key || null, position: { x: group.position.x, y: group.position.y, z: group.position.z }, visible: group.visible,
+        frame:{height:modelHeight*homeScale,width:(preparedModel?.size?.x||0)*homeScale,length:(preparedModel?.size?.z||0)*homeScale,flying:visualStage>1&&(family==='dragon'||family==='phoenix'),yaw:group.rotation.y},
+        pokes:{...pokeStats,pending:!!pokeOut,coolLeft:Math.max(0,pokeCoolUntil-Date.now())},   // 智慧课堂（阶段 363）：摸摸发了几次请求、几次只在本地（自测用）
+        roam:roamField()?{phase:roamTrip?(roamTrip.run?'running':'walking'):dragonWatch?'looking':roamAction&&Date.now()<roamAction.endAt?'acting':'resting',
+          goal:roamTrip?{x:+roamTrip.goal.x.toFixed(2),z:+roamTrip.goal.z.toFixed(2)}:null,points:roamTrip?.points.length||0,length:roamTrip?+roamTrip.length.toFixed(2):0,
+          pauseUntil:roamPauseUntil,action:roamAction?roamAction.action.id:null,radius:roamMap?.radius||null,...roamStats}:null,
         motion:preparedModel?.motion?.getStatus()||null,groundContact:shadow.getStatus(),ascension:ascensionFx?.getStatus()||null,timing:{...timing},poseBudget:{interval:poseInterval,pending:poseElapsed,samples:poseSamples},
-        attention:family==='dragon'?{phase:dragonWatch?'looking':target?'travelling':'resting',decisions:dragonDecisions,angle:dragonLastAngle,nextAt:nextWalkAt}:null,
+        attention:family==='dragon'?{phase:dragonWatch?'looking':target||roamTrip?'travelling':'resting',decisions:dragonDecisions,angle:dragonLastAngle,nextAt:nextWalkAt}:null,
         personality:personality?{speciesId:personality.speciesId,label:personality.label,sleepMinutes:personality.sleepMinutes,habit:currentHabit,habitKey:activity?.habit||'',habitMood:activity?.habitMood||null,habitProgress:activity?.habitProgress||0,habitWeight:activity?.habitWeight||0,
           eventId:activity?.eventId||null,eventStartAt:activity?.eventStartAt||null,eventEndAt:activity?.eventEndAt||null,habitPhase:activity?.eventId&&habitEvent?.id===activity.eventId?habitEvent.phase:null,travelDistance:habitEvent?.distance||0,shortRoute:!!habitEvent?.short,moving:roamMoving,run:!!activity?.run}:null,
         rest:{phase:homePhase,homeId:home?.id||null,requested:restRequested,scheduled:!!restState?.scheduled,automatic:!!restState?.active,intervalId:restState?.intervalId||null,endAt:restState?.endAt||null,scale:homeScale,pathRemaining:homePath.length-homePathIndex} }; },
       resetTime() { lastTime = null; poseElapsed = poseAdvance = poseDistance = 0; },
-      dispose() { if (disposed) return; disposed = true; generation++; loadController?.abort(); loadController=null; label.remove(); clearAscensionFX(); disposeModel(model); shadow.dispose(); group.removeFromParent(); }
+      dispose() { if (disposed) return; disposed = true; generation++; loadController?.abort(); loadController=null; container.removeEventListener('spiritpetpoke',onPoke); label.remove(); clearAscensionFX(); disposeModel(model); shadow.dispose(); group.removeFromParent(); }   // 智慧课堂（阶段 363）：摘掉“单击身子摸摸”的监听
     };
   }
   global.SpiritPetScene = Object.freeze({ create, loadModel, prepareModel, disposeModel, createGroundContact, modelFiles: Object.freeze(models), fieldModelFiles: Object.freeze(fieldModels) });

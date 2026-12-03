@@ -398,6 +398,48 @@
     { cropId: 'huangjing', quantity: 30, stones: 600, reason: '自己种要占好几块田，去坊市向道友收更划算' },
     { cropId: 'huangjing', quantity: 30, stones: 600, reason: '自己种要占好几块田，去坊市向道友收更划算' }
   ].map(Object.freeze));
+  // ---------- 每日功课（2026-12-03，阶段 366） ----------
+  // 老师：“可以设计一些每日任务，确保学生每天完成后有一笔固定的收入。”
+  // 六项小事，都来自平常的玩法、不用花灵石：照料灵田（浇水或锄草共 3 块次）、收获灵植（1 块）、灵田答题（答对 2 道：护阵题、守田阵法、
+  // 道藏参悟题都算，参悟要一次答对）、静修（专注 15 分钟，可以分几段）、拜访道友（到 1 位道友的灵田看看）；第六项看情况：
+  // 老师开了灵宠、自己也有灵宠时“照料灵宠 1 次”（摸摸、陪玩、喂食、喂水都算），否则“开启 1 卷今日道藏”，本班道藏也没有启用的卡时“多照料几块田（6 块次）”。
+  // 第六项在当天第一次看功课（或领奖）时按当时的情况定下来，当天不变（slot）。每项 50 灵石，六项都领完再得全勤 300：每天共 600，对谁都一样。
+  // 学习日早上 6 点换新（同日委托，dayKey）。进度：浇水、锄草、收获取当天的委托计数（journey.daily）；答题、拜访、照料灵宠、开道藏由云函数在
+  // 那一步真的做成时记进 state.lessons（noteLesson）；静修分钟由云函数读 focus_intervals 算好传进来（ext.focusMs）。网页只显示，领奖只在云函数里（claimLesson）。
+  const LESSON_REWARD = 50, LESSON_BONUS = 300, LESSON_CAP = 99;
+  const LESSON_SLOTS = Object.freeze(['pet', 'pack', 'tend6']);
+  const LESSON_COUNTERS = Object.freeze(['quiz', 'visit', 'pet', 'pack']);
+  const LESSON_BASE = Object.freeze([
+    { id: 'tend', name: '照料灵田', description: '浇水或锄草，共 3 块次。', metric: 'care', target: 3 },
+    { id: 'harvest', name: '收获灵植', description: '亲手收获 1 块成熟的灵田。', metric: 'harvest', target: 1 },
+    { id: 'quiz', name: '灵田答题', description: '答对 2 道题：种田时的护阵题、偷菜时的守田阵法、道藏里的参悟题都算（参悟要一次答对）。', metric: 'quiz', target: 2 },
+    { id: 'focus', name: '静修', description: '在静修里专注 15 分钟，可以分几段。', metric: 'focus', target: 15 },
+    { id: 'visit', name: '拜访道友', description: '到 1 位道友的灵田看一看。', metric: 'visit', target: 1 }
+  ].map(Object.freeze));
+  const LESSON_SIXTH = Object.freeze({
+    pet: Object.freeze({ id: 'pet', name: '照料灵宠', description: '给灵宠摸摸、陪它玩、喂食或喂水，1 次。', metric: 'pet', target: 1 }),
+    pack: Object.freeze({ id: 'pack', name: '开启道藏', description: '开启 1 卷今日的万象道藏（每天三卷，不花灵石）。', metric: 'pack', target: 1 }),
+    tend6: Object.freeze({ id: 'tend6', name: '多照料几块田', description: '浇水或锄草，共 6 块次。', metric: 'care', target: 6 })
+  });
+  const LESSON_IDS = Object.freeze([...LESSON_BASE.map(item => item.id), ...LESSON_SLOTS]);
+  const LESSON_KEYS = Object.freeze(['day', 'slot', ...LESSON_COUNTERS, 'claimed', 'bonus']);
+  const LESSON_COUNT = LESSON_BASE.length + 1;
+  const lessonDefinitions = slot => LESSON_SIXTH[slot] ? [...LESSON_BASE, LESSON_SIXTH[slot]] : LESSON_BASE.slice();
+  const newLessons = now => ({ day: dayKey(now), slot: null, quiz: 0, visit: 0, pet: 0, pack: 0, claimed: [], bonus: false });
+  // 读存档时核对功课记录。正常不会坏（云端存档只由云函数写）；万一坏了：是以前哪天的就换一张今天的新记录，
+  // 是今天的（或看不出哪天）就当今天都领过了——不多发灵石，也不因此读不出整份存档、把人挡在灵田外面
+  function cleanLessons(input, now) {
+    const l = input;
+    const ok = isRecord(l) && Object.keys(l).every(key => LESSON_KEYS.includes(key)) && validDay(l.day) && (l.slot === null || LESSON_SLOTS.includes(l.slot))
+      && LESSON_COUNTERS.every(key => Number.isInteger(l[key]) && l[key] >= 0 && l[key] <= LESSON_CAP)
+      && Array.isArray(l.claimed) && l.claimed.length <= LESSON_COUNT && new Set(l.claimed).size === l.claimed.length
+      && l.claimed.every(id => typeof id === 'string' && (LESSON_BASE.some(item => item.id === id) || id === l.slot))
+      && typeof l.bonus === 'boolean' && (!l.bonus || l.claimed.length === LESSON_COUNT);
+    if (ok) return { day: l.day, slot: l.slot, quiz: l.quiz, visit: l.visit, pet: l.pet, pack: l.pack, claimed: l.claimed.slice(), bonus: l.bonus };
+    const today = newLessons(now);
+    if (isRecord(l) && validDay(l.day) && l.day < today.day) return today;
+    return Object.assign(today, { slot: 'tend6', claimed: [...LESSON_BASE.map(item => item.id), 'tend6'], bonus: true });
+  }
   function commissionDefinitions(period, record, origin = null) {
     const window = journeyWindowFromIndex(period, record.index, origin), realm = record.realm;
     let definitions;
@@ -620,6 +662,7 @@
       pills: Object.fromEntries(PILLS.map(p => [p.id, 0])), brew: null, daily: newDaily(now),
       stats: Object.fromEntries(STAT_KEYS.map(k => [k, 0])),
       quests: Object.fromEntries(QUEST_DEFS.map(q => [q.id, false])),
+      lessons: newLessons(now),
       journey: newJourney(now, 0),
       neighbors: NEIGHBOR_DEFS.map((d, i) => makeNeighbor(d, now, true, i)),
       migration: null,
@@ -810,6 +853,8 @@
     if (legacy) state.bag.jiuqu = Math.min(MAX_INVENTORY, state.bag.jiuqu + integer(input.bag.ningcui, 0, MAX_INVENTORY, 0));
     STAT_KEYS.forEach(k => { state.stats[k] = integer(input.stats[k], 0, MAX_VALUE, 0); });
     QUEST_DEFS.forEach(q => { state.quests[q.id] = !!(isRecord(input.quests) && input.quests[q.id] === true); });
+    // 每日功课（阶段 366）：以前的存档没有这一项＝今天的功课还没开始（makeInitial 已经给了一张新的）
+    if (input.lessons !== undefined) state.lessons = cleanLessons(input.lessons, now);
     // The earlier schema has no reliable species-by-species history. Begin a
     // precise record now, without guessing from current inventory or old totals.
     state.journey = input.version === VERSION ? validateJourney(input.journey, state, now) : newJourney(now, state.realm, state.createdAt);
@@ -1136,6 +1181,83 @@
         })
       };
     }
+    // ---------- 每日功课（阶段 366） ----------
+    // 今天的功课记录（只读）：存的还是以前哪天的，就当今天还没开始；钟往回拨了（存的比今天新）照旧用存的，不会多出一天
+    function lessonsFor(current) {
+      const l = state.lessons;
+      return l && l.day >= dayKey(current) ? l : newLessons(current);
+    }
+    // 要写的时候：换了学习日就换一张新的
+    function rollLessons(current) {
+      if (!state.lessons || state.lessons.day < dayKey(current)) state.lessons = newLessons(current);
+      return state.lessons;
+    }
+    // 今天的委托计数（浇水、锄草、收获）：委托还停在以前哪天的，就是今天还没做
+    function journeyToday(current) {
+      const record = state.journey.daily;
+      return record.index === journeyWindow('daily', current, state.createdAt).index ? record.counts : emptyJourneyCounts();
+    }
+    function lessonProgress(item, record, ext, current) {
+      if (item.metric === 'care') { const counts = journeyToday(current); return counts.water + counts.clear; }
+      if (item.metric === 'harvest') return journeyToday(current).harvest;
+      if (item.metric === 'focus') return Math.floor(Math.max(0, Number(ext && ext.focusMs) || 0) / 60000);
+      return record[item.metric] || 0;
+    }
+    // ext：云函数给的 { focusMs：今天静修了多少毫秒, slot：第六项（当天还没定时用它） }
+    function getLessonsInfo(ext = {}) {
+      const current = Date.now(), record = lessonsFor(current);
+      const slot = record.slot || (LESSON_SLOTS.includes(ext && ext.slot) ? ext.slot : null);
+      const items = lessonDefinitions(slot).map(item => {
+        const progress = Math.min(item.target, lessonProgress(item, record, ext, current)), claimed = record.claimed.includes(item.id), ready = progress >= item.target;
+        return { id: item.id, name: item.name, description: item.description, target: item.target, progress, ready, claimed,
+          canClaim: ready && !claimed && state.stones + LESSON_REWARD <= MAX_VALUE, reward: LESSON_REWARD };
+      });
+      const done = items.filter(item => item.claimed).length, allClaimed = items.length === LESSON_COUNT && done === LESSON_COUNT;
+      const bonus = { reward: LESSON_BONUS, ready: allClaimed, claimed: record.bonus, canClaim: allClaimed && !record.bonus && state.stones + LESSON_BONUS <= MAX_VALUE };
+      return { day: dayKey(current), slot, items, reward: LESSON_REWARD, bonus, count: LESSON_COUNT, done,
+        total: LESSON_REWARD * LESSON_COUNT + LESSON_BONUS, earned: done * LESSON_REWARD + (record.bonus ? LESSON_BONUS : 0),
+        claimable: items.filter(item => item.canClaim).length + (bonus.canClaim ? 1 : 0),
+        focusMs: Math.max(0, Number(ext && ext.focusMs) || 0), refreshAt: journeyWindow('daily', current, state.createdAt).endsAt };
+    }
+    // 领一项（id）或全勤奖（'bonus'）：做完了才给，一项一天只给一次；灵石和“已领”记在同一份存档里，由云函数同一笔提交
+    function claimLesson(id, ext = {}) {
+      if (typeof id !== 'string' || (id !== 'bonus' && !LESSON_IDS.includes(id))) return fail('请选择今天的一项功课。', { code: 'lesson_unknown' });
+      tick();
+      const current = Date.now(), record = rollLessons(current);
+      if (record.slot === null && LESSON_SLOTS.includes(ext && ext.slot)) record.slot = ext.slot;
+      const info = getLessonsInfo(ext);
+      if (id === 'bonus') {
+        if (record.bonus) return fail('今天的全勤奖已经领过了。', { code: 'lesson_claimed' });
+        if (!info.bonus.ready) return fail(`六项功课都领完以后，才能领全勤奖（已领 ${info.done}/${LESSON_COUNT}）。`, { code: 'lesson_not_ready' });
+        if (!info.bonus.canClaim) return fail('灵石已接近存放上限，请先使用一部分。', { code: 'wallet_capacity' });
+        state.stones += LESSON_BONUS;
+        record.bonus = true;
+        return complete(`每日功课六项全勤，再得 ${LESSON_BONUS} 灵石！明早 6:00 刷新。`, { lesson: 'bonus', reward: { stones: LESSON_BONUS }, period: 'lesson', lessonDay: record.day });
+      }
+      const item = info.items.find(entry => entry.id === id);
+      if (!item) return fail('这项功课今天没有，请刷新看看今天的功课。', { code: 'lesson_unknown' });
+      if (item.claimed) return fail(`「${item.name}」今天已经领过了。`, { code: 'lesson_claimed' });
+      if (!item.ready) return fail(`「${item.name}」还没做完（${item.progress}/${item.target}）。`, { code: 'lesson_not_ready' });
+      if (!item.canClaim) return fail('灵石已接近存放上限，请先使用一部分。', { code: 'wallet_capacity' });
+      state.stones += LESSON_REWARD;
+      record.claimed.push(id);
+      return complete(`完成每日功课「${item.name}」，得 ${LESSON_REWARD} 灵石。`, { lesson: id, reward: { stones: LESSON_REWARD }, period: 'lesson', lessonDay: record.day });
+    }
+    // 云函数在“答对一道题、看了道友的灵田、照料了灵宠、开了一卷道藏”那一步里记一笔（cap：记到多少就不再记，免得白写存档）。网页调不到（不在操作白名单里）
+    function noteLesson(kind, amount = 1, cap = LESSON_CAP) {
+      if (!LESSON_COUNTERS.includes(kind)) return false;
+      const record = rollLessons(Date.now()), before = record[kind];
+      record[kind] = Math.min(Math.max(before, Math.min(LESSON_CAP, Math.floor(Number(cap) || 0))), before + Math.max(0, Math.floor(Number(amount) || 0)));
+      return record[kind] !== before;
+    }
+    // 定下今天的第六项（当天第一次看功课时，云函数按灵宠开关、有没有灵宠、本班道藏定）；定了就不再变
+    function fixLessonSlot(slot) {
+      if (!LESSON_SLOTS.includes(slot)) return false;
+      const record = rollLessons(Date.now());
+      if (record.slot !== null) return false;
+      record.slot = slot;
+      return true;
+    }
     function claimCommission(period, id) {
       if (typeof period !== 'string' || !COMMISSION_PERIODS.includes(period) || typeof id !== 'string') return fail('请选择当前有效的宗门委托。');
       tick();
@@ -1358,6 +1480,10 @@
       getResidenceInfo,
       getStoryInfo,
       claimCommission,
+      getLessonsInfo,
+      claimLesson,
+      noteLesson,
+      fixLessonSlot,
       claimAchievement,
       buyDecoration,
       buyResidence,
@@ -1681,7 +1807,7 @@
     if (loadNotice) notify(loadNotice, 'info');
     return api;
   }
-  return Object.freeze({ create, CROPS, REALMS, NEIGHBORS: NEIGHBOR_DEFS, STORAGE_KEY, DEW_MAX, DEW_INTERVAL, NEIGHBOR_INTERVAL, isMature, getGrowthInfo, canUproot, canTonic, TONIC, VERSION, GROWTH_RULES_VERSION, SUPPORTED_VERSIONS, PLOT_COUNT, STARTER_PLOTS, PLOT_UNLOCK_COSTS, WATERINGS_REQUIRED, GROWTH_STAGES, TOOL_CAPACITIES, TOOL_DEFS, PILLS, PILL_MAP, DAILY_LIMITS, BATCH_STEAL_MIN_REALM, dayKey, COMMISSION_PERIODS, JOURNEY_LIMITS, JOURNEY_SEASONS, DECORATIONS, DECOR_REALM_LIMITS, decorationLimitForRealm, RESIDENCES, DECOR_LAYOUT_RULES, getDefaultDecorLayout, validateDecorLayout, coveredDecorObstacles, ACHIEVEMENTS, STORY_CHAPTERS });
+  return Object.freeze({ create, CROPS, REALMS, NEIGHBORS: NEIGHBOR_DEFS, STORAGE_KEY, DEW_MAX, DEW_INTERVAL, NEIGHBOR_INTERVAL, isMature, getGrowthInfo, canUproot, canTonic, TONIC, VERSION, GROWTH_RULES_VERSION, SUPPORTED_VERSIONS, PLOT_COUNT, STARTER_PLOTS, PLOT_UNLOCK_COSTS, WATERINGS_REQUIRED, GROWTH_STAGES, TOOL_CAPACITIES, TOOL_DEFS, PILLS, PILL_MAP, DAILY_LIMITS, BATCH_STEAL_MIN_REALM, dayKey, COMMISSION_PERIODS, JOURNEY_LIMITS, JOURNEY_SEASONS, DECORATIONS, DECOR_REALM_LIMITS, decorationLimitForRealm, RESIDENCES, DECOR_LAYOUT_RULES, getDefaultDecorLayout, validateDecorLayout, coveredDecorObstacles, ACHIEVEMENTS, STORY_CHAPTERS, LESSON_REWARD, LESSON_BONUS, LESSON_IDS, LESSON_SLOTS, LESSON_COUNT });
   }
   global.createSpiritGameRuntime = createSpiritGameRuntime;
   if (typeof window !== 'undefined' && global === window) global.SpiritGame = createSpiritGameRuntime(window);
