@@ -101,6 +101,9 @@
   .fim-mood { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .fim-mood button { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 16px; border: 1.5px solid #e2d6c3; border-radius: 999px; background: #fff; color: #26302d; font: 600 15.5px/1 inherit; cursor: pointer; }
   .fim-mood button.is-on { border-color: #1d5d58; background: #e3efec; color: #1d5d58; }
+  .fim-mood button[disabled] { cursor: default; }
+  .fim-mood button[disabled]:not(.is-on) { opacity: .55; }
+  .fim-mood.is-done [data-mood-state] { color: #1d5d58; font-weight: 700; }
   ${window.FimTimer ? window.FimTimer.CSS : ''}
   .fim-fb textarea { display: block; width: 100%; min-height: 96px; margin: 8px 0; padding: 10px 12px; border: 1.5px solid #e2d6c3; border-radius: 10px; background: #fff; font: inherit; resize: vertical; }
   @media (max-width: 760px) { .fimp { left: 8px; bottom: 8px; width: 232px; } .fimp.is-folded .fimp-head b { display: none; } }
@@ -522,24 +525,53 @@
     host.hidden = false;
     feedbackStyle();
     host.innerHTML = `<h2>课后说两句</h2>
-      <div class="fim-card"><h3>这堂课感觉怎么样</h3><div class="fim-mood" data-mood><button type="button" data-mood-v="1">😊 有收获</button><button type="button" data-mood-v="-1">😕 没跟上</button><span class="fq-state" data-mood-state>每天可以选一次，能改。</span></div></div>
+      <div class="fim-card"><h3>这堂课感觉怎么样</h3><div class="fim-mood" data-mood><button type="button" data-mood-v="1" aria-pressed="false" disabled>😊 有收获</button><button type="button" data-mood-v="-1" aria-pressed="false" disabled>😕 没跟上</button><span class="fq-state" data-mood-state role="status">每堂课只能选一次，选了不能改。</span></div></div>
       ${FBX ? `<section class="clp-fb">${FBX.html(FBT, false, { mood: false })}</section>` : ''}`;
     if (FBX) FBX.bind(host.querySelector('.clp-fb'), { FB: FBT, enabled: true, idle: '可以提交多条。', send: sendFeedback });
     ['keydown', 'keyup', 'keypress'].forEach((type) => host.addEventListener(type, (event) => event.stopPropagation()));
+    // 这堂课感觉怎么样（2026-12-03 用户：“匿名建议箱中的笑脸和苦脸，该堂课点过的同学就不能再点了”）：每人每个课堂只有一票，选了不能改、不能撤回
+    //   （以后台为准，规则同 live-student.js）：先问 ck_my_mood，问到以前两个按钮先不能点；选过的（包括刷新、换设备再打开）两个都不能再点、已选的保持高亮；
+    //   点的时候后台已经有了（别的设备先选了）会回 done 和已选的那一票，照它显示
+    const moodBox = $('[data-mood]', host);
     const moodState = $('[data-mood-state]', host);
-    const paintMood = (mood) => $$('[data-mood-v]', host).forEach((b) => b.classList.toggle('is-on', Number(b.dataset.moodV) === Number(mood)));
-    backend.rpc('ck_my_mood', { p_classroom: room }).then((mood) => paintMood(Number(mood) || 0)).catch(() => { /* 没有这项功能时不显示选中 */ });
+    const MOOD_NAME = { 1: '有收获', '-1': '没跟上' };
+    const mood = { mine: 0, ready: false, sending: false };
+    const paintMood = () => {
+      $$('[data-mood-v]', host).forEach((b) => {
+        const on = Number(b.dataset.moodV) === mood.mine;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', String(on));
+        b.disabled = !mood.ready || mood.sending || mood.mine !== 0;
+      });
+      moodBox.classList.toggle('is-done', mood.mine !== 0);
+    };
+    const moodOpen = () => { if (!mood.ready) { mood.ready = true; paintMood(); } };
+    setTimeout(moodOpen, 8000);   // 一直问不到（网络慢）也放开，交上去时后台照样只收第一次
+    backend.rpc('ck_my_mood', { p_classroom: room })
+      .then((value) => {
+        const was = Number(Array.isArray(value) ? value[0] : value) || 0;
+        if (was && !mood.mine) mood.mine = was;
+        mood.ready = true;
+        paintMood();
+        if (mood.mine) moodState.textContent = `这堂课你已经选过了：${MOOD_NAME[mood.mine] || ''}。`;
+      })
+      .catch(moodOpen);   // 没有这项功能时照样放开（点了交不上会提示）
     host.addEventListener('click', async (event) => {
       const moodButton = event.target.closest('[data-mood-v]');
       if (moodButton) {
-        const want = moodButton.classList.contains('is-on') ? 0 : Number(moodButton.dataset.moodV);
+        if (mood.sending || !mood.ready || mood.mine !== 0) return;
+        const want = Number(moodButton.dataset.moodV);
+        mood.sending = true;
+        paintMood();
         try {
           const res = await backend.rpc('ck_set_mood', { p_classroom: room, p_mood: want });
           const status = res && res.status;
           if (status === 'closed') moodState.textContent = '课堂已停止，不能再选了。';
           else if (status === 'login') moodState.textContent = '请回首页重新登录。';
-          else { paintMood(want); moodState.textContent = want ? '已记下，谢谢。' : '已撤回。'; }
+          else if (status === 'done') { mood.mine = Number(res.mood) || want; moodState.textContent = `这堂课你已经选过了：${MOOD_NAME[mood.mine] || ''}。`; }
+          else { mood.mine = want; moodState.textContent = `已记下，谢谢。这堂课你已经选过了：${MOOD_NAME[want]}。`; }
         } catch (error) { moodState.textContent = '没有记上，请稍后再试。'; }
+        finally { mood.sending = false; paintMood(); }
         return;
       }
     });

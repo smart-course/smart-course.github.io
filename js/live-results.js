@@ -120,7 +120,8 @@
 
   // ---------- 在页面上找出各互动区块 ----------
   // 解答等老师核对后才给学生看（2026-11-26，用户：“概念解答等，得等老师核对以后才在学生端显示，学生自己提前做完题不显示”）：
-  //   这一块对应解答题库里的哪些题号（同 tools/explain_bank.py；末尾 * ＝同一前缀的一组题）。老师点题目上的“核对”“看解答”时自动放开，
+  //   这一块对应解答题库里的哪些题号（同 tools/explain_bank.py；末尾 * ＝同一前缀的一组题）。老师点题目上的“核对”时自动放开、点“重做”时自动收回
+  //   （2026-12-03 起；“看解答”“直接看解答”“揭晓”、展开解析都不再放开，见下面 CHECK_CONTROLS），
   //   每块“学生实时结果”里也有“给学生看解答”可以手动放开、收回；课后在工作台点“发布答案”一次全放开。没有标准解答的块（投票、辩论票）和出门测不设。
   function revealOf(spec) {
     if (OFFLINE) return [];
@@ -733,7 +734,7 @@
     button.textContent = block.revealBusy ? '正在处理……' : reveal.all ? '答案已全部发布' : on ? '学生已能看解答' : '给学生看解答';
     button.title = reveal.all ? (reveal.published ? '已在工作台点过“发布答案”，本课堂的解答学生都能看了（仍要先递交、普通解答要到筑基）' : '本班已经上了后面的课，这次课的解答自动放开了')
       : on ? '这道题的解答学生已经能看（仍要先递交、普通解答要到筑基）。点一下收回'
-        : '学生递交这道题以后，要等老师核对（点题目上的“核对”“看解答”会自动放开）或点这里，才能看解答';
+        : '学生递交这道题以后，要等老师在题目上点“核对”（会自动放开；点“看解答”不放开）或点这里，才能看解答';
   }
   async function sendReveal(items, on, block) {
     if (OFFLINE || !backend || !room || status || !items.length) return;
@@ -754,35 +755,50 @@
     if (!room || status || !revealReady || !block.reveal.length || block.revealBusy || reveal.all) return;
     sendReveal(block.reveal, !revealed(block), block);
   }
-  // 老师在题目上点“核对”“看解答”“猜好了，看看是不是这样”等：自动把这道题放开。control＝被点的按钮或刚展开的解析
-  const REVEAL_CONTROLS = '[data-action="check"], [data-action="answers"], [data-action="challenge"], [data-action="reveal"], [data-action="skip"], [data-action="model"], '
-    + '[data-item-answer], [data-quiz-check], [data-match-check], [data-aha-go], [data-aha-go-now]';
-  function autoReveal(control) {
-    if (OFFLINE || !revealReady || !room || status || reveal.all) return;
+  // 老师在题目上点“核对”：自动把这道题放开；点“重做”：自动把这道题收回。
+  // 2026-12-03 用户：“点击重做的同时也要收回给学生看解答。点击“看解答”不会触发给学生看解答，只有核对才触发。”
+  //   所以“看解答”“直接看解答”“直接看参考表述”“写好了，对照参考表述”“揭晓”“跳过，直接学概念”和展开“查看解析”“参考答案”一类折叠解析，都只在大屏上看，不再放开；
+  //   要放开就点题目上的“核对”，或“学生实时结果”里的“给学生看解答”，课后在工作台点“发布答案”。
+  //   以按钮上的字为准：习经同一个 data-quiz-check 也用在辩论的“看论据卡怎么用”，那个不算核对（论据卡由辩论流程放开，live-debate.js）；
+  //   “重做”还包括政经概念串联的“恢复打乱”。工作台“发布答案”（全部放开）以后，逐题收回不起作用，要在工作台点“收回答案”。
+  const CHECK_CONTROLS = '[data-action="check"], [data-action="challenge"], [data-quiz-check], [data-match-check]';
+  const REDO_CONTROLS = '[data-action="reset"], [data-discover-redo], [data-aha-redo], [data-quiz-redo], [data-match-reset]';
+  const labelOf = (control) => String(control.textContent || '').replace(/\s+/g, '');
+  // 这个按钮管的是哪几道题：范围包住它的块里，取最里面的（如“变一变”在“用一用”里面：点“变一变”的按钮只管“变一变”）。
+  // 习经每组快问快答的“四步解析”（题号 NN:steps-qN）没有“学生实时结果”块，跟着这一组最后一道小题的“核对”“重做”走
+  //   （学生页四步解析也是这一组最后一题递交完才解锁）；核心研讨题的解析（NN:qN）没有“核对”，由工作台“发布答案”放开
+  function itemsOf(control) {
     const items = new Set();
-    // 范围包住这个按钮的块里，取最里面的（如“变一变”在“用一用”里面：点“变一变”的按钮只放开“变一变”）
     const inside = blocks.filter((block) => block.reveal.length && block.scope && block.scope.contains(control));
     inside.filter((a) => !inside.some((b) => b !== a && b.scope !== a.scope && a.scope.contains(b.scope)))
       .forEach((block) => block.reveal.forEach((item) => items.add(item)));
-    // 习经：每组快问快答下面的“展开四步解析”（题号 NN:steps-qN）、核心研讨题的“查看解析”（题号 NN:qN）没有“学生实时结果”块，按所在的题目编号算
-    if (!CONCEPT && control.matches('details.answer-reveal')) {
+    if (!CONCEPT) {
       const group = control.closest('.quiz-group[id^="case-"]');
-      const article = group ? null : control.closest('article.question-item[id^="case-"]');
-      const match = ((group || article || {}).id || '').match(/^case-(\d{2})-q(\d{2})$/);
-      if (match) items.add(`${match[1]}:${group ? 'steps-q' : 'q'}${Number(match[2])}`);
+      const quizzes = group ? group.querySelectorAll('[data-quiz]') : [];
+      const last = quizzes.length ? quizzes[quizzes.length - 1] : null;
+      const match = ((group || {}).id || '').match(/^case-(\d{2})-q(\d{2})$/);
+      if (match && last && last.contains(control)) items.add(`${match[1]}:steps-q${Number(match[2])}`);
     }
-    const fresh = Array.from(items).filter((item) => !reveal.items.includes(item));
+    return Array.from(items);
+  }
+  function autoReveal(control) {
+    if (OFFLINE || !revealReady || !room || status || reveal.all) return;
+    const fresh = itemsOf(control).filter((item) => !reveal.items.includes(item));
     if (fresh.length) sendReveal(fresh, true, null);
+  }
+  function autoRetract(control) {
+    if (OFFLINE || !revealReady || !room || status || reveal.all) return;
+    const shown = itemsOf(control).filter((item) => reveal.items.includes(item));
+    if (shown.length) sendReveal(shown, false, null);
   }
   if (!OFFLINE) {
     document.addEventListener('click', (event) => {
-      const control = event.target && event.target.closest ? event.target.closest(REVEAL_CONTROLS) : null;
-      if (control && !control.closest('.lv')) autoReveal(control);
-    }, true);
-    // 折叠的解析展开时（toggle 不冒泡，用捕获）
-    document.addEventListener('toggle', (event) => {
-      const details = event.target;
-      if (details && details.matches && details.open && details.matches('details.answer-reveal, details.ix-reveal, details[data-prepost-reveal]')) autoReveal(details);
+      const target = event.target && event.target.closest ? event.target : null;
+      if (!target || target.closest('.lv')) return;
+      const check = target.closest(CHECK_CONTROLS);
+      if (check) { if (/核对/.test(labelOf(check))) autoReveal(check); return; }
+      const redo = target.closest(REDO_CONTROLS);
+      if (redo && /重做|恢复打乱/.test(labelOf(redo))) autoRetract(redo);
     }, true);
   }
   // 辩论流程进入“论据卡对一对”时放开了论据卡的解答（live-debate.js）：重新读一次，按钮跟着变

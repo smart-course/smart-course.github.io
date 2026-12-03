@@ -7471,7 +7471,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261203-graph-pe' : '20261203-graph-xjp';   // 知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261203b-pe' : '20261203b-xjp';   // 12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部
@@ -7730,51 +7730,78 @@
   });
 
   // 这堂课感觉怎么样（2026-10-28 用户：“意见提问箱旁边可以再设置一个笑脸或者不高兴脸的功能，让大家评判上完这节课的感觉怎么样”）：
-  //   建议箱里的一行笑脸 / 不高兴的脸，每人每个课堂每天一票（ck_set_mood，按学号记，换设备也是同一票），再点一次已选的＝撤回；
-  //   老师在工作台“匿名建议”里只看到人数（ck_mood_stats）。后台还没有这组函数（未执行 SQL）时整行隐藏
+  //   建议箱里的一行笑脸 / 不高兴的脸（ck_set_mood，按学号记，换设备也是同一票）；老师在工作台“匿名建议”里只看到人数（ck_mood_stats）。
+  //   2026-12-03 用户：“匿名建议箱中的笑脸和苦脸，该堂课点过的同学就不能再点了”：每人每个课堂只有一票，选了不能改、不能撤回（以后台为准）——
+  //   打开页面先问 ck_my_mood（问到以前两个脸先不能点），选过的（包括刷新、换设备再打开）两个脸都不能再点、已选的保持高亮；
+  //   点的时候后台已经有了（别的设备先选了）会回 done 和已选的那一票，照它显示。后台还没有这组函数（未执行 SQL）时整行隐藏。
+  //   学生版测试页（王不凡）不交后台，只在本机照同样的规则演示，刷新页面复原
   function setupMood(enabled) {
     const rows = fbCards.map(({ card }) => card.querySelector('.clp-mood')).filter(Boolean);
     if (!rows.length) return;
     const buttons = rows.flatMap((row) => Array.from(row.querySelectorAll('[data-mood]')));
     const say = (text) => rows.forEach((row) => { row.querySelector('.clp-mood-state').textContent = text; });
-    let mine = 0;
-    const show = () => buttons.forEach((button) => button.setAttribute('aria-pressed', String(Number(button.dataset.mood) === mine)));
     if (!enabled) { say('进入本周课堂后可以选（历史课堂、别的课堂不能选）。'); return; }
     const missing = (problem) => /PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem));
-    if (!PREVIEW) {
-      backend.rpc('ck_my_mood', { p_classroom: Number(identity.classroom) || identity.classroom })
-        .then((value) => { mine = Number(Array.isArray(value) ? value[0] : value) || 0; show(); if (mine) say(mine > 0 ? '你今天选了“开心”，谢谢！还可以改。' : '你今天选了“不开心”。可以在下面写写哪里不满意，老师会改进。'); })
-        .catch((problem) => { if (missing(problem)) rows.forEach((row) => { row.hidden = true; }); });
-    }
+    const IDLE = '点一下就行。每堂课只能选一次，选了不能改；老师只看到各有多少人，看不到是谁选的。';
+    let mine = 0;            // 这堂课选的：1 开心、-1 不开心、0 还没选
+    let ready = PREVIEW;     // 问过后台了（测试页不问）
     let sending = false;
+    const paint = () => {
+      buttons.forEach((button) => {
+        button.setAttribute('aria-pressed', String(Number(button.dataset.mood) === mine));
+        button.disabled = !ready || sending || mine !== 0;
+      });
+      rows.forEach((row) => row.classList.toggle('is-done', mine !== 0));
+    };
+    // fresh：刚选上的这一次
+    const doneText = (fresh) => (mine > 0 ? `${fresh ? '已记下“开心”，谢谢！' : ''}这堂课你已经选过了：开心。`
+      : `${fresh ? '已记下“不开心”。' : ''}这堂课你已经选过了：不开心。可以在下面写写哪里不满意、希望怎么改，老师会看到。`);
+    paint();
+    if (!PREVIEW) {
+      const open = () => { if (!ready) { ready = true; paint(); } };
+      setTimeout(open, 8000);   // 一直问不到（网络慢）也放开，交上去时后台照样只收第一次
+      backend.rpc('ck_my_mood', { p_classroom: Number(identity.classroom) || identity.classroom })
+        .then((value) => {
+          const was = Number(Array.isArray(value) ? value[0] : value) || 0;
+          if (was && !mine) mine = was;
+          ready = true;
+          paint();
+          say(mine ? doneText(false) : IDLE);
+        })
+        .catch((problem) => { if (missing(problem)) rows.forEach((row) => { row.hidden = true; }); else open(); });
+    }
     buttons.forEach((button) => {
-      button.disabled = false;
       button.addEventListener('click', async () => {
-        if (sending) return;
-        const want = Number(button.dataset.mood) === mine ? 0 : Number(button.dataset.mood);
+        if (sending || !ready || mine !== 0) return;
+        const want = Number(button.dataset.mood);
+        if (want !== 1 && want !== -1) return;
         sending = true;
-        buttons.forEach((item) => { item.disabled = true; });
+        paint();
         try {
-          if (!PREVIEW) {
-            let result = await backend.rpc('ck_set_mood', { p_classroom: Number(identity.classroom) || identity.classroom, p_mood: want });
-            if (Array.isArray(result)) result = result[0];
-            if (result && result.status === 'login') { say('没有记上：请回到首页用课堂码重新登录后再选。'); return; }
-            if (result && result.status === 'closed') { say('这个课堂已经停止，不能再选了。'); return; }
-            // 隐藏彩蛋（2026-11-05 用户：“学生点笑脸能够自动增加5点修为值，并弹出修为值增加5点的消息，多点无法重复计数”）：后台每人每天只加一次
-            if (result && Number(result.bonus) > 0) egg(`谢谢你的笑脸！修为值增加 ${Number(result.bonus)} 点 😊`);
+          if (PREVIEW) {
+            mine = want;
+            say(`测试页：只在本机演示，不会真的提交。学生每堂课只能选一次，选了不能改（刷新页面复原）。`);
+            return;
+          }
+          let result = await backend.rpc('ck_set_mood', { p_classroom: Number(identity.classroom) || identity.classroom, p_mood: want });
+          if (Array.isArray(result)) result = result[0];
+          if (result && result.status === 'login') { say('没有记上：请回到首页用课堂码重新登录后再选。'); return; }
+          if (result && result.status === 'closed') { say('这个课堂已经停止，不能再选了。'); return; }
+          if (result && result.status === 'done') {   // 后台已经有这堂课的一票（别的设备先选了）：照后台的显示
+            mine = Number(result.mood) || want;
+            say(doneText(false));
+            return;
           }
           mine = want;
-          show();
-          say(PREVIEW ? '测试页：只在本机显示，不会真的提交。'
-            : mine > 0 ? '已记下“开心”，谢谢！今天之内还可以改。'
-              : mine < 0 ? '已记下“不开心”。可以在下面写写哪里不满意、希望怎么改，老师会看到。'
-                : '已撤回，今天之内还可以重新选。');
+          // 隐藏彩蛋（2026-11-05 用户：“学生点笑脸能够自动增加5点修为值，并弹出修为值增加5点的消息，多点无法重复计数”）：后台每人每天只加一次
+          if (result && Number(result.bonus) > 0) egg(`谢谢你的笑脸！修为值增加 ${Number(result.bonus)} 点 😊`);
+          say(doneText(true));
         } catch (problem) {
           console.error(problem);
           say(missing(problem) ? '这个功能还没有开通，请稍后再试。' : '没有记上：请检查网络后再试。');
         } finally {
           sending = false;
-          buttons.forEach((item) => { item.disabled = false; });
+          paint();
         }
       });
     });

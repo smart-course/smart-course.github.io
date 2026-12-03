@@ -10,6 +10,7 @@
  *         2026-11-23 起带标签 p_kind：build 课程共建、ask 课程疑问）、
  *       ck_adopt_feedback（教师点赞采纳建议，给作者加 5／10／20 修为，同一位同学 7 天内最多 20）、ck_my_notices（作者下次打开页面时取“被采纳”通知）、
  *       ck_reply_feedback／ck_feedback_replies_for／ck_delete_feedback_reply（教师回复建议，2026-11-19）、ck_my_feedback_threads／ck_answer_feedback／ck_seen_feedback_replies（作者看回复、回复老师、点关闭）、ck_my_feedback_history（建议箱里“我提过的建议”，2026-11-23）、ck_my_roster_no（本人在点名册里的编号）、
+ *       ck_feedback_mark（教师标记／取消标记一条建议，工作台里标记的排在最前；只有教师看得到，2026-12-03）、
  *       ck_create_class / ck_rename_class / ck_set_class_units（班级上课范围）/ ck_save_roster / ck_move_classroom / ck_delete_class（教师管理班级与点名册）、
  *       ck_delete_danmaku（教师删除弹幕：撤回已结算的修为并记下提醒）/ ck_my_danmaku_removed（学生页取“无效弹幕被删除”的提醒）
  *       ck_save_realms（教师结算修为境界）/ ck_my_realm（本人的境界）/ ck_realm_top（学生面板“修为榜”：本班前十与本人名次，带修为）/ ck_my_lingen（学生面板“灵根八相”：本人八项与全班平均）/ ck_send_gift（按境界祭出弹幕法宝，每件一次）/ ck_my_gifts（本人已祭出的法宝）、
@@ -24,7 +25,7 @@
  *       ck_tl_start / ck_tl_ask / ck_tl_board / ck_tl_reveal / ck_tl_finish / ck_tl_game（教师在 PK 大屏“时间轴排排站·全班分队”分组、出题、揭晓、结束）、
  *       ck_tl_live / ck_tl_answer（学生在自己页面的对话框里看题、选位置）
  *       ck_join_apply（不在点名册上的同学自己点“申请加入”）、ck_pin_forgot / ck_decide_pin_request（忘记口令申请、教师同意或拒绝；教师读 ck_pin_requests）
- *       ck_set_mood / ck_my_mood（学生选“这堂课感觉怎么样”：笑脸或不高兴的脸；点笑脸每天 +5 一次）、ck_mood_stats（教师只看人数）
+ *       ck_set_mood / ck_my_mood（学生选“这堂课感觉怎么样”：笑脸或不高兴的脸，2026-12-03 起每堂课只能选一次、选了不能改；点笑脸每天 +5 一次）、ck_mood_stats（教师只看人数）
  *       ck_set_deadline / ck_room_deadline（期中考查作业的递交截止时间：教师设置，学生页读取；过了截止时间 ck_submit_answer 不再收）
  *       ck_exam_progress（期中考查作业：本班已递交人数／点名册人数，学生页倒计时旁显示，2026-11-12）
  *       ck_poll_open / ck_poll_close（投屏页课堂工具“投票器”发起、结束投票；教师读 ck_polls、ck_poll_votes）、ck_poll_live / ck_poll_vote（学生页弹出投票、投票）
@@ -265,7 +266,10 @@
   .clp-mood button[aria-pressed="true"][data-mood="1"] { border-color: #2f9e62; background: #e8f7ee; color: #1d6a40; }
   .clp-mood button[aria-pressed="true"][data-mood="-1"] { border-color: #c0703f; background: #fbeee4; color: #8a3f17; }
   .clp-mood button[disabled] { opacity: .55; cursor: default; }
+  /* 2026-12-03 每堂课只能选一次：选过以后两个脸都不能再点，选了的那个照样高亮（不跟着变淡），说明文字用墨绿 */
+  .clp-mood button[aria-pressed="true"][disabled] { opacity: 1; }
   .clp-mood-state { flex: 1 1 100%; color: #6d6259; font-size: 12.5px; }
+  .clp-mood.is-done .clp-mood-state { color: #23655f; font-weight: 700; }
   .clp-mood[hidden] { display: none; }
   /* 2026-11-23 两个标签：课程共建（琥珀色）、课程疑问（蓝色），必选一个；面板“建议箱”按钮弹出的对话框 */
   .clp-fb-step { margin: 12px 0 6px; color: #23655f; font-size: 14px; font-weight: 800; }
@@ -354,7 +358,7 @@
       const mood = opts.mood === false ? '' : `<div class="clp-mood" role="group" aria-label="上完这堂课的感觉"><span class="clp-mood-q">上完这堂课，你感觉怎么样？</span>
           <button type="button" data-mood="1" aria-pressed="false" disabled><i aria-hidden="true">😊</i>开心</button>
           <button type="button" data-mood="-1" aria-pressed="false" disabled><i aria-hidden="true">☹️</i>不开心</button>
-          <small class="clp-mood-state" role="status">点一下就行，每天可以改；老师只看到各有多少人，看不到是谁选的。</small></div>`;
+          <small class="clp-mood-state" role="status">点一下就行。每堂课只能选一次，选了不能改；老师只看到各有多少人，看不到是谁选的。</small></div>`;
       const kinds = (FB.kinds || []).map((k) => `<label class="clp-fb-kind is-${k.key} is-off"><input type="radio" name="${name}" value="${k.key}" disabled>
           <span class="clp-fb-kind-top"><b>${k.name}</b><small>${k.lead}</small></span>
           <span class="clp-fb-kind-desc">${k.desc}</span>${k.gain ? `<span class="clp-fb-kind-gain">${k.gain}</span>` : ''}</label>`).join('');
@@ -1812,22 +1816,26 @@
           secLog(params.p_allow ? 'pin_allow' : 'pin_deny', { course: ask.course, class_id: ask.class_id, sid: ask.sid, name: ask.name, owner: 'teacher' });
           return params.p_allow ? 'approved' : 'rejected';
         }
-        // 这堂课感觉怎么样（规则同 cloudbase-pg.sql 的 ck_set_mood / ck_my_mood / ck_mood_stats）：每人每个课堂每天一票，老师只看人数
+        // 这堂课感觉怎么样（规则同 cloudbase-pg.sql 的 ck_set_mood / ck_my_mood / ck_mood_stats）：老师只看人数。
+        // 2026-12-03 起每人每个课堂只有一票（用户：“匿名建议箱中的笑脸和苦脸，该堂课点过的同学就不能再点了”）：已经选过（不论哪一天）就不再改动，
+        // 撤回（0）也不改，返回 done 和已选的那一票；以前每天一票留下几条时取最后选的那一条（日期最新，同一天里时间最新）
         if (name === 'ck_set_mood' || name === 'ck_my_mood') {
           const uid = await this.ensureAnonymous();
           const me = myCheckin(uid, params.p_classroom);
           const day = today();
           const rows = read('moods');
-          const mineAt = (row) => String(row.classroom) === String(params.p_classroom) && me && row.sid === sidKey(me.sid) && row.day === day;
-          if (name === 'ck_my_mood') { const row = rows.find(mineAt); return row ? row.mood : 0; }
+          const chosen = me ? rows.filter((row) => String(row.classroom) === String(params.p_classroom) && row.sid === sidKey(me.sid))
+            .sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(b.at || '').localeCompare(String(a.at || '')))[0] : null;
+          if (name === 'ck_my_mood') return chosen ? chosen.mood : 0;
           if (!me) return { status: 'login' };
           if (!read('classrooms').some((row) => String(row.id) === String(params.p_classroom) && row.is_current)) return { status: 'closed' };
           const mood = Number(params.p_mood);
           if (![-1, 0, 1].includes(mood)) throw new Error('请选择笑脸或不高兴的脸');
-          const rest = rows.filter((row) => !mineAt(row));
-          if (mood) rest.push({ classroom: Number(params.p_classroom), sid: sidKey(me.sid), day, mood, at: new Date().toISOString() });
-          write('moods', rest);
-          // 隐藏彩蛋（2026-11-05）：点笑脸加 EGG.mood 修为，每人每天只加一次（本班各课堂合起来；改选、撤回再点都不再加）
+          if (chosen) return { status: 'done', mood: chosen.mood, bonus: 0 };
+          if (!mood) return { status: 'ok', mood: 0, bonus: 0 };
+          rows.push({ classroom: Number(params.p_classroom), sid: sidKey(me.sid), day, mood, at: new Date().toISOString() });
+          write('moods', rows);
+          // 隐藏彩蛋（2026-11-05）：点笑脸加 EGG.mood 修为，每人每天只加一次（本班各课堂合起来；选“不开心”不加不扣）
           let bonus = 0;
           if (mood === 1) {
             const room = read('classrooms').find((row) => String(row.id) === String(params.p_classroom));
@@ -3293,7 +3301,7 @@
           if (!/^\d{2}$/.test(String(params.p_case || '')) || text.length < 2 || text.length > 500) throw new Error('建议请写 2—500 字');
           const rows = read('feedback');
           const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1;
-          rows.push({ id, course: room.course, classroom: room.id, unit: room.chapter, case_no: params.p_case, text, kind, created_on: today(), created_at: new Date().toISOString(), adopted: 0, adopted_at: null });
+          rows.push({ id, course: room.course, classroom: room.id, unit: room.chapter, case_no: params.p_case, text, kind, created_on: today(), created_at: new Date().toISOString(), adopted: 0, adopted_at: null, marked_at: null });
           write('feedback', rows);
           // 2026-11-05：另记提交者（老师读不到；只用于采纳后给作者加修为、通知作者）
           const authors = read('fbauthors');
@@ -3603,6 +3611,18 @@
           authors.forEach((row) => { if (String(row.feedback_id) === String(doc.id)) row.kind = kind; });
           write('fbauthors', authors);
           return { status: 'ok', id: Number(doc.id) || doc.id, kind };
+        }
+        // 老师标记／取消标记一条建议（2026-12-03，同 cloudbase-pg-20261203-笑脸一次与建议标记.sql 的 ck_feedback_mark）：
+        // 只有教师；p_on 真＝标记（已经标记过的不改标记时刻）、假＝取消；返回 {status: ok, id, marked_at}，找不到这条建议返回 {status: missing, id}
+        if (name === 'ck_feedback_mark') {
+          teacherOnly();
+          if (params.p_on == null) throw new Error('请说明是标记还是取消标记');
+          const rows = read('feedback');
+          const doc = rows.find((row) => String(row.id) === String(params.p_id));
+          if (!doc) return { status: 'missing', id: params.p_id };
+          doc.marked_at = params.p_on ? doc.marked_at || new Date().toISOString() : null;
+          write('feedback', rows);
+          return { status: 'ok', id: Number(doc.id) || doc.id, marked_at: doc.marked_at };
         }
         // 修为境界：教师结算后整班替换；学生只能查本人（按本人这次登录在本课堂的学号）；法宝按境界和“每次课一件”核对
         if (name === 'ck_save_realms') {
@@ -4118,6 +4138,16 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 阶段 362 后一半＋363（2026-12-03）：云间灵田导航栏彩色图标；灵宠页面换字体、灵契每关插画和成长四态、灵宠小屋只列已结缘的
+        ['云间灵田 · 导航栏新图标、灵宠页面换新', '云间灵田底部导航栏换了一套彩色小图标，和坊市的灵石是同一种画法。'
+          + '灵宠小屋和灵契（老师开放灵宠以后可见）的字放大、加深了，换了更活泼的字体；灵契的每一关都配了插画，闯关时还能看到灵宠四个成长阶段的样子；'
+          + '灵宠小屋只列已经结缘的灵宠，版面更简洁，打开也更快。', '2026-12-03'],
+        // 阶段 364（2026-12-03）：建议箱上方的笑脸每堂课只能选一次
+        ['这堂课感觉怎么样', '建议箱上方的“上完这堂课，你感觉怎么样？”改为每堂课只能选一次：选了以后不能再改，刷新页面或换一台设备打开，显示的都是你选的那一个。', '2026-12-03'],
+        // 阶段 365（2026-12-03）：习经 12 个案例第一课时加时间轴排排站；政经案例08 弹幕问2 换题
+        ...(config.course === 'xjp-economy' ? [['PK 对决 · 时间轴排排站', '部分案例的第一课时读完材料后，新增“PK 对决 · 时间轴排排站”：'
+          + '全班随机分成红、蓝两队，在自己页面上给事件排先后，得分高的一队每人修为 +1。', '2026-12-03']] : []),
+        ...(config.course === 'political-economy' ? [['案例08 · 弹幕小问题', '案例08 的弹幕小问题问2 换了新题：外卖骑手、网约车司机是自由职业者还是雇佣劳动者？', '2026-12-03']] : []),
         // 知识图谱：两门课“资料与延伸阅读 → 复习资料”里，放在“理论知识点总结”前面
         ...(config.course === 'political-economy' ? [['知识图谱', '每个案例页最后“资料与延伸阅读”的“复习资料”里新添“知识图谱”（在“理论知识点总结”前面）：把全书 91 个概念连成一张图，'
           + '按章、按案例看结构；点一个概念看教材原文、一句话和易错提醒，还能看到容易弄混的概念、和它有联系的别章概念（附着教材里的原话）。可以搜索，也可以只看重点、难点。', '2026-12-03']] : []),

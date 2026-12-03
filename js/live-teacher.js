@@ -1274,14 +1274,91 @@
   const fbHtml = (text) => (window.ClassLive.stickers ? window.ClassLive.stickers.html(text, null, 'stk-inline') : esc(text));
   const fbPlain = (text) => (window.ClassLive.stickers ? window.ClassLive.stickers.plain(text) : String(text == null ? '' : text));
   const fbKindOf = (doc) => (doc && (doc.kind === 'build' || doc.kind === 'ask' || doc.kind === 'chat') ? doc.kind : '');
-  let fbKind = 'all';   // 上面的标签筛选：all／build／ask／chat／none
+  let fbKind = 'all';   // 上面的标签筛选：all／build／ask／chat／none／marked（已标记，2026-12-03）
   // 改标签的小菜单（2026-11-26，见下面 kindBadge）：开着的是哪一条、正在等后台回话、出错的说明
   const kindMenu = { id: '', busy: false, error: '' };
-  // 现在显示的几条：按内容查找＋标签筛选，新的在前（列表、放大看、上一条下一条都用这一份）
+  // 标记置顶（2026-12-03 用户：“教师控制台的匿名建议增加标记功能，被标记的建议自动置顶，方便教师下节课的时候解答。取消标记后自动回到原来的位置。”）：
+  // 每条建议右边“标记”按钮（后台 ck_feedback_mark，记在建议表的 marked_at 列，只有教师看得到，放大看、学生那边都不显示）。
+  // 已标记的排在最前，已标记之间仍按提交先后（新的在前）：标记、取消一条不会挪动别的几条，取消以后按编号回到原来的位置。
+  // 点了先在页面上改（markWant 记着，等回话期间 20 秒一次的自动刷新也照它显示），后台没记上就退回并说明。
+  // 后台还没执行 SQL（读回来的建议没有 marked_at 列，或点的时候后台说没有这个函数）时不显示“标记”按钮，条数后面提示先执行
+  const MARK_SQL = 'tools/cloudbase-pg-20261203-笑脸一次与建议标记.sql';
+  let markNoColumn = false;
+  let markNoFunction = false;
+  const markOff = () => markNoColumn || markNoFunction;
+  const markWant = new Map();   // 编号 → 点了还没等到后台回话、要改成的 marked_at
+  const isMarked = (doc) => Boolean(doc && doc.marked_at);
+  const MARK_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h11a1 1 0 0 1 1 1V21l-6.5-4.3L5.5 21V4.5a1 1 0 0 1 1-1z"/></svg>';
+  const markTip = (doc) => { const ms = millis(doc && doc.marked_at); return ms ? `${isoDay(ms)} ${clock(ms).slice(0, 5)} 标记` : '已标记'; };
+  const markTitle = (doc) => (isMarked(doc) ? `${markTip(doc)}：再点一下取消标记，回到原来的位置` : '标记：排到最前面，方便下节课解答（只有你看得到）');
+  function markButton(doc) {
+    if (markOff()) return '';
+    const on = isMarked(doc);
+    return `<button type="button" class="tw-fb-mark${on ? ' is-on' : ''}" data-fb-mark="${esc(doc.id)}" aria-pressed="${on}" aria-label="标记这条建议（排到最前面）"${markWant.has(String(doc.id)) ? ' aria-busy="true"' : ''}
+      title="${esc(markTitle(doc))}">${MARK_ICON}<span>${on ? '已标记' : '标记'}</span></button>`;
+  }
+  async function markFeedback(id, byKey) {
+    const key = String(id);
+    const doc = feedbackRows.find((item) => String(item.id) === key);
+    if (!doc || markWant.has(key) || markOff()) return;
+    const before = doc.marked_at || null;
+    const on = !before;
+    const want = on ? new Date().toISOString() : null;
+    markWant.set(key, want);
+    doc.marked_at = want;   // 先在页面上改
+    adoptNote = on ? '刚才标记了一条建议，已排到最前面。' : '刚才取消了一条建议的标记，已回到原来的位置。';
+    paintMarked(key, byKey, true);
+    try {
+      let result = await backend.rpc('ck_feedback_mark', { p_id: Number(id) || id, p_on: on });
+      if (Array.isArray(result)) result = result[0];
+      markWant.delete(key);
+      if (result && result.status === 'missing') {
+        adoptNote = '刚才要标记的那条建议已经删除了，列表已刷新。';
+        await loadFeedback();
+        return;
+      }
+      // 等回话的时候列表可能刚自动刷新过：按编号找现在这一份来改，标记时刻以后台为准
+      const row = feedbackRows.find((item) => String(item.id) === key);
+      if (row) row.marked_at = result && Object.prototype.hasOwnProperty.call(result, 'marked_at') ? result.marked_at : want;
+      const card = $$('[data-fb-rows] [data-fb-card]').find((item) => item.dataset.fbCard === key);
+      const button = card && card.querySelector('[data-fb-mark]');
+      if (row && button && isMarked(row) === on) {   // 和页面上先改的一样：只去掉“等回话”、换上后台的标记时刻，不整张重画（闪动不打断、焦点不动）
+        button.removeAttribute('aria-busy');
+        button.title = markTitle(row);
+        const pin = card.querySelector('.tw-fb-pin');
+        if (pin) pin.title = markTip(row);
+      } else {
+        paintMarked(key, byKey, false);
+      }
+    } catch (error) {
+      console.error(error);
+      markWant.delete(key);
+      const row = feedbackRows.find((item) => String(item.id) === key);
+      if (row) row.marked_at = before;   // 后台没记上：退回原样
+      if (missingFunction(error) || /42703|marked_at/.test(`${(error && error.code) || ''} ${(error && error.message) || ''}`)) {
+        markNoFunction = true;   // 后台还没有标记功能：收起按钮，条数后面提示先执行 SQL
+        adoptNote = '';
+      } else {
+        adoptNote = `刚才${on ? '标记' : '取消标记'}没有成功，已经退回：${(error && error.message) || error}`;
+      }
+      paintMarked(key, byKey, true);
+    }
+  }
+  // 标记、取消以后重画列表：这条闪一下，看得出挪到了哪里；用键盘点的，焦点跟着这条走（它挪到了最前面或回到了原处）
+  function paintMarked(key, byKey, flash) {
+    renderFeedback();
+    const card = $$('[data-fb-rows] [data-fb-card]').find((item) => item.dataset.fbCard === key);
+    if (!card) return;
+    if (flash) { card.classList.remove('is-flash'); void card.offsetWidth; card.classList.add('is-flash'); }
+    const button = card.querySelector('[data-fb-mark]');
+    if (byKey && button) button.focus();
+  }
+  // 现在显示的几条：按内容查找＋标签筛选；已标记的在前，其余新的在前（列表、放大看、上一条下一条都用这一份）
   const fbShown = () => {
     const query = $('[data-fb-search]').value.trim();
     return feedbackRows.filter((doc) => (!query || String(doc.text || '').includes(query))
-      && (fbKind === 'all' || fbKindOf(doc) === (fbKind === 'none' ? '' : fbKind))).sort((a, b) => Number(b.id) - Number(a.id));
+      && (fbKind === 'all' || (fbKind === 'marked' ? isMarked(doc) : fbKindOf(doc) === (fbKind === 'none' ? '' : fbKind))))
+      .sort((a, b) => (Number(isMarked(b)) - Number(isMarked(a))) || Number(b.id) - Number(a.id));
   };
   async function loadFeedback() {
     if (!state.klass) return;
@@ -1291,6 +1368,10 @@
     try {
       feedbackRows = (await backend.fetchAll('feedback', { course: course.slug })).filter((doc) => ids.has(String(doc.classroom)));
       feedbackProblem = '';
+      // 标记（2026-12-03）：线上建议表还没有 marked_at 列（没执行 SQL）时，读回来的行里没有这一项（本机模拟后台的旧数据也没有，不算）；
+      // 刚点了标记、还没等到回话的，照点的显示
+      markNoColumn = backend.name !== 'mock' && feedbackRows.length > 0 && !feedbackRows.some((doc) => Object.prototype.hasOwnProperty.call(doc, 'marked_at'));
+      markWant.forEach((at, id) => { const row = feedbackRows.find((doc) => String(doc.id) === id); if (row) row.marked_at = at; });
       await loadReplies();
     } catch (error) {
       console.error(error);
@@ -1313,7 +1394,8 @@
     }
     rows = Array.isArray(rows) ? rows : [];
     const roomName = new Map(state.rooms.map((room) => [String(room.id), room.name]));
-    // 2026-11-19 用户：“把每堂课的笑脸数量汇总即可，不用出现具体日期”——按课堂把各天加起来（每人每天一票，所以记“人次”）
+    // 2026-11-19 用户：“把每堂课的笑脸数量汇总即可，不用出现具体日期”——按课堂把各天加起来记“人次”
+    // （原来每人每天一票；2026-12-03 起每人每堂课一票、选了不能改，以前每天一票留下的旧数据照旧一起加，所以仍叫“人次”）
     const total = new Map();
     rows.forEach((row) => {
       const key = String(row.classroom);
@@ -1332,7 +1414,7 @@
       return `<div class="tw-mood-row"><span class="tw-mood-room">${esc(roomName.get(id) || '这堂课')}</span>`
         + `<span class="tw-mood-bar" role="img" aria-label="笑脸 ${up} 人次，不高兴 ${down} 人次"><i class="is-up" style="width:${share}%"></i><i class="is-down" style="width:${n ? 100 - share : 0}%"></i></span>`
         + `<span class="tw-mood-num">😊 ${up} 人次 · ☹️ ${down} 人次${n ? `<small>笑脸 ${share}%</small>` : ''}</span></div>`;
-    }).join('') || '<small>还没有同学选。学生在建议箱上方点笑脸或不高兴的脸，每人每天一票、可以改。</small>');
+    }).join('') || '<small>还没有同学选。学生在建议箱上方点笑脸或不高兴的脸，每人每堂课一票、选了不能改。</small>');
   }
   // 建议是针对一堂课的：习经一个案例（两课时）就是一次课，政经一个案例一次课，用案例标明是哪次课
   const sessionLabel = (caseNo) => {
@@ -1346,26 +1428,31 @@
     const count = (key) => feedbackRows.filter((doc) => fbKindOf(doc) === key).length;
     const nBuild = count('build'), nAsk = count('ask'), nChat = count('chat'), nOld = count('');
     if (fbKind === 'none' && !nOld) fbKind = 'all';
+    const nMarked = feedbackRows.filter(isMarked).length;   // 已标记（2026-12-03）
+    if (fbKind === 'marked' && !nMarked) fbKind = 'all';
     const rows = fbShown();
     const liked = feedbackRows.filter((doc) => Number(doc.adopted) > 0).length;
     const waiting = feedbackRows.filter((doc) => awaitingReply(doc.id)).length;
-    // 标签筛选（2026-11-23）：全部／课程共建／课程疑问（／未分类），带条数
-    const chips = [['all', '全部', feedbackRows.length], ['build', '课程共建', nBuild], ['ask', '课程疑问', nAsk], ['chat', '纯唠嗑', nChat]].concat(nOld ? [['none', '未分类', nOld]] : []);
+    // 标签筛选（2026-11-23）：全部／课程共建／课程疑问（／未分类），带条数；有标记的时候最后多一个“已标记”（2026-12-03）
+    const chips = [['all', '全部', feedbackRows.length], ['build', '课程共建', nBuild], ['ask', '课程疑问', nAsk], ['chat', '纯唠嗑', nChat]].concat(nOld ? [['none', '未分类', nOld]] : [])
+      .concat(nMarked ? [['marked', `${MARK_ICON}已标记`, nMarked]] : []);
     $('[data-fb-kinds]').innerHTML = feedbackRows.length ? chips.map(([key, label, n]) => `<button type="button" class="tw-fb-kindbtn is-${key}" data-fb-kind="${key}" aria-pressed="${fbKind === key}">${label}<b>${n}</b></button>`).join('') : '';
     const kinds = [`课程共建 ${nBuild} 条`, `课程疑问 ${nAsk} 条`, `纯唠嗑 ${nChat} 条`].concat(nOld ? [`未分类 ${nOld} 条（11 月 23 日以前提交的）`] : []);
-    $('[data-fb-summary]').textContent = feedbackProblem || (feedbackRows.length ? `共 ${feedbackRows.length} 条：${kinds.join('、')}${liked ? `；已点赞 ${liked} 条` : ''}${query || fbKind !== 'all' ? `；符合条件 ${rows.length} 条` : ''}（新的在前）。${waiting ? `有 ${waiting} 条建议的作者回复了你（“回复”按钮标红）。` : ''}${adoptNote}` : '');
+    $('[data-fb-summary]').textContent = feedbackProblem || (feedbackRows.length ? `共 ${feedbackRows.length} 条：${kinds.join('、')}${liked ? `；已点赞 ${liked} 条` : ''}${nMarked ? `；已标记 ${nMarked} 条` : ''}${query || fbKind !== 'all' ? `；符合条件 ${rows.length} 条` : ''}（${nMarked ? '已标记的排在最前，其余' : ''}新的在前）。${waiting ? `有 ${waiting} 条建议的作者回复了你（“回复”按钮标红）。` : ''}${markOff() ? `“标记”要先在云开发 SQL 编辑器执行 ${MARK_SQL}。` : ''}${adoptNote}` : '');
     // 改标签的菜单：那一条不在这次显示的列表里了（删了、按内容查找时被筛掉）就收起；焦点在标签或菜单上时，重画后放回同一处（20 秒一次的自动刷新也会重画）
     if (kindMenu.id && !rows.some((doc) => String(doc.id) === kindMenu.id)) Object.assign(kindMenu, { id: '', busy: false, error: '' });
     const focusWrap = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.tw-fb-kindwrap') : null;
     const keepFocus = focusWrap ? { id: focusWrap.querySelector('[data-fb-kindset]').dataset.fbKindset, pick: document.activeElement.dataset.fbKindpick || '' } : null;
     // 2026-11-22 第二档美化：一条建议一张卡片——左边日期、课堂、哪次课，中间建议（点击放大），往来回复缩进排在下面，右边回复、点赞、删除
+    // 2026-12-03：右边最前面多一个“标记”；标记了的卡片金色描边，左上角标签下面一枚“已标记”小牌
     $('[data-fb-rows]').innerHTML = rows.map((doc) => {
       const room = roomName.get(String(doc.classroom)) || '';
       const kind = fbKindOf(doc);
-      return `<article class="tw-fb-card is-k-${kind || 'none'}${Number(doc.adopted) > 0 ? ' is-liked' : ''}${awaitingReply(doc.id) ? ' is-waiting' : ''}">
-        <div class="tw-fb-meta">${kindBadge(doc)}<time>${esc(fbTime(doc))}</time>${room ? `<span>${esc(room)}</span>` : ''}<small>${esc(sessionLabel(doc.case_no))}</small></div>
+      const marked = isMarked(doc);
+      return `<article class="tw-fb-card is-k-${kind || 'none'}${Number(doc.adopted) > 0 ? ' is-liked' : ''}${awaitingReply(doc.id) ? ' is-waiting' : ''}${marked ? ' is-marked' : ''}" data-fb-card="${esc(doc.id)}">
+        <div class="tw-fb-meta">${kindBadge(doc)}${marked ? `<em class="tw-fb-pin" title="${esc(markTip(doc))}">${MARK_ICON}已标记</em>` : ''}<time>${esc(fbTime(doc))}</time>${room ? `<span>${esc(room)}</span>` : ''}<small>${esc(sessionLabel(doc.case_no))}</small></div>
         <div class="tw-fb-main"><p class="tw-fb-text" data-fb-zoom="${esc(doc.id)}" tabindex="0" title="点击放大（投屏时学生看得清楚）">${fbHtml(doc.text)}</p>${threadHtml(doc.id)}</div>
-        <div class="tw-fb-actions">${replyButton(doc)}${likeButton(doc)}<button type="button" class="tw-trash" data-fb-delete="${esc(doc.id)}" title="删除这条建议" aria-label="删除这条建议">${TRASH_ICON}</button></div></article>`;
+        <div class="tw-fb-actions">${markButton(doc)}${replyButton(doc)}${likeButton(doc)}<button type="button" class="tw-trash" data-fb-delete="${esc(doc.id)}" title="删除这条建议" aria-label="删除这条建议">${TRASH_ICON}</button></div></article>`;
     }).join('')
       || `<p class="empty">${feedbackProblem ? '—' : query ? '没有符合条件的建议。' : fbKind !== 'all' && feedbackRows.length ? '这个标签下还没有建议。'
         : '还没有收到建议。学生在每次课页面最后的“匿名建议箱”（或自己页面面板上的“建议箱”按钮）里选好标签——课程共建、课程疑问或纯唠嗑——提交后，会出现在这里。'}</p>`;
@@ -1690,6 +1777,8 @@
   // 打开“匿名建议”标签时每 20 秒刷新一次
   setInterval(() => { if (state.room && !$('[data-panel="feedback"]').hidden) loadFeedback(); }, 20000);
   $('[data-fb-rows]').addEventListener('click', async (event) => {
+    const markBtn = event.target.closest('[data-fb-mark]');   // 标记（2026-12-03）：用键盘按的（event.detail 为 0）焦点跟着这条走
+    if (markBtn) { markFeedback(markBtn.dataset.fbMark, event.detail === 0); return; }
     const replyBtn = event.target.closest('[data-fb-reply]');
     if (replyBtn) { openReply(replyBtn.dataset.fbReply); return; }
     const like = event.target.closest('[data-fb-like]');
@@ -1713,10 +1802,11 @@
     const roomName = new Map(state.rooms.map((room) => [String(room.id), room.name]));
     const rows = feedbackRows.slice().sort((a, b) => Number(a.id) - Number(b.id))
       .map((doc, index) => [index + 1, fbTime(doc), roomName.get(String(doc.classroom)) || '', sessionLabel(doc.case_no), FB_KINDS[fbKindOf(doc)], fbPlain(doc.text), Number(doc.adopted) || '',
+        isMarked(doc) ? '已标记' : '',   // 2026-12-03 标记（行的先后仍按提交时间）
         repliesOf(doc.id).map((r) => `${r.by_teacher ? '老师' : '作者'}（${replyTime(r.created_at)}）：${fbPlain(r.text)}`).join('\n')]);
     const scope = $('[data-fb-scope]').value === 'class' ? '本班全部课堂' : safeName((state.room && state.room.name) || '本课堂');
     download(`${course.title}_${safeName(state.klass.name)}_${scope}_匿名建议_${window.ClassLive.today()}.csv`,
-      csv([['序号', '提交时间', '课堂', '哪次课', '标签', '建议', '点赞加修为', '往来回复'], ...rows]));
+      csv([['序号', '提交时间', '课堂', '哪次课', '标签', '建议', '点赞加修为', '标记', '往来回复'], ...rows]));
   });
 
   // ---------------- 期中考查：批阅与导出（2026-10-28 用户：“期中考查作业要可以一键导出为word文档，导出的文档中包含学生的学号、姓名等信息。
@@ -7051,8 +7141,9 @@
     setIntro('feedback', '学生在每次课页面最后的“匿名建议箱”里写的建议和疑问；这里只有内容和提交时间，看不到是谁写的。', [
       ['写些什么', '学生递交前要选一个标签：课程共建（对课堂节奏、课程内容的建议，或自己设计的上课内容、题目）、课程疑问（没听懂的地方、平台操作问题，可在下一次课统一解答）或纯唠嗑（生活、学习里的趣事，或者迷茫、困惑，随便聊聊）。上面可以按标签筛选；11 月 23 日以前提交的显示“未分类”。'],
       ['改标签', '学生没选对标签的，点这条建议左上角的标签，在弹出的小菜单里选课程共建、课程疑问或纯唠嗑就改好了（“未分类”的也可以补上）；学生自己“我提过的建议”里也跟着显示新标签。'],
+      ['标记', '想在下节课解答的建议，点它右边的“标记”：标记的排在最前面（上面还可以只看“已标记”），解答完再点一下取消，它就回到原来的位置。标记只有你看得到。'],
       ['匿名', '这里和导出文件里只有内容和提交时间（2026-11-24 以前的建议只记了日期），看不到是谁写的。'],
-      ['这堂课感觉怎么样', '建议箱上方还有“这堂课感觉怎么样”：学生点笑脸或不高兴的脸，每人每天一票、可以改，这里只显示人数，看不到是谁选的。'],
+      ['这堂课感觉怎么样', '建议箱上方还有“这堂课感觉怎么样”：学生点笑脸或不高兴的脸，每人每堂课一票、选了不能改，这里只显示人数，看不到是谁选的。'],
     ]);
     const plainCss = document.createElement('style');
     plainCss.textContent = '.tw-fb-like, .tw-fb-reply { display: none !important; }';
