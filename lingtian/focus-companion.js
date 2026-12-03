@@ -14,6 +14,10 @@
  *  · 不经过云端：不进修行录、静修在线和工作台统计，后台的雅室人数不变，也不能结为道友（同修名单里没有这个按钮）。
  * 接法：focus-host.js 创建静修以前调用 install()，把在线静修引擎（SpiritFocusOnline.create）包一层，
  *   getSnapshot / subscribe 拿到的快照里补上陪修；静修界面、场景、同修名单、静修大屏读的都是这份快照，所以处处一致。
+ * 同一层还做一件事（阶段 362，2026-12-03 用户：“同修中显示宗门静修室，如果没建好的话显示未解锁状态。”）：
+ *   云函数的完整目录另给一项 lockedRooms——本宗主殿这学期还没建成时，宗门静修处那一张卡片的资料（主殿名、配图用的宗门和建筑、怎么解锁、共建进度）；
+ *   它不在 rooms 里（旧网页照旧看不到）。这里把它并进雅室列表、标上 locked，排在公共雅室后面（建成后也排在这里），
+ *   静修界面（focus-ui.js 的 roomsMarkup）把带 locked 的画成“未解锁”的卡片，点它只给说明、不进房间。见下面 withLockedHalls。
  */
 (function (global) {
   'use strict';
@@ -90,8 +94,25 @@
     const count = Number(room && room.onlineCount) || 0;
     return room && BUILT_IN.test(String(room.id || '')) && count >= 1 && count <= MAX_REAL ? Object.assign({}, room, { onlineCount: count + 1 }) : room;
   };
+  // 宗门静修处“未解锁”的卡片并进雅室列表（阶段 362）：lockedRooms 里的每一间，rooms 里还没有的（已建成的那一间不重复），
+  // 标上 locked、人数记 0、不算自己建的，插在公共雅室（public-*）后面。旧云函数没有 lockedRooms 时原样返回
+  function withLockedHalls(snapshot) {
+    const locked = snapshot && Array.isArray(snapshot.lockedRooms) ? snapshot.lockedRooms : null;
+    if (!locked || !locked.length || !Array.isArray(snapshot.rooms)) return snapshot;
+    const open = new Set(snapshot.rooms.map(room => room && room.id));
+    const extra = locked.filter(room => room && typeof room.id === 'string' && !open.has(room.id))
+      .map(room => Object.assign({}, room, { locked: true, isOwner: false, onlineCount: 0 }));
+    if (!extra.length) return snapshot;
+    const rooms = snapshot.rooms.slice();
+    let at = 0;
+    while (at < rooms.length && /^public-/.test(String((rooms[at] && rooms[at].id) || ''))) at++;
+    rooms.splice(at, 0, ...extra);
+    return Object.assign({}, snapshot, { rooms });
+  }
   // 快照里补上陪修：只在“在线、在雅室里、真人 1—2 位（含自己）”时
-  function decorate(snapshot) {
+  function decorate(input) {
+    let snapshot = input;
+    try { snapshot = withLockedHalls(input); } catch (_) { snapshot = input; }   // 并不进去也不影响静修本身
     try {
       if (!snapshot || !snapshot.online || !snapshot.room || !Array.isArray(snapshot.participants) || snapshot.authRequired || snapshot.accountChanged) return snapshot;
       const real = snapshot.participants.filter(person => person && !isMate(person));
@@ -136,5 +157,5 @@
     global.SpiritFocusOnline = Object.freeze(Object.assign({}, online, { withCompanion: true, create: options => wrap(create(options)) }));
     return true;
   }
-  global.LingtianFocusCompanion = Object.freeze({ install, decorate, wrap, isMate, PREFIX });
+  global.LingtianFocusCompanion = Object.freeze({ install, decorate, wrap, isMate, withLockedHalls, PREFIX });
 })(typeof window === 'undefined' ? globalThis : window);

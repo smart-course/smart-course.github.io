@@ -327,7 +327,8 @@
     const currentIdentity = () => options.getIdentity?.() || snapshot.identity || options.identity;
     const selfPortrait = () => ({id:options.profileId||snapshot.participantId||'local:self',identity:currentIdentity(),equipped:snapshot.equipped});
     const selfAvatarId = () => global.FocusCharacters?.getCharacter(selfPortrait()).id;
-    const roomView = room => room ? [room.id,room.title,room.subject,room.privacy,room.sceneId,room.onlineCount,room.inviteCode,room.isOwner] : null;
+    // 智慧课堂（阶段 362）：宗门静修处“未解锁”的卡片也要跟着锁定状态、共建进度的变化重画
+    const roomView = room => room ? [room.id,room.title,room.subject,room.privacy,room.sceneId,room.onlineCount,room.inviteCode,room.isOwner,room.locked,room.lockHint,room.lockProgress] : null;
 
     function updateScene() {
       if (!scene) return;
@@ -604,6 +605,22 @@
       const id = r && r.sect && {gate:'sectGate',spring:'sectSpring',library:'sectLibrary'}[r.sectStage];
       try { return id && typeof window.spiritHomesteadArt==='function' ? String(window.spiritHomesteadArt(id,{themeId:r.sect,label:r.title}) || '').replace('<svg ','<svg preserveAspectRatio="xMidYMid slice" ') : ''; } catch (error) { return ''; }
     }
+    // 智慧课堂（阶段 362，2026-12-03 用户：“同修中显示宗门静修室，如果没建好的话显示未解锁状态。”）：本宗主殿这学期还没建成时，宗门静修处照样列出，
+    // 画成“未解锁”的卡片——主殿的画压暗、正中一把锁、标题旁“未解锁”、一句怎么解锁和共建进度；点卡片只给同样的说明，不进房间。
+    // 资料来自云函数的 lockedRooms，由宿主的 focus-companion.js 并进雅室列表（带 locked）
+    function lockedRoomText(r) {
+      if(!r)return '这间静修处还没解锁。';
+      return '「'+r.title+'」还没解锁：'+(r.lockHint||'本宗这学期把主殿建成以后开放')+'。'+(r.lockProgress?r.lockProgress+'。':'');
+    }
+    function lockedRoomCard(r) {
+      const art=sectArt(r);
+      return '<article class="fx-room-card is-locked" data-fx-action="locked-room" data-room="'+E(r.id)+'">'+
+        (art?'<div class="fx-room-card-art fx-room-card-sect" data-scene="'+E(r.sceneId)+'">'+art+'<b class="fx-room-lock-badge" aria-hidden="true">'+icon('lock')+'</b><span>宗门主殿 · 未解锁</span></div>'
+          :'<div class="fx-room-card-art" data-scene="'+E(r.sceneId)+'">'+icon('lock')+'<span>未解锁</span></div>')+
+        '<div class="fx-room-card-body"><div><h3>'+E(r.title)+' <small class="fx-sect-tag fx-lock-tag">'+icon('lock')+'未解锁</small></h3><p>'+E(r.subject)+'</p>'+
+        '<p class="fx-room-lock-note">'+E(r.lockHint||'本宗这学期把主殿建成以后开放')+(r.lockProgress?'<small>'+E(r.lockProgress)+'</small>':'')+'</p></div>'+
+        '<div class="fx-room-card-bottom"><span class="fx-room-lock-state">'+icon('lock')+'暂未开放</span>'+actionButton('locked-room','怎么解锁','data-room="'+E(r.id)+'" aria-label="'+E('「'+r.title+'」还没解锁，看看怎么解锁')+'"','quiet')+'</div></div></article>';
+    }
     function roomsMarkup() {
       const room=snapshot.room, people=snapshot.participants||[], connected=snapshot.connection==='connected';
       const tabNames=[['public','同修雅室'],['invite','凭帖相邀'],['friends','我的道友']];
@@ -616,8 +633,9 @@
       const current=room?'<section class="fx-current-room"><div class="fx-current-room-title"><div><span class="fx-eyebrow">此刻所在</span><h3>'+E(room.title)+'</h3><p>'+E(room.subject)+' · '+(room.privacy==='private'?'凭帖入室':'公开雅室')+' · '+integer(room.onlineCount)+' / 8 人</p></div>'+actionButton('leave-room','离开雅室','','quiet')+'</div>'+
         (room.inviteCode?'<div class="fx-invite-code"><span>雅室邀请码</span><strong>'+E(room.inviteCode)+'</strong>'+actionButton('copy-invite','复制邀请码')+(room.isOwner?actionButton('rotate-invite','更换邀请码','','quiet'):'')+'</div>':'')+
         '<div class="fx-room-people">'+people.map(p=>'<article><span class="fx-person-seal '+(p.isFriend?'is-friend':'')+'">'+personPortrait(p)+'</span><div><strong>'+E(p.nickname)+(p.isSelf?' <small>我</small>':'')+'</strong><p>'+E(p.target||'择卷待修')+'</p><small>'+participantStatus(p.status)+(Number.isInteger(p.seatId)?' · 第 '+(p.seatId+1)+' 席':' · 尚未入席')+'</small></div>'+(!p.isSelf&&!p.isFriend&&!hasFriendRequest(p.id)?actionButton('friend-person','结为道友','data-person="'+E(p.id)+'"','quiet'):p.isFriend?'<span class="fx-friend-label">'+icon('star')+'道友</span>':'')+'</article>').join('')+'</div></section>':'';
-      const rooms=(snapshot.rooms||[]).filter(r=>r.privacy!=='private');
-      const list=rooms.length?'<div class="fx-room-grid">'+rooms.map(r=>{const isCurrent=r.id===room?.id,full=integer(r.onlineCount)>=8, sceneName=C.SCENES.find(s=>s.id===r.sceneId)?.name||'藏经阁';return '<article class="fx-room-card '+(isCurrent?'is-current':'')+'">'+(sectArt(r)?'<div class="fx-room-card-art fx-room-card-sect" data-scene="'+E(r.sceneId)+'">'+sectArt(r)+'<span>宗门主殿 · 本宗弟子</span></div>':'<div class="fx-room-card-art" data-scene="'+E(r.sceneId)+'">'+icon(r.sceneId==='rain'?'tea':'book')+'<span>'+E(sceneName)+'</span></div>')+'<div class="fx-room-card-body"><div><h3>'+E(r.title)+(r.sectBonus?' <small class="fx-sect-tag">本宗 +1</small>':'')+'</h3><p>'+E(r.subject)+'</p></div><div class="fx-room-card-bottom"><span><i aria-hidden="true"></i>'+integer(r.onlineCount)+' / 8 人</span>'+actionButton('join-room',isCurrent?'已在此间':full?'暂时满席':'进入雅室','data-room="'+E(r.id)+'"'+(isCurrent||full||!connected?' disabled':''),isCurrent?'secondary':'primary')+'</div></div></article>';}).join('')+'</div>':'<div class="fx-empty">'+icon('people')+'<h3>雅室正在展开</h3><p>稍候刷新，或开一间自己的雅室。</p></div>';
+      // 智慧课堂（阶段 362）：宗门静修处（带 sect）总在这一栏；学生版测试身份的测试主殿是私密的，也列在这里
+      const rooms=(snapshot.rooms||[]).filter(r=>r.privacy!=='private'||r.sect);
+      const list=rooms.length?'<div class="fx-room-grid">'+rooms.map(r=>{if(r.locked)return lockedRoomCard(r);const isCurrent=r.id===room?.id,full=integer(r.onlineCount)>=8, sceneName=C.SCENES.find(s=>s.id===r.sceneId)?.name||'藏经阁';return '<article class="fx-room-card '+(isCurrent?'is-current':'')+'">'+(sectArt(r)?'<div class="fx-room-card-art fx-room-card-sect" data-scene="'+E(r.sceneId)+'">'+sectArt(r)+'<span>宗门主殿 · 本宗弟子</span></div>':'<div class="fx-room-card-art" data-scene="'+E(r.sceneId)+'">'+icon(r.sceneId==='rain'?'tea':'book')+'<span>'+E(sceneName)+'</span></div>')+'<div class="fx-room-card-body"><div><h3>'+E(r.title)+(r.sectBonus?' <small class="fx-sect-tag">本宗 +1</small>':'')+'</h3><p>'+E(r.subject)+'</p></div><div class="fx-room-card-bottom"><span><i aria-hidden="true"></i>'+integer(r.onlineCount)+' / 8 人</span>'+actionButton('join-room',isCurrent?'已在此间':full?'暂时满席':'进入雅室','data-room="'+E(r.id)+'"'+(isCurrent||full||!connected?' disabled':''),isCurrent?'secondary':'primary')+'</div></div></article>';}).join('')+'</div>':'<div class="fx-empty">'+icon('people')+'<h3>雅室正在展开</h3><p>稍候刷新，或开一间自己的雅室。</p></div>';
       return tabs+connection+current+'<div class="fx-room-section-title"><div><h3>择室同修</h3><p>各自专注，也能彼此陪伴。</p></div>'+actionButton('refresh-rooms',icon('refresh')+'刷新',connected?'':'disabled','quiet')+'</div>'+list+'<div class="fx-rule-note">'+icon('star')+'<p><strong>每满 5 分钟专注得 1 悟玉（25 分钟得 5）；与道友同室专注，每满 25 分钟再加 1；在本宗主殿专注，每满 25 分钟再加 1。</strong>需双方确认道友关系；休息、暂停或离线不算，多位道友不叠加。每天最多得 21 悟玉，到了上限照常计时。完整完成本段后统一结算。</p></div>';
     }
 
@@ -1034,6 +1052,8 @@
       if(action==='reconnect'){await run(()=>engine.reconnect());return;}
       if(action==='room-tab'){roomTab=button.dataset.tab;panelKey='';renderPanel(true);refs['panel-content'].scrollTop=0;return;}
       if(action==='refresh-rooms'){await run(()=>engine.refreshRooms());return;}
+      // 智慧课堂（阶段 362）：点“未解锁”的宗门静修处，只给说明（和卡片上写的一样），不进房间
+      if(action==='locked-room'){showToast(lockedRoomText((snapshot.rooms||[]).find(r=>r.id===button.dataset.room)));return;}
       if(action==='join-room'||action==='join-invite'){
         const query=action==='join-room'?{roomId:button.dataset.room}:{inviteCode:roomDraft.inviteCode.trim().toUpperCase()};
         if(action==='join-invite'&&!query.inviteCode){showToast('请先填写雅室邀请码。');return;}

@@ -172,3 +172,30 @@
 
 /* ---------- 陪修（focus-companion.js，2026-11-24）：只在这台设备上陪你，不能结为道友，同修名单里不显示这个按钮 ---------- */
 .focus-root [data-fx-action="friend-person"][data-person^="companion:"] { display: none !important; }
+
+/* ---------- 宗门静修处“未解锁”的卡片（阶段 362，2026-12-03 用户：“同修中显示宗门静修室，如果没建好的话显示未解锁状态。”） ----------
+   本宗主殿这学期还没建成时，同修雅室列表里照样有这一间（focus-ui.js 的 lockedRoomCard）：沿用宗门卡片的样子，主殿的画褪色压暗、蒙一层淡影，
+   正中一枚锁；标题旁的小签和“本宗 +1”同一种样子，换成灰色“未解锁”；下面一句怎么解锁、一行共建进度。整张卡片可以点，点了只给说明。
+   手机竖屏（720 以下）照旧是左边一小栏画、画铺满这一栏、左下的小标签不显示（focus.css），锁照常在正中、小一号。 */
+.focus-root .fx-room-card.is-locked { cursor: pointer; background: #f7f5ec; border-color: #dcd8c4; box-shadow: 0 2px 6px #5a704308; }
+.focus-root .fx-room-card.is-locked:hover { border-color: #cbc5a9; }
+.focus-root .fx-room-card.is-locked .fx-room-card-art { position: relative; color: #8b8a74; }
+.focus-root .fx-room-card.is-locked .fx-room-card-sect > svg { filter: grayscale(.7) brightness(.86) contrast(.92); }
+.focus-root .fx-room-card.is-locked .fx-room-card-sect::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, #f4f1e329, #3f453a47); pointer-events: none; }
+.focus-root .fx-room-card.is-locked .fx-room-card-sect > span { z-index: 1; color: #6f6d58; }
+.focus-root .fx-room-lock-badge { position: absolute; z-index: 1; left: 50%; top: 50%; display: grid; place-items: center; width: 42px; height: 42px; margin: -21px 0 0 -21px;
+  border: 1px solid #e6e1ca; border-radius: 50%; background: #fffdf3eb; color: #77735a; box-shadow: 0 3px 10px #2f3a2b38; }
+.focus-root .fx-room-card-art .fx-room-lock-badge .fx-icon { width: 20px; height: 20px; stroke-width: 1.8; }
+.focus-root .fx-room-card.is-locked .fx-room-card-body h3 { color: #737a66; }
+.focus-root .fx-sect-tag.fx-lock-tag { display: inline-flex; align-items: center; gap: 2px; border-color: #d8d5c4; background: #efede4; color: #74745f; }
+.focus-root .fx-sect-tag.fx-lock-tag .fx-icon { width: 11px; height: 11px; stroke-width: 2; }
+.focus-root .fx-room-card-body .fx-room-lock-note { margin-top: 9px !important; font-size: 12px; line-height: 1.6; color: #66705a; }
+.focus-root .fx-room-card-body .fx-room-lock-note small { display: block; margin-top: 2px; font-size: 11px; color: #8f957d; }
+.focus-root .fx-room-card.is-locked .fx-room-card-bottom { margin-top: 12px; }
+.focus-root .fx-room-card-bottom > .fx-room-lock-state { display: inline-flex; align-items: center; gap: 4px; color: #8a8d78; }
+.focus-root .fx-room-lock-state .fx-icon { width: 13px; height: 13px; }
+@media (max-width: 720px) {
+  .focus-root .fx-room-lock-badge { width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+  .focus-root .fx-room-card-art .fx-room-lock-badge .fx-icon { width: 17px; height: 17px; }
+  .focus-root .fx-room-card-body .fx-room-lock-note { margin-top: 6px !important; font-size: 11px; }
+}

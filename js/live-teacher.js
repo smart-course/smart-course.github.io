@@ -314,6 +314,7 @@
     calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
     users: '<path d="M15.5 19v-1.4a3.6 3.6 0 0 0-3.6-3.6H7.1a3.6 3.6 0 0 0-3.6 3.6V19"/><circle cx="9.5" cy="7.8" r="3.3"/><path d="M20.5 19v-1.4a3.6 3.6 0 0 0-2.6-3.45"/><path d="M15.4 4.65a3.3 3.3 0 0 1 0 6.3"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    graph: '<circle cx="12" cy="5.5" r="2.5"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/><path d="M10.8 7.7 6.7 15.3M13.2 7.7l4.1 7.6M8 17.5h8"/>',
   };
   const pickOf = (item) => item.picker || {};
   const pickSvg = (name, size = 26, stroke = 1.7) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PICK_ICONS[name] || PICK_ICONS.book}</svg>`;
@@ -4795,6 +4796,9 @@
     }).join('')
       // 教师工具页（《金融机构与市场》：课堂模拟控制台、期中经营模拟成绩）
       + (course.tools || []).map((tool) => card({ href: `/${tool.file}${classQuery}`, cls: ' is-notes', badge: pickSvg('users', 20), label: '教师工具', title: tool.title, sub: esc(tool.note) })).join('')
+      // 知识图谱（2026-12-03，排在理论知识点总结前面）：全书知识点连成一张图；政经教师版多画各案例“概念串联”的先后
+      + (course.graph ? card({ href: `/${course.graph.file}`, cls: ' is-notes', badge: pickSvg('graph', 20), label: '复习资料', title: course.graph.title,
+        sub: `全书${CONCEPT ? '概念' : '知识点'}连成一张图。学生在每个${CONCEPT ? '案例' : '章节'}页最后的“资料与延伸阅读”里也能打开（在理论知识点总结前面）${CONCEPT ? '；这里是教师版，多画了各案例“概念串联”的先后' : ''}。` }) : '')
       // 复习资料（政经“理论知识点总结（前七章）”、习经“理论知识点总结”）：学生在每个案例页／章节页的“资料与延伸阅读”里也能打开
       + (course.notes ? card({ href: `/${course.notes.file}`, cls: ' is-notes', badge: pickSvg('book', 20), label: '复习资料', title: course.notes.title,
         sub: `学生在每个${CONCEPT ? '案例' : '章节'}页最后的“资料与延伸阅读”里都能打开，可导出 PDF。` }) : '');
