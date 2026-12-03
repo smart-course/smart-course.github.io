@@ -20,6 +20,12 @@
  *   每个箭头有多少人答错过（答错最多的先讲），最先通关的 12 位。只写箭头编号（①→②），不写节点名称——大屏上的机制图这时还遮着。
  *   看板上面有“打开闯关大屏”（同日，用户：“机制图闯关也一起改成大屏风格。”）：深色大屏上是一排节点卡片（先只亮第一步）和上面这些人数，
  *   点“揭晓下一步”（→ 或回车）一步一步亮出节点和这个箭头的参考说法；不影响页面上机制图自己的“逐步演示”。
+ *
+ * 2026-12-03（阶段 368）政经页面也用：政经“概念串联”换成全屏游戏，机制图闯关（案例 01、06、09、14、23）和小资料分析限时闯关（08、12、19）
+ *   沿用这里的控制条、看板和大屏（页面写法见 #政治经济学/闯关/quest_games.py：[data-mech-board][data-case="NN"]、[data-act="quest"][data-act-case="NN"]，
+ *   NN＝网站案例号，政经一个课堂就是一个案例）。修为、计时、排名同习经；政经闯关时长 5、6、8、10 分钟，默认 6——政经三则小资料连题干、选项每则约 120—250 字，
+ *   比习经短（习经每则选项部分就有 130 字左右、再加材料），读题、判断、配理论要点每则一分半上下，三关约 5 分钟，默认 6 分钟留出检查；
+ *   要算一算的（案例 12 地租、地价）在页面上写 data-act-mins="8"，开局默认 8 分钟。
  */
 (function () {
   'use strict';
@@ -35,7 +41,9 @@
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const RUSH = { chance: 0.99, delay: 5, top: 10, points: 5, secs: chapter <= 5 ? 60 : chapter === 6 ? 50 : chapter === 7 ? 40 : 30 };
   // 闯关（2026-11-26 各自计时）：老师“启动闯关”后马上开放（不再统一倒计时 5 秒），学生自己点“参与闯关”，时长从各人进场算起
-  const QUEST = { delay: 0, minutes: [7, 8, 10], pick: 7, points: 5 };
+  const PE = config.kind === 'concept-html';   // 政经（一个课堂一个案例）：2026-12-03 起也有小资料分析闯关、机制图闯关
+  const QUEST = PE ? { delay: 0, minutes: [5, 6, 8, 10], pick: 6, points: 5 } : { delay: 0, minutes: [7, 8, 10], pick: 7, points: 5 };
+  const HERE = PE ? '本案例' : '本章';
   const clock = (secs) => `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
   const span = (ms) => { const sec = Math.max(1, Math.round((Number(ms) || 0) / 1000)); return sec >= 60 ? `${Math.floor(sec / 60)} 分 ${sec % 60} 秒` : `${sec} 秒`; };   // 用时（闯关排名用）
   // 按钮图标（线条图，不用表情符号：各家系统上的表情符号样子不一）
@@ -344,7 +352,7 @@
         const hurt = stage.querySelector('.mqs-boss .mq-bossfig.is-hurt');
         if (hurt) setTimeout(() => hurt.classList.remove('is-hurt'), 900);   // 挨一下就回到平时的样子
       });
-      stage.querySelector('[data-ms-note]').textContent = !room ? '当前课堂不是本章（或没有登录教师工作台）：人数不会更新，仍可以一步一步揭晓。'
+      stage.querySelector('[data-ms-note]').textContent = !room ? `当前课堂不是${HERE}（或没有登录教师工作台）：人数不会更新，仍可以一步一步揭晓。`
         : revealed() >= steps() ? '整张机制图揭晓完了：请同学把几步连起来说一遍。'
           : worst && worst.n > 0 ? `同学们在自己的页面上闯关。答错的人最多的是 ${worst.tag}：揭晓到这一步时多讲两句。`
             : '同学们在自己的页面上闯关：先推链条，再打 Boss。多数同学通关后，一步一步揭晓。';
@@ -432,7 +440,7 @@
     ctl.setAttribute('data-ix', '');
     ctl.innerHTML = `<div class="act-ctl-row">
         <button type="button" class="is-main" data-act-go>${kind === 'rush' ? '🖥 打开抢答大屏' : '🖥 打开闯关大屏'}</button>
-        ${kind === 'quest' ? `<select data-act-mins aria-label="闯关时长">${QUEST.minutes.map((m) => `<option value="${m}"${m === QUEST.pick ? ' selected' : ''}>${m} 分钟</option>`).join('')}</select>` : ''}
+        ${kind === 'quest' ? `<select data-act-mins aria-label="闯关时长">${QUEST.minutes.map((m) => `<option value="${m}"${m === (QUEST.minutes.includes(Number(box.dataset.actMins)) ? Number(box.dataset.actMins) : QUEST.pick) ? ' selected' : ''}>${m} 分钟</option>`).join('')}</select>` : ''}
         <button type="button" data-act-plain>${kind === 'rush' ? '不抢答，直接开放这道题' : '不闯关，直接开放题目'}</button>
         <button type="button" data-act-peek aria-pressed="false">先看一眼题目</button>
         <span class="act-clock" data-act-clock hidden></span>
@@ -487,7 +495,7 @@
       if (p === 'open') { const left = Math.max(0, Math.ceil((game.go_at + game.secs * 1000 - now()) / 1000)); ui.clock.textContent = clock(left); ui.clock.classList.toggle('is-low', left <= 10); }
       const total = board ? board.total : 0;
       const right = board ? board.right : 0;
-      ui.state.textContent = !room ? '当前课堂不是本章（或没有登录教师工作台）：先在工作台发布本章课堂，再刷新本页。'
+      ui.state.textContent = !room ? `当前课堂不是${HERE}（或没有登录教师工作台）：先在工作台发布${HERE}课堂，再刷新本页。`
         : note && (p === 'none' || p === 'plain') ? note
         : p === 'none' ? (kind === 'rush' ? '还没开始：学生页上这道题是收起的。' : '还没开放：学生页上这三道题是收起的。')
         : p === 'plain' ? '这道题已经照常开放给学生作答（不抢答、不闯关），下面的“学生实时结果”照常显示。'
@@ -582,7 +590,7 @@
       : Array.from(box.querySelectorAll('.tk-item')).filter((li) => li.querySelector('[data-quiz-key]')).map((li) => ({
         ...itemOf(li.querySelector('[data-quiz-key]')), title: text(li.querySelector('.tk-scene b')), scene: text(li.querySelector('.tk-scene p')), k: String(li.dataset.tkK || '') }));
     const legend = Array.from(box.querySelectorAll('.tk-legend li')).map((li) => ({ k: text(li.querySelector('b')).replace(/\D/g, ''), text: text(li.querySelector('span')) }));
-    const caseTitle = `案例 ${no}　${text(document.querySelector(`#case-${no}-story h2`))}`.trim();
+    const caseTitle = `案例 ${no}　${text(document.querySelector(`#case-${no}-story h2`)) || (PE ? text(document.querySelector('.cover h1, main h1, h1')) : '')}`.trim();   // 政经页面没有 #case-NN-story
     const stage = document.createElement('div');
     stage.className = 'act-stage';
     stage.hidden = true;
@@ -643,7 +651,7 @@
         let actions = '';
         let hint = '';
         if (!room) {
-          center = '<p class="act-stage-empty">当前课堂不是本章（或没有登录教师工作台）。<br>先在工作台发布本章课堂，再刷新本页。</p>';
+          center = `<p class="act-stage-empty">当前课堂不是${HERE}（或没有登录教师工作台）。<br>先在工作台发布${HERE}课堂，再刷新本页。</p>`;
         } else if (p === 'none' || p === 'plain') {
           center = `<div class="act-stage-rules"><h3>${kind === 'rush' ? '随机抢答 · 玩法' : '限时闯关 · 玩法'}</h3><ol>${rules().map((line) => `<li>${esc(line)}</li>`).join('')}</ol></div>`;
           hint = note || (p === 'plain' ? '题目已经照常开放给学生作答（这一次不抢答、不闯关）。' : '同学们准备好了，就开始。');

@@ -24,6 +24,7 @@
  *       ck_set_pk_winners（教师在 PK 大屏给今天各局的胜者加修为）
  *       ck_tl_start / ck_tl_ask / ck_tl_board / ck_tl_reveal / ck_tl_finish / ck_tl_game（教师在 PK 大屏“时间轴排排站·全班分队”分组、出题、揭晓、结束）、
  *       ck_tl_live / ck_tl_answer（学生在自己页面的对话框里看题、选位置）
+ *       ck_tl_open / ck_tl_pose（2026-12-03 全班分队四种玩法通用：分组带玩法，出题带选项和讲评；擂台、因果链、数据猜猜猜的胜队修为记 team）
  *       ck_join_apply（不在点名册上的同学自己点“申请加入”）、ck_pin_forgot / ck_decide_pin_request（忘记口令申请、教师同意或拒绝；教师读 ck_pin_requests）
  *       ck_set_mood / ck_my_mood（学生选“这堂课感觉怎么样”：笑脸或不高兴的脸，2026-12-03 起每堂课只能选一次、选了不能改；点笑脸每天 +5 一次）、ck_mood_stats（教师只看人数）
  *       ck_set_deadline / ck_room_deadline（期中考查作业的递交截止时间：教师设置，学生页读取；过了截止时间 ck_submit_answer 不再收）
@@ -2900,8 +2901,11 @@
             saveGame(g);
             return team;
           };
-          if (name === 'ck_tl_start') {
+          // 2026-12-03 全班分队四种玩法通用：ck_tl_open 带玩法（p_kind），旧页面的 ck_tl_start 是时间轴
+          if (name === 'ck_tl_start' || name === 'ck_tl_open') {
             teacherOnly();
+            const kind = name === 'ck_tl_open' ? String(params.p_kind || 'timeline') : 'timeline';
+            if (!['timeline', 'arena', 'chain', 'numbers'].includes(kind)) throw new Error(`不认识的玩法：${kind}`);
             if (!room) throw new Error('课堂不存在');
             const day = today();
             const devices = read('devices');
@@ -2916,25 +2920,33 @@
             const names = {};
             order.forEach((sid, i) => { teams[sid] = (i + 1 + flip) % 2 === 1 ? 'red' : 'blue'; names[sid] = String(present.get(sid) || '').slice(0, 20); });
             write('tlanswers', answers.filter((a) => String(a.classroom) !== String(room.id)));
-            saveGame({ classroom: room.id, course: room.course, gkey: String(params.p_key || '').slice(0, 60), title: String(params.p_title || '').slice(0, 80), teams, names,
-              phase: 'rules', q_no: 0, q_total: Math.max(0, Math.min(Number(params.p_total) || 0, 30)), card: '', slots: [], answer: null, end_at: null,
+            saveGame({ classroom: room.id, course: room.course, gkey: String(params.p_key || '').slice(0, 60), title: String(params.p_title || '').slice(0, 80), kind, teams, names,
+              phase: 'rules', q_no: 0, q_total: Math.max(0, Math.min(Number(params.p_total) || 0, 30)), card: '', slots: [], opts: [], note: '', answer: null, end_at: null,
               scored: 0, q_red: 0, q_blue: 0, score_red: 0, score_blue: 0, winner: null, awarded: 0, seen_at: nowIso(), updated_at: nowIso() });
             const list = (side) => order.filter((sid) => teams[sid] === side).map((sid) => ({ sid, name: names[sid] })).sort((a, b) => a.name.localeCompare(b.name, 'zh'));
-            return { status: 'ok', n: order.length, now: Date.now(), red: list('red'), blue: list('blue') };
+            return { status: 'ok', n: order.length, kind, now: Date.now(), red: list('red'), blue: list('blue') };
           }
-          if (name === 'ck_tl_ask') {
+          // 出题：ck_tl_pose 带选项（p_opts）和揭晓后的讲评（p_note）；旧页面的 ck_tl_ask 是时间轴
+          if (name === 'ck_tl_ask' || name === 'ck_tl_pose') {
             teacherOnly();
             if (!game || game.phase === 'over') throw new Error('还没有分组，或这一局已经结束');
+            const kind = game.kind || 'timeline';
             const seconds = Number(params.p_seconds);
             if (!(seconds >= 5 && seconds <= 60)) throw new Error('作答时间应为 5—60 秒');
             const slots = Array.isArray(params.p_slots) ? params.p_slots : [];
+            let opts = name === 'ck_tl_pose' && Array.isArray(params.p_opts) ? params.p_opts : [];
             const answer = Number(params.p_answer);
             if (!String(params.p_card || '').trim() || !(Number(params.p_q_no) >= 1)) throw new Error('题目不正确');
-            if (!slots.length || slots.length > 12 || !(answer >= 0 && answer <= slots.length)) throw new Error('时间轴或正确位置不正确');
+            if (kind === 'timeline') {
+              if (!slots.length || slots.length > 12 || !(answer >= 0 && answer <= slots.length)) throw new Error('时间轴或正确位置不正确');
+              opts = [];
+            } else if (slots.length > 12 || opts.length < 2 || opts.length > 6 || !(answer >= 0 && answer <= opts.length - 1)
+                || opts.some((o) => typeof o !== 'string' || !o.trim())) throw new Error('选项或正确答案不正确');
             write('tlanswers', answers.filter((a) => !(String(a.classroom) === String(params.p_classroom) && Number(a.q_no) === Number(params.p_q_no))));
             const endAt = Date.now() + seconds * 1000;
-            Object.assign(game, { phase: 'ask', q_no: Number(params.p_q_no), card: String(params.p_card).trim().slice(0, 120),
-              slots: slots.map((x) => ({ date: String(x.date || '').slice(0, 20), label: String(x.label || '').slice(0, 60) })), answer, end_at: new Date(endAt).toISOString(),
+            Object.assign(game, { phase: 'ask', q_no: Number(params.p_q_no), card: String(params.p_card).trim().slice(0, 300),
+              slots: slots.map((x) => ({ date: String(x.date || '').slice(0, 20), label: String(x.label || '').slice(0, 60) })),
+              opts: opts.map((o) => o.trim().slice(0, 120)), note: name === 'ck_tl_pose' ? String(params.p_note || '').trim().slice(0, 400) : '', answer, end_at: new Date(endAt).toISOString(),
               q_red: 0, q_blue: 0, seen_at: nowIso(), updated_at: nowIso() });
             saveGame(game);
             return { q_no: game.q_no, end_at: endAt, now: Date.now() };
@@ -2969,16 +2981,19 @@
             if (!game) throw new Error('还没有分组');
             if (game.phase !== 'over') {
               const win = game.scored < 1 ? 'none' : game.score_red > game.score_blue ? 'red' : game.score_blue > game.score_red ? 'blue' : 'tie';
+              const bonusKind = (game.kind || 'timeline') === 'timeline' ? 'timeline' : 'team';   // 2026-12-03：擂台、因果链、数据猜猜猜记 team
               let n = 0;
               if (win !== 'none') {
                 const klass = read('classes').find((row) => String(row.id) === String(room && room.class_id));
                 const roster = new Set(((klass && klass.roster) || []).map((person) => sidKey(person.sid)));
                 const day = today();
                 const bonus = read('bonus');
+                const mine = (sid) => bonus.filter((row) => String(row.classroom) === String(game.classroom) && row.day === day && (row.kind === 'timeline' || row.kind === 'team') && row.sid === sid);
                 Object.entries(game.teams).filter(([sid, side]) => (win === 'tie' || side === win) && roster.has(sid)).forEach(([sid]) => {
-                  const old = bonus.find((row) => String(row.classroom) === String(game.classroom) && row.day === day && row.kind === 'timeline' && row.sid === sid);
+                  if (mine(sid).reduce((t, row) => t + (Number(row.points) || 0), 0) >= 5) return;   // 同一课堂同一天 timeline＋team 合起来最多 5
+                  const old = bonus.find((row) => String(row.classroom) === String(game.classroom) && row.day === day && row.kind === bonusKind && row.sid === sid);
                   if (old) old.points = Math.min(old.points + TIMELINE.points, 5);
-                  else bonus.push({ id: `${Date.now()}-tl${n}`, course: game.course, classroom: game.classroom, day, kind: 'timeline', sid, name: game.names[sid] || '', points: TIMELINE.points, created_at: nowIso() });
+                  else bonus.push({ id: `${Date.now()}-tl${n}`, course: game.course, classroom: game.classroom, day, kind: bonusKind, sid, name: game.names[sid] || '', points: TIMELINE.points, created_at: nowIso() });
                   n += 1;
                 });
                 write('bonus', bonus);
@@ -2986,7 +3001,7 @@
               Object.assign(game, { phase: 'over', winner: win, awarded: n, end_at: null, seen_at: nowIso(), updated_at: nowIso() });
               saveGame(game);
             }
-            return { winner: game.winner, awarded: game.awarded, score_red: game.score_red, score_blue: game.score_blue, sizes: sizes(game.teams) };
+            return { winner: game.winner, awarded: game.awarded, score_red: game.score_red, score_blue: game.score_blue, sizes: sizes(game.teams), kind: game.kind || 'timeline' };
           }
           if (name === 'ck_tl_game') {
             teacherOnly();
@@ -3003,16 +3018,17 @@
             const team = joinTeam(game, sid, me.name);
             const mine = game.q_no > 0 ? qAnswers(game).find((a) => a.sid === sid) : null;
             const shown = game.phase === 'reveal' || game.phase === 'over';
-            return { status: 'open', phase: game.phase, title: game.title, team, sizes: sizes(game.teams), q_no: game.q_no, q_total: game.q_total, card: game.card, slots: game.slots,
-              end_at: ms(game.end_at), now: Date.now(), mine: mine ? mine.slot : null, ok: shown && mine ? mine.ok : null,
-              answer: shown ? game.answer : null, red_ok: shown ? game.q_red : null, blue_ok: shown ? game.q_blue : null,
+            return { status: 'open', kind: game.kind || 'timeline', phase: game.phase, title: game.title, team, sizes: sizes(game.teams), q_no: game.q_no, q_total: game.q_total, card: game.card, slots: game.slots,
+              opts: game.opts || [], end_at: ms(game.end_at), now: Date.now(), mine: mine ? mine.slot : null, ok: shown && mine ? mine.ok : null,
+              answer: shown ? game.answer : null, note: shown ? (game.note || '') : null, red_ok: shown ? game.q_red : null, blue_ok: shown ? game.q_blue : null,
               score_red: game.score_red, score_blue: game.score_blue, winner: game.winner, awarded: game.phase === 'over' ? game.awarded : null };
           }
           if (name === 'ck_tl_answer') {
             if (!game || game.phase !== 'ask' || Number(game.q_no) !== Number(params.p_q_no)) return { status: 'closed' };
             if (Date.now() > ms(game.end_at) + 600) return { status: 'late', end_at: ms(game.end_at), now: Date.now() };
             const slot = Number(params.p_slot);
-            if (!(slot >= 0 && slot <= game.slots.length)) return { status: 'bad' };
+            const max = (game.kind || 'timeline') === 'timeline' ? game.slots.length : (game.opts || []).length - 1;   // 时间轴选位置 0..卡数，其余选第几个选项
+            if (!(slot >= 0 && slot <= max)) return { status: 'bad' };
             const team = game.teams[sid] || joinTeam(game, sid, me.name);
             if (!team) return { status: 'closed' };
             const rest = read('tlanswers').filter((a) => !(String(a.classroom) === String(params.p_classroom) && Number(a.q_no) === Number(game.q_no) && a.sid === sid));
@@ -4138,6 +4154,19 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 阶段 366（2026-12-04）：云间灵田背景音乐（默认关闭）、每日功课；阶段 363 后续：灵宠在灵田里走动、双击特写、单击摸摸
+        ['云间灵田 · 背景音乐、每日功课', '云间灵田有了背景音乐：四首原创古风曲子（筝、箫、竹笛），随机轮流放；背景音乐默认关闭，点右上角“音乐”可以打开，再点一下就关，“设置”里能调音量、换一首。'
+          + '每日功课：每天六件小事——照料灵田 3 块次、收获 1 块灵田、答对 2 道灵田题、静修 15 分钟、看 1 位道友的灵田，第六项每天写在面板里；'
+          + '每做完一项领 50 灵石，六项都领完再得全勤 300，每天共 600。在左上角“今日修行”里看和领，每天早上 6:00 刷新。', '2026-12-04'],
+        ['云间灵田 · 灵宠走动', '灵宠（老师开放灵宠以后可见）会在灵田里四处走动，歇脚时做各种小动作；双击灵宠可以拉近看特写，再双击回到全景；单击灵宠就能摸摸它。', '2026-12-04'],
+        // 阶段 368、369（2026-12-04）：习经 PK 全班分队、四步台阶、前后测四选一、重点概念、连线题、辩论用时
+        ...(config.course === 'xjp-economy' ? [['PK 对决 · 全班分队', '擂台抢答、因果链拼图赛、数据猜猜猜也改成全班分队：老师点“分组”后，全班随机分成红、蓝两队，每人在自己页面弹出的对话框里作答——'
+          + '擂台四选一，因果链选“下一环”，数据猜猜猜在四个数里选出材料里的真实数字；答对人数多的一队得 1 分，最后得分高的一队每人修为 +1。', '2026-12-04'],
+          ['快问快答 · 四步台阶', 'Q1—Q3 每道研讨题下面换成四道小题：① 亮明观点 → ② 教材依据 → ③ 案例事实（多选）→ ④ 回到题目说明，四道题的正确选项连起来就是一段完整的回答。'
+          + '前测、后测改成四选一；本节课重点里加了“重点概念”（先看“以前常以为……”，老师核对以后显示“其实……”）；案例 16 新添一道“堵点—办法”连线题；辩论赛各步用时有调整。', '2026-12-04']] : []),
+        // 阶段 370（2026-12-04）：政经“概念串联”换成全屏游戏
+        ...(config.course === 'political-economy' ? [['全屏游戏', '每个案例辩论赛后面原来的“概念串联”换成了全屏游戏，一个案例一种玩法：PK 对决（擂台抢答、因果链拼图赛、数据猜猜猜、时间轴排排站）全班随机分成红、蓝两队，'
+          + '在自己的页面上作答，得分高的一队每人修为 +1；机制图闯关在老师点“开始”以后推链条、比用时；小资料分析限时闯关在老师启动后点“参与闯关”，三关全对 +5，这三道题也算作答。', '2026-12-04']] : []),
         // 阶段 362 后一半＋363（2026-12-03）：云间灵田导航栏彩色图标；灵宠页面换字体、灵契每关插画和成长四态、灵宠小屋只列已结缘的
         ['云间灵田 · 导航栏新图标、灵宠页面换新', '云间灵田底部导航栏换了一套彩色小图标，和坊市的灵石是同一种画法。'
           + '灵宠小屋和灵契（老师开放灵宠以后可见）的字放大、加深了，换了更活泼的字体；灵契的每一关都配了插画，闯关时还能看到灵宠四个成长阶段的样子；'

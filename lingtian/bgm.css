@@ -1,0 +1,52 @@
+/* 云间灵田 · 背景音乐（2026-12-03，阶段 366）：右上角“音乐”圆钮和“洞天设置”里的一组开关、音量（默认关闭）。脚本在 bgm.js。 */
+
+/* 右上角圆钮：开着是原来的彩色图标；关了图标变灰，再加一道斜线 */
+.game-app .game-system-controls .bgm-toggle .icon { transition: filter .25s ease, opacity .25s ease; }
+.game-app .game-system-controls .bgm-toggle[aria-pressed="true"] { border-color: #c9cfae; background: radial-gradient(circle at 35% 25%, #fffef6, #eff2df 78%); }
+.game-app .game-system-controls .bgm-toggle[aria-pressed="false"] .icon { filter: grayscale(1); opacity: .5; }
+.game-app .game-system-controls .bgm-toggle[aria-pressed="false"]::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 58%; height: 2.5px; border-radius: 2px;
+  background: #8b7b5c; box-shadow: 0 0 0 1.5px #fffdf3; transform: translate(-50%, -50%) rotate(42deg); pointer-events: none;   /* 左上到右下（右上角留给小金点） */
+}
+/* 默认关闭（12-03 老师定）：没选过的同学，圆钮右上角一个小金点，照灵宠入口的金点画法（pets-host.css 的 pet-entry-dot），但不跳动；
+   点过一次“音乐”（开、关都算）或满 7 天就不再显示（bgm.js 的 showDot） */
+.game-app .game-system-controls .bgm-toggle .bgm-dot { position: absolute; top: 2px; right: 2px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fffaf0; background: #d9a441; pointer-events: none; }
+/* 正在放：音符轻轻起伏（减少动态效果时不动） */
+.game-app .game-system-controls .bgm-toggle.is-playing .icon { animation: bgm-bob 2.6s ease-in-out infinite; transform-origin: 50% 80%; }
+@keyframes bgm-bob { 0%, 100% { transform: translateY(0) rotate(0); } 30% { transform: translateY(-1.5px) rotate(-4deg); } 65% { transform: translateY(.5px) rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .game-app .game-system-controls .bgm-toggle.is-playing .icon { animation: none; } }
+
+/* “洞天设置 → 声音与游玩”里的一组 */
+.game-dialog .bgm-settings { margin: 14px 0 6px; padding: 12px 14px 10px; border: 1px solid #d9d4b6; border-radius: 14px; background: linear-gradient(160deg, #fffdf4, #f3f5e6); display: grid; gap: 10px; }
+.game-dialog .bgm-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; }
+.game-dialog .bgm-settings-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: #45664b; font-size: 15px; }
+.game-dialog .bgm-settings-name .icon { width: 24px; height: 24px; }
+.game-dialog .bgm-switch { position: relative; display: inline-flex; align-items: center; gap: 6px; min-width: 66px; height: 32px; padding: 0 10px 0 36px; border: 1px solid #b9c3a0; border-radius: 999px;
+  background: #e7e9db; color: #5d6d58; font-size: 14px; font-weight: 700; cursor: pointer; transition: background .2s ease, border-color .2s ease; }
+.game-dialog .bgm-switch .bgm-switch-knob { position: absolute; left: 4px; top: 50%; width: 24px; height: 24px; margin-top: -12px; border-radius: 50%; background: #fffdf6; box-shadow: 0 1px 3px #5d6d5840; }
+.game-dialog .bgm-switch[aria-checked="true"] { background: linear-gradient(145deg, #4f9a7c, #2e7c66); border-color: #2e7c66; color: #fffdf3; padding: 0 36px 0 12px; }
+.game-dialog .bgm-switch[aria-checked="true"] .bgm-switch-knob { left: auto; right: 4px; }
+.game-dialog .bgm-switch:focus-visible { outline: 3px solid #e8c46a; outline-offset: 2px; }
+.game-dialog .bgm-volume { color: #4c5e49; font-size: 14px; }
+.game-dialog .bgm-volume > span { flex: 0 0 auto; min-width: 2.5em; }
+.game-dialog .bgm-volume input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: #3f8a6c; height: 28px; }
+.game-dialog .bgm-volume output { flex: 0 0 2.6em; text-align: right; font-variant-numeric: tabular-nums; color: #45664b; font-weight: 700; }
+.game-dialog .bgm-now { color: #5d6d58; font-size: 13.5px; }
+.game-dialog .bgm-now > span { min-width: 0; overflow-wrap: anywhere; }
+.game-dialog .bgm-now .button { flex: 0 0 auto; min-height: 32px; padding: 4px 12px; }
+.game-dialog .bgm-settings-note { margin: 0; color: #6a7564; font-size: 12.5px; line-height: 1.7; }
+@media (max-width: 560px) {
+  .game-dialog .bgm-settings { padding: 10px 11px 9px; gap: 8px; }
+  .game-dialog .bgm-settings-name { font-size: 14px; }
+}
+
+/* 右上角多了一个圆钮，灵石胶囊跟着让一个位置（fullscreen.css 按三个圆钮写死了 172px）：
+   宽屏（1201px 起）照旧和圆钮排在一行，往左挪一个圆钮（48＋8）；931—1200px（如 iPad 横放）一行放不下（灵石多到八位数时会压到天时卡），和 930px 以下一样排到圆钮下面。
+   930px 以下、矮的横屏本来就在圆钮下面，不用动 */
+@media (min-width: 1201px) and (min-height: 521px) {
+  .game-app .game-wallet { right: calc(var(--hud-right) + 228px); }
+}
+@media (min-width: 931px) and (max-width: 1200px) and (min-height: 521px) {
+  .game-app .game-wallet,
+  .game-app[data-game-view="sect"] .game-wallet { top: calc(var(--hud-top) + 58px); left: auto; right: var(--hud-right); }
+}

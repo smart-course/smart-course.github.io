@@ -129,12 +129,13 @@
       const key = String(spec.key || '');
       // 出门测（课后自修）学生页本来就不给解答，答案下一次课讲评，这里不设
       // 2026-11-26 起深度思考（aha，递交题、不计分）、论据卡（debate.cards：每张卡偏向哪一方，辩论流程进入“论据卡对一对”时也会自动放开）也有解答
-      return /\.(discover|check|apply|challenge|explain)$/.test(key) || ['chain', 'transfer', 'aha', 'debate.cards'].includes(key) ? [key] : [];
+      // 2026-12-03（阶段 370）起全屏游戏里小资料分析闯关的三题（题号“案例号:tk-N”，作答记在 ck_choices）同样有解答
+      return /\.(discover|check|apply|challenge|explain)$/.test(key) || /^\d{2}:tk-\d+$/.test(key) || ['chain', 'transfer', 'aha', 'debate.cards'].includes(key) ? [key] : [];
     }
     const no = spec.case;
     if (!no) return [];
     if (spec.kind === 'quiz') return /^exit-\d+$/.test(spec.item || '') ? [] : [`${no}:${spec.item}`];   // 出门测同上，不设
-    if (spec.kind === 'prepost') return [`${no}:pre`, `${no}:post`];
+    if (spec.kind === 'prepost') return [`${no}:${spec.preItem || 'pre'}`, `${no}:${spec.postItem || 'post'}`];   // 2026-12-03 起 pre2、post2
     if (spec.kind === 'match') return [`${no}:match*`, `${no}:transfer-k`, `${no}:transfer`];
     if (spec.kind === 'poll' && spec.item === 'transfer-k') return [`${no}:transfer-k`, `${no}:transfer`];
     if ((spec.kind === 'sim' || spec.kind === 'rt-sim') && /^sim-\d+$/.test(spec.item || '')) return [`${no}:${spec.item}`];
@@ -188,13 +189,16 @@
     document.querySelectorAll('section.classroom-poll[data-poll-id]').forEach((section) => {
       const caseNo = caseOf(section);
       addBlock(section.querySelector('.poll-options'), {
-        kind: 'poll', case: caseNo, item: 'pre', ref: refOf(caseNo),
+        // 2026-12-03 起前测四选一、题号 pre2（课堂版标在 data-poll-item 上；没有标的是原来的 pre）
+        kind: 'poll', case: caseNo, item: section.dataset.pollItem || 'pre', ref: refOf(caseNo),
         options: Array.from(section.querySelectorAll('.poll-option-copy')).map((el, index) => ({ key: String(index + 1), label: text(el.querySelector('span')), text: text(el.querySelector('strong')) })),
       });
     });
     document.querySelectorAll('section.ix-prepost[data-prepost]').forEach((section) => {
+      const preItem = section.dataset.preItem || 'pre';
+      const postItem = section.dataset.postItem || 'post';
       addBlock(section.querySelector('.prepost-rows'), {
-        kind: 'prepost', case: caseOf(section), stop: `${caseOf(section)}:post`, ref: section.dataset.reference || null,
+        kind: 'prepost', case: caseOf(section), stop: `${caseOf(section)}:${postItem}`, ref: section.dataset.reference || null, preItem, postItem,
         options: Array.from(section.querySelectorAll('.prepost-label')).map((el, index) => ({ key: String(index + 1), label: text(el.querySelector('span')), text: text(el.querySelector('strong')) })),
       });
     });
@@ -221,10 +225,14 @@
     document.querySelectorAll('[data-quiz][data-quiz-key]').forEach((item) => {
       const [caseNo, id] = item.dataset.quizKey.split(':');
       const type = item.dataset.quizType;
-      addBlock(item.querySelector('.quiz-options'), {
+      // 连线消消乐（2026-12-03）：选项是隐藏的“左-右”连法，统计按每个左卡看连对的人数（pairs），放在连线板下面
+      const cardText = (el) => `${text(el.querySelector('b'))} ${text(el.querySelector('span'))}`;
+      addBlock(item.querySelector(type === 'pairs' ? '.pairs-board' : '.quiz-options'), {
         kind: 'quiz', case: caseNo, item: id, type, answer: (item.dataset.quizAnswer || '').split(',').filter(Boolean),
         options: Array.from(item.querySelectorAll('[data-quiz-option]')).map((el, index) => ({
-          key: el.dataset.quizOption, label: type === 'judge' ? '' : String.fromCharCode(65 + index), text: text(el.querySelector('span')) })),
+          key: el.dataset.quizOption, label: type === 'judge' || type === 'pairs' ? '' : String.fromCharCode(65 + index), text: text(el.querySelector('span')) })),
+        ...(type === 'pairs' ? { lefts: Array.from(item.querySelectorAll('[data-pairs-left]')).map((el) => ({ key: el.dataset.pairsLeft, text: cardText(el) })),
+          rights: Array.from(item.querySelectorAll('[data-pairs-right]')).map((el) => ({ key: el.dataset.pairsRight, text: cardText(el) })) } : {}),
       });
     });
     // 辩论赛、圆桌会议的小投票；辩后投票同时和辩前比较；圆桌表决按角色分组
@@ -316,6 +324,13 @@
     if (chain && D.chain && Array.isArray(config.chainPerm)) {
       addBlock(chain, { kind: 'cl-chain', key: 'chain', texts: D.chain.texts || [], perm: config.chainPerm });
     }
+    // 全屏游戏（2026-12-03 阶段 370，代替概念串联）：小资料分析限时闯关的三题——每题选项分布和正确率（题号“案例号:tk-N”，
+    // 作答在 ck_choices：闯关交卷时后台补记，老师“直接开放”时学生页递交；读法见 loadHomework）。PK、机制图闯关有自己的大屏和看板，这里不设
+    document.querySelectorAll('.tk-quest [data-quiz][data-quiz-key]').forEach((item) => {
+      addBlock(item.querySelector('.quiz-options'), { kind: 'cl-option', key: item.dataset.quizKey, answer: Number(item.dataset.quizAnswer),
+        options: Array.from(item.querySelectorAll('[data-quiz-option]')).map((el, index) => ({
+          key: el.dataset.quizOption, label: String.fromCharCode(65 + index), text: text(el.querySelector('span')) })) });
+    });
     // 迁移任务（2026-10-30）：每个小案例选了哪个概念、正确率（同“分一分”的表格）
     const transfer = document.querySelector('.cl-transfer[data-key="transfer"]');
     if (transfer && D.transfer && Array.isArray(D.transfer.answers)) {
@@ -442,6 +457,20 @@
       const per = new Map();
       map.forEach((n, choice) => String(choice).split(',').filter(Boolean).forEach((k) => per.set(k, (per.get(k) || 0) + n)));
       const right = Array.from(map.entries()).filter(([choice]) => norm(choice) === key).reduce((sum, [, n]) => sum + n, 0);
+      if (block.type === 'pairs') {
+        // 连线消消乐（2026-12-03）：全部连对才算对；下面按每个左卡列连对的人数，连错得多的看看都连去了哪张卡
+        const rightOf = new Map(block.answer.map((pair) => pair.split('-')));
+        const nameOf = new Map((block.rights || []).map((card) => [card.key, card.text]));
+        return rateLine(right, all, '　（连线：全部连对才算对）') + (block.lefts || []).map((card) => {
+          const good = rightOf.get(card.key);
+          const n = per.get(`${card.key}-${good}`) || 0;
+          const wrong = new Map();
+          per.forEach((count, pair) => { const [l, r] = pair.split('-'); if (l === card.key && r !== good) wrong.set(r, (wrong.get(r) || 0) + count); });
+          const most = Array.from(wrong.entries()).sort((a, b) => b[1] - a[1])[0];
+          return `<div class="lv-row"><span class="lv-label">${star(true)}${esc(card.text)} → ${esc(nameOf.get(good) || good)}`
+            + `${most ? `<small>　连错最多：${esc((nameOf.get(most[0]) || most[0]).slice(0, 20))}（${most[1]} 人）</small>` : ''}</span>${bar(n, all)}<span class="lv-num">连对 ${n} 人 · ${pct(n, all)}%</span></div>`;
+        }).join('');
+      }
       const head = key ? rateLine(right, all, block.type === 'multi' ? '　（多选：全部选对才算对）' : '')
         : `<p class="lv-rate">论据卡：每张被选的次数（每人最多选 2 张）</p>`;
       return head + block.options.map((option) => {
@@ -508,19 +537,21 @@
         + '<p class="lv-note">人数＝递交了这个角色的同学；完成秘密任务＝本方 3 道题全部答对。各方的题目和答案在下方“各方秘密任务的题目与答案”里。</p>';
     }
     if (block.kind === 'prepost') {
-      const pre = tally(block.case, 'pre');
-      const post = tally(block.case, 'post');
+      const preItem = block.preItem || 'pre';   // 2026-12-03 起 pre2、post2（理由 post2-why）
+      const postItem = block.postItem || 'post';
+      const pre = tally(block.case, preItem);
+      const post = tally(block.case, postItem);
       const preAll = total(pre);
       const postAll = total(post);
       // 后测改了选项的同学写的理由（2026-11-26，题号 NN:post-why，文字作答）：只列内容和“几号 → 几号”，不显示姓名
-      const whys = whyRows.filter((row) => row.case === block.case);
+      const whys = whyRows.filter((row) => row.case === block.case && (row.item || 'post-why') === `${postItem}-why`);
       countEl.textContent = `前测 ${preAll} 人 · 后测 ${postAll} 人${whys.length ? ` · 改选理由 ${whys.length} 条` : ''}`;
       if (!block.open) return null;
       const ref = block.ref;
       const fromTo = (sid) => {
         const pick = (item) => (latestDocs.find((doc) => doc.sid === sid && doc.case === block.case && doc.item === item) || {}).choice;
-        const a = pick('pre');
-        const b = pick('post');
+        const a = pick(preItem);
+        const b = pick(postItem);
         return a && b ? `${String(a).padStart(2, '0')} → ${String(b).padStart(2, '0')}` : '';
       };
       const whyHtml = whys.length
@@ -761,8 +792,9 @@
   //   要放开就点题目上的“核对”，或“学生实时结果”里的“给学生看解答”，课后在工作台点“发布答案”。
   //   以按钮上的字为准：习经同一个 data-quiz-check 也用在辩论的“看论据卡怎么用”，那个不算核对（论据卡由辩论流程放开，live-debate.js）；
   //   “重做”还包括政经概念串联的“恢复打乱”。工作台“发布答案”（全部放开）以后，逐题收回不起作用，要在工作台点“收回答案”。
-  const CHECK_CONTROLS = '[data-action="check"], [data-action="challenge"], [data-quiz-check], [data-match-check]';
-  const REDO_CONTROLS = '[data-action="reset"], [data-discover-redo], [data-aha-redo], [data-quiz-redo], [data-match-reset]';
+  //   2026-12-03（阶段 370）政经全屏游戏的小资料闯关题（quest_games.py 的课堂版）用自己的 [data-tk-check]“核对”、[data-tk-redo]“重做”，同样算
+  const CHECK_CONTROLS = '[data-action="check"], [data-action="challenge"], [data-quiz-check], [data-match-check], [data-tk-check]';
+  const REDO_CONTROLS = '[data-action="reset"], [data-discover-redo], [data-aha-redo], [data-quiz-redo], [data-match-reset], [data-tk-redo]';
   const labelOf = (control) => String(control.textContent || '').replace(/\s+/g, '');
   // 这个按钮管的是哪几道题：范围包住它的块里，取最里面的（如“变一变”在“用一用”里面：点“变一变”的按钮只管“变一变”）。
   // 习经每组快问快答的“四步解析”（题号 NN:steps-qN）没有“学生实时结果”块，跟着这一组最后一道小题的“核对”“重做”走
@@ -849,6 +881,17 @@
       });
       bySid.set(row.sid, merged);
     });
+    // 全屏游戏的小资料闯关题（2026-12-03 阶段 370）：作答在 ck_choices（“案例号:tk-N”，每人每题以第一次为准），并进同一位学生的作答里
+    if (blocks.some((block) => /^\d{2}:tk-\d+$/.test(String(block.key || '')))) {
+      const docs = (await backend.fetchAll('choices', { classroom: Number(room.id) })).filter((doc) => /^tk-\d+$/.test(String(doc.item)))
+        .sort((a, b) => (millis(a.created_at) || Number(a.ts) || 0) - (millis(b.created_at) || Number(b.ts) || 0));
+      docs.forEach((doc) => {
+        const merged = bySid.get(doc.sid) || {};
+        const key = `${doc.case}:${doc.item}`;
+        if (!merged[key]) merged[key] = { v: String(doc.choice), at: doc.created_at };
+        bySid.set(doc.sid, merged);
+      });
+    }
     answers = Array.from(bySid.values()).map((merged) => Object.fromEntries(Object.entries(merged).map(([key, entry]) => [key, entry.v])));
   }
   async function loadChoices(force) {
@@ -877,8 +920,10 @@
       counts = next;
       // 后测改选的理由：有“后测”的块展开着才读（文字作答里题号 post-why 的几行）
       if (blocks.some((block) => block.kind === 'prepost' && block.open)) {
-        whyRows = (await backend.fetchAll('answers', { classroom: Number(room.id), item: 'post-why' }))
-          .map((row) => ({ sid: row.sid, case: row.case, text: String(row.text || '') }));
+        // 2026-12-03 起后测是四选一（post2），理由的题号是 post2-why；这一页用哪个题号看后测那一块（block.postItem）
+        const whyItems = Array.from(new Set(blocks.filter((block) => block.kind === 'prepost').map((block) => `${block.postItem || 'post'}-why`)));
+        whyRows = (await Promise.all(whyItems.map(async (item) => (await backend.fetchAll('answers', { classroom: Number(room.id), item }))
+          .map((row) => ({ sid: row.sid, case: row.case, item, text: String(row.text || '') }))))).flat();
       }
     } catch (error) {
       console.warn('[实时投票]', error);
@@ -911,7 +956,8 @@
         list.forEach((row) => Object.entries(row.answers).forEach(([key, entry]) => {
           const [caseNo, item] = key.split(':');
           if (item === 'match' && Array.isArray(entry.v)) entry.v.forEach((value, i) => { if (value) add(`${caseNo}|match-${i + 1}`, `K${value}`); });
-          else if (/^(pre|post|sim-\d+|transfer-k|debate-(side|pre|post)|rt-role|biz-role)$/.test(item) || (typeof entry.v === 'string' && /^[\w,]+$/.test(entry.v) && entry.v.length <= 40)) add(`${caseNo}|${item}`, entry.v);
+          // 2026-12-03：前后测 pre2、post2；连线消消乐的值是“左-右”几对（1-6,2-7,……），也收
+          else if (/^(pre2?|post2?|sim-\d+|transfer-k|debate-(side|pre|post)|rt-role|biz-role)$/.test(item) || (typeof entry.v === 'string' && /^[\w,-]+$/.test(entry.v) && entry.v.length <= 40)) add(`${caseNo}|${item}`, entry.v);
         }));
         counts = next;
         latestDocs = list.flatMap((row, i) => Object.entries(row.answers).map(([key, entry]) => {

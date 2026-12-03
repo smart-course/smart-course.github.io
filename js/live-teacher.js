@@ -115,7 +115,8 @@
   };
   // 班外同学（老师在“登录安全”允许后加进点名册的，标 extra）：删除时一并撤销允许、从本班点名册移除，名单里就不再显示
   const deleteCell = (row, extra) => `<td class="tw-col-action"><button type="button" class="tw-trash" data-student-delete="${esc(row.sid)}"${extra ? ' data-student-extra="1"' : ''} title="${extra ? '把这位班外同学从本班移除' : '删除该学生在本课堂的记录'}" aria-label="${extra ? `把 ${esc(Array.from(row.names).join('、'))} 从本班移除` : `删除 ${esc(Array.from(row.names).join('、'))} 在本课堂的记录`}">${TRASH_ICON}</button></td>`;
-  const KINDS = CONCEPT ? ['checkins', 'homework', 'danmaku'] : ['checkins', 'choices', 'answers', 'danmaku'];
+  // 政经也读 choices（2026-12-03 阶段 370）：全屏游戏里小资料分析闯关题的作答记在 ck_choices（“案例号:tk-N”），并进作业统计（withTk）
+  const KINDS = CONCEPT ? ['checkins', 'homework', 'danmaku', 'choices'] : ['checkins', 'choices', 'answers', 'danmaku'];
   const emptyDocs = () => ({ checkins: [], choices: [], answers: [], danmaku: [], homework: [] });
   // 班级：本机记住每门课上次选的班级（投屏页据此挑选当前课堂，见 ClassLive.pickRoom）
   const CLASS_KEY = `class:${course.slug}`;
@@ -3457,8 +3458,22 @@
   const NEW_DAY = '2026-11-20';
   const oldMythIn = (caseNo) => state.docs.choices.some((doc) => doc.case === caseNo && OLD_MYTH.test(doc.item));
   const mythExtra = (item) => {
-    const group = ((item.practice || {}).groups || []).find((g) => g.legacy);
+    const group = ((item.practice || {}).groups || []).find((g) => g.legacy && !g.old);   // 纠错诊断那一组（快问快答的 legacy 带 old，见下）
     return group && oldMythIn(item.number) ? group.legacy.length - group.items.length : 0;
+  };
+  // 前后测、快问快答（2026-12-03，阶段 369）：前后测改成四选一（题号 pre2、post2、改选理由 post2-why），快问快答每组改成四道“四步台阶”题（qN-s1—qN-s4）。
+  // 用旧题上过的课（pre、post、post-why、qN-1—qN-3）仍按旧题计题、计分：工作台数据里 poll.legacy、快问快答组的 legacy（old＝这一组的题号前缀 qN）。
+  // 每位同学按他自己递交的是旧题还是新题算；一题都没递交的，看全班（结算里的 legacyOf：全班有人递交过这一组的旧题；这一组全班都没人做时，
+  // 看这一课堂在这个案例里交的是旧题号还是新题号，都有或都没有才看这个案例是不是在 QUIZ_SINCE 以前就上过）
+  const OLD_POLL = /^(pre|post|post-why)$/;
+  const NEW_POLL = /^(pre2|post2|post2-why)$/;
+  const QUIZ_SINCE = Date.parse('2026-12-04T03:30:00+08:00');   // 发布时刻（北京时间，2026-12-04 第二批上线）
+  const QUIZ_DAY = '2026-12-04';
+  const oldQuizRe = (prefix) => new RegExp(`^${prefix}-\\d+$`);   // q1-1、q1-2……（新题是 q1-s1……）
+  const quizExtra = (item) => {
+    const docs = state.docs.choices.filter((doc) => doc.case === item.number);
+    return ((item.practice || {}).groups || []).filter((g) => g.legacy && g.old && docs.some((doc) => oldQuizRe(g.old).test(doc.item)))
+      .reduce((n, g) => n + g.legacy.length - g.items.length, 0);
   };
   // 章节案例课程：每人递交过的题目（投票、推演每轮、配对整体、每道文字题各算一题）
   const caseKey = (doc) => (/^match-/.test(doc.item) ? `${doc.case}:match` : `${doc.case}:${doc.item}`);
@@ -3469,7 +3484,7 @@
     const P = item.practice || {};
     const oldTk = !P.transfer || oldTkIn(item.number);
     return sum + 2 + item.sim.rounds.length + (oldTk ? (item.matching.clues.length ? 1 : 0) + (item.transfer ? 1 : 0) : P.transfer.items.length)
-      + item.items.filter((entry) => oldTk || entry.key !== 'transfer').length + (P.count || 0) + mythExtra(item);
+      + item.items.filter((entry) => oldTk || entry.key !== 'transfer').length + (P.count || 0) + mythExtra(item) + quizExtra(item);
   }, 0);
   const caseProgress = () => {
     const cases = new Set(roomCases().map((item) => item.number));
@@ -4081,21 +4096,29 @@
     const showRef = $('[data-show-reference]').checked;
     const docs = latestChoices(item.number);
     const star = (flag) => (showRef && flag ? '<b class="ref" title="参考答案">★</b>' : '');
-    const pre = tally(docs, 'pre');
-    const post = tally(docs, 'post');
-    const preTotal = sum(pre);
-    const postTotal = sum(post);
-    const poll = `
+    // 前后测（2026-12-03 起四选一 pre2、post2）：这一课堂有人用旧题（pre、post）投过的，旧题另列一张卡
+    const pollCard = (P0, title) => {
+      const [preKey, postKey] = P0.items && P0.items.length === 2 ? P0.items : ['pre', 'post'];
+      const pre = tally(docs, preKey);
+      const post = tally(docs, postKey);
+      const preTotal = sum(pre);
+      const postTotal = sum(post);
+      return `
       <article class="tw-card wide">
-        <h2>前测与后测投票 <small>前测 ${preTotal} 人 · 后测 ${postTotal} 人${showRef ? ` · 选中参考答案：前测 ${pct(pre.get(String(item.poll.reference)) || 0, preTotal)}%，后测 ${pct(post.get(String(item.poll.reference)) || 0, postTotal)}%` : ''}</small></h2>
-        <p class="tw-q">${esc(item.poll.question)}</p>
-        ${item.poll.options.map((option, index) => {
+        <h2>${title} <small>前测 ${preTotal} 人 · 后测 ${postTotal} 人${showRef ? ` · 选中参考答案：前测 ${pct(pre.get(String(P0.reference)) || 0, preTotal)}%，后测 ${pct(post.get(String(P0.reference)) || 0, postTotal)}%` : ''}</small></h2>
+        <p class="tw-q">${esc(P0.question)}</p>
+        ${P0.options.map((option, index) => {
           const key = String(index + 1);
-          return `<div class="tw-option"><div class="tw-option-label">${star(item.poll.reference === index + 1)}<span>${String(index + 1).padStart(2, '0')}</span>${esc(option)}</div>
+          return `<div class="tw-option"><div class="tw-option-label">${star(P0.reference === index + 1)}<span>${String(index + 1).padStart(2, '0')}</span>${esc(option)}</div>
             <div class="tw-pair"><label>前测</label>${bar(pre.get(key) || 0, preTotal, 'pre')}</div>
             <div class="tw-pair"><label>后测</label>${bar(post.get(key) || 0, postTotal, 'post')}</div></div>`;
         }).join('')}
       </article>`;
+    };
+    const oldPollHere = Boolean(item.poll.legacy) && docs.some((doc) => doc.item === 'pre' || doc.item === 'post');
+    const freshPollHere = !item.poll.legacy || docs.some((doc) => /^(pre2|post2)$/.test(doc.item));
+    const poll = (freshPollHere || !oldPollHere ? pollCard(item.poll, '前测与后测投票') : '')
+      + (oldPollHere ? pollCard(item.poll.legacy, '前测与后测投票（旧题：三选一）') : '');
     const oldTkHere = !(item.practice && item.practice.transfer) || docs.some((doc) => OLD_TK.test(doc.item));   // 2026-11-12 起新课用小资料分析
     const match = !oldTkHere ? '' : `
       <article class="tw-card wide">
@@ -4158,8 +4181,9 @@
           counts.forEach((n, choice) => String(choice).split(',').filter(Boolean).forEach((k) => per.set(k, (per.get(k) || 0) + n)));
           const key = q.answer.slice().sort().join(',');
           const right = Array.from(counts.entries()).filter(([choice]) => String(choice).split(',').filter(Boolean).sort().join(',') === key).reduce((n, [, c]) => n + c, 0);
-          return `<div class="tw-quiz"><p class="tw-q">${esc(q.prompt)} <small>${total} 人${showRef && key ? ` · 正确率 ${pct(right, total)}%${q.type === 'multi' ? '（全对）' : ''}` : ''}</small></p>
-            ${q.options.map((text, i) => `<div class="tw-option single"><div class="tw-option-label">${star(q.answer.includes(q.keys[i]))}<span>${q.type === 'judge' ? '' : L(i)}</span>${esc(text)}</div>${bar(per.get(q.keys[i]) || 0, total)}</div>`).join('')}</div>`;
+          // 连线消消乐（2026-12-03，type pairs）：选项是正确的几对，条形图＝每一对连对的人数，不另标字母
+          return `<div class="tw-quiz"><p class="tw-q">${esc(q.prompt)} <small>${total} 人${showRef && key ? ` · 正确率 ${pct(right, total)}%${q.type === 'multi' || q.type === 'pairs' ? '（全对）' : ''}` : ''}</small></p>
+            ${q.options.map((text, i) => `<div class="tw-option single"><div class="tw-option-label">${star(q.answer.includes(q.keys[i]))}<span>${q.type === 'judge' || q.type === 'pairs' ? '' : L(i)}</span>${esc(text)}</div>${bar(per.get(q.keys[i]) || 0, total)}</div>`).join('')}</div>`;
         }).join('')}
       </article>`;
       const votes = (key) => tally(docs, key);
@@ -4208,7 +4232,15 @@
       </article>`;
       // 纠错诊断：这一课堂是用旧题（判断＋单选）上的，就按旧题列出
       const oldMythHere = docs.some((doc) => OLD_MYTH.test(doc.item));
-      return P.groups.map((group) => quizCard(group.legacy && oldMythHere ? { ...group, title: `${group.title}（旧题：判断＋单选）`, items: group.legacy } : group)).join('')
+      // 快问快答（2026-12-03 起四步台阶）：这一课堂有人递交过这一组的旧题（qN-1—qN-3），旧题另列一张卡；有新题记录或没人用旧题时列四步台阶
+      return P.groups.map((group) => {
+        if (!group.legacy) return quizCard(group);
+        if (!group.old) return quizCard(oldMythHere ? { ...group, title: `${group.title}（旧题：判断＋单选）`, items: group.legacy } : group);
+        const oldHere = docs.some((doc) => oldQuizRe(group.old).test(doc.item));
+        const freshHere = docs.some((doc) => new RegExp(`^${group.old}-s\\d+$`).test(doc.item));
+        return (freshHere || !oldHere ? quizCard({ ...group, title: `${group.title}（四步台阶）` }) : '')
+          + (oldHere ? quizCard({ ...group, title: `${group.title}（旧题）`, items: group.legacy }) : '');
+      }).join('')
         + (P.transfer ? quizCard(P.transfer) : '') + debate + roundtable + biz;
     })() : '';
     view.innerHTML = poll + match + sim + transfer + practice;
@@ -4216,8 +4248,11 @@
 
   // ---------------- 文字作答 ----------------
   // 文字作答的下拉框：写作题之外加一项“后测 · 是什么改变了判断”（2026-11-26，后测改了选项的同学写的，不计分，不在 c.items 里、不进结算）
-  const answerItems = (item) => (item ? item.items.concat(item.poll ? [{ key: 'post-why', label: '后测 · 是什么改变了判断（不计分）',
-    prompt: '后测改了选项的同学写的一句话：是哪条事实线索或哪个理论抓手改变了判断。' }] : []) : []);
+  // 2026-12-03 起后测是四选一（题号 post2，理由 post2-why）；以前用旧题上过的课，理由的题号是 post-why（另列一项“旧题”）
+  const answerItems = (item) => (item ? item.items.concat(item.poll ? [{ key: `${(item.poll.items || ['pre', 'post'])[1]}-why`, label: '后测 · 是什么改变了判断（不计分）',
+    prompt: '后测改了选项的同学写的一句话：是哪条事实线索或哪个理论抓手改变了判断。' }] : [])
+    .concat(item.poll && item.poll.legacy ? [{ key: 'post-why', label: '后测（旧题）· 是什么改变了判断（不计分）',
+      prompt: '用旧题（三选一）上课时，后测改了选项的同学写的一句话。' }] : []) : []);
   function fillItems() {
     const item = caseMap.get($('[data-answer-case]').value);
     const select = $('[data-answer-item]');
@@ -4264,13 +4299,16 @@
   const lettered = (texts) => texts.map((text, index) => ({ value: index, label: `${LET(index)}. ${text}` }));
   const short = (text, size) => (String(text).length > size ? `${String(text).slice(0, size)}…` : String(text));
 
-  function unitSections(unit) {
+  // gameMode（2026-12-03 阶段 370，概念串联换成全屏游戏）：'legacy' 以前的课堂只列概念串联，'game' 新课堂只列全屏游戏的小资料闯关题，
+  // 不写＝两样都列（查部分的名称用）。PK 对决、机制图闯关没有逐题作答，不单列
+  function unitSections(unit, gameMode) {
     if (unit.exam) return [{ id: 'exam', label: '期中考查作业：全部作答' }];
     if (unit.plain) return [{ id: 'overview', label: '总览：逐题作答与正确率' }, ...(unit.sections || [])];   // 《金融机构与市场》：按页面上的各部分
     return [
       { id: 'overview', label: '总览：逐题作答与正确率' },
       ...unit.concepts.map((k, index) => ({ id: k.id, label: `概念 ${index + 1} · ${k.name}` })),
-      { id: 'chain', label: '概念串联' },
+      ...(!unit.game || gameMode !== 'game' ? [{ id: 'chain', label: unit.game ? '概念串联（以前的课堂）' : '概念串联' }] : []),
+      ...(unit.game && unit.game.tk && gameMode !== 'legacy' ? [{ id: 'game', label: '全屏游戏 · 小资料分析闯关' }] : []),
       ...(unit.transfer ? [{ id: 'transfer', label: '迁移任务' }] : []),
       { id: 'discussion', label: unit.debate ? '辩论赛' : '小组辨析' },
       { id: 'exit', label: '出门测' },
@@ -4282,7 +4320,9 @@
   // 一份作业快照 → 逐题记录。type：option 选项题 / value 填空与计算 / text 文字题（不判对错）/ order 串联位置
   // legacy：这份作业来自小组辨析时期（2026-10-29 改为辩论赛之前的课堂），仍按原来的立场、理由显示和计分，以前课堂的修为不变
   // noTransfer：这份作业来自迁移任务上线之前（2026-10-30 起才有），不列迁移任务，以前课堂的修为不变
-  function gradeHomework(unit, payload, legacy, noTransfer) {
+  // oldChain（2026-12-03 阶段 370）：概念串联换成全屏游戏以前的作业，照旧列概念串联（题号 chain）；新课堂不列，小资料闯关题另列（见 legacyGame）。
+  //   没有游戏数据的单元（unit.game 为空）一律照旧
+  function gradeHomework(unit, payload, legacy, noTransfer, oldChain) {
     const S = payload && typeof payload === 'object' ? payload : {};
     const texts = S.texts || {};
     const items = [];
@@ -4357,16 +4397,23 @@
       text(k.id, `${k.id}.explain`, '说一说', '说一说', texts[`${k.id}.explain`], k.explain.frame);
     });
     // 概念串联：学生页句子按内部顺序存放，第 i 句是正确顺序中的第 perm[i] 句；没动过初始顺序视为未作答
+    // （2026-12-03 起只有以前的课堂列这一部分：oldChain，或者单元没有游戏数据）
+    const chainOld = !unit.game || oldChain !== false;
     const chain = unit.chain;
-    const order = S.chain && Array.isArray(S.chain.order) ? S.chain.order.map(Number) : null;
+    const order = chainOld && S.chain && Array.isArray(S.chain.order) ? S.chain.order.map(Number) : null;
     const valid = order && order.length === chain.perm.length && order.slice().sort((a, b) => a - b).every((v, i) => v === i);
     const touched = valid && (S.chain.submitted || order.some((v, i) => v !== chain.shuffle[i]));
-    chain.texts.forEach((t, pos) => {
+    if (chainOld) chain.texts.forEach((t, pos) => {
       const placed = touched ? chain.perm[order[pos]] : null;
       items.push({ section: 'chain', key: `chain.${pos}`, step: '概念串联', label: `第 ${pos + 1} 位`, prompt: t, type: 'order', value: placed,
         shown: placed == null ? '' : `放了“${short(chain.texts[placed], 24)}”`, ref: pos, refShown: short(t, 24),
         correct: placed == null ? null : placed === pos });
     });
+    // 全屏游戏 · 小资料分析闯关（2026-12-03 阶段 370，新课堂）：三题四选一（题号“案例号:tk-N”，作答在 ck_choices，由 withTk 并进来），各算一题、判对错
+    if (!chainOld && unit.game.tk) {
+      const tk = S.tk || {};
+      unit.game.tk.forEach((q, i) => option('game', q.key, '小资料分析闯关', `小资料 ${i + 1} · ${q.label}`, lettered(q.options), tk[q.key], q.answer, q.prompt));
+    }
     // 迁移任务（2026-10-30 起代替“把案例和概念对上号”）：每个小案例选一个概念，逐条判对错
     if (unit.transfer && !noTransfer) {
       const bins = unit.transfer.names.map((name, j) => ({ value: j, label: `概念 ${j + 1} ${name}` }));
@@ -4407,6 +4454,7 @@
       autoRight: auto.filter((item) => item.correct).length,
       autoAnswered: auto.filter((item) => item.value != null).length,
       autoTotal: auto.length,
+      oldChain: chainOld,   // 2026-12-03：这份作业按概念串联（以前的课堂）还是按全屏游戏算
     };
   }
 
@@ -4438,6 +4486,7 @@
         return;
       }
       if (key === 'transfer') { S.transfer = { sel: Array.isArray(value) ? value : [] }; return; }
+      if (TK_KEY.test(key)) { (S.tk || (S.tk = {}))[key] = value; return; }   // 全屏游戏的小资料闯关题（2026-12-03，withTk 并进来的）
       match = key.match(/^debate\.(pre|cards|post)$/);
       if (match) { (S.debate || (S.debate = {}))[match[1]] = value; return; }
       match = key.match(/^exit\.(\d+)$/);
@@ -4470,29 +4519,68 @@
     const keys = Object.keys(at);
     return !keys.includes('transfer') && keys.some((key) => millis(at[key]) && millis(at[key]) < TRANSFER_SINCE);
   };
+  // 全屏游戏（2026-12-03 阶段 370）：老师同意把每个案例的“概念串联”换成全屏游戏（PK 对决、机制图闯关、小资料分析限时闯关）。
+  //   新课堂不再有概念串联这道题；小资料闯关（案例 08、12、19）的三题（“案例号:tk-N”，作答在 ck_choices）计入作答完成／正确；
+  //   PK 对决的修为在 ck_bonus（kind team／timeline），机制图闯关不计修为。以前上过的课堂照旧按概念串联（题号 chain）计分、显示，修为不变。
+  //   哪份作业算以前的（按个人，同上面的迁移任务、辩论赛）：递交过概念串联的；或者没有小资料闯关题、而最早的递交早于 GAME_SINCE（发布时刻）的；
+  //   整页快照（很早的旧格式）一律算以前的
+  // 分界时刻（北京时间）：接入做完的时刻，这时学生登录还关着（阶段 358），到发布以前政经不会有新的作答。
+  // 要是发布以前就重新开放了学生登录、又上了案例 08、12、19，把它改成实际发布的时刻
+  const GAME_SINCE = Date.parse('2026-12-04T03:30:00+08:00');   // 发布时刻（北京时间，2026-12-04 第二批上线）
+  const TK_KEY = /^\d{2}:tk-\d+$/;
+  const legacyGame = (unit, S, at) => {
+    if (!unit.game || S.chain) return true;
+    const keys = Object.keys(at);
+    if (!keys.length) return Object.keys(S).some((key) => key !== 'texts' && key !== 'exit');   // 整页快照
+    if (keys.some((key) => TK_KEY.test(key))) return false;
+    return keys.some((key) => millis(at[key]) && millis(at[key]) < GAME_SINCE);
+  };
+  // 小资料闯关题的作答（ck_choices，同一学号的几条）并进作业：题号“案例号:tk-N” → {v, at}，每题以后台最早收到的为准；没有游戏题的单元原样返回
+  const withTk = (unit, payload, docs) => {
+    const tk = (unit && unit.game && unit.game.tk) || [];
+    if (!tk.length || !docs || !docs.length) return payload || {};
+    const keys = new Set(tk.map((q) => q.key));
+    const atOf = (doc) => millis(doc.created_at) || Number(doc.ts) || 0;
+    const out = { ...(payload || {}) };
+    docs.filter((doc) => keys.has(`${doc.case}:${doc.item}`)).sort((a, b) => atOf(a) - atOf(b)).forEach((doc) => {
+      const key = `${doc.case}:${doc.item}`;
+      if (!out[key]) out[key] = { v: String(doc.choice), at: new Date(atOf(doc)).toISOString() };
+    });
+    return out;
+  };
   const gradeOf = (unit, payload) => {
     const { S, at } = stateOf(unit, payload);
-    const result = gradeHomework(unit, S, legacyDiscussion(S, at), oldTransfer(at));
+    const result = gradeHomework(unit, S, legacyDiscussion(S, at), oldTransfer(at), legacyGame(unit, S, at));
     result.items.forEach((item) => { item.at = at[submitKey(item.key)] || ''; });
     return result;
   };
   const gradeCache = new Map();
   const peUnit = () => (state.room ? unitMap.get(state.room.chapter) : null);
+  // 本课堂一位同学的小资料闯关作答（ck_choices，2026-12-03）
+  const tkDocsOf = (sid) => state.docs.choices.filter((doc) => doc.sid === sid && /^tk-\d+$/.test(String(doc.item)));
   function gradedRows() {
     const unit = peUnit();
     if (!unit) return [];
     return homeworkRows().map((doc) => {
-      const key = `${unit.unit}|${doc.id}|${doc.sid}|${doc.updated_at || doc.ts}`;
-      if (!gradeCache.has(key)) gradeCache.set(key, gradeOf(unit, doc.payload));
+      const tk = unit.game && unit.game.tk ? tkDocsOf(doc.sid) : [];
+      const key = `${unit.unit}|${doc.id}|${doc.sid}|${doc.updated_at || doc.ts}|${tk.length}`;
+      if (!gradeCache.has(key)) gradeCache.set(key, gradeOf(unit, withTk(unit, doc.payload, tk)));
       return { doc, ...gradeCache.get(key) };
     });
   }
+  // 本课堂按哪种结构显示（2026-12-03）：有作业的看作业（有一份按概念串联算，就按以前的课堂显示）；还没有作业的看课堂是不是发布以后开的
+  const roomGameMode = (rows) => {
+    const unit = peUnit();
+    if (!unit || !unit.game) return 'legacy';
+    if (rows.length) return rows.some((row) => row.oldChain) ? 'legacy' : 'game';
+    return millis(state.room && state.room.created_at) && millis(state.room.created_at) < GAME_SINCE ? 'legacy' : 'game';
+  };
 
   function setupConcept() {
     const unit = peUnit();
     const select = $('[data-pe-section]');
     const wanted = select.value || store.get('pe-section');
-    const sections = unit ? unitSections(unit) : [];
+    const sections = unit ? unitSections(unit, roomGameMode(gradedRows())) : [];   // 2026-12-03：以前的课堂列概念串联，新课堂列全屏游戏
     select.innerHTML = sections.map((section) => `<option value="${section.id}">${esc(section.label)}</option>`).join('');
     if (sections.some((section) => section.id === wanted)) select.value = wanted;
   }
@@ -4594,7 +4682,7 @@
       list.push({ row, item });
       entries.set(item.key, list);
     }));
-    const templates = gradeHomework(unit, {}).items;
+    const templates = gradeHomework(unit, {}, false, false, roomGameMode(rows) === 'legacy').items;   // 2026-12-03：新课堂没有概念串联、有小资料闯关题
     const section = $('[data-pe-section]').value || (unit.exam ? 'exam' : 'overview');
     if (section === 'overview') {
       const graded = templates.filter((item) => item.ref != null);
@@ -4657,7 +4745,7 @@
 
   // 学生作答：本人有几道“整题”全部做对（辨一辨判断、用一用、概念串联）
   function wholeText(unit, row) {
-    const groups = groupStats(gradeHomework(unit, {}).items, [row]);
+    const groups = groupStats(gradeHomework(unit, {}, false, false, row.oldChain).items, [row]);
     const done = groups.filter((group) => group.answered);
     return done.length ? `；整题全对 ${groups.filter((group) => group.right).length}/${done.length}` : '';
   }
@@ -4921,7 +5009,8 @@
     try {
       const roomMap = new Map(rooms.map((room) => [String(room.id), room]));
       const pick = (docs) => docs.filter((doc) => roomMap.has(String(doc.classroom))).sort((a, b) => (a.ts || 0) - (b.ts || 0));
-      const kinds = CONCEPT ? ['checkins', 'homework', 'danmaku'] : ['checkins', 'choices', 'answers', 'danmaku'];
+      // 政经另读 choices（2026-12-03）：全屏游戏小资料闯关题的作答，并进作业汇总和明细（withTk）
+      const kinds = CONCEPT ? ['checkins', 'homework', 'danmaku', 'choices'] : ['checkins', 'choices', 'answers', 'danmaku'];
       // 2026-11-26 起在后台就只取这几个课堂的（以前读全课程再挑），几页同时读
       const roomIds = rooms.map((room) => Number(room.id) || room.id);
       const readKind = (kind) => (typeof backend.fetchRows === 'function' ? backend.fetchRows(kind, { where: { course: course.slug }, in: ['classroom', roomIds] })
@@ -4951,8 +5040,9 @@
         // 每个课堂每个学号取最新一份作业
         const homework = window.ClassLive.latest(docs.homework, (d) => `${d.classroom}|${d.sid}`)
           .sort((a, b) => String(a.classroom).localeCompare(String(b.classroom)) || String(a.sid).localeCompare(String(b.sid)));
+        const tkOf = (d) => choices.filter((c) => String(c.classroom) === String(d.classroom) && c.sid === d.sid && /^tk-\d+$/.test(String(c.item)));
         const graded = homework.map((d) => ({ d, unit: unitMap.get(d.unit) })).filter((entry) => entry.unit)
-          .map((entry) => ({ ...entry, result: gradeOf(entry.unit, entry.d.payload) }));
+          .map((entry) => ({ ...entry, result: gradeOf(entry.unit, withTk(entry.unit, entry.d.payload, tkOf(entry.d))) }));
         const unitName = (unit) => `案例${unit.number} ${unit.title}`;
         const who4 = (d) => [d.sid, d.name, d.class_name, d.group_name];
         download(`${prefix}_作业汇总.csv`, csv([['课堂', '课堂码', '学号', '姓名', '班级', '小组', '案例', '已递交题数', '题目总数',
@@ -5184,9 +5274,15 @@
     const P = c.practice || {};
     // 迁移任务（2026-11-12 起“小资料分析”，三道单选 tk-1—3）：没有新题，或这一课已经用小案例上过的，仍按小案例算
     const oldTk = !P.transfer || Boolean(opts && opts.legacyTransfer);
-    const ref = c.poll && c.poll.reference;
-    qs.push({ kind: 'part', items: ['pre'] });
-    qs.push(ref ? { kind: 'obj', items: ['post'], score: (m) => (String(m.post) === String(ref) ? 1 : 0) } : { kind: 'part', items: ['post'] });
+    // 前后测（2026-12-03 起四选一 pre2、post2）、快问快答（同日起四步台阶 qN-s1—qN-s4）：这位同学递交过旧题的按旧题算，递交过新题的按新题算，
+    // 都没有递交的看全班（opts.legacyPoll、opts.legacyQuiz[qN]，见结算里的 legacyOf）
+    const has = (re) => Boolean(m) && Object.keys(m).some((key) => re.test(key) && m[key] != null);
+    const oldPoll = Boolean(c.poll && c.poll.legacy) && (has(/^(pre|post)$/) || (!has(/^(pre2|post2)$/) && Boolean(opts && opts.legacyPoll)));
+    const poll = (oldPoll ? c.poll.legacy : c.poll) || {};
+    const [preKey, postKey] = poll.items && poll.items.length === 2 ? poll.items : ['pre', 'post'];
+    const ref = poll.reference;
+    qs.push({ kind: 'part', items: [preKey] });
+    qs.push(ref ? { kind: 'obj', items: [postKey], score: (m) => (String(m[postKey]) === String(ref) ? 1 : 0) } : { kind: 'part', items: [postKey] });
     const clues = oldTk ? (c.matching && c.matching.clues) || [] : [];
     if (clues.length) {
       const items = clues.map((_, i) => `match-${i + 1}`);
@@ -5201,7 +5297,10 @@
     // 纠错诊断：用旧题上过的课（opts.legacyMyth）按旧题算。出门测（group.self）：改动发布以后的课不计入作答完成／正确，
     // 记成 kind 'self'（结算时答对每题另加 SELF_EXIT 修为）；发布以前的课（opts.legacyExit）照旧按客观题算
     (P.groups || []).forEach((group) => {
-      const list = group.legacy && opts && opts.legacyMyth ? group.legacy : group.items;
+      const legacy = !group.legacy ? false
+        : group.old ? has(oldQuizRe(group.old)) || (!has(new RegExp(`^${group.old}-s\\d+$`)) && Boolean(opts && opts.legacyQuiz && opts.legacyQuiz[group.old]))
+          : Boolean(opts && opts.legacyMyth);
+      const list = legacy ? group.legacy : group.items;
       const kind = group.self && !(opts && opts.legacyExit) ? 'self' : 'obj';
       list.forEach((q) => qs.push({ kind, items: [q.key], score: (m) => (sameSet(m[q.key], q.answer) ? 1 : 0) }));
     });
@@ -5285,7 +5384,8 @@
     const rooms = (await backend.fetchAll('classrooms', { course: course.slug })).filter((room) => sameClass(room, state.klass));
     const roomUnit = new Map(rooms.map((room) => [String(room.id), room.chapter]));
     const reviewRoom = new Set(rooms.filter((room) => room.danmaku === 'review').map((room) => String(room.id)));   // 审核模式：只算已通过的
-    const kinds = CONCEPT ? ['checkins', 'homework', 'danmaku'] : ['checkins', 'choices', 'answers', 'danmaku'];
+    // 政经另读 choices（2026-12-03 阶段 370）：全屏游戏小资料闯关题的作答，新课堂计入作答完成／正确（withTk、legacyGame）
+    const kinds = CONCEPT ? ['checkins', 'homework', 'danmaku', 'choices'] : ['checkins', 'choices', 'answers', 'danmaku'];
     const docs = {};
     // 2026-11-26 起这些都同时读，记录只读本班的（classData）
     const classId = Number(state.klass.id) || state.klass.id;
@@ -5293,7 +5393,8 @@
     const [lists, bonusRows, practiceList, ltMap, leaves] = await Promise.all([
       Promise.all(kinds.map((kind) => classData.get(kind, rooms))),
       // 额外修为：ck_bonus 各类（猜词第一 wordgame、猜谜抢答 puzzle、PK、辩论 debate、经营沙盘 biz、匿名建议 feedback、
-      // 2026-11-05 起：建议被点赞采纳 adopt、点笑脸 mood、一周登录满 3 天 week）；后台还没有这张表时按 0 算
+      // 2026-11-05 起：建议被点赞采纳 adopt、点笑脸 mood、一周登录满 3 天 week；时间轴排排站 timeline、分组讨论 discuss、随机抢答 rush、小资料闯关 quest；
+      // 2026-12-03 起 PK 对决·全班分队的擂台、因果链、数据猜猜猜 team，名称见 BONUS_KIND_NAME）；后台还没有这张表时按 0 算
       classData.get('bonus', rooms).catch(orNone([])),
       // 修炼场（2026-10-22）：本班每人在本课程修炼场累计得到的修为（后台已按每天上限、每题一次核对；还没建表时按 0 算）
       backend.rpc('ck_practice_totals', { p_course: course.slug, p_class: classId }).catch(orNone([], true)),
@@ -5303,8 +5404,15 @@
     ]);
     kinds.forEach((kind, i) => { docs[kind] = lists[i].filter((doc) => roomUnit.has(String(doc.classroom)) && !doc.auditor); });   // 旁听不计修为
     const gameBonus = new Map();
+    const gameKinds = new Map();   // 学号 → { 种类: 修为 }（2026-12-03：修为表“额外加分”悬停明细、导出用）
     bonusRows.filter((doc) => roomUnit.has(String(doc.classroom)))
-      .forEach((doc) => gameBonus.set(sidKey(doc.sid), (gameBonus.get(sidKey(doc.sid)) || 0) + (Number(doc.points) || 0)));
+      .forEach((doc) => {
+        const key = sidKey(doc.sid);
+        gameBonus.set(key, (gameBonus.get(key) || 0) + (Number(doc.points) || 0));
+        const kinds = gameKinds.get(key) || {};
+        kinds[doc.kind] = (kinds[doc.kind] || 0) + (Number(doc.points) || 0);
+        gameKinds.set(key, kinds);
+      });
     const practicePoints = new Map();
     (Array.isArray(practiceList) ? practiceList : []).forEach((row) => practicePoints.set(sidKey(row.sid), Number(row.points) || 0));
     const lingtianPoints = new Map();
@@ -5408,7 +5516,8 @@
         let bonus = 0;
         if (CONCEPT) {
           const list = info.homework.get(person.sid) || [];
-          const score = peScore(u.unit, mergePayload(list));
+          // 全屏游戏的小资料闯关题（2026-12-03）：本单元本人在 ck_choices 的作答并进来（以前的课堂照旧按概念串联，见 legacyGame）
+          const score = peScore(u.unit, withTk(u.unit, mergePayload(list), (info.choices.get(person.sid) || []).filter((doc) => /^tk-\d+$/.test(String(doc.item)))));
           ({ done } = score);
           count = score.total;
           ({ right, obj, bonus } = score);
@@ -5429,12 +5538,20 @@
               let freshMyth = false;
               let first = '';
               let firstMs = 0;
+              let oldPoll = false;
+              let freshPoll = false;
+              const oldQuiz = new Set();
+              const freshQuiz = new Set();
               [info.choices, info.answers].forEach((map) => map.forEach((list) => list.forEach((doc) => {
                 if (String(doc.case) !== key) return;
                 if (OLD_TK.test(doc.item)) old = true;
                 if (/^tk-\d+$/.test(doc.item)) fresh = true;
                 if (OLD_MYTH.test(doc.item)) oldMyth = true;
                 if (NEW_MYTH.test(doc.item)) freshMyth = true;
+                if (OLD_POLL.test(doc.item)) oldPoll = true;   // 2026-12-03 前后测四选一以前的 pre、post
+                if (NEW_POLL.test(doc.item)) freshPoll = true;
+                const q = /^(q\d+)-(s?)\d+$/.exec(doc.item);   // 快问快答：q1-2 是旧题，q1-s2 是四步台阶
+                if (q) (q[2] ? freshQuiz : oldQuiz).add(q[1]);
                 const at = serverAt(doc);
                 const day = isoDay(at);
                 if (day && (!first || day < first)) first = day;
@@ -5442,8 +5559,17 @@
               })));
               const last = info.classDays.slice().sort().pop() || '';
               const before = firstMs ? firstMs < NEW_SINCE : Boolean(last) && last < NEW_DAY;   // 这个案例在改动发布以前就上过
+              // 一组题全班都没人做时，用的是哪一版页面：这一课堂在这个案例里只交过旧题号的算旧版、只交过新题号的算新版，都有或都没有才看日期
+              const anyOld = oldPoll || oldQuiz.size > 0;
+              const anyFresh = freshPoll || freshQuiz.size > 0;
+              const beforeQuiz = anyOld !== anyFresh ? anyOld : firstMs ? firstMs < QUIZ_SINCE : Boolean(last) && last < QUIZ_DAY;
+              const legacyQuiz = {};
+              ((c.practice || {}).groups || []).filter((g) => g.old).forEach((g) => {
+                legacyQuiz[g.old] = oldQuiz.has(g.old) || (!freshQuiz.has(g.old) && beforeQuiz);
+              });
               info.tkLegacy.set(key, { legacyTransfer: old || (!fresh && (first ? first < TK_SINCE : Boolean(last) && last < TK_SINCE)),
-                legacyMyth: oldMyth || (!freshMyth && before), legacyExit: before });
+                legacyMyth: oldMyth || (!freshMyth && before), legacyExit: before,
+                legacyPoll: oldPoll || (!freshPoll && beforeQuiz), legacyQuiz });
             }
             return info.tkLegacy.get(key);
           };
@@ -5489,7 +5615,7 @@
       const round1 = (v) => Math.round(v * 10) / 10;
       return { sid: person.sid, name: (rosterMap.get(person.sid) || {}).name || person.name || '', points, max, realm: realm.level, stage: realm.stage,
         title: realm.title, inRoster: !roster.length || rosterMap.has(person.sid), owners: person.owners.size,
-        excused: excusedTimes,
+        excused: excusedTimes, gameKinds: gameKinds.get(person.sid) || null,
         detail: { attend: round1(total.attend), leave: round1(total.leave), done: round1(total.done), right: round1(total.right), danmaku: round1(total.danmaku), like: round1(total.like), game: round1(total.game), practice: round1(total.practice), lingtian: round1(total.lingtian) } };
     });
     rows.forEach((row) => {
@@ -5687,6 +5813,16 @@
     return `<tr class="tw-rm-more-row"><td colspan="14"><div class="tw-rm-more is-${kind}">${body}<div class="tw-rm-more-foot"><button type="button" class="tw-rm-more-close" data-rm-more="${kind}" data-sid="${esc(row.sid)}">收起明细</button></div></div></td></tr>`;
   }
   const numCell = (value) => `<td class="is-num${Number(value) ? '' : ' is-zero'}">${esc(String(value == null ? 0 : value))}</td>`;
+  // 额外修为各种类的名称（ck_bonus.kind；2026-12-03 起有 team＝PK 对决·全班分队的擂台、因果链、数据猜猜猜）
+  const BONUS_KIND_NAME = {
+    wordgame: '猜词游戏第一', puzzle: '情境猜谜第一个猜中', pk: 'PK 对决·两人上台胜者', timeline: 'PK 对决·时间轴排排站（全班分队胜队）',
+    team: 'PK 对决·全班分队胜队（擂台抢答、因果链拼图赛、数据猜猜猜）', debate: '辩论赛', biz: '经营沙盘', discuss: '分组讨论', rush: '随机抢答',
+    quest: '小资料分析闯关', feedback: '匿名建议（2026-11-24 以前）', adopt: '匿名建议被采纳', mood: '点笑脸', week: '一周登录满 3 天',
+  };
+  const bonusText = (kinds, sep) => Object.entries(kinds || {}).filter(([, pts]) => Number(pts)).sort((a, b) => b[1] - a[1])
+    .map(([kind, pts]) => `${BONUS_KIND_NAME[kind] || kind} ${Math.round(pts * 10) / 10}`).join(sep || '；');
+  const bonusCell = (row) => (row.gameKinds && Number(row.detail.game)
+    ? `<td class="is-num" title="${esc(bonusText(row.gameKinds, '\n'))}">${esc(String(row.detail.game))}</td>` : numCell(row.detail.game || 0));
   // 2026-11-22 第二档美化：签到与请假、作答完成与作答正确各并成一列，上下两行各带小字标签（修为表少两列，宽屏上不用再左右拖；导出的修为表照旧分列）
   const pairCell = (...pairs) => `<td class="is-num is-pair">${pairs.map(([label, value]) => `<span class="tw-rm-kv${Number(value) ? '' : ' is-zero'}"><i>${label}</i>${esc(String(value == null ? 0 : value))}</span>`).join('')}</td>`;
   function renderRealms() {
@@ -5728,7 +5864,7 @@
       return `<tr class="${row.inRoster ? '' : 'is-muted'}"><td><span class="tw-rm-no${rank && rank <= 3 && row.points > 0 ? ` is-${rank}` : ''}">${rank || '—'}</span></td><td>${esc(row.sid)}</td><td>${esc(row.name)}</td>
       <td>${realmChip(row.realm, row.title)}</td><td class="tw-sect-cell">${sectCell(row.sid)}</td>
       <td><div class="tw-rm-pts"><span><b>${row.points}</b><small> / ${row.max}（${pct(row.points, row.max)}%）</small></span><span class="tw-rm-pbar"><i class="is-r${row.realm}" style="width:${ratio}%"></i></span></div></td>
-      ${pairCell(['签到', row.detail.attend], ['请假', row.detail.leave || 0])}${pairCell(['完成', row.detail.done], ['正确', row.detail.right])}${numCell(row.detail.danmaku)}${numCell(row.detail.like || 0)}${numCell(row.detail.game || 0)}${numCell(row.detail.practice || 0)}${numCell(row.detail.lingtian || 0)}
+      ${pairCell(['签到', row.detail.attend], ['请假', row.detail.leave || 0])}${pairCell(['完成', row.detail.done], ['正确', row.detail.right])}${numCell(row.detail.danmaku)}${numCell(row.detail.like || 0)}${bonusCell(row)}${numCell(row.detail.practice || 0)}${numCell(row.detail.lingtian || 0)}
       <td class="tw-realm-flags">${row.flags.map((flag) => realmFlagHtml(flag, row)).join('')}</td></tr>${realmMoreRow(row)}`;
     }).join('')
       || '<tr><td colspan="14" class="empty">本班还没有学生记录。</td></tr>';
@@ -5810,9 +5946,11 @@
     if (!realmResult || realmResult.saved) return;   // 先显示的“上次结算”不导出，等重新计算好
     const sectOfSid = (sid) => { const row = sectRows.find((item) => String(item.class_id) === String(state.klass.id) && sidKey(item.sid) === sid); return row ? sectName(row.sect) : ''; };
     const rows = realmResult.rows.map((row, i) => [i + 1, row.sid, row.name, row.title, sectOfSid(row.sid), row.points, row.max, row.detail.attend, row.detail.leave || 0, row.detail.done,
-      row.detail.right, row.detail.danmaku, row.detail.like || 0, row.detail.game || 0, row.detail.practice || 0, row.detail.lingtian || 0, row.flags.join('；')]);
+      row.detail.right, row.detail.danmaku, row.detail.like || 0, row.detail.game || 0, bonusText(row.gameKinds), row.detail.practice || 0, row.detail.lingtian || 0, row.flags.join('；')]);
     download(`${course.title}_${safeName(state.klass.name)}_修为境界_${window.ClassLive.today()}.csv`,
-      csv([['名次', '学号', '姓名', '境界', '宗门', '修为', '满分', '签到', '请假', '作答完成', '作答正确', '弹幕', '点赞（额外）', '猜词第一、猜谜抢答、PK 胜者、辩论获胜、经营沙盘、匿名建议（含点赞采纳）、点笑脸、每周登录（额外）', '修炼场（额外）', '云间灵田服丹（额外）', '提示'], ...rows]));
+      csv([['名次', '学号', '姓名', '境界', '宗门', '修为', '满分', '签到', '请假', '作答完成', '作答正确', '弹幕', '点赞（额外）',
+        '额外加分：猜词第一、猜谜抢答、PK 对决（两人上台胜者、全班分队胜队）、辩论、经营沙盘、分组讨论、随机抢答、小资料闯关、匿名建议（含点赞采纳）、点笑脸、每周登录（额外）',
+        '额外加分明细（按种类）', '修炼场（额外）', '云间灵田服丹（额外）', '提示'], ...rows]));
   });
   // ---------------- 修炼场题库（2026-10-22）：工作台里带着本课程题库（gzip＋base64），按单元版本号同步到后台 ----------------
   const PRACTICE = window.ClassLive.PRACTICE || { delay: 3, essayMin: 200, of: () => ({ cap: 3, item: 1 }) };
@@ -6321,7 +6459,7 @@
     // 2026-11-26 起几张表同时读：本班课堂的记录经 classData（只读本班的，读过的留在本页、再用时只补读新的），按班级的表在后台按班级筛
     const fetchKind = (kind, where) => (typeof backend.fetchRows === 'function' ? backend.fetchRows(kind, { where }) : backend.fetchAll(kind, where)).catch(none);
     const pick = async (kind) => (await classData.get(kind, rooms).catch(none)).filter((doc) => inClass(doc) && !doc.auditor && keep(doc.sid));
-    const [visitRows, checkins, choices, answers, homework, danmakuRows, practiceRows, guesses, posts, realmRows, leaves, sects, moods] = await Promise.all([
+    const [visitRows, checkins, choices, answers, homework, danmakuRows, practiceRows, guesses, posts, realmRows, leaves, sects, moods, bonus] = await Promise.all([
       fetchKind('visits', { class_id: classId }),
       pick('checkins'),
       CONCEPT ? [] : pick('choices'),
@@ -6337,6 +6475,7 @@
       fetchKind('sectmembers', { course: course.slug }),
       backend.rpc('ck_mood_stats', { p_classrooms: rooms.map((room) => Number(room.id) || room.id) }).then((value) => (Array.isArray(value) ? value : []))
         .catch((error) => { if (!missingFunction(error) && !missingTable(error)) throw error; return []; }),
+      pick('bonus'),   // 额外加分（2026-12-03）：“额外加分”表
     ]);
     const visits = visitRows.filter((row) => !row.auditor && keep(row.sid));
     const danmaku = danmakuRows.filter((doc) => !doc.withdrawn_at);
@@ -6359,7 +6498,7 @@
     guesses.forEach((g) => add(tsOf(g), g.sid, g.name, g.classroom, roomUnit(g.classroom), '情境猜谜抢答', '情境猜谜抢答', ''));
     posts.forEach((d) => add(tsOf(d), d.sid, d.name, d.classroom, roomUnit(d.classroom), '聊天室发言', '聊天室发言', `案例${d.case_no || ''}`));
     acts.sort((x, y) => x.ms - y.ms);
-    const data = { rooms, roomOf, roster, rosterName, nameOf, tsOf, roomName, visits, checkins, choices, answers, homework, danmaku, practice, guesses, posts, realms, leaves, sects, moods, acts };
+    const data = { rooms, roomOf, roster, rosterName, nameOf, tsOf, roomName, visits, checkins, choices, answers, homework, danmaku, practice, guesses, posts, realms, leaves, sects, moods, acts, bonus };
     learnCache = { key, at: Date.now(), data };
     return data;
   }
@@ -6371,7 +6510,7 @@
     status('正在读取本班全部课堂的记录……');
     try {
       const L = await loadLearning(true);
-      const { rooms, roster, nameOf, tsOf, roomName, visits, checkins, choices, answers, homework, danmaku, practice, guesses, posts, acts } = L;
+      const { rooms, roster, nameOf, tsOf, roomName, visits, checkins, choices, answers, homework, danmaku, practice, guesses, posts, acts, bonus } = L;
       const unitTitle = (unit) => { const info = chapterMap.get(unit); return info ? (info.title || unit) : unit || ''; };
       status('正在整理……');
       const head = (cols) => cols;
@@ -6416,6 +6555,7 @@
         ['学习行为明细', '每个动作一行：登录方式、签到（每个课堂每天第一次进入）、选择递交、文字作答、作业递交（政治经济学）、发弹幕或祭出法宝（撤回的不算）、修炼场答题（含课后自修）、情境猜谜抢答、聊天室发言。时间都是北京时间；“小时”可用来看一天里什么时候在学。'],
         ['每日概况', '每人每天一行，把上面的明细按天汇总；“签到”1＝当天进过课堂。'],
         ['学生汇总', '每人一行；点名册上一直没有活动的同学也列出（全是 0）。'],
+        ['额外加分', '每条额外加分记录一行（老师结算修为时计入“额外加分”，不计入满分）：种类有猜词游戏第一、情境猜谜第一个猜中、PK 对决（两人上台胜者；全班分队胜队——时间轴排排站记“时间轴排排站”，擂台抢答、因果链拼图赛、数据猜猜猜记“全班分队胜队”）、辩论赛、经营沙盘、分组讨论、随机抢答、小资料分析闯关、匿名建议被采纳、点笑脸、一周登录满 3 天等。同一人同一课堂同一天同一种合成一行；“日期”是加分那天。'],
         ['做图建议', '工作台“学情分析”已经画好常用的图；也可以用 Excel“插入 → 数据透视表”自己做：按日期统计在线分钟和人数看学习趋势；按星期和小时看学习时段分布；按学号看个人投入；按行为类型看各种活动的比例。']];
       const O = window.ClassLive.office;
       O.save(O.xlsxBook([
@@ -6423,6 +6563,10 @@
         { name: '学习行为明细', rows: actRows, widths: [20, 12, 7, 6, 14, 10, 22, 26, 22, 22] },
         { name: '每日概况', rows: dailyRows, widths: [12, 7, 14, 10, 10, 12, 6, 10, 10, 10, 10, 12, 12, 10, 12, 10, 10] },
         { name: '学生汇总', rows: sumRows, widths: [14, 10, 10, 10, 16, 10, 10, 10, 10, 12, 12, 12, 10, 12, 20] },
+        { name: '额外加分', rows: [head(['日期', '学号', '姓名', '课堂', '单元', '种类', '修为'])].concat((bonus || []).slice()
+          .sort((a, b) => String(a.day).localeCompare(String(b.day)) || sidKey(a.sid).localeCompare(sidKey(b.sid)))
+          .map((row) => [String(row.day || '').slice(0, 10), sidKey(row.sid), nameOf(row.sid, row.name), roomName(row.classroom), unitTitle((rooms.find((room) => String(room.id) === String(row.classroom)) || {}).chapter),
+            BONUS_KIND_NAME[row.kind] || row.kind, Number(row.points) || 0])), widths: [12, 14, 10, 22, 26, 40, 8] },
         { name: '说明', rows: notes, widths: [14, 110] },
       ]), `${course.title}_${safeName(state.klass.name)}_学习数据_${window.ClassLive.today()}.xlsx`);
       status(`已导出：在线 ${visits.length} 段、学习行为 ${acts.length} 条、${days.length} 个“人·天”、${people.size} 位同学。`);
@@ -6867,11 +7011,14 @@
           const label = q.items.length > 1 ? `案例${caseNo} 证据—理论配对` : `案例${caseNo} ${itemLabel(caseNo, q.items[0])}`;
           addAnswer(`${caseNo}|${q.items.join('+')}`, label, caseNo, sid, q.score(m));
         });
-        const ref = item.poll && item.poll.reference;
+        // 2026-12-03 起前后测四选一（pre2、post2）；用旧题做的（pre、post）对照旧题的参考答案
+        const pollOf = item.poll && item.poll.legacy && m.pre2 == null && m.post2 == null && (m.pre != null || m.post != null) ? item.poll.legacy : item.poll;
+        const ref = pollOf && pollOf.reference;
+        const [preKey, postKey] = (pollOf && pollOf.items) || ['pre', 'post'];
         if (ref != null) {
           const pp = prePost.get(caseNo) || { pre: [0, 0], post: [0, 0] };
-          if (m.pre != null) { pp.pre[0] += 1; if (String(m.pre) === String(ref)) pp.pre[1] += 1; }
-          if (m.post != null) { pp.post[0] += 1; if (String(m.post) === String(ref)) pp.post[1] += 1; }
+          if (m[preKey] != null) { pp.pre[0] += 1; if (String(m[preKey]) === String(ref)) pp.pre[1] += 1; }
+          if (m[postKey] != null) { pp.post[0] += 1; if (String(m[postKey]) === String(ref)) pp.post[1] += 1; }
           prePost.set(caseNo, pp);
         }
       });

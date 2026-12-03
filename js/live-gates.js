@@ -9,6 +9,8 @@
  *   加一行“开放作答／收起作答”（ck_game_start 的 dmq:NN，NN＝问号）；开放以前学生页的这道题不能发送（live-student.js 的 setupQuestionDanmaku）。
  * 2026-11-27 习经章节页也一样（用户：“弹幕小问题，也需要老师开放才能做，不然很多同学都提前写进去了。”）：问号按全页顺序，和政经同一套 dmq:NN；
  *   两案例章按案例发布课堂时，卡片属于哪个案例看 data-case（live-danmaku.js 从 slot“NN-…”取），当前课堂是另一个案例时这张卡片不能开放。
+ * 2026-12-03（阶段 368）政经页面的机制图闯关也用这里的“开始机制图闯关”（[data-mech-board][data-case="NN"]，编号 mech:NN，NN＝网站案例号；
+ *   页面写法见 #政治经济学/闯关/quest_games.py），后台不用改（ck_game_starts 本来就认 mech:两位数字）。
  */
 (function () {
   'use strict';
@@ -164,7 +166,7 @@
       go.disabled = busy || !room || Boolean(off);
       undo.disabled = busy || !room;
       state.dataset.tone = off || !room ? 'warn' : on ? 'on' : 'idle';
-      state.textContent = off || (!room ? '当前课堂不是本章（或没有登录教师工作台）：先在工作台发布本章课堂，再刷新本页。'
+      state.textContent = off || (!room ? `当前课堂不是本${config.kind === 'concept-html' ? '案例' : '章'}（或没有登录教师工作台）：先在工作台发布本${config.kind === 'concept-html' ? '案例' : '章'}课堂，再刷新本页。`
         : on ? `进行中 · ${hhmm(at)} 开始，学生页已显示${NAME[t.kind]}` : '未开始 · 学生页只显示“等老师开始”');
     };
     const take = (res) => { const started = (res && res.started) || {}; at = started[key] || ''; };

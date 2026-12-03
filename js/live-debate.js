@@ -134,6 +134,10 @@
     { key: 'vote', label: '辩后投票', secs: 60, hint: '听了两方的观点，全班投辩后票：现在支持哪一方' },
     { key: 'result', label: '停止递交 · 公布结果', secs: 0, hint: `按票数公布哪一方获胜；点赞名额上的同学各加 ${DB.likes} 修为（并列的平分），获胜方不加修为` },
   ];
+  // 习经各步用时（2026-12-03，阶段 369）老师：“辩论赛18→15分钟，选立场30秒；选论据卡和自由讨论5分钟，聊天室发言点赞2分钟，赛后投票30秒。”
+  //   论据卡对一对仍 1 分钟；政经不变（同生成器 build_case_html.py 的 DEBATE_TIMES）
+  const XJP_SECS = { prep: 30, talk: 300, chat: 120, check: 60, vote: 30 };
+  if (config.course === 'xjp-economy') FLOW.forEach((step) => { if (XJP_SECS[step.key] != null) step.secs = XJP_SECS[step.key]; });
   const flowIndex = (key) => FLOW.findIndex((step) => step.key === key);
   // 2026-11-20 每一步的计时同步到学生页（用户：“辩论赛中的倒计时，在学生端中也设置倒计时，倒计时结束的话无法递交。但是如果老师点了+30秒，就又可以递交。”）：
   // 沿用 3v3 辩论台留下的 ck_debate_control / ck_debate_live，阶段名对照见 live-core.js 的 DEBATE_STAGE；学生页 live-student.js 的 setupDebateClock 读它

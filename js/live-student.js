@@ -942,6 +942,25 @@
   .clp-tl-state { margin: 7px 0 0; color: #5b4a3a; font-size: 13.5px; }
   .clp-tl-state[data-state=ok] { color: #23655f; font-weight: 800; }
   .clp-tl-state[data-state=bad] { color: #a4492d; font-weight: 700; }
+  /* 2026-12-03 全班分队四种玩法通用（阶段 368）：擂台、因果链、数据猜猜猜的选项（配色同时间轴的位置按钮），因果链已经接好的链，揭晓后的一句讲评 */
+  .clp-tl-opts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .clp-tl-opts[hidden] { display: none; }
+  .clp-tl-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 10px; border: 1.5px solid #dcae57; border-radius: 10px; color: #2b2118; background: #fff;
+    font: 700 15px/1.5 inherit; font-family: inherit; text-align: left; cursor: pointer; }
+  .clp-tl-opt i { flex: 0 0 auto; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #e7c98c; color: #2b2118; font: 900 13px/1 inherit; font-style: normal; }
+  .clp-tl-opt span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .clp-tl-opt em { flex: 0 0 auto; align-self: center; font-style: normal; font-size: 12.5px; font-weight: 800; }
+  .clp-tl-opt:disabled { cursor: default; }
+  .clp-tl-opt:not(:disabled):not(.is-picked):hover { background: #fff3d6; }
+  .clp-tl-opt.is-picked { border-color: #a4492d; color: #fff; background: #a4492d; }
+  .clp-tl-opt.is-picked i { background: #fff; color: #a4492d; }
+  .clp-tl-opt.is-right { border-color: #23855f; color: #fff; background: #23855f; }
+  .clp-tl-opt.is-right i { background: #fff; color: #23855f; }
+  .clp-tl-opt.is-wrong { border-color: #d0553a; color: #a4492d; background: #ffe7df; }
+  .clp-tl-ctx { margin: 0 0 8px; padding: 6px 10px; border-left: 4px solid #c9a24a; border-radius: 6px; background: rgba(201,162,74,.12); font-size: 13.5px; line-height: 1.6; }
+  .clp-tl-ctx b { color: #8a5a06; }
+  .clp-tl-note { margin: 8px 0 0; padding: 7px 10px; border-radius: 8px; background: #eef6f0; color: #23513a; font-size: 14px; line-height: 1.65; }
+  .clp-tl-note:empty { display: none; }
   @media (max-width: 560px) { .clp-tl { top: 8px; width: calc(100vw - 16px); padding: 10px 12px; } }
   .clp-v2 .clp-danmaku { gap: 8px; margin: 0; padding: 0; border: 0; }
   .clp-v2 .clp-dm-field { display: flex; flex: 1 1 auto; min-width: 0; border-radius: 12px; }
@@ -1537,6 +1556,7 @@
     .cl-leave-card { max-height: calc(100dvh - 16px) !important; padding: 12px 16px !important; }
     /* 时间轴排排站（2026-11-11）：同情境猜谜，放在左上、高度不超过屏幕 */
     .clp-tl { top: 6px; left: max(8px, env(safe-area-inset-left)); transform: none; width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 12px); padding: 8px 12px; }
+    .clp-tl-opts { grid-template-columns: 1fr 1fr; gap: 4px 6px; } .clp-tl-opt { min-height: 36px; padding: 4px 8px; font-size: 14px; } .clp-tl-card { padding: 5px 10px; } .clp-tl-card b { font-size: 15px; }
     /* 情境猜谜抢答：放在左上，宽一点、矮一点；倒计时小一号 */
     .clp-pzd { top: 6px; left: max(8px, env(safe-area-inset-left)); transform: none; width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 12px); overflow-y: auto; padding: 0; }
     .clp-pzd-head { padding: 6px 12px; }
@@ -1789,7 +1809,9 @@
   // 习经核心研讨题（题号 NN:qN）的解答就是四步解析：2026-11-20 起对所有学生开放，不用到筑基（后台 ck_my_explain 认解答里的 open）
   const openKey = (q) => !worksheet && /^\d{2}:q\d+$/.test(q.key);
   // 深度思考、论据卡（2026-11-26）：解答也不看境界（后台同样认解答里的 open），按普通解答显示
-  const freeKey = (q) => q.key === 'aha' || q.key === 'debate.cards' || /^\d{2}:debate-cards$/.test(q.key);
+  // 连线消消乐（2026-12-03）的解答同论据卡：不看境界，老师核对以后点开就“消掉”连对的一对（题目在 [data-quiz-type="pairs"] 里）
+  const freeKey = (q) => q.key === 'aha' || q.key === 'debate.cards' || /^\d{2}:debate-cards$/.test(q.key)
+    || Boolean(!worksheet && q.bar && q.bar.closest('[data-quiz-type="pairs"]'));
   const explainLabel = (q) => (withLearn(q) ? '展开解答与概念讲解' : openKey(q) ? '展开四步解析' : '展开解答');
   function paintExplain(q) {
     if (!canExplain || !q.bar || !q.bar.classList.contains('is-locked') || q.self) return;   // q.self：习经出门测（课后自修）不给解答
@@ -1827,8 +1849,11 @@
       try {
         const value = await backend.rpc('ck_my_explain', { p_classroom: Number(identity.classroom) || identity.classroom, p_key: q.key });
         const res = (Array.isArray(value) ? value[0] : value) || {};
-        if (res.status === 'ok') q.explained = explainHtml(res.body || {});
-        else if (res.status === 'none') q.explained = `<p class="clp-ex-note">${EXPLAIN_TEXT.none}</p>`;
+        if (res.status === 'ok') {
+          q.explained = explainHtml(res.body || {});
+          // 连线消消乐（2026-12-03）：解答里带 pairs（正确连法），页面脚本据此让连对的一对“消掉”、连错的抖一抖
+          document.dispatchEvent(new CustomEvent('classlive:explain', { detail: { key: q.key, body: res.body || {} } }));
+        } else if (res.status === 'none') q.explained = `<p class="clp-ex-note">${EXPLAIN_TEXT.none}</p>`;
         else html = `<p class="clp-ex-note">${esc(EXPLAIN_TEXT[res.status] || '暂时读不到解答。')}</p>`;
         if (res.status === 'locked') applyRealmGates(Number(res.realm) || 0);
         waiting = res.status === 'wait';
@@ -1881,6 +1906,7 @@
   if (worksheet && joined && !OFFLINE && !AUDIT) setupSelfStudy();   // 测试页也计（以王不凡记在后台，结算不计）；旁听不计
   if (joined && !OFFLINE && !AUDIT && backend) setupReview();   // 回温（2026-11-18）：出门测后面重做自己做错的题
   if (!worksheet && canExplain && backend) setupSteps();
+  if (!worksheet && canExplain && backend) setupKpTruths();   // 2026-12-03 本节课重点的“其实……”（老师核对后才填进来）
 
   // ---------- 限时抢答与闯关（2026-11-20，习经） ----------
   // 用户：“所有章节的‘材料归纳 · 多选’设置为随机抢答模式（学生端暂时先隐藏该题目）……老师按了以后，随机触发抢答模式……学生端会弹出一个倒计时（5秒），
@@ -1909,7 +1935,7 @@
           options: $$('[data-quiz-option]', box).map((b, i) => ({ value: b.dataset.quizOption, letter: LETTER(i), text: textOf(b.querySelector('span')) })),
           sceneTitle: scene ? textOf(scene.querySelector('b')) : '', sceneText: scene ? textOf(scene.querySelector('p')) : '',
         };
-      }).filter((it) => it.q);
+      }).filter((it) => it.q || worksheet);   // 政经（2026-12-03）：阶段 370 起小资料题也是递交题（conceptQuestions，题号“案例号:tk-N”，记在 ck_choices），同习经
       const legend = $$('.tk-legend li', el).map((li) => ({ k: textOf(li.querySelector('b')).replace(/\D/g, ''), text: textOf(li.querySelector('span')) }));
       return { el, kind, no, items, legend, game: null, card: null, dismissed: 0, notice: '' };
     }).filter((act) => act.items.length && (act.kind === 'rush' || act.legend.length));
@@ -2101,7 +2127,7 @@
         if (!value || locked[it.key]) return;
         const entry = { at: time(), iso: new Date().toISOString(), v: String(value), ...(act.game && act.game.id ? { game: act.game.id } : {}) };   // game：哪一局交的（2026-11-27 全班重新开一局时据此解锁）
         remember(it.key, entry);
-        markLocked(it.q, entry);
+        if (it.q) markLocked(it.q, entry);   // 政经的小资料题没有递交条
         changed = true;
       });
       if (changed) { refreshCount(); document.dispatchEvent(new Event('classlive:submitted')); }
@@ -2121,6 +2147,8 @@
         delete locked[it.key];
         if (lockBook[roomKey]) { delete lockBook[roomKey][it.key]; lockBook[roomKey].$t = Date.now(); }
         const q = it.q;
+        changed = true;
+        if (!q) return;   // 政经的小资料题没有递交条
         q.bar.classList.remove('is-locked');
         q.button.hidden = false;
         q.button.disabled = false;
@@ -2529,6 +2557,40 @@
       if (active || waiting || Date.now() - lastPoll > 15000) poll();
     }, 3000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  }
+
+  // ---------- 本节课重点里的重点概念（2026-12-03，阶段 369） ----------
+  // 老师定：“学生版只放概念名和‘以前常以为……’，‘其实……’等老师核对以后再放开。”页面上每个概念一个空位 [data-kp-truth]（解答题号 NN:kp-cK），
+  // [data-kp-need] 是对应研讨题的四步台阶题号。读到这几道题老师都核对了（或课后发布了答案，见 loadReveals），才向后台要（ck_my_explain：
+  // 本人都递交了、老师都核对了才给，不看境界），拿到后填进“其实……”；老师收回答案时清掉，换回提示
+  function setupKpTruths() {
+    const slots = $$('[data-kp-truth]');
+    if (!slots.length) return;
+    slots.forEach((slot) => { const t = slot.querySelector('[data-kp-truth-text]'); slot.dataset.kpWait = t ? t.textContent : ''; });
+    const fill = async (slot) => {
+      const textEl = slot.querySelector('[data-kp-truth-text]');
+      const need = String(slot.dataset.kpNeed || '').split(',').filter(Boolean);
+      if (!textEl || !need.length || !revealState) return;
+      const open = need.every((k) => isRevealed(k));
+      if (slot.dataset.kpDone === '1') {
+        if (!open) { slot.dataset.kpDone = ''; slot.classList.add('is-wait'); textEl.textContent = slot.dataset.kpWait; }
+        return;
+      }
+      if (!open || Date.now() - (Number(slot.dataset.kpAt) || 0) < 20000) return;
+      slot.dataset.kpAt = String(Date.now());
+      try {
+        const value = await backend.rpc('ck_my_explain', { p_classroom: Number(identity.classroom) || identity.classroom, p_key: slot.dataset.kpTruth });
+        const res = (Array.isArray(value) ? value[0] : value) || {};
+        if (res.status === 'ok' && res.body && res.body.answer) {
+          slot.dataset.kpDone = '1';
+          slot.classList.remove('is-wait');
+          textEl.textContent = res.body.answer;
+        } else if (res.status === 'todo') textEl.textContent = '这几道台阶题你还有没递交的：全部递交以后，老师核对了就能在这里看到。';
+      } catch (problem) { /* 后台还没有这个函数：照旧显示提示 */ }
+    };
+    const run = () => slots.forEach(fill);
+    document.addEventListener('classlive:reveals', run);
+    document.addEventListener('classlive:submitted', () => setTimeout(run, 1500));
   }
 
   // ---------- 四步解析（2026-11-20 用户：“有学生反映学生端只有答案和很少的解析，没有分析过程……把四步法解析开放给所有学生吧”） ----------
@@ -3267,8 +3329,9 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !settled) poll(); });
   }
   // 限时抢答与闯关（setupActs、setupActsClosed 要用上面的 holdQuestion，所以放在这里调用）
-  if (!worksheet && joined && !OFFLINE && !AUDIT && !MAKEUP && !viewing && backend && document.querySelector('[data-act]')) setupActs();
-  else if (!worksheet && !OFFLINE && backend && document.querySelector('[data-act="rush"], [data-act="quest"]')) setupActsClosed();
+  // 2026-12-03（阶段 368）政经页面也有小资料分析闯关（[data-act="quest"][data-act-case="NN"]，NN＝网站案例号）
+  if (joined && !OFFLINE && !AUDIT && !MAKEUP && !viewing && backend && document.querySelector('[data-act]')) setupActs();
+  else if (!OFFLINE && backend && document.querySelector('[data-act="rush"], [data-act="quest"]')) setupActsClosed();
   // 小游戏“老师开始”（2026-11-22 用户：“辩论赛，机制图这类小游戏，要老师点击按钮后才可以游玩，参照pk对决的方式。防止有的学生提前把题目都做了。”）：
   //   习经的机制图闯关（[data-mech-quest]）、分组讨论（[data-discuss] 的各步 .rt-part）、经营沙盘（[data-biz] 的各步 .rt-part）：老师在投屏页这一块点“开始”
   //   （ck_game_start，live-gates.js）以后才显示；之前收起，放一张“等老师开始”的卡片，隔几秒问后台（ck_game_started）。角色卡、讨论题等介绍照常显示，可以先读。
@@ -3351,13 +3414,14 @@
     }, 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !off) poll(); });
   }
-  if (!worksheet && joined && !OFFLINE && !MAKEUP && !viewing && backend
+  // 2026-12-03（阶段 368）政经页面也有机制图闯关（[data-mech-quest][data-case="NN"]，编号 mech:NN，玩法在 #政治经济学/闯关/quest_games.js）
+  if (joined && !OFFLINE && !MAKEUP && !viewing && backend
       && document.querySelector('[data-mech-quest], [data-discuss][data-practice], [data-biz][data-practice]')) setupGameGates();
-  else if (!worksheet && !OFFLINE && backend && document.querySelector('[data-mech-quest]')) setupGameGates('mech');
+  else if (!OFFLINE && backend && document.querySelector('[data-mech-quest]')) setupGameGates('mech');
   // 机制图闯关（2026-11-20，习经）：闯关在页面自己的脚本里进行，每过一关发一个 xjp:mechquest 事件。
   // 进了本周课堂的同学把进度报给后台（ck_mech_report），供投屏页的看板用；不计修为。
   // 测试页、旁听、补做、历史课堂只查看的都不报；后台还没有这个功能时不再重试
-  if (!worksheet && joined && !OFFLINE && !PREVIEW && !AUDIT && !MAKEUP && !viewing && backend && document.querySelector('[data-mech-quest]')) {
+  if (joined && !OFFLINE && !PREVIEW && !AUDIT && !MAKEUP && !viewing && backend && document.querySelector('[data-mech-quest]')) {   // 政经也报（2026-12-03）
     let mechOff = false;
     let mechLast = '';
     document.addEventListener('xjp:mechquest', (event) => {
@@ -4601,7 +4665,8 @@
   function setupPostWhy() {
     const WHY_MAX = 150;
     if (worksheet || OFFLINE) return;
-    const groups = $$('[data-live-choice][data-live-item="post"]');
+    // 2026-12-03 起前后测四选一，题号 pre2、post2，理由 post2-why（原来的 pre、post、post-why 留给以前上过的课）
+    const groups = $$('[data-live-choice][data-live-item="post"], [data-live-choice][data-live-item="post2"]');
     if (!groups.length) return;
     const valueOf = (key, group) => {
       const entry = locked[key];
@@ -4612,8 +4677,11 @@
     };
     groups.forEach((group) => {
       const no = group.dataset.liveCase;
-      const preGroup = document.querySelector(`[data-live-choice][data-live-case="${no}"][data-live-item="pre"]`);
-      const key = `${no}:post-why`;
+      const postItem = group.dataset.liveItem;
+      const preItem = postItem === 'post2' ? 'pre2' : 'pre';
+      const whyItem = `${postItem}-why`;
+      const preGroup = document.querySelector(`[data-live-choice][data-live-case="${no}"][data-live-item="${preItem}"]`);
+      const key = `${no}:${whyItem}`;
       const card = document.createElement('div');
       card.className = 'clp-why';
       card.hidden = true;
@@ -4630,8 +4698,8 @@
       const say = (text, kind) => { state.textContent = text || ''; state.dataset.state = kind || ''; };
       const two = (v) => String(v).padStart(2, '0');
       const paint = () => {
-        const pre = valueOf(`${no}:pre`, preGroup);
-        const post = valueOf(`${no}:post`, group);
+        const pre = valueOf(`${no}:${preItem}`, preGroup);
+        const post = valueOf(`${no}:${postItem}`, group);
         const show = Boolean(pre && post && pre !== post);
         card.hidden = !show;
         if (!show) return;
@@ -4650,7 +4718,7 @@
         send.disabled = true;
         say('正在递交……');
         try {
-          if (!LOCAL_ONLY) await backend.add('answers', { ...base(), case: no, item: 'post-why', text: Array.from(text).slice(0, WHY_MAX).join('') });
+          if (!LOCAL_ONLY) await backend.add('answers', { ...base(), case: no, item: whyItem, text: Array.from(text).slice(0, WHY_MAX).join('') });
           remember(key, { at: time(), iso: new Date().toISOString(), v: text });
           say('');
           paint();
@@ -6105,22 +6173,31 @@
   //   · 只在有“时间轴排排站”的案例页上问后台（页面里有 [data-pk-type="timeline"]）；老师在投屏页大屏点“分组”后 ck_tl_live 返回 open，弹出对话框；
   //   · 倒计时按后台时钟（同情境猜谜：按请求往返估计时差），倒计时内点位置就交（可以改选，以最后一次为准）；正确位置只在后台，揭晓后才返回；
   //   · 揭晓后显示正确位置、自己对不对、两队答对人数和比分；结束显示胜方和修为。旁听、测试页不参加；后台没有这组函数（未执行 SQL）时安静停止
-  if (!LOCAL_ONLY && document.querySelector('[data-pk-type="timeline"]')) setupTimeline();
+  // 2026-12-03（阶段 368）老师：“两人上台的三种 PK 改成全班分队。”——擂台抢答、因果链拼图赛、数据猜猜猜也用这个对话框：页面上有任何一种 PK 区块（[data-pk-type]）就问后台。
+  //   ck_tl_live 多返回 kind（玩法）、opts（选项）和揭晓以后的 note（一句讲评）：时间轴照旧选位置；其余三种点选项（四个以内，因果链另显示已经接好的链），
+  //   作答照旧交 ck_tl_answer（p_slot＝第几个选项，0 起）。旧后台不带 kind 时按时间轴。离线版没有后台，不问（原来离线页也一直空转着问）
+  if (!LOCAL_ONLY && !OFFLINE && backend && document.querySelector('[data-pk-type]')) setupTimeline();
   function setupTimeline() {
     const T = Live.TIMELINE || { points: 1 };
     const SIDE = { red: '红方', blue: '蓝方' };
+    const KIND_NAME = { timeline: '时间轴排排站', arena: '擂台抢答', chain: '因果链拼图赛', numbers: '数据猜猜猜' };
+    const KIND_ASK = { timeline: '这件事该放在时间轴的哪个位置？', arena: '选出正确的一项', chain: '找出下一环', numbers: '哪一个是材料里的真实数字？' };
+    const KIND_RULE = { timeline: '选大屏上那张事件卡该放在时间轴的第几个位置', arena: '在四个选项里选出正确的一项', chain: '从几张卡片里找出因果链的下一环', numbers: '在四个数里选出材料里的真实数字' };
+    const LETTER = 'ABCDEFGH';
     const box = document.createElement('div');
     box.className = 'clp-tl';
     box.hidden = true;
     box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-label', '时间轴排排站');
-    box.innerHTML = `<div class="clp-tl-head"><b>时间轴排排站</b><span class="clp-tl-team" data-tl-team></span><span class="clp-tl-q" data-tl-q></span>
+    box.setAttribute('aria-label', 'PK 对决');
+    box.innerHTML = `<div class="clp-tl-head"><b data-tl-name>PK 对决</b><span class="clp-tl-team" data-tl-team></span><span class="clp-tl-q" data-tl-q></span>
         <button type="button" class="clp-tl-fold" data-tl-fold aria-expanded="true">收起</button></div>
       <div class="clp-tl-body">
         <div class="clp-tl-score" data-tl-score></div>
         <div data-tl-main></div>
         <div class="clp-tl-count" data-tl-count hidden><span class="clp-tl-num" data-tl-num></span><span data-tl-count-text></span></div>
         <ol class="clp-tl-line" data-tl-line></ol>
+        <ol class="clp-tl-opts" data-tl-opts hidden></ol>
+        <p class="clp-tl-note" data-tl-note></p>
         <p class="clp-tl-state" data-tl-state role="status" aria-live="polite"></p>
       </div>`;
     document.body.appendChild(box);
@@ -6149,6 +6226,32 @@
       if (offset === null || Math.abs(estimate - offset) > 250) offset = estimate;
     }
     const mineSlot = () => (picked !== null ? picked : game && game.mine != null ? Number(game.mine) : null);
+    const kindOf = () => (game && KIND_NAME[game.kind] ? game.kind : 'timeline');   // 旧后台不带 kind：时间轴
+    const isSlots = () => kindOf() === 'timeline';
+    const pickText = (i) => (isSlots() ? `第 ${i + 1} 个位置` : `${LETTER[i] || i + 1} 项`);
+    // 擂台、因果链、数据猜猜猜：选项（mode：pick 可以选 / locked 时间到 / reveal 揭晓 / none 不显示）
+    function paintOpts(mode) {
+      const opts = (game && Array.isArray(game.opts) && game.opts) || [];
+      const mine = mineSlot();
+      const answer = game && game.answer != null ? Number(game.answer) : null;
+      const key = `opts|${mode}|${game && game.q_no}|${mine}|${answer}|${opts.join('|')}`;
+      if (key === lineKey) return;
+      lineKey = key;
+      const list = $tl('opts');
+      $tl('line').innerHTML = '';
+      $tl('line').hidden = true;
+      if (mode === 'none' || !opts.length) { list.innerHTML = ''; list.hidden = true; return; }
+      list.hidden = false;
+      list.innerHTML = opts.map((text, i) => {
+        let cls = '';
+        let tag = '';
+        if (mode === 'reveal') {
+          if (i === answer) { cls = ' is-right'; tag = i === mine ? '✓ 你选对了' : '✓ 正确'; }
+          else if (i === mine) { cls = ' is-wrong'; tag = '✗ 你选的'; }
+        } else if (i === mine) { cls = ' is-picked'; tag = mode === 'locked' ? '你选的' : '已选'; }
+        return `<li><button type="button" class="clp-tl-opt${cls}" data-tl-slot="${i}"${mode === 'pick' ? '' : ' disabled'}><i>${LETTER[i] || i + 1}</i><span>${esc(text)}</span>${tag ? `<em>${esc(tag)}</em>` : ''}</button></li>`;
+      }).join('');
+    }
     function paintLine(mode) {
       // mode：pick 可以选 / locked 时间到 / reveal 揭晓 / none 不显示
       const slots = (game && game.slots) || [];
@@ -6157,6 +6260,8 @@
       const key = `${mode}|${game && game.q_no}|${mine}|${answer}|${slots.length}`;
       if (key === lineKey) return;
       lineKey = key;
+      $tl('opts').innerHTML = '';
+      $tl('opts').hidden = true;
       const line = $tl('line');
       if (mode === 'none' || !slots.length) { line.innerHTML = ''; line.hidden = true; return; }
       line.hidden = false;
@@ -6178,9 +6283,15 @@
       if (!game || !(Number(game.q_no) > 0)) { el.innerHTML = ''; return; }
       el.innerHTML = `<span class="is-red">红方 <b>${Number(game.score_red) || 0}</b></span><span>：</span><span class="is-blue"><b>${Number(game.score_blue) || 0}</b> 蓝方</span>`;
     }
+    // 时间轴选位置，其余三种点选项
+    const paintPicks = (mode) => (isSlots() ? paintLine(mode) : paintOpts(mode));
     function paint() {
       if (!game) { box.hidden = true; return; }
       box.hidden = false;
+      const kind = kindOf();
+      $tl('name').textContent = KIND_NAME[kind];
+      box.setAttribute('aria-label', KIND_NAME[kind]);
+      $tl('note').textContent = (game.phase === 'reveal' && game.note) ? String(game.note) : '';
       const team = game.team;
       box.classList.toggle('is-red', team === 'red');
       box.classList.toggle('is-blue', team === 'blue');
@@ -6197,8 +6308,8 @@
         count.hidden = true;
         main.innerHTML = `<p class="clp-tl-wait">全班已随机分成两队：你在<b class="is-${esc(team || 'red')}">${esc(SIDE[team] || '')}</b>（${Number(sizes[team]) || 0} 人），
           对手${esc(SIDE[team === 'red' ? 'blue' : 'red'])} ${Number(sizes[team === 'red' ? 'blue' : 'red']) || 0} 人。</p>`;
-        paintLine('none');
-        say('老师出题后，在这里选大屏上那张事件卡该放在时间轴的第几个位置；倒计时内可以改选。每题答对人数多的一队得 1 分，最后得分高的一队每人修为 +' + (T.points || 1) + '。');
+        paintPicks('none');
+        say(`老师出题后，在这里${KIND_RULE[kind]}；倒计时内可以改选。每题答对人数多的一队得 1 分，最后得分高的一队每人修为 +${T.points || 1}。`);
         return;
       }
       if (phase === 'over') {
@@ -6206,26 +6317,29 @@
         const win = game.winner;
         const mineWon = win === 'tie' || (team && win === team);
         main.innerHTML = `<div class="clp-tl-over">${win === 'red' || win === 'blue' ? `<big>🏆</big>${esc(SIDE[win])}获胜！` : win === 'tie' ? '<big>🤝</big>平局！两队并列第一' : '比赛结束'}</div>`;
-        paintLine('none');
+        paintPicks('none');
         say(win === 'none' ? '这一局没有揭晓过题目，不加修为。' : mineWon ? `你所在的${esc(SIDE[team] || '队伍')}每人修为 +${T.points || 1}（老师结算修为时计入）。` : `这一局${esc(SIDE[win])}赢了，下次加油！`, mineWon && win !== 'none' ? 'ok' : '');
         return;
       }
-      const cardHtml = `<div class="clp-tl-card"><small>这件事该放在时间轴的哪个位置？</small><b>${esc(game.card || '')}</b></div>`;
+      // 因果链：题面前面写已经接好的链（起点 → …），太长时只留最后三环
+      const chainSlots = kind === 'chain' && Array.isArray(game.slots) ? game.slots.map((x) => (x && x.label) || '').filter(Boolean) : [];
+      const ctx = chainSlots.length > 1 ? `<p class="clp-tl-ctx"><b>已经接好：</b>${esc((chainSlots.length > 4 ? ['……'].concat(chainSlots.slice(-3)) : chainSlots).join(' → '))}</p>` : '';
+      const cardHtml = `${ctx}<div class="clp-tl-card"><small>${esc(KIND_ASK[kind])}</small><b>${esc(game.card || '')}</b></div>`;
       if (phase === 'reveal') {
         count.hidden = true;
         const red = Number(game.red_ok) || 0;
         const blue = Number(game.blue_ok) || 0;
         const win = red > blue ? 'red' : blue > red ? 'blue' : 'tie';
         main.innerHTML = `${cardHtml}<div class="clp-tl-tally"><div class="is-red${win === 'red' ? ' is-win' : ''}">红方答对<b>${red}</b></div><div class="is-blue${win === 'blue' ? ' is-win' : ''}">蓝方答对<b>${blue}</b></div></div>`;
-        paintLine('reveal');
+        paintPicks('reveal');
         const mine = mineSlot();
-        const mineLine = mine === null ? '这题你没有作答。' : game.ok ? '你放对了！' : `你选的是第 ${mine + 1} 个位置，正确的是第 ${Number(game.answer) + 1} 个。`;
+        const mineLine = mine === null ? '这题你没有作答。' : game.ok ? (isSlots() ? '你放对了！' : '你选对了！') : `你选的是${pickText(mine)}，正确的是${pickText(Number(game.answer))}。`;
         say(`${mineLine}${win === 'tie' ? '两队答对人数相同，本题不计分。' : `${SIDE[win]}答对的人多，得 1 分。`}等老师出下一题。`, game.ok ? 'ok' : mine === null ? '' : 'bad');
         return;
       }
       // ask：倒计时内可以选；到 0 锁住等揭晓
       const left = leftMs();
-      if (!main.querySelector('.clp-tl-card') || main.dataset.q !== String(game.q_no)) { main.innerHTML = cardHtml; main.dataset.q = String(game.q_no); }
+      if (!main.querySelector('.clp-tl-card') || main.dataset.q !== `${kind}:${game.q_no}`) { main.innerHTML = cardHtml; main.dataset.q = `${kind}:${game.q_no}`; }
       if (left > 0) {
         const n = Math.ceil(left / 1000);
         count.hidden = false;
@@ -6235,16 +6349,16 @@
           $tl('num').textContent = String(n);
           count.classList.remove('is-tick'); void count.offsetWidth; count.classList.add('is-tick');
         }
-        $tl('count-text').textContent = '秒内选好位置（全班同步倒计时）';
-        paintLine('pick');
-        if (Date.now() >= holdUntil && !busy) say(mineSlot() === null ? '点下面的位置作答；倒计时结束前可以改选。' : `已选第 ${mineSlot() + 1} 个位置，倒计时结束前可以改选。`, mineSlot() === null ? '' : 'ok');
+        $tl('count-text').textContent = isSlots() ? '秒内选好位置（全班同步倒计时）' : '秒内选好（全班同步倒计时）';
+        paintPicks('pick');
+        if (Date.now() >= holdUntil && !busy) say(mineSlot() === null ? `点下面的${isSlots() ? '位置' : '选项'}作答；倒计时结束前可以改选。` : `已选${pickText(mineSlot())}，倒计时结束前可以改选。`, mineSlot() === null ? '' : 'ok');
       } else {
         count.hidden = false;
         count.classList.remove('is-hurry');
         $tl('num').textContent = '0';
         $tl('count-text').textContent = '时间到，等老师揭晓';
-        paintLine('locked');
-        if (Date.now() >= holdUntil) say(mineSlot() === null ? '这题没来得及作答。' : `你选的是第 ${mineSlot() + 1} 个位置，等老师揭晓。`);
+        paintPicks('locked');
+        if (Date.now() >= holdUntil) say(mineSlot() === null ? '这题没来得及作答。' : `你选的是${pickText(mineSlot())}，等老师揭晓。`);
       }
     }
     function startTick() {
@@ -6322,7 +6436,7 @@
           if (data.team && !game.team) game.team = data.team;
           picked = null;
           paint();
-          say(`已选第 ${slot + 1} 个位置，倒计时结束前可以改选。`, 'ok');
+          say(`已选${pickText(slot)}，倒计时结束前可以改选。`, 'ok');
         } else if (data.status === 'late') {
           measure(t0, Date.now(), data.now);
           picked = before;
@@ -6948,7 +7062,7 @@
         <li>弹幕：每条有内容的弹幕都有修为，同一句只算一次，每次课最多 10；被老师隐藏或自己撤回的不算，表情也不算。被老师删除的无效弹幕，已经得到的修为会撤回，页面上会提醒你。</li>
         <li>请假：不能来上课时，点面板上的“请假”选好日期、写明原因；请假的那次课计 ${(Live.LEAVE || {}).points || 20} 修为（相当于签到）。没有登录也没有请假的课，不得任何修为（作答、弹幕也不算）。</li>
         <li>猜词游戏：每次课得分第一的一组，两位同学各加 ${(Live.WORDGAME || {}).points || 10} 修为。</li>
-        ${config.course === 'xjp-economy' ? `<li>PK 对决：被抽到上台一对一（擂台抢答、因果链拼图赛、数据猜猜猜），获胜的同学加 ${(Live.PK || {}).points || 5} 修为；时间轴排排站是全班随机分成红、蓝两队，每人在自己页面弹出的对话框里选位置，每题答对人数多的一队得 1 分，最后得分高的一队每人加 ${(Live.TIMELINE || {}).points || 1} 修为。</li>` : ''}
+        ${config.course === 'xjp-economy' || config.course === 'political-economy' ? `<li>PK 对决（时间轴排排站、擂台抢答、因果链拼图赛、数据猜猜猜；2026-12-03 起都是全班分队）：全班随机分成红、蓝两队，每人在自己页面弹出的对话框里作答，每题答对人数多的一队得 1 分，最后得分高的一队每人加 ${(Live.TIMELINE || {}).points || 1} 修为（同一堂课一天最多 5）；老师改为抽两位同学上台一对一时，获胜的同学加 ${(Live.PK || {}).points || 5} 修为。</li>` : ''}
         ${config.course === 'xjp-economy' ? `<li>经营沙盘（案例 06、08、09、19）：各项指标都守住红线（经营合格）时，四位代表各加 ${(Live.BIZ || {}).rep || 10} 修为，本方指标最高的角色组里在聊天室发过言的同学各加 ${(Live.BIZ || {}).top || 5} 修为。</li>` : ''}
         ${config.course === 'xjp-economy' ? `<li>分组讨论（案例 02、03、04、05、10、11、13、14）：每组聊天室里点赞最多的一位（本组发言人）加 ${(Live.DISCUSS || {}).leader || 5} 修为；本方提案被全班表决采纳的角色组，组里在聊天室发过言的同学各加 ${(Live.DISCUSS || {}).win || 5} 修为（两项可以都得）。</li>` : ''}
         <li>辩论赛：每人在本方聊天室发一次言；按两方人数分 ${(Live.DEBATE || {}).slots || 4} 个点赞名额（每方至少 1 个），本方被点赞最多的同学各加 ${(Live.DEBATE || {}).likes || 5} 修为，名额边上赞数一样的平分（每人至少 1）；辩后投票票数多的一方获胜，获胜方不加修为（按自己的判断投，不用看哪一方人多）。</li>
@@ -7471,7 +7585,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261203b-pe' : '20261203b-xjp';   // 12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261204-pe' : '20261204-xjp';   // 12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部
@@ -8146,7 +8260,7 @@
       const options = $$('[data-live-option]', group);
       const item = group.dataset.liveItem;
       const heading = group.matches('li') ? `${textOf(group.querySelector('strong'))}：${textOf(group.querySelector('p'))}` : textOf(group.querySelector('h3, h4'));
-      const NAMES = { pre: '课堂投票 · 前测', post: '课堂投票 · 后测', 'transfer-k': '迁移任务 · 选一选', 'debate-side': '辩论赛 · 我在哪一方',
+      const NAMES = { pre: '课堂投票 · 前测', post: '课堂投票 · 后测', pre2: '课堂投票 · 前测', post2: '课堂投票 · 后测', 'transfer-k': '迁移任务 · 选一选', 'debate-side': '辩论赛 · 我在哪一方',
         'debate-pre': '辩论赛 · 辩前投票', 'debate-post': '辩论赛 · 辩后投票', 'rt-role': '圆桌会议 · 我代表的角色', 'biz-role': '经营沙盘 · 我加入的角色组' };
       const kind = NAMES[item] || `${group.closest('[data-roundtable]') ? '圆桌会议 · 议程' : '方案推演'} · ${textOf(group.querySelector('strong')) || item}`;
       const labelOf = (value) => { const button = options.find((b) => b.dataset.liveOption === value); return button ? `${textOf(button.querySelector('span'))} ${textOf(button.querySelector('strong') || button)}` : value; };
@@ -8170,21 +8284,24 @@
       const options = $$('[data-quiz-option]', box);
       const type = box.dataset.quizType;
       const max = Number(box.dataset.quizMax) || 0;
+      // 连线消消乐（2026-12-03，type pairs）：选项是隐藏的“左-右”连法（页面脚本按连好的对标 aria-pressed），值同多选；要连满 data-quiz-need 对才能递交
+      const need = Number(box.dataset.quizNeed) || 0;
       const picked = () => options.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.quizOption);
       const labelOf = (value) => value.split(',').map((v) => {
         const i = options.findIndex((b) => b.dataset.quizOption === v);
         const text = i >= 0 ? textOf(options[i].querySelector('span')) : v;
-        return type === 'judge' ? text : `${String.fromCharCode(65 + i)}. ${text}`;
+        return type === 'judge' || type === 'pairs' ? text : `${String.fromCharCode(65 + i)}. ${text}`;
       });
       list.push({
         key: `${box.dataset.liveCase}:${box.dataset.liveItem}`, section: caseTitle(box), title: box.dataset.quizTitle || '客观题',
         // 出门测（2026-11-20 起照政经“课后自修”）：递交后不给解答，答对的每题另加修为，答案在下一次课讲评
         self: Boolean(box.closest('.quiz-set.is-exit')),
         // 题干在用到时再读（旧版圆桌会议的秘密任务题曾在递交角色后才填入）
-        get prompt() { return textOf(box.querySelector('.quiz-q')).replace(/^(单选|多选|判断|选 \d+ 张)/, ''); },
+        get prompt() { return textOf(box.querySelector('.quiz-q')).replace(/^(单选|多选|判断|连线|选 \d+ 张)/, ''); },
         anchor: (bar) => box.appendChild(bar),
         read: () => { const value = picked(); return value.length ? value.join(',') : null; },
-        check: (value) => (!value ? '请先选好，再点“递交”' : max && value.split(',').length > max ? `最多选 ${max} 张` : ''),
+        check: (value) => (!value ? '请先选好，再点“递交”' : max && value.split(',').length > max ? `最多选 ${max} 张`
+          : need && value.split(',').length < need ? `还有 ${need - value.split(',').length} 对没有连，全部连好再递交` : ''),
         show: (value) => (value ? labelOf(value) : []),
         lock: () => options.forEach((button) => { button.disabled = true; }),
         restore: (value) => options.forEach((button) => button.setAttribute('aria-pressed', String(String(value).split(',').includes(button.dataset.quizOption)))),
@@ -8269,7 +8386,8 @@
     const send = (key) => async (value) => {
       const rows = await backend.rpc('ck_submit_answer', {
         p_classroom: identity.classroom, p_unit: unit, p_name: identity.name, p_sid: identity.sid,
-        p_class: identity.class_name || '', p_group: identity.group_name || '', p_key: key, p_value: value, p_total: list.length,
+        // 题数只算交进作业表（ck_homework）的题：全屏游戏的小资料闯关题（2026-12-03，q.choices）记在 ck_choices，不算在内，免得作业永远“没交齐”
+        p_class: identity.class_name || '', p_group: identity.group_name || '', p_key: key, p_value: value, p_total: list.filter((q) => !q.choices).length,
       });
       return Array.isArray(rows) ? rows[0] : rows;
     };
@@ -8391,6 +8509,26 @@
         send: send('chain'),
       });
     }
+    // 全屏游戏 · 小资料分析限时闯关（2026-12-03 阶段 370，代替概念串联；案例 08、12、19）：三题四选一，题号“案例号:tk-N”，同习经的小资料分析——
+    // 作答记在 ck_choices（老师开闯关时后台在交卷时补记，见 setupActs；老师选“直接开放”或离线时在这里递交），新课堂计入作答完成／正确。
+    // 选项的值是页面上的位置（0 起），点选由页面脚本（闯关/quest_games.js）处理
+    $$('.tk-quest .tk-item [data-live-quiz]').forEach((box) => {
+      const options = $$('[data-quiz-option]', box);
+      const labelOf = (value) => {
+        const i = options.findIndex((b) => b.dataset.quizOption === String(value));
+        return i >= 0 ? `${String.fromCharCode(65 + i)}. ${textOf(options[i].querySelector('span'))}` : String(value);
+      };
+      list.push({
+        key: `${box.dataset.liveCase}:${box.dataset.liveItem}`, choices: true, section: '全屏游戏 · 小资料分析', title: box.dataset.quizTitle || '小资料',
+        prompt: textOf(box.querySelector('.quiz-q')).replace(/^单选/, ''), anchor: (bar) => box.appendChild(bar),
+        read: () => { const button = options.find((b) => b.getAttribute('aria-pressed') === 'true'); return button ? button.dataset.quizOption : null; },
+        check: (value) => (value ? '' : '请先选一项，再点“递交”'),
+        show: (value) => (value ? [labelOf(value)] : []),
+        lock: () => options.forEach((b) => { b.disabled = true; }),
+        restore: (value) => options.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.quizOption === String(value)))),
+        send: (value) => backend.add('choices', { ...base(), case: box.dataset.liveCase, item: box.dataset.liveItem, choice: value, label: labelOf(value).slice(0, 120) }),
+      });
+    });
     // 迁移任务（2026-10-30 起代替各概念里的“把案例和概念对上号”）：给每个小案例选一个概念，全部选好后一起递交（题号 transfer，值是各条所选概念的序号，0 起）
     const transfer = $('.cl-transfer[data-key="transfer"]');
     if (transfer) {

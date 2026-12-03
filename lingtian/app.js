@@ -678,10 +678,16 @@
     $('journey-entry-note').textContent = summary.claimable ? `有 ${summary.claimable} 项成果可领取，入册看看。` : '照料灵草、开炉炼丹，慢慢积成一段仙途。';
     $('journey-entry-badge').textContent = summary.claimable || '';
     $('journey-entry-badge').hidden = !summary.claimable;
-    $('hud-quest-title').textContent = claimable ? '仙途有获 · 待领取' : next?.name || '山中有期';
-    $('hud-quest-note').textContent = claimable ? `${claimable} 项奖励等你收下` : next ? `${Math.min(next.progress,next.target)} / ${next.target} · 查看修行小记` : `今日委托 ${summary.dailyClaimed} / ${summary.dailyLimit}`;
-    $('hud-quest-badge').textContent = claimable || '';
-    $('hud-quest-badge').hidden = !claimable;
+    // 每日功课（2026-12-03 阶段 366）：联网时左上角这张卡先报功课进度（“每日功课 3/6”），有功课能领时角上的数字圆点变成红色；
+    // 面板里的那一块由 lessons-ui.js 画（这里每次刷新顺手叫它看看要不要重画）。离线练习版没有每日功课，照原来的写法
+    const lessons = window.LingtianLessons?.summary?.();
+    window.LingtianLessons?.update?.();
+    const lessonReady = !!lessons?.ready, lessonClaimable = lessonReady ? lessons.claimable : 0, badgeCount = claimable + lessonClaimable;
+    $('hud-quest-title').textContent = lessonReady ? lessons.title : claimable ? '仙途有获 · 待领取' : next?.name || '山中有期';
+    $('hud-quest-note').textContent = lessonReady ? (lessonClaimable || !claimable ? lessons.note : `${claimable} 项修行奖励等你收下`) : claimable ? `${claimable} 项奖励等你收下` : next ? `${Math.min(next.progress,next.target)} / ${next.target} · 查看修行小记` : `今日委托 ${summary.dailyClaimed} / ${summary.dailyLimit}`;
+    $('hud-quest-badge').textContent = badgeCount || '';
+    $('hud-quest-badge').hidden = !badgeCount;
+    $('hud-quest-badge').classList.toggle('is-lesson', lessonClaimable > 0);
     const stats = engine.getStats(), brew = engine.getAlchemyInfo().brew;
     $('arrival-entry-note').textContent = [stats.matureCount ? `${stats.matureCount}田可收` : '',stats.needsWaterCount ? `${stats.needsWaterCount}田待浇` : '',brew?.ready ? '丹药已成' : ''].filter(Boolean).join(' · ') || '查看丹炉、田块与最近往来';
   }
