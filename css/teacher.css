@@ -1820,6 +1820,29 @@ details.tw-up-sec > ul > li { min-width: 0; }
 .tw-fb-text .stk-inline, .tw-fb-thread .stk-inline, .tw-adopt-text .stk-inline { width: 2em; height: 2em; margin: -.4em 1px; vertical-align: middle; }
 .tw-fb-zoom-text .stk-inline { width: 1.5em; height: 1.5em; margin: -.25em 2px; }
 
+/* 匿名建议标记置顶（2026-12-03）：右边“标记”按钮（按下是金色、书签实心）；标记了的卡片金色描边（左边仍是标签的颜色），
+   左上角标签下面一枚“已标记”小牌；刚标记或取消的那张闪一下金框；筛选里的“已标记”按下是金色。只有老师看得到 */
+.tw-fb-mark { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-right: 6px; padding: 4px 10px; border: 1px solid rgba(168, 122, 42, .42); border-radius: 999px;
+  background: #fff; color: #86601c; font: inherit; font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; cursor: pointer; }
+.tw-fb-mark svg { flex: 0 0 auto; }
+.tw-fb-mark:hover:not([aria-pressed="true"]) { border-color: var(--gold); background: #fdf6e6; }
+.tw-fb-mark:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.tw-fb-mark[aria-pressed="true"] { border-color: #b8862b; background: #f6e2b0; color: #664608; }
+.tw-fb-mark[aria-pressed="true"] svg { fill: currentColor; }
+.tw-fb-mark[aria-busy="true"] { opacity: .6; cursor: progress; }
+.tw-fb-card.is-marked { border-top-color: #d6ae55; border-right-color: #d6ae55; border-bottom-color: #d6ae55; box-shadow: 0 0 0 1px #d6ae55, 0 6px 18px rgba(168, 122, 42, .13); }
+.tw-fb-card.is-marked.is-waiting { box-shadow: inset 3px 0 0 var(--rust), 0 0 0 1px #d6ae55, 0 6px 18px rgba(168, 122, 42, .13); }
+.tw-fb-meta .tw-fb-pin { display: inline-flex; align-items: center; gap: 3px; justify-self: start; width: max-content; margin: 0 0 3px; padding: 1px 8px 1px 6px; border-radius: 999px;
+  background: #f6e2b0; color: #664608; font-size: 12px; font-style: normal; font-weight: 800; line-height: 1.6; }
+.tw-fb-pin svg { width: 12px; height: 12px; fill: currentColor; }
+.tw-fb-kindbtn.is-marked svg { width: 13px; height: 13px; }
+.tw-fb-kindbtn.is-marked[aria-pressed="true"] { border-color: #a87a2a; background: #a87a2a; }
+.tw-fb-kindbtn.is-marked[aria-pressed="true"] svg { fill: currentColor; }
+@keyframes tw-fb-flash { from { outline-color: rgba(201, 151, 46, .8); } to { outline-color: rgba(201, 151, 46, 0); } }
+.tw-fb-card.is-flash { outline: 3px solid rgba(201, 151, 46, 0); outline-offset: 3px; animation: tw-fb-flash 1.6s ease-out; }
+@media (max-width: 760px) { .tw-fb-meta .tw-fb-pin { margin: 0; } }
+@media (prefers-reduced-motion: reduce) { .tw-fb-card.is-flash { animation: none; } }
+
 /* 重点评估（2026-11-29 阶段 348）：依据列表、各项明细 */
 .tw-watch-ev { margin: 0; padding-left: 18px; min-width: 260px; }
 .tw-watch-ev li { margin: 2px 0; line-height: 1.5; }
