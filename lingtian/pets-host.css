@@ -33,14 +33,14 @@ body.lp-panel-open { overflow: hidden; }
 .pet-home .pet-home-tools { display: flex; align-items: center; gap: 8px; }
 .pet-home .pet-wallet-stones { background: #eef0dc; border-color: #d8d6b4; color: #6b6a3d; }
 .pet-home .lp-panel-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 1260px; width: 100%; margin: 0 auto; padding: 6px 3px 2px; flex: none; }
-.pet-home .lp-panel-links .pet-button { min-height: 40px; padding: 7px 16px; font-size: 14px; }
+.pet-home .lp-panel-links .pet-button { min-height: 42px; padding: 7px 16px; }   /* 字号在文末“阶段 362”一节 */
 .pet-home .pet-home-shell.is-trial .lp-panel-links { display: none; }   /* 答题时收起，专心答题 */
 .pet-home .lp-panel-links .lp-short { display: none; }
-.pet-home .pet-care-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 12px auto 0; padding: 12px 14px; border-radius: 14px; border: 1px solid #e3c9a8; background: #fbf1df; color: #7a5a2c; text-align: left; }
+.pet-home .pet-care-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 12px auto 0; padding: 12px 14px; border-radius: 14px; border: 1px solid #e3c9a8; background: #fbf1df; color: #6a4c20; text-align: left; }
 .pet-home .pet-care-alert > .pet-icon { width: 24px; height: 24px; flex: 0 0 auto; }
 .pet-home .pet-care-alert > div { flex: 1 1 200px; min-width: 0; }
-.pet-home .pet-care-alert strong { display: block; font-size: 15px; }
-.pet-home .pet-care-alert p { margin: 2px 0 0; font-size: 13px; }
+.pet-home .pet-care-alert strong { display: block; font-size: 17px; }
+.pet-home .pet-care-alert p { margin: 2px 0 0; font-size: 15px; line-height: 1.6; }
 .pet-home .pet-water-heading { margin-top: 22px; }
 .pet-home .pet-water-card .pet-food-icon { color: #5d93a5; background: #e3eff2; }
 .pet-home .pet-vitals { flex-wrap: wrap; gap: 8px 22px; }
@@ -48,13 +48,13 @@ body.lp-panel-open { overflow: hidden; }
   .pet-home .pet-home-tools { gap: 4px; flex-direction: column; align-items: stretch; }
   .pet-home .pet-wallet > span:not(.pet-money-icon) { display: none; }   /* 手机上顶栏窄：只留图标和数字（图标也是 span，别一起藏了） */
   .pet-home .pet-wallet { min-height: 0; padding: 4px 9px; justify-content: flex-end; }
-  .pet-home .pet-wallet strong { font-size: 14px; }
+  .pet-home .pet-wallet strong { font-size: 16px; }
   .pet-home .pet-money-icon .lp-icon { width: 17px; height: 17px; }
   .pet-home .pet-wallet > .pet-money-icon { display: inline-flex; }   /* 包内样式在 380px 以下把钱包里的 span 全藏了：图标要留着 */
   .pet-home .pet-home-back { white-space: nowrap; padding-left: 9px; padding-right: 11px; }
   .pet-home .pet-home-back span { max-width: none; }
   .pet-home .lp-panel-links { gap: 6px; padding-top: 4px; }
-  .pet-home .lp-panel-links .pet-button { flex: 1 1 30%; padding: 6px 8px; font-size: 13px; }
+  .pet-home .lp-panel-links .pet-button { flex: 1 1 30%; padding: 6px 8px; }
   .pet-home .lp-panel-links .lp-long { display: none; }
   .pet-home .lp-panel-links .lp-short { display: inline; }
 }
@@ -67,3 +67,271 @@ body.lp-panel-open { overflow: hidden; }
 .pet-home .lp-mystery-thumb { background: none !important; padding: 0; width: 64px; height: 64px; border-radius: 50%; box-shadow: 0 4px 12px rgba(20, 24, 60, .35), 0 0 14px rgba(120, 132, 220, .35); }
 .pet-home .lp-mystery-thumb .lp-mystery, .pet-home .lp-mystery-hero .lp-mystery { display: block; width: 100%; height: 100%; }
 .pet-home .lp-mystery-hero { display: block; width: 132px; height: 132px; margin: 0 auto 6px; border-radius: 50%; box-shadow: 0 10px 26px rgba(20, 24, 60, .4), 0 0 30px rgba(130, 142, 235, .45); }
+
+/* ================= 阶段 362（2026-12-03）：灵宠小屋的字更大、更清楚 =================
+   老师：“灵宠页面里面的字体可以更大更明显一些，你可以换几种更Q版的字体。”
+   灵宠包的 pet-ui.css 在打开灵宠时才载入，排在本文件后面，不少字号还带 !important；这里统一用 #lp-host（接入层放灵宠面板的那一层）开头压过它，
+   包内文件不动。原则：正文、故事、题目和选项电脑上不小于 16px、手机上不小于 15px；说明小字不小于 14px；小牌、标签不小于 13px 并加粗；
+   按钮不小于 15px；标题逐级拉开；字和底色的对比度不低于 4.5:1（原来的浅灰绿、浅褐小字加深，色相不变）。
+   字体：五类文字各用一个变量（第二步已换成三款 Q 版网页字体，见上面的 @font-face；某款里没有的字依次由全圆体、系统字体补上）。 */
+/* 三款 Q 版网页字体（阶段 362 第二步）：老师选定的开源字体，只截取灵宠两块页面会出现的字（tools/pet_font.py 生成，原件在 lingtian/fonts-src/，不上网站）。
+   站酷快乐体＝LingtianPetTitle（标题、名字、按钮、小牌、数字），寒蝉全圆体＝LingtianPetBody（正文、说明、题目和选项），霞鹜漫黑＝LingtianPetStory（故事旁白、提示语）；
+   截取子集算修改版，网页里用中性的名字（寒蝉全圆体的协议保留了原名）；协议原文在 fonts/OFL-*.txt。
+   不预载：只在打开灵宠小屋或灵契、页面用到时才下载，不拖慢灵田本身；地址带 ?v=校验值，重跑 pet_font.py 会自动改。
+   快乐体、漫黑只有一种字重，写成 100—900，免得浏览器自己加粗变糊；全圆体只写 400，题干一类要加粗的地方由浏览器加粗。
+   快乐体的英文字母和数字是手绘变形的（选项的 A、B、C 认不清，“0”像“D”），用 unicode-range 只让它管汉字和中文标点，字母、数字落到全圆体。
+   快乐体的汉字字面只有 0.83 个字宽（全圆体 0.89），同样字号看着小一号，用 size-adjust: 108% 补齐（不支持的旧浏览器照原样显示）。 */
+@font-face { font-family: "LingtianPetTitle"; src: url("fonts/pet-title.woff2?v=cf88838605") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; size-adjust: 108%; unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
+@font-face { font-family: "LingtianPetBody"; src: url("fonts/pet-body.woff2?v=28fa36fc1f") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "LingtianPetStory"; src: url("fonts/pet-story.woff2?v=75c91a4bc8") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+#lp-host .pet-home {
+  --lp-font-title: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);   /* 页面标题、灵宠名字、各块标题、宠粮名 */
+  --lp-font-label: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);   /* 按钮、小牌、标签 */
+  --lp-font-body: "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);    /* 正文、说明、题目和选项 */
+  --lp-font-story: "LingtianPetStory", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);   /* 灵宠的性情、旁白和提示语 */
+  --lp-font-num: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);     /* 数字：灵石、悟玉、饱食、成长、价钱、连对题数 */
+  --lp-muted: #6b5c45;   /* 说明小字（原 #8b7d67—#aaa086 一类浅褐） */
+  --lp-gold: #765d30;    /* 眉题小字（原 #948566） */
+  --lp-green: #4f6046;   /* 绿调说明（原 #748068、#879361 一类浅绿） */
+  font-family: var(--lp-font-body);
+}
+/* 顶栏 */
+#lp-host .pet-home .pet-home-back { font-family: var(--lp-font-label); font-size: 16px; font-weight: 700; color: #4f4a36; }
+#lp-host .pet-home .pet-home-seal { font-family: var(--lp-font-title); }
+#lp-host .pet-home .pet-home-brand h1 { font-family: var(--lp-font-title); font-size: 29px; font-weight: 700; color: #34492f; }
+#lp-host .pet-home .pet-home-brand p { font-size: 14px; color: var(--lp-muted); }
+#lp-host .pet-home .pet-wallet { color: #3f5c4d; }
+#lp-host .pet-home .pet-wallet strong { font-family: var(--lp-font-num); font-weight: 800; }
+#lp-host .pet-home .pet-wallet > span:not(.pet-money-icon) { font-size: 14px; font-weight: 600; }
+#lp-host .pet-home .lp-panel-links .pet-button { font-size: 16px !important; }
+#lp-host .pet-home .pet-home-notice { font-size: 15px; font-weight: 600; }
+/* 左边一排灵宠 */
+#lp-host .pet-home .pet-species-card strong { font-family: var(--lp-font-title); font-size: 19px; font-weight: 700; color: #3f553e; }
+#lp-host .pet-home .pet-species-card small { font-size: 14px; font-weight: 600; color: var(--lp-muted); }
+#lp-host .pet-home .pet-species-card.is-selected small { color: #4a5a40; }
+/* 观灵台和灵宠名牌 */
+#lp-host .pet-home .pet-hero-top .pet-eyebrow { font-size: 15px; font-weight: 700; color: var(--lp-gold); }
+#lp-host .pet-home .pet-showroom-caption > span:first-child { font-family: var(--lp-font-title); font-size: 22px; font-weight: 700; color: #3f4a36; }
+#lp-host .pet-home .pet-showroom-caption > span:last-child { font-size: 14px; font-weight: 600; color: #4f5d43; }
+#lp-host .pet-home .pet-showroom-hint { font-size: 14px !important; color: #4a5a40; }
+#lp-host .pet-home .pet-showroom-status { font-size: 15px; }
+#lp-host .pet-home .pet-view-controls .pet-button { font-size: 15px !important; }
+#lp-host .pet-home .pet-hero-name h2 { font-family: var(--lp-font-title); font-size: 31px; font-weight: 700; color: #3c4a30; }
+#lp-host .pet-home .pet-form-name { font-size: 16px !important; font-weight: 700; color: #4a6044; }
+#lp-host .pet-home .pet-nickname { font-size: 15px !important; color: var(--lp-muted); }
+#lp-host .pet-home .pet-temperament { font-family: var(--lp-font-story); font-size: 16px !important; line-height: 1.85; color: #5e5040; max-width: 420px; }
+#lp-host .pet-home .pet-vitals { font-size: 16px; color: #5e5040; }
+#lp-host .pet-home .pet-vitals strong { font-family: var(--lp-font-num); font-size: 21px; font-weight: 800; color: #44583b; }
+#lp-host .pet-home .pet-vitals .pet-icon { width: 19px; height: 19px; color: #a5794d; }
+#lp-host .pet-home .pet-touch-hint, #lp-host .pet-home .pet-gentle-note { font-family: var(--lp-font-story); font-size: 15px !important; color: var(--lp-muted); }
+#lp-host .pet-home .pet-first-note { font-size: 16px !important; color: #5e5040; }
+#lp-host .pet-home .pet-hunger-warning, #lp-host .pet-home .pet-forage-note { font-size: 15px !important; }
+#lp-host .pet-home .pet-hunger-warning { color: #7a5520; }
+#lp-host .pet-home .pet-forage-note { color: var(--lp-green); }
+#lp-host .pet-home .pet-rename-form > label { font-size: 15px; color: var(--lp-muted); }
+#lp-host .pet-home .pet-rename-form input { font-size: 16px; }
+/* 按钮：字大一号、加粗；浅褐的软按钮字加深，墨绿主按钮底色深一点（白字对比度 4.3→5.2） */
+#lp-host .pet-home .pet-button { font-family: var(--lp-font-label); font-size: 16px !important; font-weight: 700; }
+#lp-host .pet-home .pet-button-primary { background: #52705a; border-color: #52705a; }
+#lp-host .pet-home .pet-button-soft { color: #6f5530; }
+#lp-host .pet-home .pet-button:not(.pet-button-primary):not(.pet-button-soft) { color: #5e4f33; }
+#lp-host .pet-home button:disabled:not(.pet-portrait) { opacity: .6; }   /* 原来 .45：点不了的按钮也要看得清写的是什么 */
+/* 相伴长成 */
+#lp-host .pet-home .pet-section-heading .pet-eyebrow { font-size: 14px; font-weight: 700; color: var(--lp-gold); }
+#lp-host .pet-home .pet-section-heading h2 { font-family: var(--lp-font-title); font-size: 23px; font-weight: 700; color: #3f5434; }
+#lp-host .pet-home .pet-form-note { font-size: 15px !important; color: #5e5040; }
+#lp-host .pet-home .pet-discovery-note > p { font-family: var(--lp-font-story); font-size: 17px !important; color: #4f5a3a; }
+#lp-host .pet-home .pet-growth-heading h3 { font-family: var(--lp-font-title); font-size: 18px; font-weight: 700; color: #44472c; }
+#lp-host .pet-home .pet-growth-heading > span { font-size: 14px; font-weight: 700; color: var(--lp-gold); }
+#lp-host .pet-home .pet-progress > div:first-child { font-size: 16px; color: #4a4a32; }
+#lp-host .pet-home .pet-progress strong { font-family: var(--lp-font-num); font-size: 18px; font-weight: 800; }
+#lp-host .pet-home .pet-progress strong small { font-size: 14px; font-weight: 600; color: var(--lp-muted); }
+#lp-host .pet-home .pet-progress p { font-size: 14px !important; color: var(--lp-muted); }
+#lp-host .pet-home .pet-progress-track { height: 10px; }
+#lp-host .pet-home .pet-focus-requirement, #lp-host .pet-home .pet-trial-requirement { font-size: 15px; color: #5e5040; }
+#lp-host .pet-home .pet-focus-requirement strong, #lp-host .pet-home .pet-trial-requirement strong { font-family: var(--lp-font-num); font-size: 16px; font-weight: 800; }
+#lp-host .pet-home .pet-focus-requirement.is-met, #lp-host .pet-home .pet-trial-requirement.is-met { color: #44583b; }
+#lp-host .pet-home .pet-next-note { font-size: 14px !important; color: var(--lp-muted); }
+#lp-host .pet-home .pet-evolution-empty h3, #lp-host .pet-home .pet-evolution-complete h3 { font-family: var(--lp-font-title); font-size: 21px; color: #44583b; }
+#lp-host .pet-home .pet-evolution-empty p, #lp-host .pet-home .pet-evolution-complete p { font-size: 16px !important; color: #5a5a3a; }
+#lp-host .pet-home .pet-evolution-complete > div { font-size: 15px; color: #5a5a3a; }
+#lp-host .pet-home .pet-evolution-complete strong { font-family: var(--lp-font-num); font-size: 24px; color: #44583b; }
+/* 宠粮铺、灵泉与晨露 */
+#lp-host .pet-home .pet-food-heading h2 { font-size: 25px; }
+#lp-host .pet-home .pet-food-heading p { font-size: 14px !important; color: var(--lp-muted); }
+#lp-host .pet-home .pet-food-title h3 { font-family: var(--lp-font-title); font-size: 19px; font-weight: 700; color: #4a4129; }
+#lp-host .pet-home .pet-food-title > div > span { font-size: 14px; color: var(--lp-muted); }
+#lp-host .pet-home .pet-food-title > div > span strong { font-family: var(--lp-font-num); font-size: 16px; font-weight: 800; color: #6b5020; }
+#lp-host .pet-home .pet-food-price { font-family: var(--lp-font-num); font-size: 21px; font-weight: 800; color: var(--lp-gold); }
+#lp-host .pet-home .pet-food-price small { font-family: var(--lp-font-body); font-size: 14px; font-weight: 600; color: var(--lp-muted); }
+#lp-host .pet-home .pet-food-card > p { font-size: 15px !important; color: #5e5040; min-height: 50px; }
+#lp-host .pet-home .pet-food-effects span { font-family: var(--lp-font-label); font-size: 14px; font-weight: 700; color: #44583b; }
+#lp-host .pet-home .pet-food-effects span + span { color: #7a5520; }
+#lp-host .pet-home .pet-food-buy label { font-size: 14px; font-weight: 600; color: var(--lp-muted); }
+#lp-host .pet-home .pet-food-buy select { font-size: 15px; font-weight: 700; color: #4a4129; }
+/* 页脚和提示条 */
+#lp-host .pet-home .pet-home-footer > div { font-size: 15px; color: var(--lp-muted); }
+#lp-host .pet-home .pet-home-toast { font-size: 16px; font-weight: 600; }
+/* 突破试炼 */
+#lp-host .pet-home .pet-trial-navigation > span { font-size: 15px; color: var(--lp-muted); }
+#lp-host .pet-home .pet-trial-companion .pet-eyebrow { font-size: 14px; font-weight: 700; color: var(--lp-green); }
+#lp-host .pet-home .pet-trial-companion h3 { font-size: 18px; color: #44583b; }
+#lp-host .pet-home .pet-trial-companion h3 strong { font-family: var(--lp-font-num); font-size: 27px; color: #44583b; }
+#lp-host .pet-home .pet-trial-progress { color: #44583b; }
+#lp-host .pet-home .pet-trial-progress > strong { font-family: var(--lp-font-num); font-size: 35px; font-weight: 800; }
+#lp-host .pet-home .pet-trial-progress small { font-size: 17px; font-weight: 700; color: #5c6b4c; }
+#lp-host .pet-home .pet-trial-progress > span { font-size: 14px; font-weight: 600; color: var(--lp-green); }
+#lp-host .pet-home .pet-trial-beads li { font-family: var(--lp-font-num); font-size: 13px; font-weight: 800; color: #6b6a50; }
+#lp-host .pet-home .pet-trial-rules { font-size: 14px !important; color: var(--lp-green); }
+#lp-host .pet-home .pet-trial-course { font-size: 14px !important; color: #56664a; }
+#lp-host .pet-home .pet-trial-topic { font-size: 14px; color: #6b5530; }
+#lp-host .pet-home .pet-trial-topic > span { font-weight: 700; }
+#lp-host .pet-home .pet-trial-card h2 { font-size: 23px; font-weight: 700; color: #3c4f36; }
+#lp-host .pet-home .pet-trial-option { font-size: 17px; color: #3f3f2c; }
+#lp-host .pet-home .pet-trial-option.is-selected { color: #34502f; }
+#lp-host .pet-home .pet-trial-letter { width: 32px; height: 32px; font-family: var(--lp-font-label); font-size: 15px; color: var(--lp-muted); }
+#lp-host .pet-home .pet-trial-submit { font-size: 17px !important; }
+#lp-host .pet-home .pet-trial-saving, #lp-host .pet-home .pet-trial-focus-note { font-size: 14px !important; color: var(--lp-muted); }
+#lp-host .pet-home .pet-trial-feedback .pet-eyebrow, #lp-host .pet-home .pet-trial-success .pet-eyebrow { font-size: 14px; color: var(--lp-gold); }
+#lp-host .pet-home .pet-trial-feedback h2, #lp-host .pet-home .pet-trial-success h2 { font-size: 27px; }
+#lp-host .pet-home .pet-trial-previous { font-size: 16px !important; color: #5a5a44; }
+#lp-host .pet-home .pet-trial-explanation { color: #44573b; }
+#lp-host .pet-home .pet-trial-explanation > strong { font-size: 17px; }
+#lp-host .pet-home .pet-trial-explanation > p { font-size: 16px !important; }
+#lp-host .pet-home .pet-trial-result-note { font-size: 15px !important; color: var(--lp-muted); }
+#lp-host .pet-home .pet-trial-success > p:not(.pet-eyebrow):not(.pet-trial-saving) { font-size: 17px !important; color: #5e4c28; }
+#lp-host .pet-home .pet-trial-loading > p { font-size: 15px !important; color: var(--lp-muted); }
+/* 手机竖屏 */
+@media (max-width: 700px) {
+  #lp-host .pet-home .pet-home-back { font-size: 15px; }
+  #lp-host .pet-home .pet-home-brand h1 { font-size: 24px; }
+  #lp-host .pet-home .pet-home-notice { font-size: 14px; }
+  #lp-host .pet-home .lp-panel-links .pet-button { font-size: 15px !important; }
+  #lp-host .pet-home .pet-species-card strong { font-size: 17px; }
+  #lp-host .pet-home .pet-species-card small { font-size: 13px; font-weight: 700; }
+  #lp-host .pet-home .pet-hero-top .pet-eyebrow { font-size: 14px; }
+  #lp-host .pet-home .pet-showroom-caption > span:first-child { font-size: 20px; }
+  #lp-host .pet-home .pet-showroom-caption > span:last-child { font-size: 13px; }
+  #lp-host .pet-home .pet-hero-name h2 { font-size: 28px; }
+  #lp-host .pet-home .pet-temperament { font-size: 15px !important; }
+  #lp-host .pet-home .pet-hero-actions .pet-button { font-size: 15px !important; }
+  #lp-host .pet-home .pet-section-heading h2 { font-size: 22px; }
+  #lp-host .pet-home .pet-discovery-note > p { font-size: 16px !important; }
+  #lp-host .pet-home .pet-food-heading h2 { font-size: 23px; }
+  #lp-host .pet-home .pet-food-heading p { max-width: 170px; }
+  #lp-host .pet-home .pet-home-footer > div { font-size: 14px; }
+  #lp-host .pet-home .pet-home-footer > .pet-button { font-size: 15px !important; }
+  #lp-host .pet-home .pet-trial-navigation > .pet-button { font-size: 15px !important; }
+  #lp-host .pet-home .pet-trial-navigation > span { font-size: 14px; }
+  #lp-host .pet-home .pet-trial-companion h3 { font-size: 16px; }
+  #lp-host .pet-home .pet-trial-companion h3 strong { font-size: 22px; }
+  #lp-host .pet-home .pet-trial-progress > strong { font-size: 30px; }
+  #lp-host .pet-home .pet-trial-card h2 { font-size: 19px; }
+  #lp-host .pet-home .pet-trial-option { font-size: 16px; }
+  #lp-host .pet-home .pet-trial-letter { width: 30px; height: 30px; }
+  #lp-host .pet-home .pet-trial-feedback h2, #lp-host .pet-home .pet-trial-success h2 { font-size: 23px; }
+  #lp-host .pet-home .pet-trial-explanation > p { font-size: 15px !important; }
+}
+@media (max-width: 380px) {
+  #lp-host .pet-home .pet-home-brand h1 { font-size: 22px; }
+}
+/* 手机横屏（矮屏）：观灵台和一排灵宠本来就挤，标题收一点，正文不小于 15px */
+@media (max-height: 540px) and (min-width: 640px) {
+  #lp-host .pet-home .pet-home-back { font-size: 15px; }
+  #lp-host .pet-home .pet-home-brand h1 { font-size: 23px; }
+  #lp-host .pet-home .pet-species-card strong { font-size: 16px; }
+  #lp-host .pet-home .pet-species-card small { font-size: 13px; font-weight: 700; }
+  #lp-host .pet-home .pet-showroom-caption > span:first-child { font-size: 17px; }
+  #lp-host .pet-home .pet-showroom-caption > span:last-child { font-size: 13px; }
+  #lp-host .pet-home .pet-hero-name h2 { font-size: 26px; }
+  #lp-host .pet-home .pet-home-footer > div { font-size: 14px; }
+}
+
+/* ================= 阶段 363（2026-12-03）：灵宠面板重新排版，简洁大方 =================
+   用户：“灵宠台只显示已召唤的灵宠，截图这个页面你再整体重新设计一下，尽量简洁大方一些”；“现在进入灵宠要等半天”。
+   上面一排只列已结缘的（两只以上才显示）；左边一块是立像（老师给的成长四态图，站在淡淡的光里；三维观灵台点“立体观赏”才载入）和名字、心情、饱食饮水亲密、四个按钮；
+   右边是相伴长成（成长、净化、静修、突破试炼）；下面是成长四态和照料（背包里有的宠粮、水一点就喂），宠粮铺收起来。 */
+#lp-host .pet-home .lp-main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
+#lp-host .pet-home .lp-hero { display: grid; grid-template-columns: minmax(230px, .95fr) minmax(0, 1.05fr); gap: 18px; align-items: stretch; padding: 18px; }
+#lp-host .pet-home .lp-figure { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 330px; border-radius: 20px; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 30%, #fffdf3 0, #f3eed9 46%, #e2ead4 100%); border: 1px solid #e4dcc3; }
+#lp-host .pet-home .lp-figure::before { content: ""; position: absolute; left: 12%; right: 12%; bottom: 4%; height: 16%; border-radius: 50%; background: radial-gradient(ellipse, rgba(120, 140, 100, .22), transparent 70%); }
+#lp-host .pet-home .lp-figure-art { position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 100%; flex: 1; padding: 18px 12px 14px; }
+#lp-host .pet-home .lp-figure-img { display: block; height: 100%; max-height: 300px; width: auto; max-width: 100%; object-fit: contain; filter: drop-shadow(0 10px 14px rgba(40, 50, 30, .2)); user-select: none; -webkit-user-drag: none; }
+#lp-host .pet-home .lp-figure-art.is-ascended .lp-figure-img { filter: drop-shadow(0 0 18px rgba(255, 236, 170, .7)) drop-shadow(0 10px 14px rgba(40, 50, 30, .2)); }
+#lp-host .pet-home .lp-figure-toggle { position: absolute; z-index: 3; right: 10px; bottom: 10px; min-height: 34px; padding: 5px 12px; font-size: 14px; background: rgba(255, 253, 245, .9); }
+#lp-host .pet-home .lp-figure.is-3d { min-height: 0; background: none; border: 0; overflow: visible; }
+#lp-host .pet-home .lp-figure.is-3d::before { display: none; }
+#lp-host .pet-home .lp-figure.is-3d .pet-showroom-frame { width: 100%; }
+#lp-host .pet-home .lp-figure.is-3d .lp-figure-toggle { position: static; margin-top: 8px; align-self: flex-end; }
+@keyframes lp-bounce { 0%, 100% { transform: translateY(0); } 30% { transform: translateY(-14px); } 55% { transform: translateY(0); } 72% { transform: translateY(-5px); } }
+@keyframes lp-hop { 0%, 100% { transform: translateY(0) rotate(0); } 25% { transform: translateY(-18px) rotate(-4deg); } 50% { transform: translateY(0) rotate(0); } 75% { transform: translateY(-10px) rotate(4deg); } }
+@keyframes lp-nod { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(3deg) translateY(4px); } 60% { transform: rotate(-1deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  #lp-host .pet-home .lp-figure-art.is-heart .lp-figure-img { animation: lp-bounce .9s ease-out; }
+  #lp-host .pet-home .lp-figure-art.is-play .lp-figure-img { animation: lp-hop 1.1s ease-in-out 2; }
+  #lp-host .pet-home .lp-figure-art.is-eating .lp-figure-img { animation: lp-nod .7s ease-in-out 3; transform-origin: 50% 90%; }
+}
+#lp-host .pet-home .lp-identity { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+#lp-host .pet-home .lp-identity .pet-hero-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+#lp-host .pet-home .lp-identity .pet-hero-name h2 { margin: 0; }
+#lp-host .pet-home .lp-mood { width: 30px; height: 30px; }
+#lp-host .pet-home .lp-mood-text { font-size: 15px; font-weight: 700; color: #5e6b4f; }
+#lp-host .pet-home .lp-identity .pet-temperament { margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#lp-host .pet-home .lp-vitals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#lp-host .pet-home .lp-vital { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 4px; padding: 8px 10px 12px; border-radius: 12px; background: #fbf8ee; border: 1px solid #e7dfc6; overflow: hidden; font-size: 14px; color: #5b5240; }
+#lp-host .pet-home .lp-vital > span { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+#lp-host .pet-home .lp-vital svg { width: 16px; height: 16px; }
+#lp-host .pet-home .lp-vital strong { font: 800 20px/1 var(--lp-font-num, inherit); color: #2f4a37; }
+#lp-host .pet-home .lp-vital i { position: absolute; left: 0; bottom: 0; height: 4px; border-radius: 0 4px 4px 0; background: linear-gradient(90deg, #8fbf7a, #5f9a6a); }
+#lp-host .pet-home .lp-vital-leaf i { background: linear-gradient(90deg, #8ad3dc, #4f9fb2); }
+#lp-host .pet-home .lp-vital-heart i { background: linear-gradient(90deg, #f2b3b8, #d9707e); }
+#lp-host .pet-home .lp-identity .pet-hero-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: auto; }
+#lp-host .pet-home .lp-identity .pet-hero-actions .pet-button { width: 100%; justify-content: center; }
+/* 上面一排：只列已结缘的，小而整齐 */
+#lp-host .pet-home .lp-rail { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; margin-bottom: 12px; scrollbar-width: thin; }
+#lp-host .pet-home .lp-rail .pet-species-card { flex: 0 0 auto; width: 132px; min-height: 0; padding: 8px 8px 10px; }
+#lp-host .pet-home .lp-rail .pet-species-card img { height: 64px; width: auto; }
+/* 成长四态、照料 */
+#lp-host .pet-home .lp-forms, #lp-host .pet-home .lp-care { margin-top: 18px; padding: 16px 18px; border-radius: 20px; background: rgba(255, 253, 247, .92); border: 1px solid #e6dcc0; box-shadow: 0 6px 18px rgba(60, 50, 30, .06); }
+#lp-host .pet-home .lp-forms-head, #lp-host .pet-home .lp-care-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 12px; }
+#lp-host .pet-home .lp-forms-head h3, #lp-host .pet-home .lp-care-head h3 { margin: 0; font: 700 20px/1.3 var(--lp-font-title, inherit); color: #2f4a37; }
+#lp-host .pet-home .lp-forms-head span, #lp-host .pet-home .lp-care-head > span { font-size: 14px; color: #6b5c45; }
+#lp-host .pet-home .lp-forms ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+#lp-host .pet-home .lp-forms li { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 14px; background: linear-gradient(180deg, #fffdf6, #f3ecd8); border: 1px solid #e6dcc0; text-align: center; }
+#lp-host .pet-home .lp-forms li.is-current { border-color: #c9a54a; box-shadow: inset 0 0 0 2px #f3e2a6, 0 4px 12px rgba(185, 141, 47, .18); }
+#lp-host .pet-home .lp-forms li.is-future .lp-form-img { filter: saturate(.55) opacity(.55); }
+#lp-host .pet-home .lp-form-frame { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 118px; }
+#lp-host .pet-home .lp-form-img { display: block; height: 100%; width: auto; max-width: 100%; object-fit: contain; }
+#lp-host .pet-home .lp-forms li b { font: 700 16px/1.25 var(--lp-font-title, inherit); color: #3b5a3f; }
+#lp-host .pet-home .lp-forms li small { font-size: 12px; color: #6d6450; }
+#lp-host .pet-home .lp-care-head .lp-shop-toggle { margin-left: auto; min-height: 36px; }
+#lp-host .pet-home .lp-care-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+#lp-host .pet-home .lp-care-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 6px 14px; border-radius: 999px; border: 1px solid #d9cfae; background: #fffbef; color: #4b4030; font-size: 15px; font-weight: 700; cursor: pointer; }
+#lp-host .pet-home .lp-care-chip.is-water { background: #f1fafb; border-color: #bcdfe4; }
+#lp-host .pet-home .lp-care-chip small { font: 800 14px/1 var(--lp-font-num, inherit); color: #8a6a2a; }
+#lp-host .pet-home .lp-care-chip svg { width: 18px; height: 18px; }
+#lp-host .pet-home .lp-care-chip:disabled { opacity: .55; cursor: default; }
+#lp-host .pet-home .lp-care-empty { margin: 0; font-size: 15px; color: #6b5c45; }
+#lp-host .pet-home .lp-care + .pet-food-section { margin-top: 12px; }
+@media (max-width: 1100px) { #lp-host .pet-home .lp-main { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) {
+  #lp-host .pet-home .lp-hero { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 12px; }
+  #lp-host .pet-home .lp-figure { min-height: 250px; }
+  #lp-host .pet-home .lp-figure-img { max-height: 230px; }
+  #lp-host .pet-home .lp-vitals { gap: 6px; }
+  #lp-host .pet-home .lp-vital { padding: 6px 8px 10px; font-size: 13px; }
+  #lp-host .pet-home .lp-vital strong { font-size: 18px; }
+  #lp-host .pet-home .lp-forms, #lp-host .pet-home .lp-care { margin-top: 12px; padding: 12px; }
+  #lp-host .pet-home .lp-forms ol { gap: 6px; }
+  #lp-host .pet-home .lp-forms li { padding: 6px 2px; }
+  #lp-host .pet-home .lp-form-frame { height: 80px; }
+  #lp-host .pet-home .lp-forms li b { font-size: 14px; }
+  #lp-host .pet-home .lp-forms li small { font-size: 11px; }
+  #lp-host .pet-home .lp-rail .pet-species-card { width: 112px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  #lp-host .pet-home .lp-hero { grid-template-columns: minmax(200px, .8fr) minmax(0, 1.2fr); }
+  #lp-host .pet-home .lp-figure { min-height: 220px; }
+  #lp-host .pet-home .lp-figure-img { max-height: 200px; }
+}

@@ -1139,3 +1139,9 @@ body.game-app { --hud-sky-clear: calc(var(--hud-top) + 102px); }
   .game-app .field-quickbar .farm-tool > .icon,
   .game-app .field-quickbar .farm-tools-links .icon { width: 22px; height: 22px; }
 }
+
+/* ---------- 底部导航栏的彩色图标（阶段 362，2026-12-03 用户：“截图中导航栏的图标你再重新设计一下吧，换成坊市图标一样的风格。”） ----------
+   图标在 index.html 的 i-dock-*（坊市仍是灵石 i-gem），自带颜色、描边和高光，比原来的线稿画得满一点：按格子大小取 84%（电脑约 25 像素，手机约 20—22 像素）。
+   选中时原来铺深绿底、把线稿染白，彩色图标在深绿底上看不清，改成暖金色的光圈（格子底色、外框跟着变）；静修计时中的呼吸动画照旧（focus-host.css）。 */
+.game-app .game-dock .dock-icon .icon { width: 84%; height: 84%; }
+.game-app .game-dock button:is([aria-pressed="true"], [aria-current="page"], .is-active) .dock-icon { border-color: #c9a54a; background: radial-gradient(circle at 50% 36%, #fffef6 0%, #faf1cf 60%, #efdc9e 100%); color: inherit; box-shadow: inset 0 0 0 1px #fff8dc, 0 2px 6px #b98d2f47; }

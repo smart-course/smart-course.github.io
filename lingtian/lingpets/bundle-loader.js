@@ -60,13 +60,15 @@
       if (!response.ok) throw new Error('灵宠资源清单读取失败（HTTP ' + response.status + '）。');
       const manifest = await response.json();
       if (manifest.release !== 158 || !Array.isArray(manifest.scripts) || !Array.isArray(manifest.styles)) throw new Error('灵宠资源清单格式不正确。');
-      await Promise.all(manifest.styles.map(file => append('style', resource(base, file), options.nonce)));
-      for (const file of manifest.scripts) {
-        if (file === 'vendor/three.min.js') { sameEngine(); if (global.THREE) continue; }
-        if (file === 'vendor/three-gltf-r160.min.js') { sameEngine(); if (global.FocusGLTF?.GLTFLoader && String(global.FocusGLTF.revision) === '160') continue; }
-        await append('script', resource(base, file), options.nonce);
-        sameEngine();
-      }
+      // 智慧课堂（阶段 363，2026-12-03 用户：“现在进入灵宠要等半天，你能想办法优化一下吗？”）：原来 45 个脚本一个接一个地下载
+      // （前一个下完、执行完才开始请求下一个），网速慢时要等很久。改成样式表和脚本一起、所有脚本同时下载：
+      // 动态插入的 <script async=false> 由浏览器并行下载、按插入顺序执行，依赖顺序不变。宿主已有 r160 的 Three 和 GLTF 加载器时照旧跳过
+      sameEngine();
+      const scripts = manifest.scripts.filter(file => !(file === 'vendor/three.min.js' && global.THREE) &&
+        !(file === 'vendor/three-gltf-r160.min.js' && global.FocusGLTF?.GLTFLoader && String(global.FocusGLTF.revision) === '160'));
+      await Promise.all([...manifest.styles.map(file => append('style', resource(base, file), options.nonce)),
+        ...scripts.map(file => append('script', resource(base, file), options.nonce))]);
+      sameEngine();
       validate(manifest);
       loaded = Object.freeze({release:158, baseURL:base, assetBase:resource(base, 'pets/assets/'), THREE:global.THREE, manifest});
       return loaded;

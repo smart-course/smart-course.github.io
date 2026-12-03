@@ -187,6 +187,16 @@
   async function openPets(speciesId) {
     const value = getSnapshot();
     if (!value.enabled) { toast('老师还没有开放本课程的灵宠。', 'info'); return; }
+    // 阶段 363（用户：“现在进入灵宠要等半天”）：灵契（挑战、召唤、宝箱）不用灵宠包，不必等它下载——
+    // 一只都还没有、或刚才从灵契跳出去的，直接打开灵契，灵宠包在后台接着下载
+    const owns = (value.pets?.collection || []).length > 0;
+    // 灵宠面板只列已经结缘的（阶段 363）：要看的那只还没结缘，就打开它的那一章灵契
+    if (speciesId && global.SpiritPetQuestUI && !(value.pets?.collection || []).some(pet => pet.speciesId === speciesId)) { openQuest({ quest: speciesId }); return; }
+    if (!speciesId && global.SpiritPetQuestUI && (resumeView || !owns)) {
+      const view = resumeView || 'ladder'; resumeView = null;
+      openQuest(view); if (owns) void ensureModule().catch(() => undefined);
+      return;
+    }
     entry?.classList.add('is-loading');
     try {
       const current = await ensureModule();
@@ -238,6 +248,9 @@
         companion.set(visiblePets(getSnapshot())); obstacles();
         const stop = engine.subscribe(value => { companion.set(visiblePets(value)); companion.setFocus(false); seams.invalidate(); });
         return { update: time => companion.update(time), setVisible(visible) { companion.setVisible(!!visible); if (visible) companion.resetTime?.(); }, refreshObstacles: obstacles,
+          // 阶段 363（2026-12-03 用户：“灵田中双击灵宠，可以缩放到最大显示灵宠，再双击返回灵田全景”）：给 scene.js 用的三个口子——
+          // 射线打中灵宠的距离（没打中是 Infinity）、灵宠身子中间那一点（跟着它走）、当前状态（名字、模型高矮等）
+          hitDistance: raycaster => companion.hitDistance(raycaster), getAnchor: () => companion.getAnchor(), getStatus: () => companion.getStatus(),
           dispose() { stop(); companionRef = null; companion.dispose(); } };
       });
     } catch (error) { console.error('灵宠没能挂进灵田', error); layer = null; }
@@ -251,6 +264,12 @@
     syncEntry();
     const value = getSnapshot();
     if (value.enabled && value.pets?.activeId) { const idle = global.requestIdleCallback || (fn => setTimeout(fn, 1500)); idle(() => { void ensureModule().catch(() => undefined); }); }
+    // 阶段 363：有灵宠、只是都没跟着出来的，也在灵田载入完、空闲下来以后把灵宠包下载好（只下载执行脚本，不建面板），点“灵宠”就不用再等；
+    // 一只都还没有的不预先下载（点“灵宠”先进灵契，用不着灵宠包）
+    else if (value.enabled && (value.pets?.collection || []).length && global.SpiritPetsBundle) {
+      setTimeout(() => { const idle = global.requestIdleCallback ? fn => global.requestIdleCallback(fn, { timeout: 8000 }) : fn => setTimeout(fn, 1500);
+        idle(() => { void global.SpiritPetsBundle.load({ baseURL: BASE }).catch(() => undefined); }); }, 4000);
+    }
   }
   function boot() { if (host()) { void start(); return true; } return false; }
   if (!boot()) { let tries = 0; const timer = setInterval(() => { if (boot() || ++tries > 240) clearInterval(timer); }, 500); }

@@ -53,6 +53,7 @@
     let error = '', notice = '', pendingAction = '', feedback = '', renaming = false, nameDraft = '', returnLabel = '返回灵田';
     let trialMode = false, trialSelected = '', trialQuestionId = '', trialAcknowledged = '', trialLastQuestion = null;
     let showroom = null, showroomHost = null, showroomPetKey = '', showroomOwner = '', showroomAutoRotate = false;
+    let show3D = false, shopOpen = false;   // 智慧课堂（阶段 363）：三维观灵台点了才载入；宠粮铺点开才显示
     let showroomFeedbackAt = 0, pendingShowroomRender = false, showroomRenderQueued = false;
     let feedbackAt = 0, feedbackUntil = 0, touchCount = 0, lastCareAt = Date.now();
     const quantities = Object.fromEntries([...C.foods.map(food => food.id), 'springwater', 'morningdew'].map(id => [id, 1]));
@@ -85,6 +86,13 @@
       return assetBase+(family==='rabbit'?global.SpiritPetRabbitLuxe.portrait(n):global.SpiritPetLineagePalette.portrait(family,n));
     }
     function photo(id, stage, className = '', eager = false) { const s=species(id);return '<img class="'+className+'" src="'+E(imageURL(id, stage))+'" data-palette-family="'+E(s.assetPrefix||s.id)+'" data-palette-stage="'+visualStage(s,stage)+'" data-palette-baked="'+(bakedPicture(s,stage)?(imageURL(id,stage).includes('/rabbit-gold-v153/')?'153':imageURL(id,stage).includes('/pet-refinement-v148/')?'148':imageURL(id,stage).includes('/lineage-v144/')?'144':s.assetPrefix==='deer'&&visualStage(s,stage)===1?'122':'120'):'')+'" alt="'+E(s.name+' · '+formName(s,stage)+(stage===4?' · 化境升华':''))+'" loading="'+(eager?'eager':'lazy')+'" draggable="false">'; }
+    // 智慧课堂（阶段 363，2026-12-03 用户：“灵宠台只显示已召唤的灵宠，截图这个页面你再整体重新设计一下，尽量简洁大方一些”）：
+    // 上面一排只列已经结缘的灵宠（还没结缘的去灵契）；立像用老师给的成长四态图（宿主的 pet-art.js），三维观灵台点“立体观赏”才载入，打开面板不用先下载模型
+    function ownedList() { return listings().filter(s => !s.mystery && owned(s.id)); }
+    function art(id, stage, cls, alt) {
+      const url = global.SpiritPetArt?.url?.(id, stage) || '';
+      return url ? '<img class="'+cls+'" src="'+E(url)+'" alt="'+E(alt||'')+'" decoding="async" draggable="false">' : photo(id, stage, cls);
+    }
     function disabled(condition) { return condition || (snapshot.online && snapshot.connection !== 'connected') ? ' disabled' : ''; }
     function button(action, label, extra = '', type = '') { return '<button type="button" class="pet-button '+type+'" data-pet-action="'+action+'" '+extra+'>'+label+'</button>'; }
     function moodSymbolMarkup(state) {
@@ -166,31 +174,59 @@
       return '<div class="pet-progress pet-progress-'+type+'"><div><span>'+E(label)+'</span><strong>'+fmt(value)+'<small> / '+fmt(maximum)+'</small></strong></div><div class="pet-progress-track" role="progressbar" aria-label="'+E(label)+'" aria-valuemin="0" aria-valuemax="'+num(maximum)+'" aria-valuenow="'+Math.min(num(maximum),num(value))+'"><i style="width:'+ratio(value,maximum).toFixed(2)+'%"></i></div><p>'+E(hint)+'</p></div>';
     }
     function railMarkup() {
-      return '<nav class="pet-species-rail" aria-label="选择灵宠">'+listings().map(s => {
+      if (ownedList().length < 2) return '';   // 智慧课堂（阶段 363）：只列已结缘的；只有一只时不用选
+      return '<nav class="pet-species-rail lp-rail" aria-label="选择灵宠">'+ownedList().map(s => {
         const pet = owned(s.id), active = !!pet && view().activeId === pet.id;
         return '<button type="button" class="pet-species-card '+(selectedId===s.id?'is-selected':'')+'" data-pet-action="select" data-species="'+E(s.id)+'" aria-pressed="'+(selectedId===s.id)+'">'+(s.mystery?'<span class="pet-food-icon lp-mystery-thumb" aria-hidden="true">'+(typeof global.SpiritMysteryArt==='function'?global.SpiritMysteryArt():icon('sparkle'))+'</span>':photo(s.id, pet?.stage || 1))+'<span><strong>'+E(s.name)+'</strong><small>'+(pet?(active?'正在灵田陪伴':'已结缘 · '+E(pet.stageName)):E(questLabel(s)))+'</small></span><i aria-hidden="true">'+(active?icon('paw',true):pet?icon('check'):icon('sparkle'))+'</i></button>';
       }).join('')+'</nav>';
     }
     function heroMarkup(s, pet) {
-      if (s.mystery) return '<section class="pet-hero-card" aria-label="神秘灵契"><div class="pet-hero-top"><span class="pet-eyebrow">尚未揭晓 · 隐藏伙伴</span></div><div class="pet-evolution-empty">'+(typeof global.SpiritMysteryArt==='function'?'<span class="lp-mystery-hero">'+global.SpiritMysteryArt()+'</span>':icon('sparkle'))+'<div class="pet-hero-name"><h2>神秘灵契</h2></div><p>一份尚未开启的灵契，正等待与你相遇。</p><p>它藏在后四只灵宠的宝箱里：凤、麟、龙和它自己的四章挑战都完成，开宝箱时有机会遇见。</p></div><p class="pet-first-note">'+E(questLabel(s))+'</p><div class="pet-hero-actions">'+button('quest',icon('sparkle')+'去看灵契',disabled(busy||reading)+' data-species="'+E(s.speciesId||s.id)+'"','pet-button-primary')+'</div></section>';
-      const [label, state] = mood(pet), isActive = pet && view().activeId === pet.id;
+      if (s.mystery || !pet) return '<section class="pet-hero-card lp-hero lp-hero-empty"><div class="pet-evolution-empty">'+icon('sparkle')+'<h3>还没有结缘的灵宠</h3><p>先到灵契里完成一章挑战，召唤或开宝箱结缘。</p>'+button('quest',icon('sparkle')+'去灵契','data-species="'+E(s.id)+'"','pet-button-primary')+'</div></section>';
+      const [label, state] = mood(pet), isActive = view().activeId === pet.id;
       // Stored names are editable nicknames, including old species defaults.
-      // Keep the model's current lineage explicit without rewriting any save.
-      const title = s.name, nickname = pet?.name && pet.name !== title ? pet.name : null;
-      const personality = global.SpiritPetPersonality?.getProfile(pet || s.id);
-      return '<section class="pet-hero-card" aria-label="'+E(title)+'"><div class="pet-hero-top"><span class="pet-eyebrow">'+(pet?E(pet.stageName)+' · 与你相伴':'云间初遇 · 以灵契结缘')+'</span><span class="pet-mood pet-mood-'+state+'" data-mood="'+E(state)+'" role="img" aria-label="'+E(label)+'">'+moodSymbolMarkup(state)+'</span></div>'+
-        showroomMarkup(s,pet,state)+
-        '<div class="pet-hero-name"><h2>'+E(title)+'</h2>'+(pet?'<button type="button" class="pet-icon-button" data-pet-action="rename" aria-label="给'+E(title)+'改昵称"'+disabled(busy||reading)+'>'+icon('edit')+'</button>':'')+'</div><p class="pet-form-name">'+E(formName(s,pet?.stage||1))+(pet?.stage===4?' · 化境升华':'')+(s.element?' · '+E(s.element):'')+'</p>'+
-        (nickname?'<p class="pet-nickname"><span>昵称：</span><strong>'+E(nickname)+'</strong></p>':'')+'<p class="pet-temperament">'+E(personality?.speciesId ? personality.description : s.temperament)+' · '+E(s.description)+'</p>'+
-        (pet?'<div class="pet-vitals"><span>'+icon('grain')+'饱食 <strong>'+num(pet.satiety)+'</strong></span>'+(careOf(pet)?'<span>'+icon('leaf')+'饮水 <strong>'+num(careOf(pet).hydration)+'</strong></span>':'')+'<span>'+icon('heart')+'亲密 <strong>'+num(pet.bond)+'</strong></span></div>'+careMarkup(pet)+'<p class="pet-touch-hint">留意它的小表情，慢慢读懂它的心情。</p>':'<p class="pet-first-note">'+(ladderOf(s.id)?.chest?'先完成它的一章挑战；凤、麟、龙、兔四章都完成后开宝箱，得其中一只。':'先完成它的一章挑战，再用悟玉召唤。')+E(' '+questLabel(s))+'。'+(!view().starterClaimed?'第一次得到灵宠附赠 3 份'+E(C.foods[0].name)+'和 3 份灵泉水。':'')+'</p>')+
-        (renaming&&pet?'<form class="pet-rename-form" data-pet-rename><label for="'+uid+'-name">给它起一个昵称</label><div><input id="'+uid+'-name" data-pet-name maxlength="24" autocomplete="off" value="'+E(nameDraft)+'" aria-label="灵宠昵称"><button type="submit" class="pet-button pet-button-primary"'+disabled(busy||reading)+'>保存</button><button type="button" class="pet-button" data-pet-action="rename-cancel">取消</button></div></form>':'')+
-        '<div class="pet-hero-actions">'+(pet?
-          button('companion',icon('paw')+(isActive?'收回休息':'放入灵田'),disabled(busy||reading)+' data-pet-id="'+E(pet.id)+'"','pet-button-primary')+
-          button('pet',icon('heart')+'摸摸它',disabled(busy||reading),'pet-button-soft')+
-          button('play',icon('sparkle')+'陪它玩',disabled(busy||reading),'pet-button-soft')+
-          button(isResting(pet)?'wake':'rest',icon('moon')+(isResting(pet)?'轻轻唤醒':'让它小憩'),disabled(busy||reading)):
-          button('quest',icon('sparkle')+(ladderOf(s.id)?.status==='summonable'?'去召唤':ladderOf(s.id)?.status==='running'?'继续挑战':'去看灵契'),disabled(busy||reading)+' data-species="'+E(s.id)+'"','pet-button-primary'))+'</div>'+
-        (pet?forageMarkup(pet)+'<p class="pet-gentle-note">喂一口灵粮，陪一段静修，等它悄悄长出新的模样。</p>':'')+'</section>';
+      const title = s.name, nickname = pet.name && pet.name !== title ? pet.name : null;
+      const personality = global.SpiritPetPersonality?.getProfile(pet);
+      const care = careOf(pet);
+      const vital = (iconName, name, value) => '<span class="lp-vital lp-vital-'+iconName+'"><span>'+icon(iconName)+name+'</span><strong>'+num(value)+'</strong><i style="width:'+Math.max(0,Math.min(100,num(value))).toFixed(0)+'%"></i></span>';
+      const figure = show3D
+        ? showroomMarkup(s,pet,state)+button('view-2d',icon('back')+'回到立像','','pet-button-soft lp-figure-toggle')
+        : '<div class="lp-figure-art'+(pet.stage===4?' is-ascended':'')+(feedback?' is-'+E(feedback):'')+'">'+art(s.id,pet.stage,'lp-figure-img',title)+'</div>'+button('view-3d',icon('sparkle')+'立体观赏','aria-label="载入三维模型，立体观赏'+E(title)+'"','pet-button-soft lp-figure-toggle');
+      return '<section class="pet-hero-card lp-hero" aria-label="'+E(title)+'">'+
+        '<div class="lp-figure'+(show3D?' is-3d':'')+'">'+figure+'</div>'+
+        '<div class="lp-identity">'+
+          '<p class="pet-eyebrow">'+E(pet.stageName)+' · '+E(formName(s,pet.stage))+(pet.stage===4?' · 化境升华':'')+(isActive?' · 正在灵田陪伴':'')+'</p>'+
+          '<div class="pet-hero-name"><h2>'+E(title)+'</h2><span class="pet-mood pet-mood-'+state+' lp-mood" data-mood="'+E(state)+'" role="img" aria-label="'+E(label)+'">'+moodSymbolMarkup(state)+'</span><span class="lp-mood-text">'+E(label)+'</span>'+
+            '<button type="button" class="pet-icon-button" data-pet-action="rename" aria-label="给'+E(title)+'改昵称"'+disabled(busy||reading)+'>'+icon('edit')+'</button></div>'+
+          (nickname?'<p class="pet-nickname"><span>昵称：</span><strong>'+E(nickname)+'</strong></p>':'')+
+          '<p class="pet-temperament">'+E(personality?.speciesId ? personality.description : s.temperament)+'</p>'+
+          '<div class="lp-vitals">'+vital('grain','饱食',pet.satiety)+(care?vital('leaf','饮水',care.hydration):'')+vital('heart','亲密',pet.bond)+'</div>'+
+          careMarkup(pet)+forageMarkup(pet)+
+          (renaming&&pet?'<form class="pet-rename-form" data-pet-rename><label for="'+uid+'-name">给它起一个昵称</label><div><input id="'+uid+'-name" data-pet-name maxlength="24" autocomplete="off" value="'+E(nameDraft)+'" aria-label="灵宠昵称"><button type="submit" class="pet-button pet-button-primary"'+disabled(busy||reading)+'>保存</button><button type="button" class="pet-button" data-pet-action="rename-cancel">取消</button></div></form>':'')+
+          '<div class="pet-hero-actions">'+
+            button('companion',icon('paw')+(isActive?'收回休息':'放入灵田'),disabled(busy||reading)+' data-pet-id="'+E(pet.id)+'"','pet-button-primary')+
+            button('pet',icon('heart')+'摸摸它',disabled(busy||reading),'pet-button-soft')+
+            button('play',icon('sparkle')+'陪它玩',disabled(busy||reading),'pet-button-soft')+
+            button(isResting(pet)?'wake':'rest',icon('moon')+(isResting(pet)?'轻轻唤醒':'让它小憩'),disabled(busy||reading),'pet-button-soft')+
+          '</div>'+
+        '</div></section>';
+    }
+    // 智慧课堂（阶段 363）：成长四态——这一只的初生、觉醒、蜕变、化境并排，现在这一态亮着，后面的淡一些
+    function formsMarkup(s, pet) {
+      const names = s.visualStageNames || s.formNames || [];
+      return '<section class="lp-forms" aria-label="成长四态"><div class="lp-forms-head"><h3>成长四态</h3><span>'+(pet.stage>=4?'已臻化境，四态都走过了':'现在是“'+E(pet.stageName)+'”：喂养、静修、通过突破试炼，就能长成后面的模样')+'</span></div><ol>'+
+        [1,2,3,4].map(n => '<li class="'+(n===pet.stage?'is-current':n<pet.stage?'is-past':'is-future')+'"><span class="lp-form-frame">'+art(s.id,n,'lp-form-img','')+'</span><b>'+['初生','觉醒','蜕变','化境'][n-1]+'</b><small>'+E(String(names[n-1]||'').replace(/\s*·\s*化境$/,''))+'</small></li>').join('')+'</ol></section>';
+    }
+    // 智慧课堂（阶段 363）：照料——背包里有的宠粮和水一点就喂；宠粮铺（买）收起来，点开才显示
+    function careRow(pet) {
+      const care = ext()?.care, full = num(care?.fullLine) || 90, state = careOf(pet), dormant = state?.state === 'dormant';
+      const foods = C.foods.map((food, index) => ({ ...food, count: num(view().inventory?.[food.id]), iconName: ['grain','fruit','cake'][index] })).filter(food => food.count > 0);
+      const waters = (care?.waters || []).filter(water => num(water.owned) > 0);
+      const fed = num(pet.satiety) >= full, drunk = num(state?.hydration) >= full;
+      const chips = foods.map(food => button('feed', icon(food.iconName)+'<span>'+E(food.name)+'</span><small>×'+food.count+'</small>', 'data-food="'+E(food.id)+'" aria-label="喂一份'+E(food.name)+'，背包里还有 '+food.count+' 份"'+disabled(fed||dormant||busy||reading), 'lp-care-chip')).join('') +
+        waters.map(water => button('give-water', icon('leaf')+'<span>'+E(water.name)+'</span><small>×'+num(water.owned)+'</small>', 'data-food="'+E(water.id)+'" aria-label="喂一份'+E(water.name)+'，背包里还有 '+num(water.owned)+' 份"'+disabled(drunk||dormant||busy||reading), 'lp-care-chip is-water')).join('');
+      const hint = dormant ? '先替它调养' : fed && (!care || drunk) ? '吃饱喝足了' : '点一下喂一份';
+      return '<section class="lp-care" aria-label="照料"><div class="lp-care-head"><h3>照料</h3><span>'+hint+'</span>'+button('shop-toggle', icon('grain')+(shopOpen?'收起宠粮铺':'宠粮铺 · 灵泉'), 'aria-expanded="'+shopOpen+'"', 'pet-button-soft lp-shop-toggle')+'</div>'+
+        (chips ? '<div class="lp-care-chips">'+chips+'</div>' : '<p class="lp-care-empty">背包里还没有宠粮和水：点“宠粮铺 · 灵泉”买一些。</p>')+'</section>';
     }
     // 智慧课堂：照料状态——饱食和饮水都见底满一天会没精神，满三天回灵契休养（要调养才出来）
     function careMarkup(pet) {
@@ -224,7 +260,7 @@
           button('trial-start',icon('sparkle')+(passed?'完成突破':trial?'继续突破试炼':'开启突破试炼'),disabled((!canStart&&!passed)||busy||reading),'pet-button-primary pet-evolve-button')+
           '<p class="pet-next-note">'+(requirementsReady?'题目来自本班启用的道藏卡牌。答错后连续正确数归零、换一题再答；退出保留进度，答题不计入静修时长。'+trialFeeText(next,trial):'还需 '+[num(missing.growth)?num(missing.growth)+' 成长':'',num(missing.purity)?num(missing.purity)+' 净化':'',num(missing.focusMinutes)?num(missing.focusMinutes)+' 分钟有效静修':''].filter(Boolean).join('、')+'。达标后再挑战连续 '+target+' 题。')+'</p>';
       }
-      return '<section class="pet-growth-card" aria-label="灵宠成长"><div class="pet-section-heading"><span class="pet-eyebrow">相伴长成</span><h2>把惊喜留给相伴的日子</h2><p class="pet-form-note">喂养与静修留下的点滴，都会成为它的成长。</p></div><div class="pet-discovery-note">'+icon('leaf')+'<p>下一次会是什么模样？<br>用你们共同的时光，慢慢揭晓。</p></div><div class="pet-growth-body">'+progress+'</div></section>';
+      return '<section class="pet-growth-card" aria-label="灵宠成长"><div class="pet-section-heading"><h2>相伴长成</h2></div><div class="pet-growth-body">'+progress+'</div></section>';
     }
     // 智慧课堂：新开一次试炼要缴的灵石和丹药（接着上次的、答错重来的都不再收）
     function trialFeeText(next, trial) {
@@ -258,7 +294,7 @@
       } else {
         card = '<section class="pet-trial-card pet-trial-loading"><span class="pet-trial-emblem">'+icon('book')+'</span><h2 id="'+uid+'-trial-title" tabindex="-1">'+(busy?'正在翻开题库':'题库暂未准备好')+'</h2><p>'+(busy?'请稍候，正在读取这次突破的课程题目。':'请重试读取现有课程题库；不会使用临时编造的题目代替。')+'</p>'+(!busy?button('trial-start','重新读取试炼',disabled(reading),'pet-button-primary'):'')+'</section>';
       }
-      return '<div class="pet-trial-view"><div class="pet-trial-navigation">'+button('trial-exit',icon('back')+'返回'+E(options.title||'灵宠'),'','pet-button-soft')+'<span>一起迎接这次突破</span></div><div class="pet-trial-layout"><aside class="pet-trial-companion">'+photo(pet.speciesId,pet.stage,'pet-trial-form',true)+'<p class="pet-eyebrow">与 '+E(pet.name)+' 一起突破</p><h3>连续答对 <strong>'+target+'</strong> 题</h3><div class="pet-trial-progress" role="progressbar" aria-label="连续答对题数" aria-valuemin="0" aria-valuemax="'+target+'" aria-valuenow="'+streak+'"><strong>'+streak+'<small> / '+target+'</small></strong><span>'+(trial?.passed?'已经通关':'灵息积累中')+'</span></div><ol class="pet-trial-beads">'+beads+'</ol><p class="pet-trial-rules">答错后连续正确数归零。<br>退出或刷新会保留已确认进度。</p><p class="pet-trial-course">'+E(trial?.courseName || '现有课程题库')+' · '+(snapshot.online?'云端判定':'本机练习')+'</p></aside>'+card+'</div><p class="pet-trial-focus-note">'+icon('book')+'静修计时保持暂停，试炼答题不计入有效静修时间。</p></div>';
+      return '<div class="pet-trial-view"><div class="pet-trial-navigation">'+button('trial-exit',icon('back')+'返回'+E(options.title||'灵宠'),'','pet-button-soft')+'<span>一起迎接这次突破</span></div><div class="pet-trial-layout"><aside class="pet-trial-companion">'+art(pet.speciesId,pet.stage,'pet-trial-form',pet.name)+'<p class="pet-eyebrow">与 '+E(pet.name)+' 一起突破</p><h3>连续答对 <strong>'+target+'</strong> 题</h3><div class="pet-trial-progress" role="progressbar" aria-label="连续答对题数" aria-valuemin="0" aria-valuemax="'+target+'" aria-valuenow="'+streak+'"><strong>'+streak+'<small> / '+target+'</small></strong><span>'+(trial?.passed?'已经通关':'灵息积累中')+'</span></div><ol class="pet-trial-beads">'+beads+'</ol><p class="pet-trial-rules">答错后连续正确数归零。<br>退出或刷新会保留已确认进度。</p><p class="pet-trial-course">'+E(trial?.courseName || '现有课程题库')+' · '+(snapshot.online?'云端判定':'本机练习')+'</p></aside>'+card+'</div><p class="pet-trial-focus-note">'+icon('book')+'静修计时保持暂停，试炼答题不计入有效静修时间。</p></div>';
     }
     function foodMarkup(pet) {
       // 智慧课堂：宠粮和水用灵石买（价目在 ext.care，没有时退回包内悟玉价的写法只读不卖）；吃饱、喝足（到 fullLine）就不再喂
@@ -279,7 +315,7 @@
       if (destroyed) return;
       snapshot = value || engine.getSnapshot();
       if (!opened) return;
-      if (!listings().some(s=>s.id===selectedId)) selectedId = view().collection?.find(p=>p.id===view().activeId)?.speciesId || view().collection?.[0]?.speciesId || listings()[0]?.id || C.species[0].id;   // 智慧课堂：一只都没有时先看等级最低的那只
+      if (!ownedList().some(s=>s.id===selectedId)) selectedId = view().collection?.find(p=>p.id===view().activeId)?.speciesId || view().collection?.[0]?.speciesId || listings()[0]?.id || C.species[0].id;   // 智慧课堂：一只都没有时先看等级最低的那只
       refs.jade.textContent = fmt(snapshot.jade); if (refs.stones) refs.stones.textContent = fmt(stones());
       refs['catalog-summary'].textContent = '已结缘 '+(view().collection || []).length+' 只'+(ext()?.realmName?' · 境界 '+ext().realmName:'');
       refs['return-label'].textContent = returnLabel;
@@ -293,7 +329,7 @@
       if (isResting(pet)) { feedback = ''; feedbackUntil = 0; clearTimeout(feedbackTimer); }
       if (trialMode && pet?.trial?.question?.id !== trialQuestionId) { trialQuestionId=pet?.trial?.question?.id || '';trialSelected=''; }
       shell.classList.toggle('is-trial',trialMode);
-      const key = JSON.stringify([snapshot.profileId,snapshot.accountKey,selectedId,view().collection,view().inventory,view().activeId,view().starterClaimed,view().effectiveFocusMinutes,view().forage,snapshot.jade,snapshot.connection,busy,reading,feedback,renaming,quantities,mood(pet),trialMode,trialSelected,trialAcknowledged,stones(),ext()?.care?.pets,ext()?.care?.waters?.map(w=>w.owned),ext()?.ladder?.map(i=>i.status)]);
+      const key = JSON.stringify([show3D,shopOpen,snapshot.profileId,snapshot.accountKey,selectedId,view().collection,view().inventory,view().activeId,view().starterClaimed,view().effectiveFocusMinutes,view().forage,snapshot.jade,snapshot.connection,busy,reading,feedback,renaming,quantities,mood(pet),trialMode,trialSelected,trialAcknowledged,stones(),ext()?.care?.pets,ext()?.care?.waters?.map(w=>w.owned),ext()?.ladder?.map(i=>i.status)]);
       if (!force && renderKey === key) return;
       if(showroom?.getStatus?.().gestureActive&&!identityChanged&&!connectionError&&!trialMode){pendingShowroomRender=true;return;}
       renderKey = key;
@@ -305,7 +341,7 @@
       const selection = focusToken?.name ? [focus.selectionStart,focus.selectionEnd] : null;
       const s = species(selectedId);
       if (trialMode) releaseShowroom();
-      refs.content.innerHTML = trialMode && pet ? trialMarkup(pet) : railMarkup()+'<div class="pet-main-grid">'+heroMarkup(s,pet)+evolutionMarkup(s,pet)+'</div>'+foodMarkup(pet);
+      refs.content.innerHTML = trialMode && pet ? trialMarkup(pet) : railMarkup()+'<div class="pet-main-grid lp-main">'+heroMarkup(s,pet)+evolutionMarkup(s,pet)+'</div>'+(pet?formsMarkup(s,pet)+careRow(pet):'')+(shopOpen||!pet?foodMarkup(pet):'');
       syncShowroom(s,pet);
       if (focusToken) {
         const targets = Array.from(refs.content.querySelectorAll('button,input,select,[tabindex="-1"]'));
@@ -364,6 +400,8 @@
       if (action==='close') {close();return;}
       if (action==='focus') {close();await options.onFocus?.();return;}
       if (action==='trial-exit') {trialMode=false;renderKey='';render();refs.content.scrollTop=0;root.querySelector('[data-pet-action="trial-start"]')?.focus({preventScroll:true});return;}
+      if (action==='view-3d' || action==='view-2d') {show3D=action==='view-3d';renderKey='';render();root.querySelector('[data-pet-action="'+(show3D?'view-2d':'view-3d')+'"]')?.focus({preventScroll:true});return;}
+      if (action==='shop-toggle') {shopOpen=!shopOpen;renderKey='';render();if(shopOpen)root.querySelector('.pet-food-section')?.scrollIntoView({block:'nearest',behavior:'smooth'});return;}
       if(action.startsWith('view-')){
         if(!showroom)return;
         if(action==='view-left')showroom.rotate?.(-Math.PI/8,0);
@@ -376,7 +414,7 @@
       }
       if (busy || reading) return;
       if (action==='retry') {reading=true;error='';render();try{const r=await engine.refreshPets?.();if(r?.ok===false)error=r.message||'读取尚未完成，请重试。';}catch(e){error=e?.message||'读取尚未完成，请重试。';}finally{reading=false;render(engine.getSnapshot(),true);}return;}
-      if (action==='select') {if(!listings().some(s=>s.id===target.dataset.species))return;selectedId=target.dataset.species;renaming=false;feedback='';feedbackUntil=0;touchCount=0;lastCareAt=Date.now();error='';trialMode=false;trialSelected='';renderKey='';render();return;}
+      if (action==='select') {if(!ownedList().some(s=>s.id===target.dataset.species))return;selectedId=target.dataset.species;renaming=false;feedback='';feedbackUntil=0;touchCount=0;lastCareAt=Date.now();error='';trialMode=false;trialSelected='';renderKey='';render();return;}
       // 智慧课堂：结缘改走“灵契”（挑战、召唤、宝箱），由宿主打开那一套界面
       if (action==='quest' || action==='adopt') {const selected=species(target.dataset.species||selectedId);options.onQuest?.(selected.speciesId||selected.id);return;}
       if (action==='buy-water') {const water=(ext()?.care?.waters||[]).find(item=>item.id===target.dataset.food);if(water)await run('buyPetWater',[water.id,quantities[water.id]||1],water.name+'已放入背包。');return;}
@@ -442,14 +480,14 @@
         if(current.active?.status==='running' && !current.lockConflict){const paused=await engine.pause('panel');if(paused?.ok===false)throw new Error(paused.message||'请先确认静修已暂停。');}
         const result=await engine.refreshPets?.();
         if(result?.ok===false)throw new Error(result.message||'灵宠账簿暂未读到，请重试。');
-        if(opened&&intent===epoch){snapshot=engine.getSnapshot();if(pendingSelection&&listings().some(s=>s.id===pendingSelection))selectedId=pendingSelection;pendingSelection='';notice='';}
+        if(opened&&intent===epoch){snapshot=engine.getSnapshot();if(pendingSelection&&ownedList().some(s=>s.id===pendingSelection))selectedId=pendingSelection;pendingSelection='';notice='';}
         return {ok:true};
       }catch(caught){if(opened&&intent===epoch)error=caught?.message||'灵宠账簿暂未读到，请重试。';return {ok:false,message:error};}
       finally{if(intent===epoch){reading=false;render(engine.getSnapshot(),true);}}
     }
     function close() {
       if(!opened)return;
-      epoch++;opened=false;reading=false;pendingSelection='';renaming=false;feedback='';feedbackUntil=0;touchCount=0;trialMode=false;root.hidden=true;releaseShowroom();
+      epoch++;opened=false;reading=false;pendingSelection='';renaming=false;show3D=false;shopOpen=false;feedback='';feedbackUntil=0;touchCount=0;trialMode=false;root.hidden=true;releaseShowroom();
       clearInterval(moodTimer);moodTimer=null;clearTimeout(feedbackTimer);document.body.classList.remove('spirit-pets-open');
       options.onClose?.();
       if(returnFocus?.isConnected&&!returnFocus.closest?.('[inert]'))returnFocus.focus({preventScroll:true});returnFocus=null;

@@ -28,6 +28,10 @@
   const STAGE_KIND = { story: '问心', duel: '论道' };
   const STAGE_STATUS = { locked: '未解锁', open: '可挑战', active: '进行中', done: '已通过' };
   const HIDDEN_NAME = '神秘灵契';
+  // 阶段 363（2026-12-03）：画像改用老师给的“四态演示”图（pet-art/，pet-art.js 给地址；没有这个文件时退回原来的三维预览图）。
+  // 桂影兔在灵契里一律用黑色剪影（用户：“兔子隐藏款不要出现兔子的具体形象，可以用黑色轮廓代替。”）；名字照旧没结缘时叫“神秘灵契”
+  const SHADOWED = id => id === 'rabbit';
+  const STAGE_NAMES = ['初生', '觉醒', '蜕变', '化境'];
   // 网络类失败：给“重试”（后台明确拒绝的不给，重试也一样）
   const NET_CODES = new Set(['network', 'network_error', 'offline', 'timeout', 'fetch_failed', 'connection']);
   // 忙的时候也能点的：只是看、不写后台
@@ -137,14 +141,56 @@
 
     function portraitURL(id, stage) {
       if (typeof options.portrait === 'function') { try { const u = options.portrait(id, stage); if (u) return u; } catch (e) { /* 用自带的 */ } }
+      const art = global.SpiritPetArt && global.SpiritPetArt.url(id, stage || 1, SHADOWED(id));
+      if (art) return art;
       const list = PORTRAITS[id]; if (!list) return '';
       return baseURL + list[Math.max(1, Math.min(4, stage || 1)) - 1];
     }
     // 兔没拥有时只给剪影（不放图片地址，免得从页面里看出来）
     function portrait(id, cls, stageOverride) {
-      if (isHidden(id)) return '<span class="pq-portrait pq-portrait-hidden ' + (cls || '') + '" role="img" aria-label="' + HIDDEN_NAME + '">' + (typeof global.SpiritMysteryArt === 'function' ? global.SpiritMysteryArt() : '<span aria-hidden="true">?</span>') + '</span>';
+      if (isHidden(id) && !/pq-portrait-(lg|xl)/.test(cls || '')) return '<span class="pq-portrait pq-portrait-hidden ' + (cls || '') + '" role="img" aria-label="' + HIDDEN_NAME + '">' + (typeof global.SpiritMysteryArt === 'function' ? global.SpiritMysteryArt() : '<span aria-hidden="true">?</span>') + '</span>';
       const pet = ownedPet(id), stage = stageOverride || (pet ? pet.stage : 1), url = portraitURL(id, stage);
-      return '<span class="pq-portrait ' + (cls || '') + '"><img src="' + E(url) + '" alt="' + E(nameOf(id)) + '" decoding="async" onerror="this.style.visibility=\'hidden\'"></span>';
+      return '<span class="pq-portrait ' + (cls || '') + (SHADOWED(id) ? ' is-shadow' : '') + (global.SpiritPetArt ? ' is-art' : '') + '"><img src="' + E(url) + '" alt="' + E(nameOf(id)) + '" decoding="async" onerror="this.style.visibility=\'hidden\'"></span>';
+    }
+    // ----- 插画与成长四态（阶段 363，用户：“灵宠的挑战关卡，你能根据故事设计融入一些图画、画面吗？……在这个过程中也可以让学生看一下召唤的灵宠各成长阶段的样子。”） -----
+    // 插画由 pet-scenes.js 画；这里先放一个占位，整页重画以后换回同一幅（同一关的图不重建，动效不断、图片不闪）
+    const sceneCache = new Map();
+    function formLabel(id, index) {
+      const sp = species(id), names = sp && (sp.visualStageNames || sp.formNames) || [];
+      return '第' + '一二三四'.charAt(index) + '关 · ' + STAGE_NAMES[index] + (isHidden(id) || !names[index] ? '' : ' · ' + names[index]);
+    }
+    function sceneSlot(id, index, kind, guardianName) {
+      if (!global.SpiritPetScenes || !global.SpiritPetScenes.hasScene(id, index)) return '';
+      const key = [id, index, kind, guardianName || '', SHADOWED(id) ? 1 : 0, isHidden(id) ? 1 : 0].join('|');
+      return '<div class="ps-slot" data-ps-slot="' + E(key) + '"></div>';
+    }
+    function hydrateScenes() {
+      mainEl.querySelectorAll('[data-ps-slot]').forEach(slot => {
+        const key = slot.dataset.psSlot, [id, index, kind, guardianName, shadow, hidden] = key.split('|');
+        let node = sceneCache.get(key);
+        if (!node) {
+          const holder = doc.createElement('div');
+          holder.innerHTML = global.SpiritPetScenes.scene({ speciesId: id, index: Number(index), hidden: shadow === '1', kind, guardianName, label: formLabel(id, Number(index)), petAlt: hidden === '1' ? HIDDEN_NAME : nameOf(id) });
+          node = holder.firstElementChild;
+          if (!node) { slot.remove(); return; }
+          if (sceneCache.size > 12) sceneCache.delete(sceneCache.keys().next().value);
+          sceneCache.set(key, node);
+        }
+        slot.replaceWith(node);
+      });
+    }
+    function growthSection(item) {
+      if (!global.SpiritPetScenes || !global.SpiritPetArt) return '';
+      const id = item.speciesId, q = item.quest, stages = (q && q.stages) || [], sp = species(id);
+      const allSeen = !!ownedPet(id) || ['summonable', 'cleared', 'owned'].includes(item.status);
+      const revealed = [0, 1, 2, 3].map(i => allSeen || i === 0 || !!(stages[i - 1] && stages[i - 1].status === 'done'));
+      const current = q && q.status === 'running' ? runningStage(item) : -1;
+      const names = isHidden(id) ? [] : ((sp && sp.visualStageNames) || []).map(n => String(n).replace(/\s*·\s*化境$/, ''));
+      const caption = ['第一关', '第一关过后揭晓', '第二关过后揭晓', '第三关过后揭晓'];
+      const seen = revealed.filter(Boolean).length;
+      return '<section class="pq-card pq-growth-sec"><div class="pq-card-head"><h3>成长四态</h3><span class="pq-mini">' +
+        (SHADOWED(id) ? '隐藏款只见剪影：每过一关，看清它下一态的轮廓' : seen >= 4 ? '初生、觉醒、蜕变、化境，它长大后的样子都在这里' : '每过一关，就能看见它下一态的模样（已看见 ' + seen + ' / 4）') + '</span></div>' +
+        global.SpiritPetScenes.growth({ speciesId: id, revealed, current, hidden: SHADOWED(id), names, caption }) + '</section>';
     }
     function btn(act, label, opts) {
       opts = opts || {};
@@ -232,6 +278,7 @@
       noticeEl.innerHTML = notice ? '<div class="pq-notice-box pq-notice-' + E(notice.type) + '"><span>' + E(notice.text) + '</span>' +
         (notice.retry ? btn('retry', icon('retry') + '<span>重试</span>', { cls: 'pq-btn-small' }) : '') + btn('dismiss', icon('close'), { cls: 'pq-btn-icon pq-btn-small', label: '知道了' }) + '</div>' : '';
       mainEl.innerHTML = '<div class="pq-page pq-page-' + E(route.name) + '" data-theme="' + E(route.species || '') + '">' + renderBody() + '</div>';
+      hydrateScenes();
       busyEl.hidden = !busy; busyEl.innerHTML = busy ? '<span class="pq-spinner" aria-hidden="true"></span><span>' + E(busy) + '</span>' : '';
       if (sameView) mainEl.scrollTop = scroll;
       else { mainEl.scrollTop = 0; lastViewKey = key; }
@@ -316,6 +363,7 @@
         '<h2 data-pq-focus tabindex="-1">《' + E(item.title) + '》</h2><p class="pq-hero-name">' + E(nameOf(id)) + (!isHidden(id) && sp && sp.element ? ' · ' + E(sp.element) : '') + '</p>' +
         '<p class="pq-intro">' + E(maskText(id, item.intro)) + '</p>' +
         (trial() ? (item.owned ? '' : '<p class="pq-reward">' + icon('spark') + '完成这一章：' + (item.chest ? '留下一道印记（集齐四章开宝箱）' : '之后就能召唤') + '；试玩身份不计修为、不扣悟玉</p>') : !item.chest && item.owned ? '' : '<p class="pq-reward">' + icon('spark') + '完成这一章：' + (item.awarded ? '' : '修为 +' + fmt(item.qi) + '，') + (item.chest ? '留下一道印记（集齐四章开宝箱）' + (item.awarded ? '；修为只在第一次完成时给' : '') : '之后用 ' + jadeAmt(item.summonJade) + ' 召唤') + '</p>') + '</div></section>';
+      html += growthSection(item);
       if (local.summoned && local.summoned.speciesId === id) html += renderSummoned(id);
       if (item.owned && item.status !== 'owned') html += '<section class="pq-card pq-center"><p>' + (trial() ? '它已经与你结缘了。试玩身份可以再闯这一章，不影响已经结缘的灵宠。' : '它已经与你结缘了。第二轮宝箱要四章都再完成一遍，这一章也在其中。') + '</p>' + (typeof options.openPets === 'function' && !(local.summoned && local.summoned.speciesId === id) ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
       if (item.status === 'owned' && local.summoned && local.summoned.speciesId === id) {
@@ -451,7 +499,8 @@
     }
     function renderStory(item, index) {
       const id = item.speciesId, stage = item.quest.stages[index], script = stageScript(id, index) || { nodes: [] }, nodes = script.nodes || [], st = storyState(item, index), play = stage.play;
-      const top = '<div class="pq-scene">' + portrait(id, 'pq-portrait-md') + '<div class="pq-scene-title"><small>第' + (index + 1) + '关 · 问心</small><h2>' + E(stage.title) + '</h2></div>' + scoreMeter(play || (st.end ? { score: st.end.score, max: st.end.max, need: st.end.need } : null)) + '</div>';
+      const art = sceneSlot(id, index, 'story', '');
+      const top = (art ? '<div class="pq-stage-side">' : '') + art + '<div class="pq-scene' + (art ? ' has-art' : '') + '">' + (art ? '' : portrait(id, 'pq-portrait-md')) + '<div class="pq-scene-title"><small>第' + (index + 1) + '关 · 问心</small><h2>' + E(stage.title) + '</h2></div>' + scoreMeter(play || (st.end ? { score: st.end.score, max: st.end.max, need: st.end.need } : null)) + '</div>' + (art ? '</div>' : '');
       let body = '';
       if (st.phase === 'pre' || st.phase === 'done') {
         if (stage.status === 'done') body = '<div class="pq-page-card"><p class="pq-story-text" data-pq-focus tabindex="-1">这一关已经过了。</p>' + (script.outro ? '<p class="pq-story-text pq-soft">' + E(script.outro) + '</p>' : '') + '<div class="pq-actions">' + btn('nav', '回到本章', { data: { view: 'quest', species: id }, cls: 'pq-btn-gold' }) + '</div></div>';
@@ -522,14 +571,15 @@
       const guardian = '<div class="pq-guardian"><div class="pq-guardian-face" aria-hidden="true">' + sealMark(script.seal || (script.guardianName || '').slice(-2), 'pq-seal-lg') + '</div><div class="pq-guardian-info"><small>第' + (index + 1) + '关 · 论道 · ' + E(stage.title) + '</small><h2>' + E(script.guardianName || '守关灵兽') + '</h2>' +
         (play ? '<div class="pq-barrier" role="img" aria-label="灵障 ' + num(play.barrier) + '/' + num(play.barrierMax) + '"><span class="pq-barrier-bar"><span style="width:' + Math.max(0, Math.min(100, num(play.barrier) / Math.max(1, num(play.barrierMax)) * 100)) + '%"></span></span><b>灵障 ' + fmt(play.barrier) + '/' + fmt(play.barrierMax) + '</b></div>' : '') + '</div></div>' +
         (st.taunt && st.phase === 'hand' ? '<p class="pq-taunt">“' + E(st.taunt) + '”</p>' : '');
-      const me = play ? '<div class="pq-me">' + portrait(id, 'pq-portrait-sm') + '<span>定力</span>' + hearts(num(play.hearts), num(play.heartsMax)) + '</div>' : '';
+      const art = sceneSlot(id, index, 'duel', script.guardianName || '');
+      const me = play ? '<div class="pq-me">' + (art ? '' : portrait(id, 'pq-portrait-sm')) + '<span>定力</span>' + hearts(num(play.hearts), num(play.heartsMax)) + '</div>' : '';
       let body = '';
       if (st.phase === 'pre' || st.phase === 'done') {
         const ready = item.quest.lineup.every(c => c.ready);
         if (stage.status === 'done') body = '<div class="pq-page-card"><p class="pq-story-text" data-pq-focus tabindex="-1">这一关已经过了。</p><div class="pq-actions">' + btn('nav', '回到本章', { data: { view: 'quest', species: id }, cls: 'pq-btn-gold' }) + '</div></div>';
         else body = '<div class="pq-page-card"><p class="pq-story-text" data-pq-focus tabindex="-1">' + E(script.intro || '') + '</p><p class="pq-note">规则：每回合出一张阵图里的卡，答对就削去灵障（道韵越高削得越多），答错掉一颗定力。灵障打空就过关；定力用完或卡都出完就没过。每张卡最多出两次。' + (trial() ? '试玩身份不限次数。' : '开始后算今天的一次（今天还能试 ' + num(stage.triesLeft) + ' 次）。') + '</p>' +
           '<div class="pq-actions">' + (!ready ? '<p class="pq-warn">阵图还没备齐，先回本章看看缺哪几张。</p>' + btn('nav', '回到本章', { data: { view: 'quest', species: id }, cls: 'pq-btn-line' }) : stage.triesLeft > 0 ? btn('begin', '开始斗法', { data: { species: id, stage: index }, cls: 'pq-btn-gold pq-btn-wide' }) : '<p class="pq-warn">这一关今天的次数用完了，明天早上 6 点以后再来。</p>') + '</div></div>';
-        return '<div class="pq-arena">' + guardian + '</div>' + body;
+        return art + '<div class="pq-arena' + (art ? ' has-art' : '') + '">' + guardian + '</div>' + body;
       }
       if (st.phase === 'hand') {
         body = (num(play.round) === 0 ? '<p class="pq-story-text pq-soft">' + E(script.intro || '') + '</p>' : '') + '<h3 class="pq-hand-title" data-pq-focus tabindex="-1">出一张卡</h3><ul class="pq-handcards cards-host pq-cardhost">' + play.hand.map(c => {
@@ -550,7 +600,7 @@
             (num(stage.triesLeft) > 0 && stage.status === 'open' ? btn('begin', '再来一次（' + triesText(stage.triesLeft) + '）', { data: { species: id, stage: index }, cls: 'pq-btn-gold pq-btn-wide' }) : '<p class="pq-warn">这一关今天的次数用完了，明天早上 6 点以后再来。</p>') +
             btn('nav', '回到本章', { data: { view: 'quest', species: id }, cls: 'pq-btn-line' }) + '</div></div>';
       }
-      return '<div class="pq-arena">' + guardian + me + '</div><div class="pq-duel-body">' + body + '</div>';
+      return art + '<div class="pq-arena' + (art ? ' has-art' : '') + '">' + guardian + me + '</div><div class="pq-duel-body">' + body + '</div>';
     }
 
     // ----- 宝箱 -----
