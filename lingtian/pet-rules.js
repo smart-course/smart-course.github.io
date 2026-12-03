@@ -139,7 +139,7 @@
     if (!record(value) || value.schema !== 'yunjian-pet-state' || value.version !== VERSION || !integer(value.createdAt) || !integer(value.updatedAt) || !Pets.valid(value.pets)) return false;
     if (!record(value.care) || !record(value.care.water) || WATERS.some(w => !integer(value.care.water[w.id], 0, 9999)) || !record(value.care.hydration) || !record(value.care.revived)) return false;
     for (const [petId, h] of Object.entries(value.care.hydration)) if (!own(LADDER_MAP, petId) || !record(h) || !integer(h.value, 0, 100) || !integer(h.at)) return false;
-    if (!record(value.quests) || !record(value.chest) || !Array.isArray(value.chest.rounds) || value.chest.rounds.length > 2 || !record(value.buffs) || !record(value.exchange) || !record(value.gifts)) return false;
+    if (!record(value.quests) || !record(value.chest) || !Array.isArray(value.chest.rounds) || value.chest.rounds.length > CHEST_SPECIES.length || !record(value.buffs) || !record(value.exchange) || !record(value.gifts)) return false;
     for (const [speciesId, q] of Object.entries(value.quests)) {
       if (!own(LADDER_MAP, speciesId) || !record(q) || !integer(q.round, 1, 2) || !QUEST_STATUS.includes(q.status) || typeof q.runId !== 'string' || !Array.isArray(q.lineup) || !Array.isArray(q.stages)
         || q.stages.length !== LADDER_MAP[speciesId].stages.length || q.stages.some((s, i) => !record(s) || s.type !== LADDER_MAP[speciesId].stages[i] || !STAGE_STATUS.includes(s.status))) return false;
@@ -180,9 +180,11 @@
   }
   /** 阵图里每张卡现在备好没有。holdings：{ inventory: {卡号: 张数}, stages: {卡号: 参悟阶段} } */
   function lineupView(quest, holdings) {
-    const cards = global.SpiritCards;
+    const cards = global.SpiritCards, trial = holdings?.trial === true;   // 试玩身份：阵图当作已经收藏、已经参悟到要求的阶段
     return quest.lineup.map((slot, index) => {
-      const card = cards.getCard(slot.cardId), have = integer(holdings.inventory?.[slot.cardId], 1) ? holdings.inventory[slot.cardId] : 0, stage = integer(holdings.stages?.[slot.cardId], 0, 4) ? holdings.stages[slot.cardId] : 0;
+      const card = cards.getCard(slot.cardId);
+      let have = integer(holdings.inventory?.[slot.cardId], 1) ? holdings.inventory[slot.cardId] : 0, stage = integer(holdings.stages?.[slot.cardId], 0, 4) ? holdings.stages[slot.cardId] : 0;
+      if (trial) { have = Math.max(1, have); stage = Math.max(stage, slot.need); }
       return { slot: index, cardId: slot.cardId, title: card?.title || slot.cardId, rarity: card?.rarity || 'C', chapterId: card?.chapterId || '', grade: slot.grade, need: slot.need, needName: STUDY_STAGES[slot.need],
         owned: have > 0, stage, stageName: STUDY_STAGES[stage], ready: have > 0 && stage >= slot.need };
     });
@@ -190,10 +192,22 @@
 
   // ---------- 五、挑战 ----------
   function questOf(account, speciesId) { const q = account.quests[speciesId]; if (!q) fail('pet_quest_missing', '还没有开启这一章的挑战。'); return q; }
-  /** 这只灵宠现在处在哪一步（给界面和后台判断用） */
-  function ladderStatus(account, speciesId, realm) {
+  // ---------- 试玩身份（2026-12-03 用户：“教师试玩版的灵田，可以挑战所有的章节，然后解锁所有的灵宠”） ----------
+  // 老师从学生版测试页进来的测试账号（王不凡）。云函数认出这个身份后在 env 里给 trial: true（holdings 里也带一份），规则在五处放开：
+  //   ① 不看境界，七章随时可以开，结缘以后还能再闯（不限轮数）；② 阵图当作已经备齐；③ 每关不限每天的次数；
+  //   ④ 后四只：四章各完成过一次就能开宝箱，每开一次得一只还没有的，不用重闯、不限两轮两只，开到四只都结缘为止；
+  //   ⑤ 卡池不看本班的授课范围、各项费用不扣——这两项在云函数里（pets/pet-service.ts）：给的卡池是整门课的，记账时不扣。
+  // 学生一律不带 trial，下面每一处在 trial 不是 true 时都和原来一样。
+  /** 这只灵宠现在处在哪一步（给界面和后台判断用）。trial：试玩身份 */
+  function ladderStatus(account, speciesId, realm, trial) {
     const item = LADDER_MAP[speciesId], q = account.quests[speciesId], draws = account.chest.rounds.length, top = CHEST_SPECIES.includes(speciesId);
     const has = owns(account, speciesId), reached = Number.isInteger(realm) && realm >= item.realm;
+    if (trial === true) {
+      if (q?.status === 'running') return 'running';
+      if (has) return 'available';                                   // 已结缘：可以再闯一遍
+      if (q?.status === 'cleared') return top ? 'cleared' : 'summonable';
+      return 'available';
+    }
     if (!top) {   // 鹿、狐、虎：完成本章 → 用悟玉召唤 → 结缘，只走一遍
       if (has) return 'owned';
       if (q?.status === 'running') return 'running';
@@ -210,11 +224,12 @@
   /** 开一轮挑战：只改档案里的挑战记录；灵石、草药、丹药、悟玉由云函数在同一笔事务里扣 */
   function startQuest(account, speciesId, env, now) {
     if (!own(LADDER_MAP, speciesId)) fail('pet_species_unknown', '请选择图鉴中的灵宠。');
-    const item = LADDER_MAP[speciesId], status = ladderStatus(account, speciesId, env.realm);
+    const trial = env.trial === true, item = LADDER_MAP[speciesId], status = ladderStatus(account, speciesId, env.realm, trial);
     if (status === 'locked') fail('pet_quest_realm', `修为到${REALM_NAMES[item.realm]}才能挑战这一章。`);
     if (status !== 'available') fail('pet_quest_state', status === 'running' ? '这一章的挑战正在进行。' : status === 'owned' ? '这只灵宠已经与你结缘。' : status === 'cleared' ? '这一章这一轮已经完成，等另外几章完成就能开宝箱。' : status === 'summonable' ? '这一章已经完成，可以召唤了。' : '这一章现在不能再开启。');
     if (!poolEnough(speciesId, env.pool)) fail('pet_quest_pool', '这一章对应的道藏卡牌还不够，等老师讲到这里再来。');
-    const previous = account.quests[speciesId], round = previous ? previous.round + 1 : 1;
+    // 试玩身份再闯不限轮数：轮次记到 2 为止（档案里轮次只认 1、2；试玩身份的宝箱不看轮次）
+    const previous = account.quests[speciesId], round = previous ? (trial ? Math.min(2, previous.round + 1) : previous.round + 1) : 1;
     if (round > 2) fail('pet_quest_state', '这一章最多挑战两轮。');
     const runId = 'pq.' + speciesId + '.' + round + '.' + Math.floor(now).toString(36);
     const quest = { round, status: 'running', runId, courseId: env.courseId, startedAt: Math.floor(now), clearedAt: 0, awarded: previous ? previous.awarded === true : false, rerolls: 0, seed: String(env.seed),
@@ -272,7 +287,7 @@
     if (stage.status === 'done') fail('pet_quest_state', '这一关已经过了。');
     if (stage.status === 'active' && stage.play) return { ok: true, resumed: true };
     if (stage.tries.day !== env.day) stage.tries = { day: env.day, count: 0 };
-    if (stage.tries.count >= cfg.quest.triesPerDay) fail('pet_quest_tries', `这一关今天已经试过 ${cfg.quest.triesPerDay} 次，明天早上 6 点以后再来。`);
+    if (env.trial !== true && stage.tries.count >= cfg.quest.triesPerDay) fail('pet_quest_tries', `这一关今天已经试过 ${cfg.quest.triesPerDay} 次，明天早上 6 点以后再来。`);
     if (stage.type === 'story') {
       const story = storyOf(speciesId, stageIndex), quizzes = story.nodes.filter(node => node.kind === 'quiz').length;
       stage.play = { node: 0, score: 0, max: quizzes * 2, answered: 0, quiz: null, feedback: null };
@@ -355,9 +370,9 @@
     touch(account, now);
     return { ok: true, cardId };
   }
-  function publicStage(stage, index, speciesId, cfg, day) {
+  function publicStage(stage, index, speciesId, cfg, day, trial) {
     const story = global.SpiritPetStories?.species?.[speciesId]?.stages?.[index], tries = stage.tries.day === day ? stage.tries.count : 0;
-    const out = { index, type: stage.type, title: story?.title || (stage.type === 'duel' ? '斗法' : '故事'), status: stage.status, triesLeft: Math.max(0, cfg.quest.triesPerDay - tries), play: null };
+    const out = { index, type: stage.type, title: story?.title || (stage.type === 'duel' ? '斗法' : '故事'), status: stage.status, triesLeft: trial === true ? 99 : Math.max(0, cfg.quest.triesPerDay - tries), play: null };
     const play = stage.play;
     if (play && stage.type === 'story') out.play = { node: play.node, total: story?.nodes?.length || 0, score: play.score, max: play.max, need: Math.ceil(play.max * cfg.quest.storyPassPct / 100), answered: play.answered, quiz: publicQuestion(play.quiz), feedback: play.feedback ? { ...play.feedback } : null };
     if (play && stage.type === 'duel') out.play = { hearts: play.hearts, heartsMax: play.heartsMax, barrier: play.barrier, barrierMax: play.barrierMax, round: play.round, hand: play.hand.map(card => ({ ...card })), quiz: publicQuestion(play.quiz), feedback: play.feedback ? { ...play.feedback } : null, last: play.last ? { ...play.last } : null };
@@ -390,24 +405,27 @@
     const granted = grantPet(account, speciesId, now);
     return { ok: true, ...granted, jade: summonJadeOf(speciesId, env.config) };
   }
-  /** 宝箱现在能不能开、各自的概率（公示用） */
-  function chestInfo(account, cfg) {
+  /** 宝箱现在能不能开、各自的概率（公示用）。trial：试玩身份——四章各完成过一次（已结缘的那一章算完成）就能接着开，开到四只都结缘 */
+  function chestInfo(account, cfg, trial) {
+    trial = trial === true;
     const draws = account.chest.rounds.length, owned = chestOwned(account), round = draws + 1;
-    const progress = CHEST_SPECIES.map(id => ({ speciesId: id, cleared: account.quests[id]?.status === 'cleared' && account.quests[id].round >= round }));
-    const closed = draws >= 2 || owned.length >= cfg.chest.maxOwned;
+    const progress = CHEST_SPECIES.map(id => ({ speciesId: id, cleared: trial ? (owned.includes(id) || account.quests[id]?.status === 'cleared') : account.quests[id]?.status === 'cleared' && account.quests[id].round >= round }));
+    const closed = trial ? owned.length >= CHEST_SPECIES.length : draws >= 2 || owned.length >= cfg.chest.maxOwned;
     const candidates = CHEST_SPECIES.filter(id => !owned.includes(id));
     let odds = [];
     if (!closed && candidates.length) {
-      const rabbit = candidates.includes('rabbit') ? (draws === 0 ? cfg.chest.rabbitFirstPct : cfg.chest.rabbitSecondPct) : 0, others = candidates.filter(id => id !== 'rabbit');
+      const others = candidates.filter(id => id !== 'rabbit');
+      // 只剩兔没有结缘时（只有试玩身份会走到）一定开出兔
+      const rabbit = candidates.includes('rabbit') ? (!others.length ? 100 : draws === 0 ? cfg.chest.rabbitFirstPct : cfg.chest.rabbitSecondPct) : 0;
       odds = candidates.map(id => ({ speciesId: id, pct: id === 'rabbit' ? rabbit : (100 - rabbit) / Math.max(1, others.length) }));
     }
-    return { round, draws, closed, eligible: !closed && progress.every(item => item.cleared), progress, odds, maxOwned: cfg.chest.maxOwned };
+    return { round, draws, closed, eligible: !closed && progress.every(item => item.cleared), progress, odds, maxOwned: trial ? CHEST_SPECIES.length : cfg.chest.maxOwned };
   }
   /** 三个宝箱选一个。random：0—1 的随机数（云函数用真随机）。返回开出的灵宠、另外两箱里是什么（只是展示）、附带奖励 */
   function openChest(account, index, env, now) {
-    const cfg = env.config, info = chestInfo(account, cfg);
+    const cfg = env.config, info = chestInfo(account, cfg, env.trial === true);
     if (!integer(index, 0, 2)) fail('pet_chest_index', '请选三个宝箱里的一个。');
-    if (info.closed) fail('pet_chest_closed', `宝箱最多开两轮，这四只灵宠每人最多拥有 ${cfg.chest.maxOwned} 只。`);
+    if (info.closed) fail('pet_chest_closed', env.trial === true ? '这四只灵宠都已经结缘了。' : `宝箱最多开两轮，这四只灵宠每人最多拥有 ${cfg.chest.maxOwned} 只。`);
     if (!info.eligible) fail('pet_chest_locked', '凤、麟、龙、兔四章的挑战都完成这一轮，才能开宝箱。');
     let roll = env.random() * 100, result = info.odds[info.odds.length - 1].speciesId;
     for (const item of info.odds) { if (roll < item.pct) { result = item.speciesId; break; } roll -= item.pct; }
@@ -548,22 +566,22 @@
   // ---------- 十、给界面的公开视图（不含答案） ----------
   /** env：{ realm, config, day, courseId, pools:{物种: 卡池}, holdings, stones, bag, pills, jade, rate, exchangeDay } */
   function view(account, env, now) {
-    const Pets = global.SpiritPetCore, cfg = env.config, stories = global.SpiritPetStories?.species || {};
+    const Pets = global.SpiritPetCore, cfg = env.config, stories = global.SpiritPetStories?.species || {}, trial = env.trial === true;
     const ladder = LADDER.map(item => {
-      const quest = account.quests[item.speciesId], status = ladderStatus(account, item.speciesId, env.realm), pool = env.pools?.[item.speciesId] || [], fee = feeOf(item.speciesId, cfg);
+      const quest = account.quests[item.speciesId], status = ladderStatus(account, item.speciesId, env.realm, trial), pool = env.pools?.[item.speciesId] || [], fee = feeOf(item.speciesId, cfg);
       const hidden = item.speciesId === 'rabbit' && !owns(account, 'rabbit');
       return { speciesId: item.speciesId, tier: item.tier, name: hidden ? '神秘灵契' : Pets.SPECIES_MAP[item.speciesId].name, hidden, owned: owns(account, item.speciesId), realm: item.realm, realmName: REALM_NAMES[item.realm], title: item.title,
         intro: stories[item.speciesId]?.intro || '', status, poolReady: poolEnough(item.speciesId, pool), chest: CHEST_SPECIES.includes(item.speciesId),
         fee, summonJade: summonJadeOf(item.speciesId, cfg), qi: item.qi, lineupSpec: { ...item.lineup, needHighName: STUDY_STAGES[item.lineup.needHigh], needLowName: STUDY_STAGES[item.lineup.needLow] },
         stageTypes: item.stages.slice(), round: quest?.round || 0, awarded: quest?.awarded === true,
         quest: quest ? { runId: quest.runId, round: quest.round, status: quest.status, rerolls: quest.rerolls, rerollCosts: cfg.quest.rerolls.map(n => stonesOf(n, cfg)),
-          lineup: lineupView(quest, env.holdings || {}), stages: quest.stages.map((stage, index) => publicStage(stage, index, item.speciesId, cfg, env.day)), clearedAt: quest.clearedAt } : null };
+          lineup: lineupView(quest, env.holdings || {}), stages: quest.stages.map((stage, index) => publicStage(stage, index, item.speciesId, cfg, env.day, trial)), clearedAt: quest.clearedAt } : null };
     });
     const care = { fullLine: cfg.care.fullLine, foods: Pets.FOODS.map(food => ({ id: food.id, name: food.name, stones: stonesOf(cfg.care.food[food.id], cfg), growth: food.growth, purity: food.purity, satiety: food.satiety, bond: food.bond, description: food.description, owned: account.pets.inventory[food.id] })),
       waters: WATERS.map(water => ({ ...water, stones: stonesOf(cfg.care.water[water.id], cfg), owned: account.care.water[water.id] })), reviveStones: stonesOf(cfg.care.reviveStones, cfg),
       pets: Object.fromEntries(account.pets.collection.map(pet => [pet.id, { hydration: hydrationAt(account, pet.id, now, cfg), ...condition(account, pet, now, cfg) }])) };
     const mine = account.exchange.day === env.day ? account.exchange : { bought: 0, sold: 0 };
-    return { version: VERSION, realm: env.realm, realmName: Number.isInteger(env.realm) ? REALM_NAMES[env.realm] : '', ladder, chest: { ...chestInfo(account, cfg), history: account.chest.rounds.map(item => ({ ...item })), bonus: { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi } },
+    return { version: VERSION, trial, realm: env.realm, realmName: Number.isInteger(env.realm) ? REALM_NAMES[env.realm] : '', ladder, chest: { ...chestInfo(account, cfg, trial), history: account.chest.rounds.map(item => ({ ...item })), bonus: { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi } },
       care, trialFees: Object.fromEntries([2, 3, 4].map(stage => [stage, trialFee(stage, cfg)])),
       exchange: { rate: env.rate, buyPrice: quote(env.rate, 'buy', 1, cfg), sellPrice: quote(env.rate, 'sell', 1, cfg), dailyBuy: cfg.exchange.dailyBuy, dailySell: cfg.exchange.dailySell, bought: mine.bought, sold: mine.sold,
         market: env.exchangeDay || null, spreadPct: cfg.exchange.spreadPct, stepPct: cfg.exchange.stepPct, oneWay: cfg.exchange.dailySell <= 0, targetDaily: cfg.exchange.targetDaily },

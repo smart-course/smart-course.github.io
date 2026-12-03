@@ -7275,7 +7275,7 @@
     const href = `/lingtian/index.html?room=${encodeURIComponent(identity.classroom)}`;
     // 老师（学生版测试页）在开放前也能先试玩；学生要等老师开放才看得到入口。测试页和学生一样，要先（替王不凡）拜入宗门
     const member = Boolean(mine && (Live.SECTS || []).some((item) => item.key === mine.sect));
-    const observer = '测试身份只看不交换：坊市、卡牌坊市只能看，不能买卖；可以拜访道友，不能偷采；不能捐献宗门材料。道友和同门都看不到王不凡，也不计入任何统计。';
+    const observer = '测试身份只看不交换：坊市、卡牌坊市只能看，不能买卖；可以拜访道友，不能偷采；不能捐献宗门材料。灵宠里是试玩：七章随时可以挑战（不看境界和授课范围、不扣费、阵图自动备齐、每关不限次数），七只灵宠都能结缘。道友和同门都看不到王不凡，也不计入任何统计。';
     if (!open) return PREVIEW ? `<p class="clp-lt-note">云间灵田：本课程还没有开放，学生面板里看不到入口（在教师工作台“云间灵田”里开放）。${member ? `老师可以先 <a href="${href}" target="_blank" data-cl-lingtian>进入云间灵田试玩</a>。${observer}` : '老师可以先在上面替王不凡挑一个宗门，再进入云间灵田试玩。'}</p>` : '';
     return `<div class="clp-lt"><div class="clp-lt-head">${LT_EMBLEM}<div><strong>云间灵田</strong>
       <span class="clp-lt-desc">开辟自己的灵田：种灵植、炼丹、到坊市交易，也能去各课各届道友那里“偷菜”。浇水、锄草、种地、收获和偷菜时会抽到修炼场的题，答对才能继续；开垦的灵田越多，题越难。</span></div></div>

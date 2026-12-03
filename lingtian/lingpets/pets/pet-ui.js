@@ -61,6 +61,8 @@
     function ladderOf(id) { const sid = String(id || '').replace(/^mystery-/, ''); return ext()?.ladder?.find(item => item.speciesId === sid) || null; }
     function careOf(pet) { return pet ? ext()?.care?.pets?.[pet.id] || null : null; }
     function stones() { return num(snapshot.wallet?.stones); }
+    // 智慧课堂（2026-12-03）：试玩身份（老师的测试账号，后台在 ext.trial 里说明）不扣灵石，按钮不看够不够
+    function short(price) { return !ext()?.trial && stones() < num(price); }
     function questLabel(s) {
       const step = ladderOf(s.speciesId || s.id);
       if (!step) return '灵契 · 待开启';
@@ -193,7 +195,7 @@
     // 智慧课堂：照料状态——饱食和饮水都见底满一天会没精神，满三天回灵契休养（要调养才出来）
     function careMarkup(pet) {
       const care = careOf(pet); if (!care) return '';
-      if (care.state === 'dormant') return '<div class="pet-care-alert is-dormant" role="status">'+icon('moon')+'<div><strong>它回灵契里休养了</strong><p>太久没有吃喝（'+fmt(care.neglectedHours)+' 小时）。替它调养一下，它就会出来。</p></div>'+button('revive','调养 · '+fmt(ext()?.care?.reviveStones)+' 灵石',disabled(busy||reading||stones()<num(ext()?.care?.reviveStones)),'pet-button-primary')+'</div>';
+      if (care.state === 'dormant') return '<div class="pet-care-alert is-dormant" role="status">'+icon('moon')+'<div><strong>它回灵契里休养了</strong><p>太久没有吃喝（'+fmt(care.neglectedHours)+' 小时）。替它调养一下，它就会出来。</p></div>'+button('revive','调养 · '+fmt(ext()?.care?.reviveStones)+' 灵石',disabled(busy||reading||short(ext()?.care?.reviveStones)),'pet-button-primary')+'</div>';
       if (care.state === 'listless') return '<p class="pet-hunger-warning" role="status">'+icon('grain')+'<span>它有点没精神：饱食和饮水都见底一天多了。先喂点吃的喝的——没精神时这一口的成长只有一半。</span></p>';
       return '';
     }
@@ -228,7 +230,7 @@
     function trialFeeText(next, trial) {
       const fee = ext()?.trialFees?.[next?.stage]; if (!fee || trial) return '';
       const parts = [num(fee.stones) ? fmt(fee.stones)+' 灵石' : '', ...Object.entries(fee.pills || {}).map(([id, n]) => (PILL_NAMES[id] || id)+' ×'+num(n))].filter(Boolean);
-      return parts.length ? '开启这次试炼要缴 '+parts.join('、')+'（只收一次）。' : '';
+      return parts.length ? (ext()?.trial ? '同学开启这次试炼要缴 '+parts.join('、')+'；试玩身份不扣。' : '开启这次试炼要缴 '+parts.join('、')+'（只收一次）。') : '';
     }
     function trialFeedbackKey(trial) { return trial?.feedback ? [trial.id,trial.feedback.questionId,trial.attempts].join(':') : ''; }
     function trialMarkup(pet) {
@@ -264,13 +266,13 @@
       const foods = C.foods.map((food, index) => ({ ...food, stones: num(care?.foods?.find(item => item.id === food.id)?.stones), iconName: ['grain','fruit','cake'][index] }));
       const foodCards = foods.map(food => {
         const count = num(view().inventory?.[food.id]), quantity = quantities[food.id] || 1, price = food.stones*quantity, fed = !!pet && num(pet.satiety) >= full;
-        return '<article class="pet-food-card pet-food-'+E(food.id)+'"><div class="pet-food-title"><span class="pet-food-icon">'+icon(food.iconName)+'</span><div><h3>'+E(food.name)+'</h3><span>背包 <strong>'+count+'</strong> 份</span></div><span class="pet-food-price">'+fmt(food.stones)+'<small> 灵石 / 份</small></span></div><p>'+E(food.description)+'</p><div class="pet-food-effects"><span>成长 +'+num(food.growth)+'</span><span>净化 +'+num(food.purity)+'</span><span>饱食 +'+num(food.satiety)+'</span></div><div class="pet-food-buy"><label>数量<select data-pet-quantity="'+E(food.id)+'" aria-label="'+E(food.name)+'购买数量"'+disabled(busy||reading)+'>'+[1,3,5,10,20].map(n=>'<option value="'+n+'"'+(n===quantity?' selected':'')+'>'+n+' 份</option>').join('')+'</select></label>'+button('buy-food','购买 · '+fmt(price)+' 灵石','data-food="'+E(food.id)+'"'+disabled(busy||reading||!care||stones()<price),'pet-button-soft')+'</div>'+button('feed',icon('heart')+(!pet?'先结缘一只灵宠':dormant?'先替它调养':fed?'它吃饱了，过一阵再喂':'喂给'+E(pet.name)),'data-food="'+E(food.id)+'"'+disabled(!pet||!count||fed||dormant||busy||reading),'pet-feed-button')+'</article>';
+        return '<article class="pet-food-card pet-food-'+E(food.id)+'"><div class="pet-food-title"><span class="pet-food-icon">'+icon(food.iconName)+'</span><div><h3>'+E(food.name)+'</h3><span>背包 <strong>'+count+'</strong> 份</span></div><span class="pet-food-price">'+fmt(food.stones)+'<small> 灵石 / 份</small></span></div><p>'+E(food.description)+'</p><div class="pet-food-effects"><span>成长 +'+num(food.growth)+'</span><span>净化 +'+num(food.purity)+'</span><span>饱食 +'+num(food.satiety)+'</span></div><div class="pet-food-buy"><label>数量<select data-pet-quantity="'+E(food.id)+'" aria-label="'+E(food.name)+'购买数量"'+disabled(busy||reading)+'>'+[1,3,5,10,20].map(n=>'<option value="'+n+'"'+(n===quantity?' selected':'')+'>'+n+' 份</option>').join('')+'</select></label>'+button('buy-food','购买 · '+fmt(price)+' 灵石','data-food="'+E(food.id)+'"'+disabled(busy||reading||!care||short(price)),'pet-button-soft')+'</div>'+button('feed',icon('heart')+(!pet?'先结缘一只灵宠':dormant?'先替它调养':fed?'它吃饱了，过一阵再喂':'喂给'+E(pet.name)),'data-food="'+E(food.id)+'"'+disabled(!pet||!count||fed||dormant||busy||reading),'pet-feed-button')+'</article>';
       }).join('');
       const waterCards = (care?.waters || []).map(water => {
         const count = num(water.owned), quantity = quantities[water.id] || 1, price = num(water.stones)*quantity, drunk = !!pet && num(state?.hydration) >= full;
-        return '<article class="pet-food-card pet-water-card pet-food-'+E(water.id)+'"><div class="pet-food-title"><span class="pet-food-icon">'+icon('leaf')+'</span><div><h3>'+E(water.name)+'</h3><span>背包 <strong>'+count+'</strong> 份</span></div><span class="pet-food-price">'+fmt(water.stones)+'<small> 灵石 / 份</small></span></div><p>'+E(water.description)+'</p><div class="pet-food-effects"><span>饮水 +'+num(water.hydration)+'</span>'+(num(water.purity)?'<span>净化 +'+num(water.purity)+'</span>':'')+'</div><div class="pet-food-buy"><label>数量<select data-pet-quantity="'+E(water.id)+'" aria-label="'+E(water.name)+'购买数量"'+disabled(busy||reading)+'>'+[1,3,5,10,20].map(n=>'<option value="'+n+'"'+(n===quantity?' selected':'')+'>'+n+' 份</option>').join('')+'</select></label>'+button('buy-water','购买 · '+fmt(price)+' 灵石','data-food="'+E(water.id)+'"'+disabled(busy||reading||stones()<price),'pet-button-soft')+'</div>'+button('give-water',icon('heart')+(!pet?'先结缘一只灵宠':dormant?'先替它调养':drunk?'它喝足了，过一阵再喂':'喂给'+E(pet.name)),'data-food="'+E(water.id)+'"'+disabled(!pet||!count||drunk||dormant||busy||reading),'pet-feed-button')+'</article>';
+        return '<article class="pet-food-card pet-water-card pet-food-'+E(water.id)+'"><div class="pet-food-title"><span class="pet-food-icon">'+icon('leaf')+'</span><div><h3>'+E(water.name)+'</h3><span>背包 <strong>'+count+'</strong> 份</span></div><span class="pet-food-price">'+fmt(water.stones)+'<small> 灵石 / 份</small></span></div><p>'+E(water.description)+'</p><div class="pet-food-effects"><span>饮水 +'+num(water.hydration)+'</span>'+(num(water.purity)?'<span>净化 +'+num(water.purity)+'</span>':'')+'</div><div class="pet-food-buy"><label>数量<select data-pet-quantity="'+E(water.id)+'" aria-label="'+E(water.name)+'购买数量"'+disabled(busy||reading)+'>'+[1,3,5,10,20].map(n=>'<option value="'+n+'"'+(n===quantity?' selected':'')+'>'+n+' 份</option>').join('')+'</select></label>'+button('buy-water','购买 · '+fmt(price)+' 灵石','data-food="'+E(water.id)+'"'+disabled(busy||reading||short(price)),'pet-button-soft')+'</div>'+button('give-water',icon('heart')+(!pet?'先结缘一只灵宠':dormant?'先替它调养':drunk?'它喝足了，过一阵再喂':'喂给'+E(pet.name)),'data-food="'+E(water.id)+'"'+disabled(!pet||!count||drunk||dormant||busy||reading),'pet-feed-button')+'</article>';
       }).join('');
-      return '<section class="pet-food-section" aria-label="宠粮铺"><div class="pet-section-heading pet-food-heading"><div><span class="pet-eyebrow">一口灵气，一点成长</span><h2>宠粮铺</h2></div><p>用灵石置办 · 先买再喂 · 每天来喂一喂</p></div><div class="pet-food-grid">'+foodCards+'</div>'+
+      return '<section class="pet-food-section" aria-label="宠粮铺"><div class="pet-section-heading pet-food-heading"><div><span class="pet-eyebrow">一口灵气，一点成长</span><h2>宠粮铺</h2></div><p>'+(ext()?.trial?'试玩身份：宠粮、水、调养和突破试炼都不扣灵石、丹药':'用灵石置办 · 先买再喂 · 每天来喂一喂')+'</p></div><div class="pet-food-grid">'+foodCards+'</div>'+
         (waterCards?'<div class="pet-section-heading pet-food-heading pet-water-heading"><div><span class="pet-eyebrow">渴了要喝水</span><h2>灵泉与晨露</h2></div><p>饮水每半小时降一点；吃的喝的都见底太久，它会没精神</p></div><div class="pet-food-grid pet-water-grid">'+waterCards+'</div>':'')+'</section>';
     }
     function render(value = engine.getSnapshot(), force = false) {

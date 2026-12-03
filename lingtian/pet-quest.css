@@ -642,3 +642,7 @@ button.pq-chest-btn:hover .pq-chest-glow, button.pq-chest-btn:focus-visible .pq-
 .pq-mk-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--pq-muted); }
 .pq-mk-form input { width: 120px; text-align: left; }
 @media (max-width: 520px) { .pq-mk li { grid-template-columns: 1fr auto; } .pq-mk-info { grid-column: 1; } .pq-mk-act { grid-column: 2; grid-row: 1 / span 2; } .pq-mk-form input { width: 104px; } }
+
+/* 试玩身份的说明条（2026-12-03）：老师的测试账号在灵契阶梯上看到的提示，配色同“可挑战”的小牌 */
+.pq-trial { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border: 1px solid #e6c877; border-radius: 12px; background: #fdf6dc; color: #5c4010; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.pq-trial .pq-chip { flex: none; margin-top: 1px; }
