@@ -156,3 +156,161 @@ body { accent-color: var(--teal); }
 .join-leave button:hover { transform: translateY(-1px); }
 .site-nav a { transition: background .15s ease, color .15s ease; }
 @media (prefers-reduced-motion: reduce) { .join-submit, .join-forgot button, .join-apply button, .join-leave button { transition: none; transform: none !important; } }
+
+/* ---------- 免课堂码登录与“我的课堂”（2026-12-09 阶段 377；登录表单的新栏目、“我的课堂”的入口卡片，live-join.js／live-hub.js） ---------- */
+.join.is-checking > .join-intro, .join.is-checking > .join-card { visibility: hidden; }
+.join-checking { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 15px; text-align: center; }
+.join-checking[hidden], .join-direct[hidden], .join-legacy[hidden] { display: none; }
+.join-direct { margin: 4px 0 0; padding: 9px 12px; border-radius: 9px; background: var(--teal-soft); color: #1f4f49; font-size: 13.5px; font-weight: 700; line-height: 1.6; }
+.join-legacy { margin-top: 14px; padding: 10px 12px 12px; border: 1.5px dashed #c99a3d; border-radius: 10px; background: #fffaf0; }
+.join-legacy p { margin: 0; color: #6b4a14; font-size: 13.5px; font-weight: 700; }
+.join-legacy .join-field input[name=legacy_code] { font: 800 18px/1.3 var(--sans); letter-spacing: .12em; text-transform: uppercase; }
+.join-legacy .join-field[hidden] { display: none; }
+/* 老班级第一次设口令要课堂码（ck_login 返回 need_code）：同一个框，只留课堂码一栏 */
+.join-legacy.is-code-first { border-color: rgba(35, 101, 95, .5); background: #f1f8f5; }
+.join-legacy.is-code-first p { color: #1f4f49; }
+.join-legacy.is-code-first .join-row { grid-template-columns: minmax(0, 1fr); }
+.join-apply-fold { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.join-apply-fold > summary { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; font-weight: 700; cursor: pointer; list-style: none; }
+.join-apply-fold > summary::-webkit-details-marker { display: none; }
+.join-apply-fold > summary::before { content: ''; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease; }
+.join-apply-fold[open] > summary::before { transform: rotate(45deg); }
+.join-apply-fold.is-hint > summary { color: var(--rust); }
+.join-apply-body { margin-top: 8px; padding: 12px 14px; border: 1.5px solid #e2b9a8; border-radius: 10px; background: #fff4ef; color: #5a3324; font-size: 13.5px; line-height: 1.6; }
+.join-apply-body p { margin: 0; }
+.join-apply-body .join-field { margin-top: 10px; font-size: 14px; }
+.join-apply-body .join-field input[name=apply_code] { letter-spacing: .1em; text-transform: uppercase; }
+.join-apply-send { margin-top: 10px; padding: 6px 14px; border: 1px solid #c97b5c; border-radius: 8px; background: #fff; color: #8a3b1e; font: 700 14px/1.4 var(--sans); cursor: pointer; }
+.join-apply-send[disabled] { opacity: .55; cursor: default; }
+.join-apply-body .join-apply-state { margin-top: 8px; color: #8a3b1e; font-weight: 700; }
+.join-apply-state:empty { display: none; }
+
+/* “我的课堂”：顶部是姓名、学号、所在班级和“请假”“退出登录”；下面是开着的课堂（大卡片）、复习与拓展（知识图谱、理论知识点总结、云间灵田）、往期课堂。
+   卡片同教师工作台“课堂网页”的画法：左边课程色的图标方块，标题、一句说明，右边箭头；圆角、细边、轻投影；手机一列，电脑两到三列 */
+.join.is-hub { display: block; min-height: 0; }
+.join.is-hub > .join-intro, .join.is-hub > .join-card, .join.is-hub > .join-checking { display: none; }
+.hub[hidden] { display: none; }
+.hub, .hub-card, .hub-chip, .hub-past-row { --tone: var(--teal); --tone-ink: var(--teal); --tone-soft: var(--teal-soft); }
+[data-tone="rust"] { --tone: var(--rust); --tone-ink: var(--rust); --tone-soft: var(--rust-soft); }
+[data-tone="teal"] { --tone: var(--teal); --tone-ink: var(--teal); --tone-soft: var(--teal-soft); }
+[data-tone="gold"] { --tone: var(--gold); --tone-ink: #84601f; --tone-soft: #f5ecd9; }
+[data-tone="slate"] { --tone: #3f5f86; --tone-ink: #3a5779; --tone-soft: #e6edf4; }
+.hub-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 24px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.hub-me { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.hub-seal { flex: 0 0 auto; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 16px; background: linear-gradient(160deg, #b9603f 0%, var(--rust) 58%, #8b3a22 100%);
+  color: #fff8ec; font: 800 28px/1 var(--serif); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 8px 18px rgba(127, 49, 25, .25); }
+.hub-me-text { min-width: 0; }
+.hub-me .eyebrow { margin: 0 0 2px; }
+.hub-me h1 { margin: 0; font: 800 clamp(28px, 4vw, 38px)/1.2 var(--serif); }
+.hub-id { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.hub-id b { color: var(--ink); font-size: 16px; }
+.hub-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px 2px 8px; border-radius: 999px; background: var(--tone-soft); color: var(--tone-ink); font-size: 13px; font-weight: 700; }
+.hub-chip svg { flex: 0 0 auto; color: var(--tone); }
+.hub-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.hub-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 15px; border: 1.5px solid var(--rust); border-radius: 999px; background: var(--white); color: var(--rust);
+  font: 800 14px/1.2 var(--sans); cursor: pointer; box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(53, 38, 24, .08); transition: background .15s ease, transform .15s ease; }
+.hub-btn:hover { background: var(--rust-soft); transform: translateY(-1px); }
+.hub-btn.is-quiet { border-color: rgba(70, 51, 34, .28); color: #5f554c; }
+.hub-btn.is-quiet:hover { background: #f4ede3; }
+.hub-btn.is-solid { border-color: #1a4743; background: linear-gradient(180deg, #2f7a72, #23655f 55%, #1d5650); color: #fff; }
+.hub-btn:focus-visible, .hub-card:focus-visible, .hub-past-row:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(35, 101, 95, .25); }
+.hub-public { display: flex; gap: 8px; align-items: flex-start; margin: 14px 0 0; padding: 10px 14px; border-radius: 10px; background: #fbf6ee; color: #6d6259; font-size: 13.5px; line-height: 1.6; }
+.hub-public svg { flex: 0 0 auto; margin-top: 1px; color: var(--teal); }
+.hub-notice { margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--rust-soft); color: #7a2a14; font-size: 14px; font-weight: 700; line-height: 1.6; }
+.hub-notice.is-good { background: var(--teal-soft); color: #1f4f49; }
+.hub-direct { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 0; padding: 12px 16px; border: 1.5px solid rgba(35, 101, 95, .4); border-radius: 12px; background: var(--teal-soft); }
+.hub-direct > div { display: grid; flex: 1 1 200px; color: #1f4f49; font-size: 14px; line-height: 1.5; }
+.hub-direct > div span { color: #2d5f57; font-size: 13px; letter-spacing: .06em; }
+.hub-direct-ico { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--teal); color: #fff; }
+.hub-sec { margin-top: 26px; }
+.hub-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0 0 12px; font: 800 20px/1.35 var(--serif); }
+.hub-h small { color: var(--muted); font: 500 13.5px/1.5 var(--sans); }
+.hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.hub-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; margin: 0; padding: 16px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--white); box-shadow: 0 4px 14px rgba(53, 38, 24, .06); color: var(--ink);
+  text-align: left; text-decoration: none; font: inherit; cursor: pointer; transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+.hub-card:hover { transform: translateY(-2px); border-color: var(--tone); border-color: color-mix(in srgb, var(--tone) 45%, transparent); box-shadow: 0 12px 26px rgba(53, 38, 24, .11); }
+.hub-ico { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 13px; background: var(--tone); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 4px 10px rgba(53, 38, 24, .12); }
+.hub-ico.is-soft { background: var(--tone-soft); color: var(--tone-ink); box-shadow: inset 0 0 0 1px rgba(70, 51, 34, .06); }
+.hub-body { display: grid; gap: 3px; min-width: 0; }
+.hub-body small { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; color: var(--tone-ink); font-size: 12.5px; font-weight: 800; line-height: 1.5; }
+.hub-body strong { font-size: 17px; line-height: 1.4; }
+.hub-body > span { color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+.hub-arrow { color: var(--tone-ink); font-size: 20px; font-weight: 800; transition: transform .15s ease; }
+.hub-card:hover .hub-arrow { transform: translateX(3px); }
+.hub-card.is-room { grid-template-columns: auto minmax(0, 1fr); align-items: start; padding: 18px; border-top: 4px solid var(--tone); background: linear-gradient(180deg, var(--tone-soft), var(--white) 62%); }
+.hub-card.is-room .hub-ico { width: 54px; height: 54px; border-radius: 15px; }
+.hub-card.is-room strong { font: 800 18.5px/1.4 var(--serif); }
+.hub-sep { color: var(--muted); }
+.hub-cta { grid-column: 1 / -1; justify-self: end; display: inline-flex; align-items: center; gap: 6px; padding: 8px 18px; border-radius: 999px; background: var(--tone); color: #fff;
+  font-size: 14.5px; font-weight: 800; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 6px 14px rgba(53, 38, 24, .14); }
+.hub-cta b { transition: transform .15s ease; }
+.hub-card:hover .hub-cta b { transform: translateX(3px); }
+.hub-state { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border-radius: 999px; background: rgba(255, 255, 255, .8); box-shadow: inset 0 0 0 1px rgba(70, 51, 34, .1);
+  color: var(--muted); font-size: 12px; font-style: normal; font-weight: 800; }
+.hub-state i { width: 7px; height: 7px; border-radius: 50%; background: #b9afa4; }
+.hub-state.is-live { color: #1f7a4d; }
+.hub-state.is-live i { background: #2f9e6a; box-shadow: 0 0 0 3px rgba(47, 158, 106, .16); }
+.hub-state.is-makeup, .hub-state.is-wait { color: var(--rust); }
+.hub-state.is-done { color: var(--teal); }
+.hub-card.is-off { cursor: default; box-shadow: none; background: #fbf8f2; }
+.hub-card.is-off:hover { transform: none; border-color: var(--line); box-shadow: none; }
+.hub-card.is-off .hub-ico { filter: grayscale(.6); opacity: .75; }
+.hub-card.is-wait { cursor: default; grid-template-columns: auto minmax(0, 1fr); border-style: dashed; border-color: var(--tone); }
+.hub-card.is-wait:hover { transform: none; box-shadow: 0 4px 14px rgba(53, 38, 24, .06); }
+.hub-card.is-wait.is-focus { box-shadow: 0 0 0 3px var(--tone-soft), 0 10px 24px rgba(53, 38, 24, .12); border-style: solid; }
+.hub-card.is-wait .hub-body > span:not(.hub-code-row):not(.hub-code-msg) { font-size: 13px; }
+.hub-chip.is-off { background: transparent; box-shadow: inset 0 0 0 1px rgba(70, 51, 34, .22); color: #6d6259; }
+.hub-chip.is-off svg { color: #8a7f74; }
+.hub-code-row { display: flex; gap: 8px; min-width: 0; margin-top: 6px; }
+.hub-code-row input { flex: 1 1 0; width: 0; min-width: 0; padding: 9px 11px; border: 1.5px solid var(--line); border-radius: 9px; background: #fff; font: 800 17px/1.3 var(--sans); letter-spacing: .18em; text-transform: uppercase; }
+.hub-code-row input::placeholder { font-weight: 600; font-size: .78em; letter-spacing: 0; text-transform: none; }
+.hub-code-row input:focus { outline: none; border-color: var(--tone); box-shadow: 0 0 0 3px var(--tone-soft); }
+.hub-code-row button { flex: 0 0 auto; padding: 0 16px; border: 0; border-radius: 9px; background: var(--tone); color: #fff; font: 800 15px/1 var(--sans); cursor: pointer; }
+.hub-code-row button[disabled] { opacity: .6; cursor: default; }
+.hub-code-msg { color: var(--rust) !important; font-weight: 700; }
+.hub-code-msg:empty { display: none; }
+.hub-empty { display: flex; gap: 10px; align-items: center; margin: 0; padding: 18px; border: 1px dashed rgba(70, 51, 34, .22); border-radius: 14px; background: #fbf8f2; color: #6d6259; font-size: 14.5px; line-height: 1.6; }
+.hub-empty svg { flex: 0 0 auto; color: var(--gold); }
+.hub-past { margin-top: 26px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); box-shadow: 0 4px 14px rgba(53, 38, 24, .05); }
+.hub-past > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 14px 18px; cursor: pointer; list-style: none; font: 800 18px/1.4 var(--serif); }
+.hub-past > summary::-webkit-details-marker { display: none; }
+.hub-past > summary svg { color: var(--muted); }
+.hub-past > summary small { color: var(--muted); font: 500 13.5px/1.5 var(--sans); }
+.hub-past > summary::after { content: ''; width: 8px; height: 8px; margin-left: auto; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s ease; }
+.hub-past[open] > summary::after { transform: rotate(-135deg); }
+.hub-past ul { margin: 0; padding: 0 10px 10px; list-style: none; }
+.hub-past-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 11px 8px; border: 0; border-top: 1px dashed var(--line);
+  border-radius: 8px; background: transparent; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.hub-past-row:hover { background: #fbf6ee; }
+.hub-past-row > span { display: grid; min-width: 0; }
+.hub-past-row b { font-size: 15.5px; line-height: 1.5; }
+.hub-past-row small { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.hub-past-row em { color: var(--tone-ink); font-size: 13px; font-style: normal; font-weight: 800; white-space: nowrap; }
+.hub-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 3px var(--tone-soft); }
+.hub-status { min-height: 22px; margin: 16px 0 0; color: var(--rust); font-size: 14.5px; font-weight: 700; }
+.hub-status.is-good { color: var(--teal); }
+@media (max-width: 640px) {
+  .hub-head { align-items: flex-start; }
+  .hub-seal { width: 48px; height: 48px; border-radius: 14px; font-size: 24px; }
+  .hub-tools { width: 100%; }
+  .hub-tools .hub-btn { flex: 1 1 auto; justify-content: center; }
+  .hub-card { gap: 12px; padding: 14px; }
+  .hub-card.is-room .hub-cta { justify-self: stretch; justify-content: center; }
+  .hub-ico { width: 44px; height: 44px; }
+  .hub-card.is-room .hub-ico { width: 48px; height: 48px; }
+  .hub-h { font-size: 18.5px; }
+}
+@media (prefers-reduced-motion: reduce) { .hub-card, .hub-arrow, .hub-cta b, .hub-btn { transition: none; } .hub-card:hover, .hub-btn:hover { transform: none; } }
+
+/* 学生登录以后（首页显示“我的课堂”时）顶栏不显示“学生登录”“教师入口”（2026-12-09 老师要求）。页面根上的类名 hub-signed-in：layout.ejs 的 <head> 里
+   一行小脚本按本机登录记号先加上（不闪不跳；4 秒内 live-hub.js 没运行就去掉），live-hub.js 打开“我的课堂”时加、关掉时去掉。
+   电脑上入口和站名在一行：visibility 藏起来，顶栏高度不变；手机上（640px 以下）入口折到第二行：整行不占位置，顶栏只剩站名一行 */
+html.hub-signed-in body .site-nav { visibility: hidden; }
+@media (max-width: 640px) { html.hub-signed-in body .site-nav { display: none; } }
+
+/* 登录表单上的“这是我自己的手机或电脑，保持登录”（2026-12-09 阶段 377，live-idle.js；手机平板默认勾、电脑默认不勾） */
+.join-keep { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fbf8f2; cursor: pointer; }
+.join-keep input { flex: 0 0 auto; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--teal); }
+.join-keep > span { display: grid; gap: 2px; color: var(--ink); font-size: 14.5px; font-weight: 700; line-height: 1.5; }
+.join-keep small { color: var(--muted); font-size: 12.5px; font-weight: 500; line-height: 1.6; }
