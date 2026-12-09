@@ -410,6 +410,12 @@
       new IntersectionObserver((entries) => { seen = entries.some((entry) => entry.isIntersecting); if (seen) refresh(); }, { rootMargin: '400px 0px' }).observe(box);
     }
     setInterval(() => { if (!document.hidden && (seen || !stage.hidden)) refresh(); }, 3000);
+    // 投屏页“复原”（2026-12-04 阶段 371，live-room.js 发 classlive:games-reset）：关掉大屏，机制图重新遮住，看板从后台重读
+    document.addEventListener('classlive:games-reset', () => {
+      closeStage();
+      shown = 1; closed = false; stageSig = ''; bossShown = -1; bossPct = 100; last = ''; latest = null;
+      refresh();
+    });
     (async () => {
       try { room = await roomFor(no); } catch (error) { room = null; }
       refresh();
@@ -739,6 +745,14 @@
     ui.stop.addEventListener('click', () => act(() => control('stop')));
     setInterval(paint, 250);
     setInterval(() => { if (!document.hidden && room && game && game.mode === 'game') refresh(); }, 2000);
+    // 投屏页“复原”（2026-12-04 阶段 371）：关掉大屏、收起题目（先看一眼的也收起），再从后台读这一局——
+    //   没人交卷、进场的一局后台已经删掉（回到“还没开始”），有人交过的一局后台已经关上（显示已结束和成绩）
+    document.addEventListener('classlive:games-reset', () => {
+      closeStage();
+      note = ''; peek = false; tab = -1; stageSig = ''; lastPhase = ''; game = null; board = null;
+      paint();
+      refresh();
+    });
     (async () => {
       try { room = await roomFor(no); } catch (error) { room = null; }
       await refresh();

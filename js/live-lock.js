@@ -161,7 +161,8 @@
     if (logout) { logout.click(); return; }
     const config = window.CLASS_LIVE_CONFIG;
     let out = Promise.resolve();
-    try { if (window.ClassLive && config && config.provider !== 'off') out = window.ClassLive.create(config).signOut(); } catch (error) { /* 照样重新载入 */ }
+    // 2026-12-04（阶段 371）投屏页在试讲时 create 给的是本机模拟课堂：这里要退出真实的登录，所以要正式后台（real）
+    try { if (window.ClassLive && config && config.provider !== 'off') out = window.ClassLive.create(config, { real: true }).signOut(); } catch (error) { /* 照样重新载入 */ }
     Promise.race([out, new Promise((resolve) => setTimeout(resolve, 3000))]).catch(() => {}).then(() => location.reload());
   }
 

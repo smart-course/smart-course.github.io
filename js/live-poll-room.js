@@ -217,4 +217,12 @@
     }
   });
   document.addEventListener('keydown', (event) => { if (!stage.hidden && event.key === 'Escape') hide(); });
+  // 投屏页“复原”（2026-12-04 阶段 371）：关掉大屏、回到还没发起投票的样子（开着的投票后台已经结束，票数保留，点“看上次结果”还能看）
+  document.addEventListener('classlive:games-reset', () => {
+    hide();
+    poll = null;
+    votes = [];
+    stage.classList.add('is-hidden-result');
+    hint('发起后，学生页会弹出选项；投票结束前可以改。');
+  });
 })();

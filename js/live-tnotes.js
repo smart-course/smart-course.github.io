@@ -1,0 +1,379 @@
+/* 教师备注（课堂完整版投屏页：习经章节页、政经讲解版；2026-12-04 阶段 371）
+ * 老师：“课堂完整版每道题目增加一个“教师备注”的选项，可以跟学生版的“我的备注”一样让教师进行记录。”
+ *   · 每道题下面一个“教师备注”（同学生页“我的备注”：点开写字、自动保存）。投屏时一律收起；有备注的题，按钮上有一个金色小圆点。
+ *     哪些算“一道题”、题号怎么写，同学生页（live-student.js 的 caseQuestions／conceptQuestions），只是从投屏页的写法里找：
+ *     习经——课堂投票前测、后测，客观题（材料归纳、四步台阶、论据卡、纠错诊断、小资料、出门测……），辩论和圆桌的小投票，方案推演各轮，
+ *       证据—理论配对、迁移任务，核心研讨题 Q4；
+ *     政经——每个概念的先猜一猜、辨一辨、用一用（变一变单独一条）、一句话说清，小资料闯关三题，迁移任务，辩论赛三项，深度思考，出门测各题，课后思考。
+ *   · 保存：本机一份（localStorage，键 classlive-tnote:课程:页面，每题 { 文字 t, 改动时刻 at, 已同步 s, 题目名 title, 先后 seq }）；
+ *     另外同步到云端（ck_tnote_save／ck_tnote_list，只有教师账号能读写，见 tools/cloudbase-pg-20261204-试讲复原与教师备注.sql），换电脑也能看到：
+ *     打开本页时读一次云端（回到这个标签页时再读一次），哪边改得晚用哪边；停笔 1.2 秒后传上去。
+ *     后台还没执行这份 SQL、没有登录教师工作台时只存本机，不报错（说明写在备注框下面），以后打开本页自动补传。
+ *   · 试讲模式里也能写（live-trial.js 不隔离 classlive-tnote:），照常存本机；试讲时不连云端，退出试讲以后打开本页自动同步。
+ *   · 导出：左下角“课堂”控件里的“备注”——本页有几条，“导出本页”“导出本课程”（Word，格式同网站别的导出：宋体、两端对齐、弯引号），也可以导出纯文本。
+ *     本课程＝这台电脑上记过的各页和云端的合在一起。
+ *   · 学生页不加载本脚本，学生页和学生版的源码里都没有教师备注。
+ */
+(function () {
+  'use strict';
+  const config = window.CLASS_LIVE_CONFIG;
+  if (!config || config.provider === 'off' || config.provider === 'offline' || !window.ClassLive) return;
+  const CONCEPT = config.kind === 'concept-html';
+  const unit = config.unit || window.ClassLive.unitOf();
+  if (!unit || !/^[a-z]{2,8}\d{2}$/.test(unit) || !config.course) return;
+  const TRIAL = Boolean(window.ClassTrial && window.ClassTrial.on);
+  let backend = null;
+  if (!TRIAL) { try { backend = window.ClassLive.create(config); } catch (error) { backend = null; } }
+  const SQL = 'tools/cloudbase-pg-20261204-试讲复原与教师备注.sql';
+  const PREFIX = `classlive-tnote:${config.course}:`;
+  const KEY = PREFIX + unit;
+  const COURSE_NAME = { 'xjp-economy': '习近平经济思想概论', 'political-economy': '马克思主义政治经济学' }[config.course] || config.course;
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const textOf = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+  const short = (value, n) => (value.length > n ? `${value.slice(0, n)}…` : value);
+  const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const missing = (problem) => /PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem));
+  const denied = (problem) => /42501|只有教师|permission|只有教师账号/.test(String((problem && problem.message) || problem));
+  const one = (value) => (Array.isArray(value) ? value[0] : value) || {};
+
+  // ---------- 本机记录 ----------
+  const readBook = (key) => { try { const v = JSON.parse(localStorage.getItem(key) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (error) { return {}; } };
+  let book = readBook(KEY);
+  const saveBook = () => { try { localStorage.setItem(KEY, JSON.stringify(book)); } catch (error) { /* 存不下：只在本次打开有效 */ } };
+  const hasText = (entry) => Boolean(entry && String(entry.t || '').trim());
+
+  // ---------- 找出本页的题 ----------
+  // 每道题：{ key, title, el（题目所在的块）, put（把备注放进去） }
+  function caseItems() {
+    const out = [];
+    const caseOf = (el) => {
+      const own = el.getAttribute('data-prepost') || el.getAttribute('data-poll-id');
+      if (own) return own.replace('case-', '');
+      const section = el.closest('[id^="case-"]');
+      return (section && (section.id.match(/^case-(\d{2})/) || [])[1]) || '';
+    };
+    const add = (el, key, name, prompt, put) => { if (el && /^\d{2}:/.test(key)) out.push({ el, key, title: `案例 ${key.slice(0, 2)} · ${name}${prompt ? `：${short(prompt, 40)}` : ''}`, put: put || ((box) => el.appendChild(box)) }); };
+    $$('section.classroom-poll[data-poll-id]').forEach((s) => add(s, `${caseOf(s)}:${s.dataset.pollItem || 'pre'}`, '课堂投票 · 前测', textOf(s.querySelector('.interaction-heading h3'))));
+    $$('section.ix-prepost[data-prepost]').forEach((s) => add(s, `${caseOf(s)}:${s.dataset.postItem || 'post'}`, '课堂投票 · 后测', textOf(s.querySelector('.interaction-heading h3, h3'))));
+    $$('[data-quiz][data-quiz-key]').forEach((el) => add(el, el.dataset.quizKey, el.dataset.quizTitle || '客观题', textOf(el.querySelector('.quiz-q')).replace(/^(单选|多选|判断|连线|选 \d+ 张)/, '')));
+    const VOTE = { 'debate-pre': '辩论赛 · 辩前投票', 'debate-post': '辩论赛 · 辩后投票', 'debate-side': '辩论赛 · 选立场', 'rt-role': '我代表的角色', 'biz-role': '经营沙盘 · 我加入的角色组', 'rt-vote': '表决' };
+    $$('[data-vote-key]').forEach((el) => { const id = el.dataset.voteKey.split(':')[1] || ''; add(el, el.dataset.voteKey, VOTE[id] || '小投票', textOf(el.querySelector('h4'))); });
+    $$('section.ix-match[data-match]').forEach((s) => add(s, `${caseOf(s)}:match`, s.closest('[data-transfer]') ? '迁移任务 · 小案例' : '证据—理论配对', textOf(s.querySelector('h3'))));
+    $$('[data-transfer-choice]').forEach((el) => add(el, `${caseOf(el)}:transfer-k`, '迁移任务 · 选一选', textOf(el.querySelector('h3, h4, p'))));
+    $$('article.sim-round[data-sim-round]').forEach((el) => add(el, `${caseOf(el)}:sim-${el.getAttribute('data-sim-round')}`,
+      `${el.closest('[data-roundtable]') ? '圆桌会议 · 议程' : '方案推演'} ${el.getAttribute('data-sim-round')}`, textOf(el.querySelector('h4'))));
+    $$('article.question-item[id^="case-"]').forEach((el) => {
+      const m = el.id.match(/^case-(\d{2})-q0*(\d+)$/);
+      if (!m) return;
+      const body = el.querySelector(':scope > div:not(.question-number)') || el;
+      add(el, `${m[1]}:q${m[2]}`, `核心研讨题 Q${m[2]}`, textOf(el.querySelector('.question-prompt, h3')), (box) => body.appendChild(box));
+    });
+    return out;
+  }
+  function conceptItems() {
+    const out = [];
+    const add = (el, key, title, put) => { if (el) out.push({ el, key, title, put: put || ((box) => el.appendChild(box)) }); };
+    const promptOf = (el) => short(textOf(el.querySelector('legend, .cl-prompt, .quiz-q, h3, h4')).replace(/^(单选|多选|判断)/, ''), 40);
+    const conceptOf = (el) => { const page = el.closest('section.page[data-label]'); return page ? page.dataset.label : ''; };
+    // 学生实时结果（.lv）和辩论结果（.dbr）紧跟在题后面时，备注放在它们后面
+    const after = (el) => (box) => { let ref = el; while (ref.nextElementSibling && ref.nextElementSibling.matches('.lv, .dbr')) ref = ref.nextElementSibling; ref.insertAdjacentElement('afterend', box); };
+    const STEP = { discover: '先猜一猜', check: '辨一辨', apply: '用一用' };
+    $$('[data-key]').forEach((el) => {
+      const key = el.dataset.key;
+      const m = key.match(/^(k\d+)\.(discover|check|apply)$/);
+      if (m) {
+        const step = el.closest('section.cl-step');
+        add(el, key, `${conceptOf(el)} · ${STEP[m[2]]}：${promptOf(el)}`, step ? (box) => step.appendChild(box) : null);
+        const challenge = m[2] === 'apply' && el.querySelector('.cl-challenge');
+        if (challenge) add(challenge, `${m[1]}.challenge`, `${conceptOf(el)} · 变一变：${promptOf(challenge)}`);
+      } else if (key === 'transfer') add(el, key, `迁移任务：${promptOf(el)}`);
+      else if (key === 'debate.pre') add(el, key, '辩论赛 · 辩前投票', after(el));
+      else if (key === 'debate.cards') add(el, key, '辩论赛 · 论据卡', after(el));
+      else if (key === 'debate.post') add(el, key, '辩论赛 · 辩后投票', after(el));
+    });
+    $$('textarea[data-cl-text]').forEach((t) => {
+      const m = (t.dataset.clText || '').match(/^(k\d+)\.explain$/);
+      const step = t.closest('section.cl-step');
+      if (m && step) add(t, `${m[1]}.explain`, `${conceptOf(t)} · 一句话说清`, (box) => step.appendChild(box));
+    });
+    $$('[data-quiz][data-quiz-key]').forEach((el) => { if (/^\d{2}:tk-\d+$/.test(el.dataset.quizKey)) add(el, el.dataset.quizKey, `${el.dataset.quizTitle || '小资料'}：${promptOf(el)}`); });
+    $$('.cl-aha[data-aha]').forEach((el) => add(el, 'aha', `深度思考：${promptOf(el)}`));
+    $$('.cl-exit .cl-exit-item').forEach((el, i) => {
+      const legend = el.querySelector('legend') ? el.querySelector('legend').cloneNode(true) : null;
+      if (legend) legend.querySelectorAll('.cl-exit-tag').forEach((tag) => tag.remove());
+      add(el, `exit.${i}`, `课后自修 · 出门测第 ${i + 1} 题：${short(textOf(legend), 40)}`);
+    });
+    $$('[data-essay]').forEach((el) => { if (el.tagName !== 'SCRIPT') add(el, 'essay', '课后思考'); });
+    return out;
+  }
+  const seen = new Set();
+  const items = (CONCEPT ? conceptItems() : caseItems())
+    .filter((it) => /^[A-Za-z0-9][A-Za-z0-9:._-]{0,47}$/.test(it.key) && !seen.has(it.key) && seen.add(it.key))
+    .sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  items.forEach((it, i) => { it.seq = i + 1; it.title = it.title.slice(0, 160); });
+
+  // ---------- 样式 ----------
+  const style = document.createElement('style');
+  style.dataset.readable = 'panel';
+  style.textContent = `
+  .tn-note { margin: 10px 0 2px; text-align: right; clear: both; }
+  .tn-note > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; box-sizing: border-box; border: 1px dashed rgba(35,101,95,.5); border-radius: 999px;
+    background: #f7fbf8; color: #23655f; font: 700 13px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; cursor: pointer; list-style: none; user-select: none; }
+  .tn-note > summary::-webkit-details-marker { display: none; }
+  .tn-note > summary svg { width: 14px; height: 14px; }
+  .tn-note > summary:hover { border-style: solid; background: #eaf4ef; }
+  .tn-note > summary i { display: none; width: 8px; height: 8px; border-radius: 50%; background: #d39a2c; box-shadow: 0 0 0 2px rgba(211,154,44,.22); }
+  .tn-note.has-note > summary { border-style: solid; border-color: rgba(35,101,95,.6); }
+  .tn-note.has-note > summary i { display: inline-block; }
+  .tn-note[open] > summary { border-style: solid; background: #e3f0ea; }
+  .tn-note-body { margin-top: 8px; padding: 10px 12px; border: 1px solid rgba(35,101,95,.25); border-radius: 10px; background: #fbfdfb; text-align: left; }
+  .tn-note-body b { display: block; margin-bottom: 6px; color: #23655f; font: 700 12.5px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .tn-note textarea { display: block; box-sizing: border-box; width: 100%; min-height: 84px; padding: 8px 10px; border: 1.5px solid rgba(35,101,95,.28); border-radius: 8px; background: #fff;
+    color: #201c18; font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; resize: vertical; }
+  .tn-note textarea:focus { outline: none; border-color: #23655f; box-shadow: 0 0 0 3px rgba(35,101,95,.14); }
+  .tn-note-state { margin: 6px 0 0; color: #6d6259; font: 12.5px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .tn-note-state.is-warn { color: #a4492d; }
+  .rm-bar .tn-pop { position: absolute; left: 0; bottom: calc(100% + 8px); display: grid; gap: 8px; min-width: 270px; padding: 10px 12px; border-radius: 10px;
+    background: rgba(32, 28, 24, .95); box-shadow: 0 8px 24px rgba(0,0,0,.3); font-weight: 600; line-height: 1.5; white-space: normal; }
+  .rm-bar .tn-pop[hidden] { display: none; }
+  .rm-bar .tn-pop p { margin: 0; color: rgba(255,255,255,.85); font-size: 12.5px; }
+  .rm-bar .tn-pop strong { color: #ffd98a; }
+  .rm-bar .tn-pop div { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rm-bar [data-tn-menu].has-note::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: #ffd98a; vertical-align: 1px; }
+  @media print { .tn-note:not(.has-note), .rm-bar .tn-pop { display: none !important; } }`;
+  document.head.appendChild(style);
+
+  // ---------- 每道题下面的备注框 ----------
+  const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+  let cloud = TRIAL ? 'trial' : backend ? 'wait' : 'local';   // trial 试讲中、wait 正在连、ok 已连上、nosql 后台没更新、login 没登录教师工作台、local 只存本机、error 连不上
+  let syncedAt = 0;
+  const stateText = (it) => {
+    const e = book[it.key];
+    if (cloud === 'trial') return '试讲中：备注照常保存在这台电脑上，退出试讲以后再同步到云端。';
+    if (cloud === 'nosql') return `只存在这台电脑上：云端还没开通（后台还没执行 ${SQL}）。`;
+    if (cloud === 'login') return '只存在这台电脑上：没有登录教师工作台。登录以后打开本页，会自动同步到云端。';
+    if (cloud === 'local' || cloud === 'error') return '已保存在这台电脑上；暂时连不上云端，过一会儿再同步。';
+    if (!e || !String(e.t || '').length) return '只给老师看，学生页没有。停笔后自动保存，并同步到云端（换电脑也能看到）。';
+    return e.s ? `已保存，已同步到云端${syncedAt ? `（${hhmm(syncedAt)}）` : ''}。` : '已保存在这台电脑上，正在同步到云端……';
+  };
+  function paintItem(it) {
+    const e = book[it.key];
+    it.box.classList.toggle('has-note', hasText(e));
+    if (document.activeElement !== it.area && it.area.value !== String((e && e.t) || '')) it.area.value = String((e && e.t) || '');
+    it.state.textContent = stateText(it);
+    it.state.classList.toggle('is-warn', ['nosql', 'login', 'error'].includes(cloud));
+  }
+  const paintAll = () => { items.forEach(paintItem); paintMenu(); };
+  items.forEach((it) => {
+    const box = document.createElement('details');
+    box.className = 'tn-note';
+    box.setAttribute('data-ix', '');
+    box.dataset.tnote = it.key;
+    box.innerHTML = `<summary title="只给老师看的备注（学生页没有）">${PEN}教师备注<i aria-hidden="true"></i></summary>`
+      + `<div class="tn-note-body"><b>${esc(it.title)}</b><textarea rows="3" maxlength="4000" placeholder="只给老师看：讲到这道题要提醒的点、学生容易错在哪、下次上课想改的地方……（停笔后自动保存）"></textarea>`
+      + '<p class="tn-note-state" aria-live="polite"></p></div>';
+    // 点击、按键、输入都不传给页面（页面自己的“点空白翻页”“方向键翻页”、作答的自动保存都不会碰到备注）
+    ['click', 'keydown', 'keyup', 'input', 'change'].forEach((type) => box.addEventListener(type, (event) => event.stopPropagation()));
+    it.box = box;
+    it.area = box.querySelector('textarea');
+    it.state = box.querySelector('.tn-note-state');
+    it.area.addEventListener('input', () => {
+      book[it.key] = { t: it.area.value, at: Date.now(), s: 0, title: it.title, seq: it.seq };
+      saveBook();
+      paintItem(it);
+      paintMenu();
+      later();
+    });
+    try { it.put(box); } catch (error) { console.warn('[教师备注]', it.key, error); }
+    paintItem(it);
+  });
+  // 题目块被页面脚本整块重画时，备注框会跟着没了：隔几秒看一次，没了就放回去
+  setInterval(() => items.forEach((it) => { if (!it.box.isConnected) { try { it.put(it.box); } catch (error) { /* 题目块也没了 */ } } }), 4000);
+
+  // ---------- 云端同步 ----------
+  let timer = 0;
+  let syncing = false;
+  const later = () => { clearTimeout(timer); timer = setTimeout(push, 1200); };
+  const adopt = (note) => {
+    book[note.item] = { t: String(note.body || ''), at: Number(note.at) || Date.now(), s: 1, title: note.title || (book[note.item] && book[note.item].title) || '', seq: Number(note.seq) || 0 };
+  };
+  async function push() {
+    if (!backend || !['ok', 'wait'].includes(cloud) || syncing) { paintAll(); return; }
+    syncing = true;
+    try {
+      const dirty = Object.keys(book).filter((key) => book[key] && !book[key].s);
+      for (const key of dirty) {
+        const e = book[key];
+        const res = one(await backend.rpc('ck_tnote_save', { p_course: config.course, p_unit: unit, p_item: key, p_title: e.title || '', p_seq: Number(e.seq) || 0,
+          p_body: String(e.t || ''), p_at: Number(e.at) || Date.now() }));
+        const now = book[key];
+        if (res.status === 'ok' && now && now.at === e.at) { now.s = 1; syncedAt = Date.now(); }
+        else if (res.status === 'stale' && res.note && (!now || now.at === e.at)) { adopt(res.note); syncedAt = Date.now(); }   // 别的电脑后来又改过：用云端那一条
+      }
+      cloud = 'ok';
+      saveBook();
+    } catch (problem) {
+      cloud = missing(problem) ? 'nosql' : denied(problem) ? 'login' : 'error';
+      if (cloud === 'error') console.warn('[教师备注] 同步没有完成', problem);
+    } finally {
+      syncing = false;
+    }
+    paintAll();
+    if (cloud === 'ok' && Object.keys(book).some((key) => book[key] && !book[key].s)) later();   // 同步时又改了：再传一次
+  }
+  async function pull() {
+    if (!backend || TRIAL) { paintAll(); return; }
+    try {
+      const session = await backend.session().catch(() => null);
+      if (!session || session.anonymous) { cloud = 'login'; paintAll(); return; }
+      const res = one(await backend.rpc('ck_tnote_list', { p_course: config.course, p_unit: unit }));
+      const notes = Array.isArray(res.notes) ? res.notes : [];
+      const remote = new Map(notes.map((n) => [n.item, n]));
+      remote.forEach((note, key) => {
+        const e = book[key];
+        const editing = items.some((it) => it.key === key && document.activeElement === it.area);
+        if (!e || (Number(note.at) > Number(e.at) && !editing)) adopt(note);   // 云端的比本机新（另一台电脑改过）
+      });
+      Object.keys(book).forEach((key) => { if (book[key] && book[key].s && !remote.has(key)) book[key].s = 0; });   // 云端没有这一条：补传
+      cloud = 'ok';
+      syncedAt = Date.now();
+      saveBook();
+    } catch (problem) {
+      cloud = missing(problem) ? 'nosql' : denied(problem) ? 'login' : 'error';
+      if (cloud === 'error') console.warn('[教师备注] 读云端没有完成', problem);
+    }
+    paintAll();
+    if (cloud === 'ok') push();
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !TRIAL) { book = { ...readBook(KEY), ...book }; pull(); } });
+  window.addEventListener('storage', (event) => {   // 同一台电脑另一个标签页改了这一页的备注
+    if (event.key !== KEY) return;
+    const fresh = readBook(KEY);
+    Object.keys(fresh).forEach((key) => { if (!book[key] || Number(fresh[key].at) > Number(book[key].at)) book[key] = fresh[key]; });
+    paintAll();
+  });
+
+  // ---------- 导出（左下角“课堂”控件里的“备注”） ----------
+  const CN = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十'];
+  const unitLabel = (u) => {
+    const ch = u.match(/^ch(\d+)$/);
+    if (ch) return `第${CN[Number(ch[1])] || Number(ch[1])}章`;
+    const cs = u.match(/^case(\d+)$/);
+    return cs ? `案例 ${cs[1]}` : u;
+  };
+  const stamp = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
+  const pageTitle = () => textOf(document.querySelector('h1')) || document.title || unitLabel(unit);
+  // 本课程各页的备注：这台电脑上记过的 ＋ 云端的（哪边改得晚用哪边）
+  async function courseNotes() {
+    const pages = new Map();
+    const take = (u, key, e) => {
+      if (!hasText(e)) return;
+      const list = pages.get(u) || new Map();
+      const old = list.get(key);
+      if (!old || Number(e.at) > Number(old.at)) list.set(key, e);
+      pages.set(u, list);
+    };
+    try {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(PREFIX)) { const u = k.slice(PREFIX.length); const b = u === unit ? book : readBook(k); Object.keys(b).forEach((key) => take(u, key, b[key])); }
+      }
+    } catch (error) { /* 读不了本机记录 */ }
+    let note = '';
+    if (backend && !TRIAL && cloud !== 'nosql') {
+      try {
+        const res = one(await backend.rpc('ck_tnote_list', { p_course: config.course, p_unit: null }));
+        (res.notes || []).forEach((n) => take(n.unit, n.item, { t: n.body, at: n.at, title: n.title, seq: n.seq }));
+      } catch (problem) { note = missing(problem) ? '（云端还没开通，只导出了这台电脑上的）' : '（没连上云端，只导出了这台电脑上的）'; }
+    } else note = TRIAL ? '（试讲中不连云端，只导出了这台电脑上的）' : '（只导出了这台电脑上的）';
+    return { pages, note };
+  }
+  const order = (list) => Array.from(list.entries()).sort((a, b) => (Number(a[1].seq) || 0) - (Number(b[1].seq) || 0) || (a[0] < b[0] ? -1 : 1));
+  async function exportNotes(scope, kind) {
+    let pages;
+    let note = '';
+    if (scope === 'page') {
+      const list = new Map(Object.keys(book).filter((key) => hasText(book[key])).map((key) => [key, book[key]]));
+      pages = new Map(list.size ? [[unit, list]] : []);
+    } else ({ pages, note } = await courseNotes());
+    const units = Array.from(pages.keys()).sort();
+    const count = units.reduce((n, u) => n + pages.get(u).size, 0);
+    if (!count) { window.alert(scope === 'page' ? '本页还没有写教师备注。' : `本课程还没有教师备注${note}。`); return; }
+    const head = `${COURSE_NAME} · ${scope === 'page' ? `${unitLabel(unit)} ${pageTitle()}` : '全部页面'}`;
+    const when = new Date().toLocaleString('zh-CN', { hour12: false });
+    const name = `教师备注_${COURSE_NAME}_${scope === 'page' ? unitLabel(unit).replace(/\s+/g, '') : '全部'}_${stamp()}`;
+    if (kind === 'text') {
+      const lines = [`教师备注 · ${head}`, `导出时间：${when}　共 ${count} 条${note}`, ''];
+      units.forEach((u) => {
+        if (scope !== 'page') lines.push(`【${unitLabel(u)}】`, '');
+        order(pages.get(u)).forEach(([key, e]) => { lines.push(`■ ${e.title || key}`, String(e.t).trim(), ''); });
+      });
+      window.ClassLive.office.save(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/plain;charset=utf-8' }), `${name}.txt`);
+      return;
+    }
+    const O = window.ClassLive.office;
+    let body = O.para('教师备注', 'title') + O.para(head, 'subtitle') + O.para(`导出时间：${when}　共 ${count} 条${note}`, 'note');
+    units.forEach((u) => {
+      if (scope !== 'page') body += O.para(unitLabel(u), 'h');
+      order(pages.get(u)).forEach(([key, e]) => {
+        body += O.para([{ text: e.title || key, bold: true }], 'plain');
+        String(e.t).trim().split(/\r?\n/).forEach((line) => { body += O.para(line, 'body'); });
+        body += O.para('', 'plain');
+      });
+    });
+    O.save(O.docx(body), `${name}.docx`);
+  }
+  let menuButton = null;
+  let pop = null;
+  function paintMenu() {
+    if (!menuButton) return;
+    const n = Object.keys(book).filter((key) => hasText(book[key])).length;
+    menuButton.classList.toggle('has-note', n > 0);
+    menuButton.title = `教师备注：本页 ${n} 条（导出本页或本课程）`;
+    if (pop && !pop.hidden) {
+      const where = { trial: '试讲中，只存在这台电脑上', nosql: '云端还没开通，只存在这台电脑上', login: '没有登录教师工作台，只存在这台电脑上', local: '只存在这台电脑上', error: '暂时连不上云端', ok: '已同步到云端', wait: '正在连接云端' }[cloud];
+      pop.querySelector('[data-tn-info]').innerHTML = `本页有 <strong>${n}</strong> 道题写了教师备注（${esc(where)}）。投屏时备注都收起，学生页没有。`;
+    }
+  }
+  const bar = document.querySelector('.rm-bar');
+  if (bar) {
+    menuButton = document.createElement('button');
+    menuButton.type = 'button';
+    menuButton.setAttribute('data-tn-menu', '');
+    menuButton.setAttribute('aria-haspopup', 'true');
+    menuButton.setAttribute('aria-expanded', 'false');
+    menuButton.textContent = '备注';
+    pop = document.createElement('div');
+    pop.className = 'tn-pop';
+    pop.hidden = true;
+    pop.setAttribute('role', 'group');
+    pop.setAttribute('aria-label', '教师备注');
+    pop.innerHTML = '<p data-tn-info></p><div><button type="button" data-tn-export="page">导出本页（Word）</button><button type="button" data-tn-export="course">导出本课程（Word）</button></div>'
+      + '<div><button type="button" data-tn-export="page-text">本页存为文本</button><button type="button" data-tn-export="course-text">本课程存为文本</button><button type="button" data-tn-open>展开本页的备注</button></div>';
+    const ops = bar.querySelector('[data-rm-ops]');
+    bar.insertBefore(menuButton, ops || null);
+    bar.insertBefore(pop, ops || null);
+    const showPop = (open) => { pop.hidden = !open; menuButton.setAttribute('aria-expanded', String(open)); paintMenu(); };
+    menuButton.addEventListener('click', () => showPop(pop.hidden));
+    document.addEventListener('click', (event) => { if (!pop.hidden && !bar.contains(event.target)) showPop(false); });
+    pop.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-tn-export]');
+      if (button) {
+        const [scope, kind] = button.dataset.tnExport.split('-');
+        exportNotes(scope, kind === 'text' ? 'text' : 'word').catch((problem) => window.alert(`没有导出：${(problem && problem.message) || problem}`));
+        return;
+      }
+      if (event.target.closest('[data-tn-open]')) {
+        const opened = items.filter((it) => hasText(book[it.key]));
+        opened.forEach((it) => { it.box.open = true; });
+        if (opened[0]) opened[0].box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        else window.alert('本页还没有写教师备注。');
+      }
+    });
+  }
+
+  window.ClassTeacherNotes = { items: () => items.map((it) => ({ key: it.key, title: it.title, seq: it.seq })), book: () => ({ ...book }), state: () => cloud, export: exportNotes };
+  paintAll();
+  if (!TRIAL && backend) pull(); else paintAll();
+})();

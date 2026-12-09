@@ -545,6 +545,23 @@
       else if (t.closest('[data-dbf-extend]')) extend();
       else if (t.closest('[data-dbf-go]')) { const step = FLOW[flowIndex(t.closest('[data-dbf-go]').dataset.dbfGo)]; if (step) go(step, false); }
     });
+    // 投屏页“复原”（2026-12-04 阶段 371，live-room.js 发 classlive:games-reset）：流程图回到“还没开始”——本机计时清掉，
+    //   后台的流程（ck_debate_matches）和辩后投票的“停止递交”已经由 ck_room_reset_games 撤掉；结果面板、揭晓姓名都回到初始。
+    //   聊天室、投票、已加的修为都在后台，不动（看板照常显示）
+    document.addEventListener('classlive:games-reset', () => {
+      writeLocal(null);
+      stopped = false;
+      verdict = null;
+      reveal = false;
+      syncNote = '';
+      stopsAt = 0;
+      last = '';
+      status('');
+      renderBoard();
+      renderFlow();
+      renderResult();
+      load(true);
+    });
     renderFlow();
     renderResult();
     load(true);

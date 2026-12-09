@@ -31,6 +31,9 @@
  *       ck_exam_progress（期中考查作业：本班已递交人数／点名册人数，学生页倒计时旁显示，2026-11-12）
  *       ck_poll_open / ck_poll_close（投屏页课堂工具“投票器”发起、结束投票；教师读 ck_polls、ck_poll_votes）、ck_poll_live / ck_poll_vote（学生页弹出投票、投票）
  *       ck_set_class_schedule（班级的上课时间、教室，工作台“课表”）、ck_save_teacher_setting（课表设置：学期、第 1 周、各节时间；校历 calendar）、ck_save_event（“日程”里的安排；教师读、删 ck_teacher_events）
+ *       ck_room_reset_games（投屏页“复原”：这个课堂的大屏游戏、辩论流程、老师开始的门等回到还没开始，学生数据不删；2026-12-04）、
+ *       ck_tnote_save／ck_tnote_list（老师在投屏页每道题下面记的备注，只有教师账号能读写；2026-12-04）
+ *       试讲模式（2026-12-04）：投屏页开着试讲时，create 给本机模拟课堂（trialProvider），不连云端
  * 修为境界：ClassLive.REALMS / GIFTS / realmOf，学生页、投屏弹幕、教师工作台共用（规则见工作台“修为境界”与学生面板“修为说明”）
  */
 (function () {
@@ -785,13 +788,17 @@
     };
   }
 
-  function mockProvider() {
-    if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+  // options.trial（2026-12-04 阶段 371 试讲模式，见下面的 trialProvider）：只有投屏页打开了“试讲模式”时由 create() 传入——
+  //   数据存在 classlive-trial: 前缀下（试讲期间本页的本机记录都隔离在这个标签页里，live-trial.js；退出试讲就丢掉），
+  //   不限本机网址（正式网站上的投屏页也能试讲），不和别的标签页互通，不连本机灵田测试服务；平常的本机测试（mock）仍只能在 localhost 用
+  function mockProvider(options = {}) {
+    const TRIAL = Boolean(options && options.trial);
+    if (!TRIAL && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
       throw new Error('本机测试后台（mock）只能在 localhost 使用，不能发布');
     }
-    const prefix = 'classlive-mock:';
+    const prefix = TRIAL ? 'classlive-trial:' : 'classlive-mock:';
     const read = (kind) => { try { return JSON.parse(localStorage.getItem(prefix + kind) || '[]'); } catch (error) { return []; } };
-    const channel = 'BroadcastChannel' in window ? new BroadcastChannel('classlive-mock') : null;
+    const channel = !TRIAL && 'BroadcastChannel' in window ? new BroadcastChannel('classlive-mock') : null;
     const listeners = new Set();
     const notify = (kind) => listeners.forEach((listener) => { if (listener.kind === kind) listener.fire(); });
     const write = (kind, rows) => {
@@ -980,11 +987,13 @@
       // 云间灵田（2026-11-15）：本机测试时，游戏云函数和 lt_* 函数转给本机灵田测试服务（lingtian/test/dev-server.cjs，连本机 PostgreSQL）；
       // 地址栏 ?as=uA 指定用本机测试库里的哪位同学（默认 uA），教师账号用 TEACHER_UID
       async callFunction(name, data) {
+        if (TRIAL) throw new Error('试讲模式不连接云间灵田');
         const response = await fetch(`${LINGTIAN_DEV}/fn/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
         return response.json();
       },
       async rpc(name, params = {}) {
         if (/^lt_/.test(name) || name === 'ck_my_sect_role') {
+          if (TRIAL) throw new Error('试讲模式不连接云间灵田');
           const as = localStorage.getItem(prefix + 'teacher') ? 'TEACHER_UID' : (new URLSearchParams(location.search).get('as') || localStorage.getItem('lingtian-dev-as') || 'uA');
           // 本机模拟课堂的编号在本机灵田测试库里不存在：lingtian-dev-room 指定换成测试库里的哪个课堂（如 4012）
           const devRoom = Number(localStorage.getItem('lingtian-dev-room')) || 0;
@@ -2217,6 +2226,60 @@
           const started = {};
           rows.filter((r) => String(r.classroom) === String(params.p_classroom)).forEach((r) => { started[r.game] = r.started_at; });
           return { status: 'ok', dmq: true, started };
+        }
+        // 投屏页“复原”把这个课堂进行到哪一步的状态复位（2026-12-04 阶段 371，规则同 tools/ 里 2026-12-04 阶段 371 的增量 SQL 的 ck_room_reset_games）：
+        //   学生的作答、聊天、投票、修为都不删；PK 一局、辩论流程、辩后投票的停止递交、老师开始的门删掉；没人交卷进场的抢答闯关删掉、其余关上；
+        //   猜谜大屏状态删掉、那一轮结束；投票、猜词关上；经营沙盘回到第一步
+        if (name === 'ck_room_reset_games') {
+          teacherOnly();
+          if (!read('classrooms').some((r) => String(r.id) === String(params.p_classroom))) throw new Error('课堂不存在');
+          const mine = (r) => String(r.classroom) === String(params.p_classroom);
+          const out = { status: 'ok', pk: 0, debate: 0, debate_post: 0, gates: 0, acts_cleared: 0, acts_closed: 0, puzzle: 0, polls: 0, wordgame: 0, biz: 0 };
+          const drop = (kind, test) => { const rows = read(kind); const keep = rows.filter((r) => !test(r)); if (keep.length !== rows.length) write(kind, keep); return rows.length - keep.length; };
+          const nowIso = new Date().toISOString();
+          out.pk = drop('tlgames', mine);
+          out.debate = drop('debatematches', mine);
+          out.debate_post = drop('stops', (r) => mine(r) && (r.item === 'debate.post' || /^\d{2}:debate-post$/.test(r.item)));
+          out.gates = drop('gamestarts', mine);
+          const answered = new Set(read('actanswers').map((a) => String(a.game_id)).concat(read('actentries').map((e) => String(e.game_id))));
+          out.acts_cleared = drop('actgames', (g) => mine(g) && !answered.has(String(g.id)));
+          const acts = read('actgames');
+          acts.filter((g) => mine(g) && !g.closed_at).forEach((g) => { g.closed_at = nowIso; out.acts_closed += 1; });
+          if (out.acts_closed) write('actgames', acts);
+          const rounds = read('puzzles');
+          if (rounds.some((r) => mine(r) && r.is_open)) { rounds.forEach((r) => { if (mine(r)) r.is_open = false; }); write('puzzles', rounds); }
+          out.puzzle = drop('puzzlegames', mine);
+          const polls = read('polls');
+          polls.filter((p) => mine(p) && p.status === 'open').forEach((p) => { p.status = 'closed'; p.closed_at = p.closed_at || nowIso; out.polls += 1; });
+          if (out.polls) write('polls', polls);
+          const words = read('wgrounds');
+          words.filter((r) => mine(r) && !r.closed_at).forEach((r) => { r.closed_at = nowIso; out.wordgame += 1; });
+          if (out.wordgame) write('wgrounds', words);
+          const biz = read('bizgames');
+          biz.filter((g) => mine(g) && ((g.stage || 'chat') !== 'chat' || Object.keys(g.reps || {}).length || g.event || g.shown || g.clock))
+            .forEach((g) => { Object.assign(g, { stage: 'chat', reps: {}, event: null, shown: null, clock: null }); out.biz += 1; });
+          if (out.biz) write('bizgames', biz);
+          return out;
+        }
+        // 老师在投屏页每道题下面记的备注（2026-12-04 阶段 371，规则同阶段 371 增量 SQL 的 ck_tnote_save／ck_tnote_list）：
+        //   本机表 tnotes；改动时刻比已有的早时不覆盖（stale）；只有老师能读写
+        if (name === 'ck_tnote_save' || name === 'ck_tnote_list') {
+          teacherOnly();
+          const rows = read('tnotes');
+          const json = (r) => ({ unit: r.unit, item: r.item, title: r.title, seq: r.seq, body: r.body, at: r.at, updated_at: r.updated_at });
+          if (name === 'ck_tnote_list') {
+            return { status: 'ok', notes: rows.filter((r) => r.course === params.p_course && (params.p_unit == null || r.unit === params.p_unit))
+              .sort((a, b) => (a.unit < b.unit ? -1 : a.unit > b.unit ? 1 : a.seq - b.seq || (a.item < b.item ? -1 : 1))).map(json) };
+          }
+          if (!/^[a-z0-9-]{2,40}$/.test(params.p_course || '') || !/^[a-z]{2,8}\d{2}$/.test(params.p_unit || '') || !/^[A-Za-z0-9][A-Za-z0-9:._-]{0,47}$/.test(params.p_item || '')) throw new Error('备注的位置不对');
+          if (String(params.p_body || '').length > 4000) throw new Error('备注最多 4000 字');
+          const at = Math.min(params.p_at == null ? Date.now() : Number(params.p_at), Date.now() + 60000);
+          let row = rows.find((r) => r.course === params.p_course && r.unit === params.p_unit && r.item === params.p_item);
+          if (row && row.at > at) return { status: 'stale', note: json(row) };
+          if (!row) { row = { course: params.p_course, unit: params.p_unit, item: params.p_item }; rows.push(row); }
+          Object.assign(row, { title: String(params.p_title || '').slice(0, 160), seq: Math.max(0, Math.min(Number(params.p_seq) || 0, 9999)), body: String(params.p_body || ''), at, updated_at: new Date().toISOString() });
+          write('tnotes', rows);
+          return { status: 'ok', note: json(row) };
         }
         // 解答等老师核对后显示（2026-11-26，规则同 cloudbase-pg-20261126-解答等老师核对.sql 的 ck_revealed_items / ck_reveal_items）：
         // 本机表 reveals（每课堂每题一行，item '*' ＝已发布全部答案）；revealedIn 也给下面的 ck_my_explain 用
@@ -4154,6 +4217,8 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 阶段 372（2026-12-09）：灵契里的灵宠头像按头和身子居中
+        ['云间灵田 · 灵宠头像', '灵契里的灵宠头像都挪到了圆框正中：丹霞鸾、玄岳麟、沧澜蛟不再蹲在下半截，七只大小也一致了。', '2026-12-09'],
         // 阶段 366（2026-12-04）：云间灵田背景音乐（默认关闭）、每日功课；阶段 363 后续：灵宠在灵田里走动、双击特写、单击摸摸
         ['云间灵田 · 背景音乐、每日功课', '云间灵田有了背景音乐：四首原创古风曲子（筝、箫、竹笛），随机轮流放；背景音乐默认关闭，点右上角“音乐”可以打开，再点一下就关，“设置”里能调音量、换一首。'
           + '每日功课：每天六件小事——照料灵田 3 块次、收获 1 块灵田、答对 2 道灵田题、静修 15 分钟、看 1 位道友的灵田，第六项每天写在面板里；'
@@ -4725,6 +4790,73 @@
     return { shell, paint, people, roster, tracker, avatar, style, ONLINE_MS };
   })();
 
+  // ---------- 试讲模式（2026-12-04 阶段 371） ----------
+  // 老师：“课堂完整版页面增加一个试讲模式，在该模式下点击核对，玩游戏等都是试讲，一旦关闭该模式，课堂完整版页面恢复初始状态。方便老师在上课之前先走一遍流程。”
+  // 投屏页（课堂完整版／讲解版）左下角“课堂”控件里点“试讲”后，页面带着试讲标记重新打开（live-trial.js 记在本标签页的 sessionStorage，
+  //   并把本页的本机记录隔离开）。这时本页所有脚本向 ClassLive.create 要后台，一律拿到下面这个只在这台电脑上的模拟课堂（同本机测试 mock 的规则），
+  //   不初始化云开发 SDK：核对、放开解答、大屏游戏、辩论流程、投票、停止递交、复原……都只写进这个标签页的本机记录，不往云端写、也不从云端读，学生页看不到任何变化。
+  //   模拟课堂：本页章节（案例）的一个“试讲课堂”（课堂码 SHIJIANG）、一个“试讲班”和 8 位今天已登录的虚拟同学（试讲同学甲—辛），
+  //   PK 全班分队能分组；每出一题，虚拟同学在倒计时里随机作答（约三分之二答对），揭晓时两队有输有赢。别的游戏没有虚拟同学作答，人数显示 0。
+  // options.real：要连正式后台（只有锁定页“忘记临时密码”要退出真实登录时用）
+  const TRIAL_ROOM = 37101;
+  const TRIAL_CLASS = 37100;
+  const trialOn = (config) => typeof window !== 'undefined' && Boolean(window.ClassTrial && window.ClassTrial.on === true)
+    && config && (config.provider === 'cloudbase' || config.provider === 'mock');
+  function seedTrial(config) {
+    const P = 'classlive-trial:';
+    try {
+      if (localStorage.getItem(P + 'seeded')) return;
+      const info = (window.ClassTrial && window.ClassTrial.info) || {};
+      const unit = config.unit || info.unit || unitOf();
+      const now = Date.now();
+      const at = new Date(now).toISOString();
+      const people = '甲乙丙丁戊己庚辛'.split('').map((ch, i) => ({ sid: `SJ${String(i + 1).padStart(4, '0')}`, name: `试讲同学${ch}` }));
+      const put = (kind, rows) => localStorage.setItem(P + kind, JSON.stringify(rows));
+      localStorage.setItem(P + 'teacher', '试讲老师');
+      put('classes', [{ id: TRIAL_CLASS, course: config.course, name: '试讲班（虚拟同学）', roster: people, created_at: at, updated_at: at }]);
+      put('classrooms', [{ id: TRIAL_ROOM, course: config.course, code: 'SHIJIANG', name: '试讲课堂', chapter: unit, case_no: Number(info.caseNo) || null,
+        is_current: true, submissions_open: true, danmaku: 'direct', class_id: TRIAL_CLASS, created_at: at, updated_at: at }]);
+      put('checkins', people.map((p, i) => ({ id: `trial-${i + 1}`, owner: `trial-${p.sid}`, course: config.course, classroom: TRIAL_ROOM, session: today(),
+        name: p.name, sid: p.sid, verified: true, auditor: false, ts: now, created_at: at })));
+      put('devices', people.map((p) => ({ class_id: TRIAL_CLASS, sid: p.sid, owner: `trial-${p.sid}` })));
+      localStorage.setItem(P + 'seeded', String(now));
+    } catch (error) { /* 存不了：照样能试讲，只是没有虚拟同学 */ }
+  }
+  // 虚拟同学作答（PK 全班分队）：出题后在倒计时里随机交上，约三分之二答对
+  function trialAnswers(classroom) {
+    const P = 'classlive-trial:';
+    const get = (kind) => { try { return JSON.parse(localStorage.getItem(P + kind) || '[]'); } catch (error) { return []; } };
+    const game = get('tlgames').find((g) => String(g.classroom) === String(classroom));
+    if (!game || game.phase !== 'ask') return;
+    const qNo = Number(game.q_no);
+    const count = (game.kind || 'timeline') === 'timeline' ? (game.slots || []).length + 1 : (game.opts || []).length;
+    const secs = Math.max(3, (Date.parse(game.end_at) - Date.now()) / 1000);
+    Object.entries(game.teams || {}).forEach(([sid, team]) => setTimeout(() => {
+      const g = get('tlgames').find((x) => String(x.classroom) === String(classroom));
+      if (!g || g.phase !== 'ask' || Number(g.q_no) !== qNo || Date.now() > Date.parse(g.end_at)) return;
+      let slot = Number(g.answer);
+      if (Math.random() > 0.65 && count > 1) { do { slot = Math.floor(Math.random() * count); } while (slot === Number(g.answer)); }
+      const rows = get('tlanswers').filter((a) => !(String(a.classroom) === String(classroom) && Number(a.q_no) === qNo && a.sid === sid));
+      rows.push({ classroom: g.classroom, q_no: qNo, sid, team, slot, ok: slot === Number(g.answer), created_at: new Date().toISOString() });
+      try { localStorage.setItem(P + 'tlanswers', JSON.stringify(rows)); } catch (error) { /* 忽略 */ }
+    }, (0.15 + Math.random() * 0.65) * secs * 1000));
+  }
+  let trialBase = null;   // 本页各脚本共用一个模拟课堂
+  function trialProvider(config) {
+    if (trialBase) return trialBase;
+    seedTrial(config);
+    const base = mockProvider({ trial: true });
+    const call = base.rpc.bind(base);
+    base.name = 'trial';
+    base.rpc = async (name, params) => {
+      const out = await call(name, params);
+      if (name === 'ck_tl_pose' || name === 'ck_tl_ask') trialAnswers(params && params.p_classroom);
+      return out;
+    };
+    trialBase = base;
+    return base;
+  }
+
   window.ClassLive = window.ClassLive || {};
   Object.assign(window.ClassLive, {
     syncFeed,
@@ -4771,12 +4903,15 @@
     stopList,
     normalizeCode,
     unitOf,
-    create(config) {
+    create(config, options) {
       if (!config || config.provider === 'off') return null;
+      // 试讲模式（2026-12-04 阶段 371）：投屏页开着“试讲模式”时一律换成只在这台电脑上的模拟课堂，不连云端（见上面的 trialProvider）
+      if (trialOn(config) && !(options && options.real)) return trialProvider(config);
       if (config.provider === 'cloudbase') return cloudbaseProvider(config);
-      if (config.provider === 'mock') return mockProvider(config);
+      if (config.provider === 'mock') return mockProvider();
       throw new Error('未知的课堂后台：' + config.provider);
     },
+    TRIAL_ROOM,
     // 投屏页选当前课堂：一门课的几个班级可能同时有当前课堂，2026-10-28 起一个班也可以同时开放几个课堂。
     // 工作台“打开本章课堂完整版”的地址带 ?room=（开放中就用它）；否则优先老师在工作台选的班级（地址 ?class= 或本机记住的），
     // 再优先与本页章节（案例）相同的、最近发布的；都对不上时取最近发布的（页面会提示“不是本章”）

@@ -6,6 +6,15 @@
  *   页面位置都保持原样；学生递交的数据在云端，不受影响（不需要登录）。页面没有登记复原函数时，才按原来的办法清本机记录后重新打开。
  * 2026-11-27 用户：“然后点复原也要能够统一收回答案。”当前课堂就是本页时，复原同时收回本课堂已经放开给学生的解答（后台 ck_reveal_clear，
  *   不记 held：本班上了后面的课照旧自动放开），学生要等老师再核对这道题或在工作台“发布答案”才能看。
+ * 2026-12-04（阶段 371）老师：“点击“复原”大屏游戏和辩论赛等都要恢复初始状态。”——复原多两件事：
+ *   ① 当前课堂就是本页时，后台 ck_room_reset_games 把这个课堂“进行到哪一步”的状态复位：PK 全班分队这一局、辩论流程（辩后投票恢复递交）、
+ *      老师开始的门（机制图闯关、分组讨论、经营沙盘、弹幕小问题）、抢答和闯关的开关、情境猜谜和猜词的大屏、投票器、经营沙盘的进度；
+ *      学生已经递交的作答、聊天、投票和已经加上的修为一律不删（规则见 tools/cloudbase-pg-20261204-试讲复原与教师备注.sql）；
+ *   ② 本页的大屏都关掉、页面上的游戏状态清零：发 classlive:games-reset 事件，PK（pk_games.js）、抢答闯关和机制图大屏（live-acts.js）、
+ *      老师开始（live-gates.js）、辩论流程（live-debate.js）、分组讨论（live-discuss.js）、投票器（live-poll-room.js）、猜词大屏（live-wordgame.js）、
+ *      经营沙盘（biz_sim.js）各自复位；情境猜谜点它自己的“关闭”。弹幕、计时照旧不动。
+ * 2026-12-04（阶段 371）老师：“课堂完整版页面增加一个试讲模式……一旦关闭该模式，课堂完整版页面恢复初始状态。”——控件里的“试讲”按钮：
+ *   进入、退出都由 live-trial.js（window.ClassTrial）做；试讲中这里连的是只在这台电脑上的模拟课堂（live-core.js），控件上写“试讲”。
  */
 (function () {
   'use strict';
@@ -81,15 +90,20 @@
   `;
   document.head.appendChild(style);
 
+  const TRIAL = Boolean(window.ClassTrial && window.ClassTrial.on);   // 试讲中（阶段 371）
+  const RESET_TIP = '把本页题目恢复到未作答、未核对，收回已经放开给学生的解答；关掉本页的大屏，游戏和辩论流程都回到还没开始（学生的作答、聊天、投票、修为都保留，弹幕、计时不变）';
   const bar = document.createElement('div');
   bar.className = 'rm-bar';
   bar.setAttribute('data-ix', '');
   bar.setAttribute('role', 'group');
   bar.setAttribute('aria-label', '课堂控制');
-  bar.innerHTML = '<span data-rm-state><span class="rm-k">课堂</span><span class="rm-rest">：连接中……</span></span>'
+  const K = TRIAL ? '试讲' : '课堂';   // 控件条最前面的两个字（收起时只剩这两个字）；试讲中写“试讲”
+  bar.innerHTML = `<span data-rm-state><span class="rm-k">${K}</span><span class="rm-rest">：连接中……</span></span>`
     + '<button type="button" data-rm-open hidden>结束提交</button>'
     + '<button type="button" class="is-warn" data-rm-stop hidden>停止课堂</button>'
-    + '<button type="button" data-rm-reset title="把本页题目恢复到未作答、未核对的状态，并收回已经放开给学生的解答（弹幕、计时、积分等不变）">复原</button>'
+    + (window.ClassTrial ? `<button type="button" data-rm-trial aria-pressed="${window.ClassTrial.on}" title="${window.ClassTrial.on
+      ? '退出试讲：试讲期间的记录都清掉，页面回到进入试讲以前的样子，再连回正式课堂' : '试讲模式：上课前先在这台电脑上把流程走一遍——核对、大屏游戏、辩论等都只在本机演示，不写到云端、学生页看不到'}">${window.ClassTrial.on ? '退出试讲' : '试讲'}</button>` : '')
+    + `<button type="button" data-rm-reset title="${RESET_TIP}">复原</button>`
     + (window.ClassReadable ? '<button type="button" data-rm-font aria-haspopup="true" aria-expanded="false" title="调整投屏字号（标准、大、特大），本机记住">字号</button>'
       + `<div class="rm-font" data-rm-font-pop role="group" aria-label="投屏字号" hidden><span>投屏字号</span>${window.ClassReadable.LEVELS.map((name, i) => `<button type="button" data-font="${i}">${esc(name)}</button>`).join('')}</div>` : '')
     + '<button type="button" data-rm-ops aria-pressed="true" title="投屏页上只写给老师看的操作说明（步骤条的说明、活动的组织提示等）：开＝显示，关＝先藏起来；这台电脑记住">操作提示：开</button>'
@@ -273,33 +287,87 @@
       return /PGRST202|42883|Could not find the function|未知的后台函数/.test(String((error && error.message) || error)) ? '后台还没更新' : '没收回';
     }
   }
+  // 把这个课堂在云端“进行到哪一步”的状态复位（阶段 371，ck_room_reset_games；当前课堂就是本页时）。返回空串＝复位了；否则是没复位的原因
+  async function resetGames() {
+    if (!room || room.chapter !== unit) return '不是本页';
+    try {
+      await backend.rpc('ck_room_reset_games', { p_classroom: Number(room.id) || room.id });
+      return '';
+    } catch (error) {
+      console.warn('[复原] 云端的游戏状态没有复位', error);
+      return /PGRST202|42883|Could not find the function|未知的后台函数/.test(String((error && error.message) || error)) ? '后台还没更新' : '没复位';
+    }
+  }
+  // 本页有哪些大屏游戏（确认框里列出来）
+  const gameList = () => [
+    ['[data-pk-data]', 'PK 对决（全班分队的这一局）'],
+    ['[data-debate-board]', '辩论流程（回到“还没开始”，辩后投票恢复递交）'],
+    ['[data-act="rush"]', '随机抢答'],
+    ['[data-act="quest"]', '限时闯关'],
+    ['[data-mech-board]', '机制图闯关'],
+    ['[data-biz]', '经营沙盘'],
+    ['[data-discuss]', '分组讨论'],
+    ['[data-pz-tool]', '情境猜谜'],
+    ['[data-wgx]', '猜词游戏'],
+    ['[data-pv-tool]', '投票器'],   // 课堂工具里的投票器（live-poll-room.js 放进去的）
+    ['.dmq-card', '弹幕小问题的“开放作答”'],
+  ].filter(([selector]) => document.querySelector(selector)).map(([, name]) => name);
   resetButton.addEventListener('click', async () => {
     const resets = window.ClassPageResets || [];
     const here = Boolean(room && room.chapter === unit);
-    const answers = here ? '\n已经放开给学生的解答也一起收回：学生要等你再核对这道题，或在工作台点“发布答案”，才能看。' : '';
-    if (resets.length) {
-      if (!window.confirm(`把本页所有题目恢复到未作答、未核对的状态？${answers}\n弹幕、计时、积分和学生递交的数据都不受影响。`)) return;
-      resets.forEach((fn) => { try { fn(); } catch (error) { console.warn('[复原]', error); } });
-      resetButton.textContent = '已复原';
-      const problem = await retractAnswers();
-      if (problem) {
-        resetButton.textContent = '已复原（解答没收回）';
-        resetButton.title = problem === '后台还没更新' ? '解答没有收回：后台还没执行 tools/cloudbase-pg-20261127-收回答案.sql' : '解答没有收回：请确认已登录教师工作台，再点一次“复原”';
-      }
-      setTimeout(() => { resetButton.textContent = '复原'; resetButton.title = '把本页题目恢复到未作答、未核对的状态，并收回已经放开给学生的解答（弹幕、计时、积分等不变）'; }, problem ? 6000 : 2000);
+    const games = gameList();
+    const text = ['复原本页？',
+      `· 题目：恢复到未作答、未核对${here ? '；已经放开给学生的解答一起收回（学生要等你再核对这道题，或在工作台点“发布答案”，才能看）' : ''}。`,
+      games.length ? `· 大屏游戏：本页的大屏都关掉，${games.join('、')}都回到“还没开始”（要老师点“开始”的，学生页重新显示“等老师开始”）。` : '',
+      here ? '' : `· 当前课堂不是${HERE}（或没有登录教师工作台）：只复原这台电脑上的显示，云端的游戏状态不变。`,
+      '· 不受影响：学生已经递交的作答、聊天、投票和已经加上的修为都保留；弹幕、计时不变。'].filter(Boolean).join('\n');
+    if (!window.confirm(text)) return;
+    resetButton.disabled = true;
+    resetButton.textContent = '正在复原……';
+    resets.forEach((fn) => { try { fn(); } catch (error) { console.warn('[复原]', error); } });
+    const gameProblem = here ? await resetGames() : '';
+    const answerProblem = await retractAnswers();
+    // 本页的大屏关掉、游戏状态清零（各个游戏脚本收到这个事件后自己复位，再从后台读一次）；情境猜谜点它自己的“关闭”
+    document.querySelectorAll('.pz-stage:not([hidden]) [data-pz-close]').forEach((button) => { try { button.click(); } catch (error) { console.warn('[复原]', error); } });
+    document.dispatchEvent(new CustomEvent('classlive:games-reset', { detail: { classroom: here ? String(room.id) : '', cloud: here && !gameProblem } }));
+    if (!resets.length) {   // 旧页面（题目脚本没有登记复原）：照原来的办法，清本机记录后重新打开
+      pageKeys().forEach((key) => { try { localStorage.removeItem(key); } catch (error) { /* 忽略 */ } });
+      try { history.scrollRestoration = 'manual'; } catch (error) { /* 忽略 */ }
+      location.replace(location.pathname + location.search);
       return;
     }
-    if (!window.confirm(`把本页恢复到初始状态？本页的选择、填写和核对结果都会清空（只清这台电脑上的记录，学生递交的数据不受影响）。${answers}`)) return;
-    await retractAnswers();
-    pageKeys().forEach((key) => { try { localStorage.removeItem(key); } catch (error) { /* 忽略 */ } });
-    try { history.scrollRestoration = 'manual'; } catch (error) { /* 忽略 */ }
-    location.replace(location.pathname + location.search);
+    resetButton.disabled = false;
+    const notes = [];
+    if (gameProblem) notes.push(gameProblem === '后台还没更新' ? '云端的游戏状态没有复位：后台还没执行 tools/cloudbase-pg-20261204-试讲复原与教师备注.sql（本页的大屏照样关掉了）'
+      : '云端的游戏状态没有复位：请确认已登录教师工作台，再点一次“复原”');
+    if (answerProblem) notes.push(answerProblem === '后台还没更新' ? '解答没有收回：后台还没执行 tools/cloudbase-pg-20261127-收回答案.sql' : '解答没有收回：请确认已登录教师工作台，再点一次“复原”');
+    resetButton.textContent = notes.length ? `已复原（${gameProblem ? '云端没复位' : '解答没收回'}）` : '已复原';
+    resetButton.title = notes.length ? notes.join('；') : RESET_TIP;
+    setTimeout(() => { resetButton.textContent = '复原'; resetButton.title = RESET_TIP; }, notes.length ? 6000 : 2000);
+    load();
+  });
+
+  // 试讲模式（阶段 371）：进入、退出都由 live-trial.js 做（重新打开本页）
+  const trialButton = bar.querySelector('[data-rm-trial]');
+  if (trialButton) trialButton.addEventListener('click', () => {
+    const T = window.ClassTrial;
+    if (T.on) {
+      if (window.confirm('退出试讲？\n试讲期间的记录都会清掉，页面回到进入试讲以前的样子，再连回正式课堂。\n（试讲里写的教师备注照常保留。）')) T.exit();
+      return;
+    }
+    if (!window.confirm(['进入试讲模式？',
+      '· 页面换成只在这台电脑上的“试讲课堂”（8 位虚拟同学），从头开始：核对、看解答、大屏游戏、辩论流程、投票、停止递交、复原……都可以照上课的样子走一遍。',
+      '· 试讲时不往云端写任何东西：学生页看不到变化，不放开解答、不开局、不加修为、不发弹幕、不改课堂状态。',
+      '· 正式课堂里正在进行的大屏游戏，请先关掉再进入。',
+      `· 点页面顶上的“退出试讲”，页面回到现在的样子，再连回正式课堂。教师备注照常保存。（最长 ${T.MAX_HOURS || 4} 小时，过时自动退出。）`].join('\n'))) return;
+    const here = Boolean(room && room.chapter === unit);
+    T.enter({ course: config.course, unit, caseNo: here ? Number(room.case_no) || 0 : shownCase || 0 });
   });
 
   let room = null;
   // rest：“课堂”两个字后面的说明（收起时只显示“课堂”）
   const show = (rest, current) => {
-    stateEl.innerHTML = `<span class="rm-k">课堂</span><span class="rm-rest">${rest}</span>`;
+    stateEl.innerHTML = `<span class="rm-k">${K}</span><span class="rm-rest">${rest}${TRIAL ? ' · <b>只在本机演示</b>' : ''}</span>`;
     openButton.hidden = !current;
     stopButton.hidden = !current;
     if (current) openButton.textContent = room.submissions_open ? '结束提交' : '重新开放提交';
@@ -625,7 +693,7 @@
   async function act(label, call) {
     openButton.disabled = true;
     stopButton.disabled = true;
-    stateEl.textContent = `课堂：正在${label}……`;
+    stateEl.textContent = `${K}：正在${label}……`;
     try {
       await call();
     } catch (error) {

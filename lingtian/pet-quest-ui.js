@@ -147,10 +147,16 @@
       return baseURL + list[Math.max(1, Math.min(4, stage || 1)) - 1];
     }
     // 兔没拥有时只给剪影（不放图片地址，免得从页面里看出来）
+    // 阶段 372（2026-12-04 老师：“灵契里面的宠物头像，鸟、麒麟和龙都没有放在正中央。”）：四态图同一只的画布一样大，小的那几态原来蹲在圆框下半截，
+    // 尾巴、翅膀偏一边的头和身子也跟着偏。现在按 pet-art.js 里量好的“头和身子”的框取景（SpiritPetArt.place）：框的中心对准圆心，大小各只一致。
+    // 位置用 --pa-* 变量交给 pet-quest.css 的 .is-framed（样式表还是旧的时候变量没人用，照原来的排法，不会变形）
     function portrait(id, cls, stageOverride) {
       if (isHidden(id) && !/pq-portrait-(lg|xl)/.test(cls || '')) return '<span class="pq-portrait pq-portrait-hidden ' + (cls || '') + '" role="img" aria-label="' + HIDDEN_NAME + '">' + (typeof global.SpiritMysteryArt === 'function' ? global.SpiritMysteryArt() : '<span aria-hidden="true">?</span>') + '</span>';
-      const pet = ownedPet(id), stage = stageOverride || (pet ? pet.stage : 1), url = portraitURL(id, stage);
-      return '<span class="pq-portrait ' + (cls || '') + (SHADOWED(id) ? ' is-shadow' : '') + (global.SpiritPetArt ? ' is-art' : '') + '"><img src="' + E(url) + '" alt="' + E(nameOf(id)) + '" decoding="async" onerror="this.style.visibility=\'hidden\'"></span>';
+      const pet = ownedPet(id), stage = stageOverride || (pet ? pet.stage : 1), url = portraitURL(id, stage), art = global.SpiritPetArt;
+      const own = !!(art && url && url === art.url(id, stage || 1, SHADOWED(id)));   // 宿主自己给的图（options.portrait）不套用框
+      const pos = own && typeof art.place === 'function' ? art.place(id, stage || 1) : null;
+      const style = pos ? ' style="--pa-l:' + pos.left + '%;--pa-t:' + pos.top + '%;--pa-w:' + pos.width + '%;--pa-h:' + pos.height + '%"' : '';
+      return '<span class="pq-portrait ' + (cls || '') + (SHADOWED(id) ? ' is-shadow' : '') + (art ? ' is-art' : '') + (pos ? ' is-framed' : '') + '"><img src="' + E(url) + '" alt="' + E(nameOf(id)) + '"' + style + ' decoding="async" onerror="this.style.visibility=\'hidden\'"></span>';
     }
     // ----- 插画与成长四态（阶段 363，用户：“灵宠的挑战关卡，你能根据故事设计融入一些图画、画面吗？……在这个过程中也可以让学生看一下召唤的灵宠各成长阶段的样子。”） -----
     // 插画由 pet-scenes.js 画；这里先放一个占位，整页重画以后换回同一幅（同一关的图不重建，动效不断、图片不闪）

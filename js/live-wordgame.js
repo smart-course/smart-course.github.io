@@ -1183,6 +1183,14 @@
     }, 500);
     setInterval(tick, 200);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+    // 投屏页“复原”（2026-12-04 阶段 371）：收起大屏（不问、不记这一轮的分），这台电脑上正在猜的、回顾、得分榜画面都清掉；
+    //   后台开着的一轮已经由 ck_room_reset_games 关上（学生页的对话框消失），以前各轮的得分保留
+    document.addEventListener('classlive:games-reset', () => {
+      stage.hidden = true;
+      document.body.classList.remove('wgx-stage-open');
+      roll = null; play = null; review = null; view = 'live'; msg = ''; tie = false; lastSig = ''; countShown = -1;
+      refresh();
+    });
     refresh();
   }
 

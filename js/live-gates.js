@@ -198,6 +198,7 @@
     }
     go.addEventListener('click', () => set(true));
     undo.addEventListener('click', () => set(false));
+    document.addEventListener('classlive:games-reset', () => refresh());   // 投屏页“复原”以后（阶段 371）：后台的门已经关上，马上重读
     paint();
     (async () => {
       try { room = await roomFor(t.no); } catch (error) { room = null; }
@@ -279,6 +280,7 @@
       paintDmq();
     }
     paintDmq();
+    document.addEventListener('classlive:games-reset', () => refreshDmq());   // 投屏页“复原”以后（阶段 371）：开放作答已经收起，马上重读
     (async () => {
       try { room = await roomAny(); } catch (error) { room = null; }
       paintDmq();

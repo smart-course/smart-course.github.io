@@ -776,9 +776,12 @@ button.pq-chest-btn:hover .pq-chest-glow, button.pq-chest-btn:focus-visible .pq-
 .ps-growth-text b { font: 700 16px/1.25 var(--pq-font-title, serif); color: #3b5a3f; }
 .ps-growth-text small { font-size: 12px; line-height: 1.35; color: #6d6450; }
 @media (max-width: 560px) { .ps-growth { gap: 6px; } .ps-growth li { padding: 7px 3px; border-radius: 11px; } .ps-growth-frame { height: 84px; } .ps-growth-text b { font-size: 14px; } .ps-growth-text small { font-size: 11px; } }
-/* 新的画像：四态图是站在玉台上的立像（透明底），圆框里整只放下，不裁头尾 */
+/* 新的画像：四态图是站在玉台上的立像（透明底），圆框里整只放下，不裁头尾（阶段 372 起有“头和身子”框的图改走下面的 .is-framed，这一条只管没有框的） */
 .pq-portrait.is-art img { object-fit: contain; object-position: center bottom; padding: 6% 6% 3%; }
 .pq-portrait.is-shadow { background: radial-gradient(circle at 50% 40%, #46539c 0, #232a60 62%, #0c0f2e 100%); border-color: #c9a54a; }
+/* 阶段 372（老师：“灵契里面的宠物头像，鸟、麒麟和龙都没有放在正中央。”）：按 pet-art.js 量好的“头和身子”的框取景（place()），
+   位置、大小由 pet-quest-ui.js 用 --pa-* 给（相对圆框的百分比）：框的中心对准圆心，头顶到脚底占直径七成多，尾巴、翅膀伸出去的让圆框裁掉 */
+.pq-portrait.is-art.is-framed img { position: absolute; left: var(--pa-l, 6%); top: var(--pa-t, 6%); width: var(--pa-w, 88%); height: var(--pa-h, auto); max-width: none; max-height: none; padding: 0; object-fit: fill; }
 /* 老师交回的美术包（pet-scene-art/，阶段 363）：整张画当背景；前景是同一张图叠在灵宠前面、只露出底下一截（上沿虚化），遮住玉台 */
 .ps-painted .ps-bg, .ps-painted .ps-fg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; user-select: none; -webkit-user-drag: none; }
 .ps-painted .ps-bg { z-index: 0; }

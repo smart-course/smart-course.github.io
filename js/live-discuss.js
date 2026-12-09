@@ -240,6 +240,16 @@
         }
       });
     }
+    // 投屏页“复原”（2026-12-04 阶段 371）：姓名收起、手动改过的采纳组回到按票数算；“开始分组讨论”的门后台已经关上（live-gates.js 重读）。
+    //   聊天室、表决的票、已公布的结果和修为都在后台，不动
+    document.addEventListener('classlive:games-reset', () => {
+      reveal = false;
+      picks = null;
+      published = null;
+      last = '';
+      status('');
+      load(true);
+    });
     load(true);
     setInterval(() => {
       if (document.hidden) return;
