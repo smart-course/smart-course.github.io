@@ -1,0 +1,384 @@
+/* “我的课堂”（2026-12-09 阶段 377）。老师：“学生登录后再增加一个‘我的课堂’的页面，可以看到已开放的课程、知识图谱、理论知识点总结和云间灵田的入口，
+ *   设计一下入口卡片的样式。”
+ *   “班级启用码在同学第一次登录的时候输完口令后再输入班级启用码，假如这个同学有两门课的话，他用同一个口令登录就行了，然后登录后可以看到那两门课程，
+ *   没有输入班级启用码的班级，就显示未启用，要输入后才能启用。”
+ * 仍在首页 index.html（不新增不加密的页面）：登录以后（或这台设备已经登记过、打开首页时）由 live-join.js 调 ClassHub.open(数据)，换掉登录表单。
+ * 数据来自后台 ck_login／ck_my_hub，不含任何章节钥匙和启用码；进课堂、看知识图谱和理论知识点总结都要点卡片，再经 ck_enter 取本章钥匙
+ *   （开着的课堂记一次加入＝签到，同一天只记一次；开过课的历史课堂只给查看；还没开过课的不列）。
+ * 名下每个班带 active：老班级（没有启用码）、输过启用码的、老师允许旁听或加进点名册的算已启用；未启用的班（新班级）只显示课程和班级名称，
+ *   卡片上写“未启用”，输一次班级启用码（ck_activate，按班级）启用；启用以前这个班的课堂、知识图谱、总结、云间灵田都不显示，后台也不给进。
+ * attach：老师后来把这位同学加进别的班，这台设备还没登记那个班——再调一次 ck_login（这台设备认得，不用口令）接上。
+ * 卡片：图标方块（课程色）＋标题＋一句说明＋右箭头；手机一列、电脑两到三列；样式在 site.css 的“我的课堂”一节，和教师工作台“课堂网页”的卡片同一套画法。
+ * 课程名、配色、各章编号和标题来自首页内嵌的 window.CLASS_HUB_COURSES（layout.ejs）。
+ * 退出登录：ck_logout（后台忘掉这台设备）＋清掉本机的课堂身份和记住的章节钥匙＋退出这次匿名登录；公用电脑一定要退出。
+ */
+(function () {
+  'use strict';
+  const host = document.querySelector('[data-hub]');
+  if (!host) return;
+  // 学生登录以后，顶栏右边不显示“学生登录”“教师入口”（老师 2026-12-09：“学生登录后上面就不要再显示学生登录和教师入口了”）。
+  // 页面根上的类名 hub-signed-in＝藏（电脑上 visibility，顶栏高度不变；手机上那一行不占位置，见 site.css）。layout.ejs 的 <head> 里一行小脚本按本机登录记号
+  // 先加上（同时加 hub-nav-wait：4 秒内这里没运行就恢复显示）；这里一运行就接管：有记号先藏着，核对下来没登录（live-join.js 关掉“我的课堂”）再显示
+  const ROOT = document.documentElement;
+  const navSignedIn = (on) => { ROOT.classList.toggle('hub-signed-in', on); ROOT.classList.remove('hub-nav-wait'); };
+  let marked = false;
+  try { marked = Boolean(localStorage.getItem('classlive-hub-me') || localStorage.getItem('classlive-student')); } catch (error) { marked = false; }
+  navSignedIn(marked);
+  const COURSES = window.CLASS_HUB_COURSES || {};
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ICONS = {
+    book: '<path d="M12 6.6C10.2 5.3 7.6 4.7 4 4.9v13.3c3.6-.2 6.2.4 8 1.8 1.8-1.4 4.4-2 8-1.8V4.9c-3.6-.2-6.2.4-8 1.7z"/><path d="M12 6.6V20"/>',
+    bulb: '<path d="M9.2 17.5h5.6M10.2 20.5h3.6"/><path d="M12 3.5a5.8 5.8 0 0 0-3.4 10.5c.6.5 1 1.2 1 2v1.5h4.8V16c0-.8.4-1.5 1-2A5.8 5.8 0 0 0 12 3.5z"/>',
+    bank: '<path d="M3.5 9 12 4l8.5 5"/><path d="M5 9.5h14"/><path d="M6.8 9.5v7.5M10.3 9.5v7.5M13.7 9.5v7.5M17.2 9.5v7.5"/><path d="M4.5 17.5h15M3.5 20.5h17"/>',
+    scale: '<path d="M12 3.5v17M8 20.5h8M4.5 7h15"/><path d="M4.5 7 2 13a2.5 2.5 0 0 0 5 0z"/><path d="M19.5 7 17 13a2.5 2.5 0 0 0 5 0z"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    graph: '<circle cx="12" cy="5.5" r="2.5"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/><path d="M10.8 7.7 6.7 15.3M13.2 7.7l4.1 7.6M8 17.5h8"/>',
+    notes: '<path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M14.5 3.5V7.5H18.5"/><path d="M9 11h6.5M9 14.5h6.5M9 18h4"/>',
+    sprout: '<path d="M12 20.5v-7.6"/><path d="M12 12.9c-.4-3.6-2.9-5.8-6.9-5.9.1 3.9 2.6 6.2 6.9 5.9z"/><path d="M12 15.2c.4-3.9 3-6.3 7.3-6.4-.1 4.2-2.8 6.7-7.3 6.4z"/><path d="M7.5 20.5h9"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    door: '<path d="M14 4.5H6.5v15H14"/><path d="M10.5 12H20M17 8.5l3.5 3.5-3.5 3.5"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+    key: '<circle cx="8" cy="15" r="3.8"/><path d="m10.8 12.3 8.2-8.2M16.5 6.5l2.5 2.5M14.3 8.7l2 2"/>',
+    shield: '<path d="M12 3.5 5 6v5.5c0 4.4 3 8 7 9.5 4-1.5 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  };
+  const svg = (name, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ICONS.book}</svg>`;
+  const TONES = { 'xjp-economy': 'rust', 'political-economy': 'teal', 'fin-markets': 'gold', 'fin-ethics': 'slate' };
+  const courseOf = (slug) => COURSES[slug] || { title: slug, kind: '', tone: '', icon: '', units: {} };
+  const toneOf = (slug) => courseOf(slug).tone || TONES[slug] || 'teal';
+  const iconOf = (slug) => { const c = courseOf(slug); return c.icon || (c.kind === 'concept-html' ? 'bulb' : c.kind === 'session-html' ? 'calendar' : 'book'); };
+  const withReview = (slug) => ['case-html', 'concept-html'].includes(courseOf(slug).kind);   // 有知识图谱和理论知识点总结的课（政经、习经）
+  const isActive = (klass) => klass.active !== false;   // 后台还没有 active 一项时（旧数据）按已启用
+  const CN = '零一二三四五六七八九';
+  const cnNumber = (n) => (n <= 10 ? (n === 10 ? '十' : CN[n]) : n < 20 ? `十${CN[n - 10]}` : `${CN[Math.floor(n / 10)]}十${n % 10 ? CN[n % 10] : ''}`);
+  // 章节（案例、次课）的编号和标题；首页没带标题时按编号写（ch03 → 第三章，case05 → 案例 05，ls02 → 第 2 次课）
+  function unitOf(course, chapter, caseNo) {
+    const unit = (courseOf(course).units || {})[chapter];
+    let cn = unit ? unit[0] : '';
+    if (!cn) {
+      const m = String(chapter || '').match(/^([a-z]+)(\d\d)$/);
+      const n = m ? Number(m[2]) : 0;
+      cn = !m ? String(chapter || '') : m[1] === 'ch' ? `第${cnNumber(n)}章` : m[1] === 'case' ? `案例 ${m[2]}` : m[1] === 'ls' ? `第 ${n} 次课`
+        : m[1] === 'exam' ? '期中考查作业' : m[1] === 'mid' ? '期中' : String(chapter);
+    }
+    return { cn: cn + (caseNo ? ` · 案例 ${String(caseNo).padStart(2, '0')}` : ''), title: unit ? unit[1] || '' : '' };
+  }
+  const dayText = (value) => {
+    const ms = Date.parse(value);
+    if (Number.isNaN(ms)) return '';
+    return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric' }).format(new Date(ms));
+  };
+
+  let hub = null;
+  let options = {};
+  let busy = false;
+  let attachTried = false;
+  let refreshedAt = 0;
+  const J = () => window.ClassJoin;
+  const say = (text, good) => {
+    const box = host.querySelector('[data-hub-status]');
+    if (!box) return;
+    box.textContent = text || '';
+    box.classList.toggle('is-good', Boolean(good));
+  };
+
+  // ---------- 画 ----------
+  const stateChip = (cls, text, dot) => `<em class="hub-state ${cls}">${dot ? '<i aria-hidden="true"></i>' : ''}${esc(text)}</em>`;
+  function roomCard(room, klass) {
+    const unit = unitOf(klass.course, room.chapter, room.case_no);
+    const chips = [room.makeup ? stateChip('is-makeup', '请假补做') : stateChip('is-live', room.submissions_open ? '开放中' : '已结束提交', room.submissions_open)]
+      .concat(klass.audit ? [stateChip('is-audit', '旁听')] : [], room.today ? [stateChip('is-done', '今天已进入')] : []);
+    const note = room.makeup ? '这次课你请过假：可以补交这次课的题目，照常计修为。'
+      : !room.submissions_open ? '老师已结束提交：可以进去查看、写备注。'
+        : room.deadline ? `递交截止：${esc(dayText(room.deadline))}` : '';
+    return `<button type="button" class="hub-card is-room" data-tone="${toneOf(klass.course)}" data-hub-enter="${esc(room.classroom)}">
+      <span class="hub-ico" aria-hidden="true">${svg(iconOf(klass.course), 26)}</span>
+      <span class="hub-body"><small>${esc(courseOf(klass.course).title)} · ${esc(klass.class_name)}${chips.join('')}</small>
+        <strong>${esc(unit.cn)}${unit.title ? `<span class="hub-sep"> · </span>${esc(unit.title)}` : ''}</strong>
+        <span>课堂：${esc(room.name)}${note ? `<br>${note}` : ''}</span></span>
+      <span class="hub-cta">${room.makeup ? '去补做' : '进入课堂'}<b aria-hidden="true">→</b></span></button>`;
+  }
+  // 未启用的班：课程、班级名称，“未启用”，输班级启用码
+  function waitCard(klass) {
+    const focus = options.focusClass != null && String(options.focusClass) === String(klass.class_id);
+    return `<form class="hub-card is-wait${focus ? ' is-focus' : ''}" data-tone="${toneOf(klass.course)}" data-hub-activate="${esc(klass.class_id)}" novalidate>
+      <span class="hub-ico is-soft" aria-hidden="true">${svg('lock')}</span>
+      <span class="hub-body"><small>${esc(courseOf(klass.course).title)}${stateChip('is-wait', '未启用')}</small>
+        <strong>${esc(klass.class_name)}</strong>
+        <span>输入老师在课上公布的班级启用码，只输一次；启用以后才能进入这个班的课堂。</span>
+        <span class="hub-code-row"><input name="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 位班级启用码"
+          aria-label="${esc(klass.class_name)}的班级启用码"><button type="submit">启用</button></span>
+        <span class="hub-code-msg" data-hub-code-msg role="status"></span></span></form>`;
+  }
+  function linkCard({ tone, icon, label, title, text, attrs, href, off }) {
+    const inner = `<span class="hub-ico is-soft" aria-hidden="true">${svg(icon)}</span>
+      <span class="hub-body"><small>${esc(label)}</small><strong>${esc(title)}</strong><span>${text}</span></span>
+      <span class="hub-arrow" aria-hidden="true">${off ? '' : '→'}</span>`;
+    if (off) return `<div class="hub-card is-off" data-tone="${tone}" aria-disabled="true">${inner}</div>`;
+    if (href) return `<a class="hub-card" data-tone="${tone}" href="${esc(href)}" target="_blank" rel="noopener">${inner}</a>`;
+    return `<button type="button" class="hub-card" data-tone="${tone}" ${attrs}>${inner}</button>`;
+  }
+  function render() {
+    const all = hub.classes || [];
+    const classes = all.filter(isActive);
+    const waiting = all.filter((klass) => !isActive(klass));
+    const rooms = classes.flatMap((klass) => (klass.open || []).map((room) => roomCard(room, klass)));
+    const past = classes.flatMap((klass) => (klass.past || []).map((room) => ({ ...room, klass })))
+      .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    // 请假：这台设备在那个班正式进过课堂的（凭那条记录核对是本人）；旁听、两门研究生课不请假
+    const leaveIds = classes.filter((klass) => klass.mine && !klass.audit && withReview(klass.course))
+      .map((klass) => ({ course: klass.course, classroom: klass.mine, name: hub.name, sid: hub.sid, class_name: klass.class_name }));
+    // 复习与拓展：每门课一组（同一门课有几个已启用的班时用最近有课堂的那个班）；未启用的班不显示
+    const seen = new Set();
+    const review = [];
+    classes.forEach((klass) => {
+      if (seen.has(klass.course)) return;
+      seen.add(klass.course);
+      const course = courseOf(klass.course);
+      const tone = toneOf(klass.course);
+      const ref = (classes.find((k) => k.course === klass.course && k.ref) || {}).ref;
+      if (withReview(klass.course)) {
+        const concept = course.kind === 'concept-html';
+        const wait = '老师开过课以后才能打开。';
+        review.push(linkCard({ tone, icon: 'graph', label: course.title, title: '知识图谱',
+          text: ref ? `全书${concept ? '概念' : '知识点'}连成一张图：按章看结构，点开看教材原文和易错提醒。` : wait,
+          attrs: ref ? `data-hub-key="graph" data-hub-room="${esc(ref.classroom)}"` : '', off: !ref }));
+        review.push(linkCard({ tone, icon: 'notes', label: course.title, title: concept ? '理论知识点总结（前七章）' : '理论知识点总结',
+          text: ref ? `教材原文、要点、${concept ? '易错提醒' : '记忆口诀和易错判断'}，复习考试用，可以导出 PDF。` : wait,
+          attrs: ref ? `data-hub-key="notes" data-hub-room="${esc(ref.classroom)}"` : '', off: !ref }));
+      }
+      // 云间灵田：老师开放了这门课才显示；要凭这台设备正式进过的课堂换凭证（旁听进不去）
+      const lt = classes.find((k) => k.course === klass.course && k.lingtian && k.mine) || classes.find((k) => k.course === klass.course && k.lingtian);
+      if (lt) {
+        review.push(linkCard({ tone: 'gold', icon: 'sprout', label: course.title, title: '云间灵田',
+          text: lt.mine ? '种灵植、炼丹、到坊市交易，也能静修；拜入宗门以后才能开辟自己的灵田。'
+            : '先进入一次本课程开放的课堂，才能进入云间灵田（要凭这次登录核对身份）。',
+          href: lt.mine ? `/lingtian/index.html?room=${encodeURIComponent(lt.mine)}` : '', off: !lt.mine }));
+      }
+    });
+    // 别的模块加在“复习与拓展”里的卡片（如阶段 378“我的笔记”）：往 window.ClassHubCards 里放函数 ({ hub, classes }) => 卡片 HTML（用 ClassHub.card 画，画法同上）
+    (window.ClassHubCards || []).forEach((make) => {
+      try { const html = make({ hub, classes }); if (html) review.push(html); } catch (error) { console.warn('[我的课堂] 附加卡片没有画出来：', error); }
+    });
+    const direct = options.directCode && !options.notice
+      ? `<div class="hub-direct"><span class="hub-direct-ico" aria-hidden="true">${svg('link', 20)}</span><div><b>你是从老师发的加入链接进来的</b><span>课堂码 ${esc(options.directCode)}</span></div>
+          <button type="button" class="hub-btn is-solid" data-hub-direct>进入这个课堂 →</button></div>` : '';
+    const chip = (klass) => `<span class="hub-chip${isActive(klass) ? '' : ' is-off'}" data-tone="${toneOf(klass.course)}">${svg(isActive(klass) ? iconOf(klass.course) : 'lock', 15)}${esc(courseOf(klass.course).title)} · ${esc(klass.class_name)}${klass.audit ? '（旁听）' : ''}${isActive(klass) ? '' : '（未启用）'}</span>`;
+    host.innerHTML = `
+      <header class="hub-head">
+        <div class="hub-me">
+          <span class="hub-seal" aria-hidden="true">${esc(String(hub.name || '').slice(0, 1))}</span>
+          <div class="hub-me-text">
+            <p class="eyebrow">互动课堂 · 我的课堂</p>
+            <h1>我的课堂</h1>
+            <p class="hub-id"><b>${esc(hub.name)}</b><span>学号 ${esc(hub.sid)}</span>${all.map(chip).join('')}</p>
+          </div>
+        </div>
+        <div class="hub-tools">
+          ${leaveIds.length && window.ClassLeave ? `<button type="button" class="hub-btn" data-hub-leave title="选择请假日期、写明原因，老师在加入名单里能看到">${svg('calendar', 18)}请假</button>` : ''}
+          <button type="button" class="hub-btn is-quiet" data-hub-logout title="后台忘掉这台设备，以后在这台设备上要重新输口令">${svg('door', 18)}退出登录</button>
+        </div>
+      </header>
+      <p class="hub-public">${svg('shield', 18)}<span>${window.ClassIdle && !window.ClassIdle.keep
+        ? `这台设备没有选“保持登录”：${window.ClassIdle.idleMinutes}分钟没有操作会自动退出；用完也请点“退出登录”。退出时会清掉这台电脑上你写的“我的备注”，要留请先在章节页左下角面板里导出。`
+        : '公用电脑用完一定要点“退出登录”：不退出的话，别人在这台电脑上打开首页，看到的就是你的“我的课堂”。'}</span></p>
+      ${options.notice ? `<p class="hub-notice" role="alert">${esc(options.notice)}</p>` : ''}
+      ${options.done ? `<p class="hub-notice is-good" role="status">${esc(options.done)}</p>` : ''}
+      ${direct}
+      ${waiting.length ? `<section class="hub-sec"><h2 class="hub-h">未启用的班级<small>每个班输一次老师在课上公布的班级启用码；登录用的姓名、学号、口令不变</small></h2>
+        <div class="hub-grid">${waiting.map(waitCard).join('')}</div></section>` : ''}
+      <section class="hub-sec">
+        <h2 class="hub-h">已开放的课堂<small>进入开着的课堂就算这次课登录（签到），同一天只记一次</small></h2>
+        ${rooms.length ? `<div class="hub-grid is-rooms">${rooms.join('')}</div>`
+          : `<p class="hub-empty">${svg('clock', 22)}<span>${classes.length ? '现在没有开放的课堂。老师上课时打开课堂以后，这里会出现“进入课堂”的卡片；也可以先看下面的复习资料和往期课堂。'
+            : '先在上面输入班级启用码。启用以后，老师开放的课堂会出现在这里。'}</span></p>`}
+      </section>
+      ${review.length ? `<section class="hub-sec"><h2 class="hub-h">复习与拓展</h2><div class="hub-grid">${review.join('')}</div></section>` : ''}
+      ${past.length ? `<details class="hub-past"><summary>${svg('clock', 20)}<span>往期课堂</span><small>${past.length} 个 · 只能查看，不能递交</small></summary><ul>
+        ${past.map((room) => { const unit = unitOf(room.klass.course, room.chapter, room.case_no); return `<li><button type="button" class="hub-past-row" data-tone="${toneOf(room.klass.course)}" data-hub-enter="${esc(room.classroom)}">
+          <i class="hub-dot" aria-hidden="true"></i><span><b>${esc(unit.cn)}${unit.title ? ` · ${esc(unit.title)}` : ''}</b><small>${esc(courseOf(room.klass.course).title)} · ${esc(room.name)}${room.at ? ` · ${esc(dayText(room.at))}` : ''}</small></span><em>查看 →</em></button></li>`; }).join('')}
+      </ul></details>` : ''}
+      <p class="hub-status" data-hub-status role="status"></p>`;
+    host.hidden = false;
+    hub.leaveIds = leaveIds;
+    if (options.focusClass != null) {
+      const card = host.querySelector('.hub-card.is-focus');
+      if (card) setTimeout(() => { card.scrollIntoView({ block: 'center', behavior: 'auto' }); const input = card.querySelector('input'); if (input) input.focus({ preventScroll: true }); }, 60);
+    }
+  }
+
+  // ---------- 动作 ----------
+  async function enterRoom(id) {
+    if (busy) return;
+    busy = true;
+    say('');
+    const join = J();
+    join.loader.open('enter');
+    let res = null;
+    try {
+      await join.backend.ensureAnonymous();
+      join.loader.done('net');
+      join.loader.now('check');
+      res = await join.backend.rpc('ck_enter', { p_classroom: Number(id) || id, p_purpose: null, p_sid: hub.sid || null });
+      if (Array.isArray(res)) res = res[0];
+    } catch (problem) {
+      console.error(problem);
+      res = null;
+    }
+    const status = res && res.status;
+    if (status === 'ok' || status === 'view') {
+      const who = { name: hub.name, sid: hub.sid, className: res.class_name || '', groupName: res.group_name || '', code: '' };
+      join.loader.done('check', res.audit ? '你在这个班是旁听' : res.makeup ? '这次课你请过假' : '');
+      join.loader.done('record', status === 'view' ? '历史课堂只查看，不记录登录' : res.makeup ? '请假补做：记下这次进入，可以补交这次课的题目' : '记下这次课的登录（签到）', status === 'view');
+      join.loader.now('open');
+      join.loader.success(res, who, status === 'view');
+      setTimeout(() => (status === 'view' ? join.enterView(res) : join.enter(who, res)), 700);
+      return;
+    }
+    join.loader.close();
+    busy = false;
+    if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了口令）：请重新登录。' }); return; }
+    if (status === 'need_activation') { open(hub, { ...options, notice: '', focusClass: res.class_id }); say('这个班还没有启用：请先输入班级启用码。'); return; }
+    say({ not_member: '你已经不在这个班的点名册上，进不去这个课堂。有疑问请找老师。', not_open: '这个课堂还没开过课，暂时不能进入。',
+      closed: '这门课暂停开放，学生暂时不能进入。恢复开放时老师会通知大家。', gone: '这个课堂已经不在了，请刷新页面。' }[status] || '没能进入课堂，请检查网络后再试一次。');
+    refresh();
+  }
+  async function openKeyPage(room, purpose) {
+    if (busy) return;
+    busy = true;
+    say('正在打开……', true);
+    const join = J();
+    let res = null;
+    try {
+      await join.backend.ensureAnonymous();
+      res = await join.backend.rpc('ck_enter', { p_classroom: Number(room) || room, p_purpose: purpose, p_sid: hub.sid || null });
+      if (Array.isArray(res)) res = res[0];
+    } catch (problem) {
+      console.error(problem);
+    }
+    if (res && res.status === 'key') {
+      location.href = `/${res.course}/cases/${res.chapter}-${purpose}.html` + (res.pwd_hash ? `#staticrypt_pwd=${res.pwd_hash}&remember_me` : '');
+      return;
+    }
+    busy = false;
+    if (res && res.status === 'login') { join.showForm({ notice: '这台设备的登录已经失效：请重新登录。' }); return; }
+    say(res && res.status === 'closed' ? '这门课暂停开放，暂时打不开。' : res && res.status === 'not_open' ? '老师开过课以后才能打开。'
+      : res && res.status === 'need_activation' ? '这个班还没有启用：请先输入班级启用码。' : '没能打开，请检查网络后再试一次。');
+  }
+  async function activate(formEl) {
+    const join = J();
+    const input = formEl.querySelector('input[name="code"]');
+    const msg = formEl.querySelector('[data-hub-code-msg]');
+    const code = String(input.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!/^[A-Z0-9]{6}$/.test(code)) { msg.textContent = '班级启用码是 6 位字母和数字，请核对老师在课上公布的启用码。'; input.focus(); return; }
+    const submit = formEl.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    msg.textContent = '正在核对……';
+    let res = null;
+    try {
+      await join.backend.ensureAnonymous();
+      res = await join.backend.rpc('ck_activate', { p_class: Number(formEl.dataset.hubActivate), p_code: code });
+      if (Array.isArray(res)) res = res[0];
+    } catch (problem) {
+      console.error(problem);
+    }
+    submit.disabled = false;
+    const status = res && res.status;
+    if (status === 'ok') {
+      const klass = (res.classes || []).find((k) => String(k.class_id) === String(formEl.dataset.hubActivate));
+      // 启用以后：顶上说一句，滚回页面顶上（标题、这句话和新出现的课堂卡片都看得见，不被吸顶的顶栏盖住）
+      open(res, { ...options, notice: '', focusClass: null, done: `已启用${klass ? `：${courseOf(klass.course).title} · ${klass.class_name}` : ''}。老师开放的课堂在下面“已开放的课堂”里。` });
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效：请重新登录。' }); return; }
+    msg.textContent = status === 'bad_join_code' ? '班级启用码不对：请核对老师在课上公布的启用码（不分大小写；老师换过码的话，旧码不能用）。'
+      : status === 'too_many' ? '尝试次数过多，请 10 分钟后再试。' : status === 'closed' ? '这门课暂停开放，暂时不能启用。'
+        : status === 'not_member' || status === 'gone' ? '你已经不在这个班的点名册上。有疑问请找老师。' : '没有成功，请检查网络后再试一次。';
+    if (status === 'bad_join_code') { input.select(); input.focus(); }
+  }
+  // 老师后来把这位同学加进了别的班：这台设备还没登记那个班。再调一次 ck_login（认得这台设备，不用口令）接上，返回新的数据（没接上返回空）
+  async function attach(data) {
+    const join = J();
+    if (!data || !data.attach || !data.name || !data.sid || !join) return null;
+    try {
+      let res = await join.backend.rpc('ck_login', { p_name: data.name, p_sid: data.sid, p_pin: null, p_new_pin: null,
+        p_auto: join.automated(), p_ua: join.uaKind(), p_env: join.envInfo() });
+      if (Array.isArray(res)) res = res[0];
+      return res && res.status === 'ok' ? res : null;
+    } catch (problem) {
+      console.warn('[我的课堂] 接入新班级没有完成：', problem);
+      return null;
+    }
+  }
+  async function autoAttach() {
+    if (attachTried || !hub || !hub.attach) return;
+    attachTried = true;
+    const res = await attach(hub);
+    if (res && hub) open(res, options);
+  }
+  async function logout() {
+    if (!window.confirm('退出登录以后，这台手机或电脑要重新输入姓名、学号和口令才能进来。\n公用电脑用完一定要退出。确定退出吗？')) return;
+    const join = J();
+    say('正在退出……', true);
+    try { await join.backend.rpc('ck_logout', {}); } catch (problem) { console.warn('[退出登录]', problem); }
+    await join.signOutLocal();
+    join.showForm({ clear: true, notice: '已退出登录。下次登录要重新输入姓名、学号和口令。' });
+  }
+  async function refresh(force) {
+    if (!hub || busy) return;
+    if (!force && Date.now() - refreshedAt < 20000) return;
+    refreshedAt = Date.now();
+    try {
+      let res = await J().backend.rpc('ck_my_hub', { p_sid: hub.sid || null });
+      if (Array.isArray(res)) res = res[0];
+      if (res && res.status === 'ok') { open(res, { ...options, notice: '', focusClass: null, done: '' }); return; }
+      if (res && res.status === 'login') J().showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了口令）：请重新登录。' });
+      else if (res && res.status === 'closed') J().showForm({ closed: true });
+    } catch (problem) { console.warn('[我的课堂] 没有刷新：', problem); }
+  }
+
+  host.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-hub-enter],[data-hub-key],[data-hub-leave],[data-hub-logout],[data-hub-direct]');
+    if (!target) return;
+    if (target.matches('[data-hub-enter]')) enterRoom(target.dataset.hubEnter);
+    else if (target.matches('[data-hub-key]')) openKeyPage(target.dataset.hubRoom, target.dataset.hubKey);
+    else if (target.matches('[data-hub-logout]')) logout();
+    else if (target.matches('[data-hub-direct]')) J().goDirect(hub, false);
+    else if (target.matches('[data-hub-leave]') && window.ClassLeave) {
+      const ids = hub.leaveIds || [];
+      window.ClassLeave.open(ids.length === 1 ? { backend: J().backend, identity: ids[0] } : { backend: J().backend, identities: ids });
+    }
+  });
+  host.addEventListener('submit', (event) => {
+    const formEl = event.target.closest('[data-hub-activate]');
+    if (!formEl) return;
+    event.preventDefault();
+    activate(formEl);
+  });
+  host.addEventListener('input', (event) => {
+    if (event.target.matches('.hub-code-row input')) event.target.value = event.target.value.toUpperCase();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !host.hidden) refresh(); });
+
+  function open(data, opts = {}) {
+    hub = data;
+    options = opts;
+    busy = false;
+    refreshedAt = Date.now();
+    try { J().save({ name: hub.name, sid: hub.sid, agreed: true }, J().ME_STORE); } catch (error) { /* 忽略 */ }
+    navSignedIn(true);
+    render();
+    autoAttach();
+    if (opts.fresh) window.scrollTo(0, 0);   // 刚登录：滚回页面顶上，“我的课堂”标题完整露在吸顶的顶栏下面（scrollIntoView 会被顶栏盖住）
+  }
+  function close() {
+    hub = null;
+    busy = false;
+    attachTried = false;
+    host.hidden = true;
+    host.innerHTML = '';
+    navSignedIn(false);
+  }
+  window.ClassHub = { open, close, attach, card: linkCard, svg, toneOf, refresh: () => { busy = false; refresh(true); } };
+})();

@@ -89,6 +89,9 @@
   .fimp-links button { flex: none; padding: 2px 11px; border: 1px solid rgba(138,132,120,.34); border-radius: 999px; background: rgba(138,132,120,.08); color: #7a7469; font: inherit; font-weight: 700;
     text-decoration: none; cursor: pointer; transition: background-color .15s ease, border-color .15s ease; }
   .fimp-links button:hover { background: rgba(138,132,120,.16); border-color: rgba(138,132,120,.58); color: #5f5a51; }
+  .fimp-out { display: inline-flex; gap: 6px; align-items: center; }
+  .fimp-hub { padding: 2px 11px; border: 1px solid rgba(29,93,88,.34); border-radius: 999px; background: rgba(29,93,88,.07); color: #1d5d58; font-weight: 700; text-decoration: none; white-space: nowrap; }
+  .fimp-hub:hover { background: rgba(29,93,88,.14); }
   .fim-banner { position: sticky; top: 0; z-index: 2147481000; padding: 9px 16px; background: #b65b34; color: #fff; font: 700 15px/1.5 "PingFang SC","Microsoft YaHei",sans-serif; text-align: center; }
   .fim-banner a { display: inline-block; margin: 0 3px; padding: 0 10px; border: 1px solid rgba(255,233,196,.6); border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; text-decoration: none; }   /* 2026-11-23 晚：不画下划线，做成小胶囊 */
   .fim-banner a:hover { background: rgba(255,255,255,.26); }
@@ -120,9 +123,9 @@
   }
   function paintBanner() {
     if (PREVIEW) banner('教师测试页：身份是“王不凡”，作答只保存在这台设备上，不交到后台。');
-    else if (relogin) banner(`请回首页重新登录：本课堂要核对身份（课堂码＋点名册＋个人口令）。<a href="${joinUrl()}">回首页</a>`);
-    else if (viewing) banner('你是用以前的课堂码进来的：可以查看，不能递交。');
-    else if (!joined) banner(`还没有进入课堂：请回<a href="/">首页</a>用老师公布的课堂码登录，才能递交。`);
+    else if (relogin) banner(`请回“我的课堂”重新进入本次课：要核对身份（点名册＋个人口令）。<a href="${joinUrl()}">去“我的课堂”</a>`);
+    else if (viewing) banner('这是以前的课堂：可以查看，不能递交。');
+    else if (!joined) banner(`还没有进入课堂：请在<a href="/">首页</a>用姓名、学号和个人口令登录，从“我的课堂”进入本次课，才能递交。`);
     else if (AUDIT) banner('你是旁听：可以看内容、做题，“递交”只在这台设备上锁定答案，不交给老师。');
     else if (closed) banner('本课堂已结束提交：可以查看，不能再递交。');
     else banner('');
@@ -235,7 +238,7 @@
       button.disabled = false;
       button.textContent = '递交';
       const text = String((error && error.message) || error || '');
-      if (/重新登录/.test(text)) { relogin = true; paintBanner(); setState(box, '请回首页重新登录后再递交（已写的内容留在本机）', true); }
+      if (/重新登录/.test(text)) { relogin = true; paintBanner(); setState(box, '请回“我的课堂”重新进入后再递交（已写的内容留在本机）', true); }
       else if (/停止递交/.test(text)) { await loadStops(); }
       else if (/截止/.test(text)) setState(box, '已过递交截止时间', true);
       else if (Live.isClosedError(error)) { closed = true; paintBanner(); paintAll(); }
@@ -297,14 +300,16 @@
       ${HERE === HUB ? '' : `<button type="button" class="fimp-btn is-ghost" data-hub>回到本次课页面</button>`}
       <div data-note></div>
       ${FBX && joined && !LOCAL_ONLY ? '<button type="button" class="fimp-btn is-ghost" data-fb-open title="课程共建、课程疑问、纯唠嗑，点开直接写">匿名建议箱</button>' : ''}
-      <div class="fimp-links"><span>每题点“递交”，递交后不能修改</span>${PREVIEW ? '' : '<button type="button" data-leave>不是我</button>'}</div></div>`;
+      <div class="fimp-links"><span>每题点“递交”，递交后不能修改</span>${PREVIEW ? '' : '<span class="fimp-out"><a href="/" class="fimp-hub">我的课堂</a><button type="button" data-leave>不是我</button></span>'}</div></div>`;
     document.body.appendChild(panel);
     panel.addEventListener('click', async (event) => {
       if (event.target.closest('[data-next]')) { const q = nextOpen(); if (q) goTo(q); return; }
       if (event.target.closest('[data-hub]')) { location.href = keyed(HUB); return; }
       if (event.target.closest('[data-fb-open]')) { openFeedbackDialog(); return; }
       if (event.target.closest('[data-leave]')) {
-        if (!window.confirm('退出这台设备上的课堂身份？下次进入要重新输入课堂码和个人口令。')) return;
+        if (!window.confirm('退出这台设备上的登录？下次进入要重新输入姓名、学号和个人口令（公用电脑用完一定要退出）。')) return;
+        try { await backend.rpc('ck_logout', {}); } catch (error) { /* 后台还没有 ck_logout 时照旧只退出本机 */ }   // 2026-12-09 阶段 377
+        try { window.dispatchEvent(new CustomEvent('classlive:signout')); } catch (error) { /* 忽略 */ }   // 别的模块（如笔记缓存）跟着清掉本机的东西
         try { localStorage.removeItem(STORE); localStorage.removeItem(`${STORE}:${config.course}:${unit}`); } catch (error) { /* 忽略 */ }
         try { if (backend.signOutStudent) await backend.signOutStudent(); } catch (error) { /* 忽略 */ }
         location.href = '/';
@@ -329,7 +334,7 @@
       button.hidden = !TOTAL;
       button.disabled = !next;
       button.textContent = next ? '下一道未递交 ↓' : '全部递交了';
-      $('[data-note]', panel).innerHTML = closed && !LOCAL_ONLY ? '<p class="fimp-note">本课堂已结束提交。</p>' : relogin ? `<p class="fimp-note">请<a href="${joinUrl()}">回首页重新登录</a>。</p>` : '';
+      $('[data-note]', panel).innerHTML = closed && !LOCAL_ONLY ? '<p class="fimp-note">本课堂已结束提交。</p>' : relogin ? `<p class="fimp-note">请<a href="${joinUrl()}">回“我的课堂”重新进入</a>。</p>` : '';
     }
     $$('[data-fq-chip]').forEach((chip) => {
       const on = Boolean(locked[chip.dataset.fqChip]);
@@ -504,7 +509,7 @@
       await backend.rpc('ck_submit_feedback', { p_classroom: room, p_case: String(config.session || '01').padStart(2, '0'), p_text: text, p_kind: kind });
     } catch (error) {
       const message = String((error && error.message) || error || '');
-      throw Object.assign(new Error(message), { userMessage: /重新登录|进入课堂/.test(message) ? '请回首页重新登录后再提交。' : '没有提交成功，请稍后再试。' });
+      throw Object.assign(new Error(message), { userMessage: /重新登录|进入课堂/.test(message) ? '请回“我的课堂”重新进入后再提交。' : '没有提交成功，请稍后再试。' });
     }
     const name = (FBT.kinds.find((k) => k.key === kind) || {}).name || '';
     return `已匿名提交到“${name}”，谢谢。还可以再写一条，记得先选标签。`;
@@ -567,7 +572,7 @@
           const res = await backend.rpc('ck_set_mood', { p_classroom: room, p_mood: want });
           const status = res && res.status;
           if (status === 'closed') moodState.textContent = '课堂已停止，不能再选了。';
-          else if (status === 'login') moodState.textContent = '请回首页重新登录。';
+          else if (status === 'login') moodState.textContent = '请回“我的课堂”重新进入。';
           else if (status === 'done') { mood.mine = Number(res.mood) || want; moodState.textContent = `这堂课你已经选过了：${MOOD_NAME[mood.mine] || ''}。`; }
           else { mood.mine = want; moodState.textContent = `已记下，谢谢。这堂课你已经选过了：${MOOD_NAME[want]}。`; }
         } catch (error) { moodState.textContent = '没有记上，请稍后再试。'; }

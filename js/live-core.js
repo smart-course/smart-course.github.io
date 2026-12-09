@@ -31,8 +31,10 @@
  *       ck_exam_progress（期中考查作业：本班已递交人数／点名册人数，学生页倒计时旁显示，2026-11-12）
  *       ck_poll_open / ck_poll_close（投屏页课堂工具“投票器”发起、结束投票；教师读 ck_polls、ck_poll_votes）、ck_poll_live / ck_poll_vote（学生页弹出投票、投票）
  *       ck_set_class_schedule（班级的上课时间、教室，工作台“课表”）、ck_save_teacher_setting（课表设置：学期、第 1 周、各节时间；校历 calendar）、ck_save_event（“日程”里的安排；教师读、删 ck_teacher_events）
+ *       ck_snotes_sync（学生笔记：划线、批注、板块笔记；一次调用既推本机的改动、又取别的设备的改动，以改动时刻晚的为准，删除只做标记；只有本人能读写，老师也读不到；2026-12-09 阶段 378，见 live-snotes.js）
  *       ck_room_reset_games（投屏页“复原”：这个课堂的大屏游戏、辩论流程、老师开始的门等回到还没开始，学生数据不删；2026-12-04）、
  *       ck_tnote_save／ck_tnote_list（老师在投屏页每道题下面记的备注，只有教师账号能读写；2026-12-04。工作台课堂卡片上的“课堂备注”也存在这里，页面名 room00，见 live-rnotes.js；2026-12-09）
+ *       ck_memo_list／ck_memo_save／ck_memo_trash／ck_memo_versions（教师工作台“云间笔记”，只有教师账号能读写、各教师账号只看得到自己的；2026-12-09 阶段 376，见 live-memo.js）
  *       试讲模式（2026-12-04）：投屏页开着试讲时，create 给本机模拟课堂（trialProvider），不连云端
  * 修为境界：ClassLive.REALMS / GIFTS / realmOf，学生页、投屏弹幕、教师工作台共用（规则见工作台“修为境界”与学生面板“修为说明”）
  */
@@ -945,6 +947,17 @@
       if (courseSlug) { const row = rows.find((r) => r.course === courseSlug); return Boolean(row && row.closed); }
       return rows.length > 0 && rows.every((r) => r.closed);
     };
+    // 班级启用码（2026-12-09 阶段 377，同后台 ck_new_join_code）：6 位，字母数字里去掉容易看错的 0 O 1 I L Q；和别的班不重复。
+    // oldClass：课堂所属的班是老班级（没有启用码）——凭课堂码的 ck_join、ck_join_apply、ck_pin_forgot 只认老班级课堂的课堂码（同后台 ck_old_class）
+    const oldClass = (classId) => { const k = read('classes').find((c) => String(c.id) === String(classId)); return !(k && String(k.join_code || '').trim()); };
+    const newJoinCode = (rows) => {
+      const letters = 'ABCDEFGHJKMNPRSTUVWXYZ23456789';
+      for (;;) {
+        let code = '';
+        for (let i = 0; i < 6; i += 1) code += letters[Math.floor(Math.random() * letters.length)];
+        if (!(rows || []).some((row) => row.join_code === code)) return code;
+      }
+    };
     const newCode = () => {
       const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
       let code = '';
@@ -1018,6 +1031,83 @@
           if (out && out.error) throw new Error(out.error);
           return out;
         }
+        // 学生笔记（2026-12-09 阶段 378，规则同 tools/cloudbase-pg-20261209-学生笔记.sql 的 ck_snotes_sync）：本机表 snotes（每条笔记一行）、snotecalls（每人每门课每分钟调用几次）。
+        // 只有本人：这台设备在这门课某个班绑定着这个学号、学号在那个班的点名册上（旁听不算）；课程“学生登录”关着时 closed；以改动时刻晚的为准；删除只做标记
+        if (name === 'ck_snotes_sync') {
+          const uid = localStorage.getItem(prefix + 'teacher') ? 'teacher' : localStorage.getItem(prefix + 'uid');
+          if (!uid) return { status: 'login' };
+          const course = String(params.p_course || '');
+          const sid = sidKey(params.p_sid);
+          if (!/^[a-z0-9-]{2,40}$/.test(course) || !/^[A-Z0-9]{4,20}$/.test(sid)) return { status: 'invalid' };
+          if (studentsClosed(course)) return { status: 'closed' };
+          const classes = read('classes');
+          const bound = read('devices').some((d) => d.owner === uid && sidKey(d.sid) === sid && classes.some((k) => String(k.id) === String(d.class_id) && k.course === course
+            && (Array.isArray(k.roster) ? k.roster : []).some((p) => sidKey(p.sid) === sid)));
+          if (!bound) return { status: 'login' };
+          const changes = params.p_changes == null ? [] : params.p_changes;
+          if (!Array.isArray(changes)) return { status: 'invalid' };
+          if (changes.length > 200) return { status: 'invalid', why: 'too_many', max_push: 200 };
+          const minute = Math.floor(Date.now() / 60000);
+          const calls = read('snotecalls');
+          let meter = calls.find((c) => c.course === course && c.sid === sid);
+          if (!meter) { meter = { course, sid, minute, calls: 0 }; calls.push(meter); }
+          meter.calls = meter.minute === minute ? meter.calls + 1 : 1;
+          meter.minute = minute;
+          write('snotecalls', calls);
+          if (meter.calls > 40) return { status: 'busy', wait: 60 - (Math.floor(Date.now() / 1000) % 60) };
+          const rows = read('snotes');
+          const mineRows = rows.filter((n) => n.course === course && n.sid === sid);
+          let live = mineRows.filter((n) => !n.deleted).length;
+          let total = mineRows.length;
+          let rev = Math.max(0, ...rows.map((n) => Number(n.rev) || 0));
+          const now = Date.now();
+          const json = (n) => (n.deleted ? { id: n.note_id, at: n.edited_at, del: true, rev: n.rev }
+            : { id: n.note_id, unit: n.unit, page: n.page, kind: n.kind, color: n.color, quote: n.quote, body: n.body, data: n.data, at: n.edited_at, made: n.made_at, del: false, rev: n.rev });
+          const num = (v) => (/^[0-9]{1,15}$/.test(String(v == null ? '' : v)) ? Number(v) : null);
+          const saved = [];
+          const stale = [];
+          const rejected = [];
+          changes.forEach((c) => {
+            const id = c && typeof c === 'object' && !Array.isArray(c) ? c.id : null;
+            if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{6,40}$/.test(id)) { rejected.push({ id: String(id || '').slice(0, 40), why: 'bad' }); return; }
+            const at = Math.min(num(c.at) || 0, now + 300000);
+            const made = num(c.made) == null ? at : Math.min(num(c.made), now + 300000);
+            const del = c.del === true;
+            const unit = c.unit == null ? '' : String(c.unit);
+            const page = c.page == null ? 'class' : String(c.page);
+            const kind = c.kind == null ? 'mark' : String(c.kind);
+            const color = c.color == null ? '' : String(c.color);
+            const quote = c.quote == null ? '' : String(c.quote);
+            const body = c.body == null ? '' : String(c.body);
+            const data = c.data && typeof c.data === 'object' && !Array.isArray(c.data) ? c.data : {};
+            if (!/^([a-z]{2,8}[0-9]{2})?$/.test(unit) || !['class', 'review'].includes(page) || !['mark', 'note'].includes(kind) || !/^[a-z]{0,10}$/.test(color)) { rejected.push({ id, why: 'bad' }); return; }
+            if (Array.from(quote).length > 1000) { rejected.push({ id, why: 'quote' }); return; }
+            if (Array.from(body).length > 2000) { rejected.push({ id, why: 'body' }); return; }
+            if (new TextEncoder().encode(JSON.stringify(data)).length > 8000) { rejected.push({ id, why: 'data' }); return; }
+            const row = rows.find((n) => n.course === course && n.sid === sid && n.note_id === id);
+            if (row) {
+              if (at <= row.edited_at) { stale.push(json(row)); return; }
+              if (row.deleted && !del) { if (live >= 2000) { rejected.push({ id, why: 'full' }); return; } live += 1; } else if (!row.deleted && del) live -= 1;
+              rev += 1;
+              Object.assign(row, { unit, page, kind, color, quote, body, data, made_at: row.made_at > 0 ? row.made_at : made, edited_at: at, deleted: del, rev, owner: uid, updated_at: new Date().toISOString() });
+            } else {
+              if (del) { saved.push({ id, at, rev: 0 }); return; }
+              if (live >= 2000 || total >= 4000) { rejected.push({ id, why: 'full' }); return; }
+              rev += 1;
+              rows.push({ course, sid, note_id: id, unit, page, kind, color, quote, body, data, made_at: made, edited_at: at, deleted: false, rev, owner: uid,
+                created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+              live += 1;
+              total += 1;
+            }
+            saved.push({ id, at, rev });
+          });
+          write('snotes', rows);
+          const since = Math.max(0, Number(params.p_since) || 0);
+          const after = rows.filter((n) => n.course === course && n.sid === sid && n.rev > since).sort((a, b) => a.rev - b.rev);
+          const pageRows = after.slice(0, 300);
+          const max = pageRows.length ? pageRows[pageRows.length - 1].rev : null;
+          return { status: 'ok', saved, stale, rejected, notes: pageRows.map(json), since: max == null ? since : max, more: after.length > 300, count: live, max: 2000 };
+        }
         // 学生登录：课堂码＋点名册＋4 位口令（规则同 cloudbase-pg.sql 的 ck_join）
         if (name === 'ck_join') {
           const uid = await this.ensureAnonymous();
@@ -1025,7 +1115,7 @@
           const at = new Date().toISOString();
           if (tooMany(uid)) return { status: 'too_many' };
           const code = normalizeCode(params.p_code).replace(/[^A-Z0-9]/g, '');
-          const room = read('classrooms').find((row) => row.code === code);   // 历史课堂的码也认，最后只给查看（规则同 cloudbase-pg.sql）
+          const room = read('classrooms').find((row) => row.code === code && oldClass(row.class_id));   // 历史课堂的码也认，最后只给查看；新班级的课堂码当作不存在（规则同 cloudbase-pg.sql）
           if (studentsClosed(room ? room.course : null)) return { status: 'closed' };
           if (!room) { secLog('bad_code', { owner: uid, detail: code.slice(0, 12) }); return { status: 'bad_code' }; }
           const sid = sidKey(params.p_sid);
@@ -1157,7 +1247,7 @@
           const at = new Date().toISOString();
           if (tooMany(uid)) return { status: 'too_many' };
           const code = normalizeCode(params.p_code).replace(/[^A-Z0-9]/g, '');
-          const room = read('classrooms').find((row) => row.code === code);
+          const room = read('classrooms').find((row) => row.code === code && oldClass(row.class_id));   // 新班级的课堂码当作不存在（2026-12-09 阶段 377）
           if (!room) { secLog('bad_code', { owner: uid, detail: code.slice(0, 12) }); return { status: 'bad_code' }; }
           const sid = sidKey(params.p_sid);
           const nm = plain(params.p_name);
@@ -1197,6 +1287,368 @@
           write('pinreqs', asks);
           secLog('pin_forgot', { ...ctx, name: person.name });
           return { status: 'pending' };
+        }
+        // 免课堂码登录、“我的课堂”、班级启用码（2026-12-09 阶段 377，规则同 cloudbase-pg-20261209-免课堂码登录.sql 的 ck_login、ck_my_hub、ck_enter、
+        //   ck_activate、ck_logout、ck_login_forgot、ck_audit_apply）。本机表：classes（join_code：空＝老班级）、activations（谁在哪个班输过启用码）、
+        //   ltopen（[{course, enabled}]，代替灵田设置）。登录和口令是“这位同学”的，不看班级启用没启用；启用码在“我的课堂”里按班级输。
+        if (['ck_login', 'ck_my_hub', 'ck_enter', 'ck_activate', 'ck_logout', 'ck_login_forgot', 'ck_audit_apply'].includes(name)) {
+          const uid = await this.ensureAnonymous();
+          const at = new Date().toISOString();
+          const now = Date.now();
+          const classes = read('classes');
+          const klassOf = (id) => classes.find((k) => String(k.id) === String(id));
+          const rosterOf = (k) => (k && Array.isArray(k.roster) ? k.roster : []);
+          const allClosed = () => !classes.some((k) => !studentsClosed(k.course));
+          const auditReq = (classId, sid) => read('requests').find((r) => String(r.class_id) === String(classId) && r.sid === sid && r.status === 'audit');
+          // 名下的班级：点名册上学号、姓名都对得上的，加上老师允许旁听的（同 ck_person_classes）
+          const personClasses = (sid, nm) => {
+            if (!nameKey(nm)) return [];
+            const out = [];
+            classes.forEach((k) => {
+              const p = rosterOf(k).find((x) => sidKey(x.sid) === sid);
+              if (p) { if (nameKey(p.name) === nameKey(nm)) out.push({ class_id: k.id, course: k.course, person_name: p.name, person_sid: p.sid, audit: false }); return; }
+              const q = auditReq(k.id, sid);
+              if (q && nameKey(q.name) === nameKey(nm)) out.push({ class_id: k.id, course: k.course, person_name: q.name, person_sid: q.sid, audit: true });
+            });
+            return out;
+          };
+          // 已启用（同 ck_class_active）：老班级（没有启用码），或输过启用码，或老师允许过（旁听、加进点名册）
+          const isActive = (classId, sid) => {
+            const k = klassOf(classId);
+            return !(k && String(k.join_code || '').trim()) || read('activations').some((a) => String(a.class_id) === String(classId) && a.sid === sid)
+              || read('requests').some((r) => String(r.class_id) === String(classId) && r.sid === sid && ['audit', 'approved'].includes(r.status));
+          };
+          // 失败按次数算：一次调用在几个班各记一条，用同一个时刻
+          const failCount = () => new Set(read('seclog').filter((row) => row.owner === uid && now - Date.parse(row.at) < 600000
+            && ['bad_code', 'bad_sid', 'bad_name', 'bad_pin', 'request', 'pin_forgot', 'bot', 'bad_join'].includes(row.kind)).map((row) => row.at)).size;
+          const log = (kind, fields) => { const rows = read('seclog'); rows.push({ id: nextId(rows), at, kind, owner: uid, ...fields }); write('seclog', rows); };
+          const lastRoomAt = (classId) => Math.max(0, ...read('classrooms').filter((r) => String(r.class_id) === String(classId)).map((r) => Date.parse(r.created_at || 0) || 0));
+          // “我的课堂”的数据（同 ck_hub_data，不含任何钥匙、启用码）
+          const hubData = (sid) => {
+            const devices = read('devices');
+            const rooms = read('classrooms');
+            const checkins = read('checkins');
+            const opened = (roomId) => checkins.some((c) => String(c.classroom) === String(roomId) && c.verified);
+            let who = null;
+            let psid = null;
+            let closed = false;
+            const list = [];
+            classes.filter((k) => devices.some((d) => String(d.class_id) === String(k.id) && d.sid === sid && d.owner === uid))
+              .sort((a, b) => lastRoomAt(b.id) - lastRoomAt(a.id) || Number(b.id) - Number(a.id))
+              .forEach((k) => {
+                const p = rosterOf(k).find((x) => sidKey(x.sid) === sid);
+                const q = p ? null : auditReq(k.id, sid);
+                if (!p && !q) return;
+                if (studentsClosed(k.course)) { closed = true; return; }
+                const audit = !p;
+                who = who || (p || q).name;
+                psid = psid || (p || q).sid;
+                if (!isActive(k.id, sid)) { list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: false }); return; }
+                const mine = rooms.filter((r) => String(r.class_id) === String(k.id));
+                const makeupOk = (r) => !r.is_current && !audit && leaveMakeup(r, sid);
+                const open = mine.filter((r) => r.is_current || makeupOk(r)).map((r) => ({ classroom: r.id, name: r.name, chapter: r.chapter, case_no: r.case_no || null,
+                  submissions_open: Boolean(r.submissions_open), deadline: r.deadline || null, makeup: !r.is_current, at: r.created_at || null,
+                  today: checkins.some((c) => String(c.classroom) === String(r.id) && c.owner === uid && c.verified && c.session === today() && sidKey(c.sid) === sid) }))
+                  .sort((a, b) => Number(a.makeup) - Number(b.makeup) || String(b.at || '').localeCompare(String(a.at || '')));
+                const busy = new Set(mine.filter((r) => r.is_current || makeupOk(r)).map((r) => `${r.chapter}|${Number(r.case_no) || 0}`));
+                const pastMap = new Map();
+                mine.filter((r) => !r.is_current && opened(r.id) && !busy.has(`${r.chapter}|${Number(r.case_no) || 0}`))
+                  .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || Number(b.id) - Number(a.id))
+                  .forEach((r) => { const key = `${r.chapter}|${Number(r.case_no) || 0}`; if (!pastMap.has(key)) pastMap.set(key, r); });
+                const past = Array.from(pastMap.values()).map((r) => ({ classroom: r.id, name: r.name, chapter: r.chapter, case_no: r.case_no || null, at: r.created_at || null }))
+                  .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+                const ref = mine.filter((r) => !/^exam/.test(r.chapter) && (r.is_current || opened(r.id)))
+                  .sort((a, b) => Number(Boolean(b.is_current)) - Number(Boolean(a.is_current)) || String(b.created_at || '').localeCompare(String(a.created_at || '')) || Number(b.id) - Number(a.id))[0];
+                const ids = new Set(mine.map((r) => String(r.id)));
+                const mineRoom = audit ? null : checkins.filter((c) => c.owner === uid && c.verified && !c.auditor && sidKey(c.sid) === sid && ids.has(String(c.classroom)))
+                  .sort((a, b) => Number(b.id) - Number(a.id))[0];
+                const lt = read('ltopen').some((row) => row.course === k.course && row.enabled);
+                list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: true, open, past,
+                  ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit });
+              });
+            const attach = Boolean(who) && personClasses(sid, who).some((pc) => !studentsClosed(pc.course)
+              && !devices.some((d) => String(d.class_id) === String(pc.class_id) && d.sid === sid && d.owner === uid));
+            if (!list.length) return { status: closed ? 'closed' : 'login' };
+            return { status: 'ok', name: who, sid: psid, today: today(), classes: list, attach };
+          };
+          const deviceSid = (classId, want) => read('devices').filter((d) => d.owner === uid && (classId == null || String(d.class_id) === String(classId)) && (!want || d.sid === want))
+            .sort((a, b) => Date.parse(b.last_at || 0) - Date.parse(a.last_at || 0))[0];
+          if (name === 'ck_logout') {
+            const devices = read('devices');
+            let removed = 0;
+            let kept = 0;
+            const left = devices.filter((d) => {
+              if (d.owner !== uid) return true;
+              const k = klassOf(d.class_id);
+              if (k && studentsClosed(k.course)) { kept += 1; return true; }
+              removed += 1;
+              log('logout', { course: k ? k.course : null, class_id: d.class_id, sid: d.sid, detail: '学生退出登录（这台设备以后要重新输口令）' });
+              return false;
+            });
+            write('devices', left);
+            return { status: 'ok', removed, kept };
+          }
+          if (name === 'ck_my_hub') {
+            if (allClosed()) return { status: 'closed' };
+            const want = params.p_sid ? sidKey(params.p_sid) : '';
+            const dev = (want && deviceSid(null, want)) || deviceSid(null, '');
+            return dev ? hubData(dev.sid) : { status: 'login' };
+          }
+          if (name === 'ck_enter') {
+            const purpose = String(params.p_purpose || '').trim() || 'class';
+            if (!['class', 'graph', 'notes'].includes(purpose)) return { status: 'invalid' };
+            const room = read('classrooms').find((r) => String(r.id) === String(params.p_classroom));
+            if (!room || room.class_id == null) return { status: 'gone' };
+            if (studentsClosed(room.course)) return { status: 'closed' };
+            const dev = deviceSid(room.class_id, params.p_sid ? sidKey(params.p_sid) : '');
+            if (!dev) return { status: 'login' };
+            const sid = dev.sid;
+            const k = klassOf(room.class_id);
+            let person = rosterOf(k).find((x) => sidKey(x.sid) === sid);
+            let audit = false;
+            if (!person) {
+              const q = auditReq(room.class_id, sid);
+              if (!q) return { status: 'not_member' };
+              person = { name: q.name, sid: q.sid };
+              audit = true;
+            }
+            if (!isActive(room.class_id, sid)) return { status: 'need_activation', class_id: room.class_id };
+            const makeup = !room.is_current && !audit && leaveMakeup(room, sid);
+            const checkins = read('checkins');
+            if (!(room.is_current || makeup || checkins.some((c) => String(c.classroom) === String(room.id) && c.verified))) return { status: 'not_open' };
+            const key = '';   // 本机测试版的章节页不加密
+            if (purpose !== 'class') return { status: 'key', purpose, classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, pwd_hash: key };
+            const ctx = { course: room.course, class_id: room.class_id, classroom: room.id, sid, name: String(person.name).slice(0, 20) };
+            if (!room.is_current && !makeup) {
+              visitTouch(room.id, sid, person.name, uid, 'view', audit);
+              if (!read('seclog').some((s) => s.owner === uid && String(s.classroom) === String(room.id) && s.kind === 'view_past' && now - Date.parse(s.at) < 600000)) {
+                log('view_past', { ...ctx, detail: '从“我的课堂”查看' });
+              }
+              return { status: 'view', classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, room_name: room.name, pwd_hash: key,
+                name: person.name, sid: person.sid, audit };
+            }
+            const ids = new Set(read('classrooms').filter((r) => String(r.class_id) === String(room.class_id)).map((r) => String(r.id)));
+            const prev = checkins.filter((c) => ids.has(String(c.classroom)) && sidKey(c.sid) === sid && c.group_name).sort((a, b) => Number(b.id) - Number(a.id))[0];
+            const group = prev ? prev.group_name : null;
+            const className = k ? String(k.name).slice(0, 40) : null;
+            if (!checkins.some((c) => String(c.classroom) === String(room.id) && c.owner === uid && sidKey(c.sid) === sid && c.session === today() && c.verified
+              && Boolean(c.auditor) === audit && Boolean(c.makeup) === makeup)) {
+              checkins.push({ id: nextId(checkins), owner: uid, course: room.course, session: today(), name: person.name, sid: person.sid, page: room.chapter, path: '/', ts: now,
+                classroom: room.id, class_name: className, group_name: group, verified: true, auditor: audit, makeup, created_at: at });
+              write('checkins', checkins);
+              if (makeup) log('makeup', { ...ctx, detail: '从“我的课堂”进入' });
+            }
+            visitTouch(room.id, sid, person.name, uid, 'login', audit);
+            return { status: 'ok', classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, room_name: room.name,
+              submissions_open: room.submissions_open, danmaku: room.danmaku, pwd_hash: key, name: person.name, sid: person.sid, audit, makeup, class_name: className, group_name: group };
+          }
+          if (name === 'ck_audit_apply') {
+            // 新班级凭班级启用码申请旁听（同 ck_audit_apply；p_check＝只查申请状态）
+            const code = String(params.p_join_code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            const k = code ? classes.find((c) => String(c.join_code || '').trim() && String(c.join_code).toUpperCase() === code) : null;
+            if (studentsClosed(k ? k.course : null)) return { status: 'closed' };
+            if (failCount() >= 20) return { status: 'too_many' };
+            if (!k) { log('bad_join', { detail: `旁听申请：${code}`.slice(0, 30) }); return { status: 'bad_code' }; }
+            const sid = sidKey(params.p_sid);
+            const nm = plain(params.p_name);
+            if (!/^[A-Z0-9]{4,20}$/.test(sid) || nm.length < 2 || nm.length > 20) return { status: 'invalid' };
+            if (!rosterOf(k).length) return { status: 'no_roster' };
+            if (rosterOf(k).some((x) => sidKey(x.sid) === sid)) return { status: 'listed' };
+            const asks = read('requests');
+            const ask = asks.find((r) => String(r.class_id) === String(k.id) && r.sid === sid);
+            if (params.p_check) return { status: ask ? ask.status : 'none' };
+            if (ask && ask.status === 'pending') return { status: 'pending' };
+            if (ask && ask.status === 'audit') return { status: 'audit' };
+            if (asks.filter((r) => String(r.class_id) === String(k.id) && r.status === 'pending').length >= 100) return { status: 'too_many' };
+            const fields = { name: nm, class_name: null, owner: uid, status: 'pending', created_at: at, decided_at: null };
+            if (ask) Object.assign(ask, fields);
+            else asks.push({ id: nextId(asks), class_id: k.id, course: k.course, sid, ...fields });
+            write('requests', asks);
+            log('request', { course: k.course, class_id: k.id, sid, name: nm, detail: '凭班级启用码申请旁听' });
+            return { status: 'pending' };
+          }
+          if (allClosed()) return { status: 'closed' };
+          if (failCount() >= 20) return { status: 'too_many' };
+          if (name === 'ck_activate') {
+            // 在“我的课堂”给一个未启用的班输班级启用码（同 ck_activate(p_class, p_code)）
+            const k = klassOf(params.p_class);
+            if (!k) return { status: 'gone' };
+            if (studentsClosed(k.course)) return { status: 'closed' };
+            const dev = deviceSid(k.id, '');
+            if (!dev) return { status: 'login' };
+            const sid = dev.sid;
+            const person = rosterOf(k).find((x) => sidKey(x.sid) === sid) || auditReq(k.id, sid);
+            if (!person) return { status: 'not_member' };
+            if (!isActive(k.id, sid)) {
+              const code = String(params.p_code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+              if (!code || String(k.join_code || '').toUpperCase() !== code) {
+                log('bad_join', { course: k.course, class_id: k.id, sid, name: String(person.name).slice(0, 20), detail: '班级启用码不对（我的课堂）' });
+                return { status: 'bad_join_code' };
+              }
+              const acts = read('activations');
+              acts.push({ class_id: k.id, sid, at, owner: uid });
+              write('activations', acts);
+              log('activate', { course: k.course, class_id: k.id, sid, name: String(person.name).slice(0, 20), detail: '输对班级启用码（我的课堂）' });
+            }
+            return { ...hubData(sid), activated: k.id };
+          }
+          // ck_login、ck_login_forgot：先核对姓名、学号（学号不在任何名单上和学号对但姓名不对，对外一样）
+          const sid = sidKey(params.p_sid);
+          const nm = plain(params.p_name);
+          if (!/^[A-Z0-9]{4,20}$/.test(sid) || nm.length < 2 || nm.length > 20 || !nameKey(nm)) return { status: 'invalid' };
+          const all = personClasses(sid, nm);
+          if (!all.length) {
+            const listed = classes.filter((k) => !studentsClosed(k.course) && (rosterOf(k).some((x) => sidKey(x.sid) === sid) || auditReq(k.id, sid)));
+            const detail = name === 'ck_login' ? '免课堂码登录' : '忘记口令（免课堂码）';
+            if (listed.length) listed.forEach((k) => log('bad_name', { course: k.course, class_id: k.id, sid, name: nm.slice(0, 20), detail }));
+            else log('bad_sid', { sid, name: nm.slice(0, 20), detail });
+            return { status: 'bad_identity' };
+          }
+          const cands = all.filter((pc) => !studentsClosed(pc.course));
+          if (!cands.length) return { status: 'closed' };
+          const candIds = new Set(cands.map((pc) => String(pc.class_id)));
+          const inCands = (row) => candIds.has(String(row.class_id)) && row.sid === sid;
+          if (name === 'ck_login_forgot') {
+            if (read('devices').some((d) => inCands(d) && d.owner === uid)) return { status: 'no_need' };
+            const pins = read('pins').filter(inCands);
+            if (!pins.some((p) => p.pin_hash) && !pins.some((p) => !p.pin_hash && p.reset_owner && p.reset_owner !== uid)) return { status: 'no_pin' };
+            const asks = read('pinreqs');
+            if (asks.some((q) => inCands(q) && q.owner === uid && q.status === 'pending')) return { status: 'pending' };
+            if (cands.some((pc) => asks.filter((q) => String(q.class_id) === String(pc.class_id) && q.status === 'pending').length >= 100)) return { status: 'too_many' };
+            cands.forEach((pc) => {
+              const fields = { name: String(pc.person_name).slice(0, 20), owner: uid, status: 'pending', created_at: at, decided_at: null };
+              const ask = asks.find((q) => String(q.class_id) === String(pc.class_id) && q.sid === sid);
+              if (ask) Object.assign(ask, fields);
+              else asks.push({ id: nextId(asks), class_id: pc.class_id, course: pc.course, sid, ...fields });
+              log('pin_forgot', { course: pc.course, class_id: pc.class_id, sid, name: String(pc.person_name).slice(0, 20), detail: '免课堂码登录：名下各班一起申请' });
+            });
+            write('pinreqs', asks);
+            return { status: 'pending' };
+          }
+          // ck_login
+          const ua = String(params.p_ua || '').trim().slice(0, 60) || null;
+          if (params.p_auto) {
+            cands.forEach((pc) => log('bot', { course: pc.course, class_id: pc.class_id, sid, name: nm.slice(0, 20), detail: ['自动控制的浏览器（免课堂码登录）', ua].filter(Boolean).join(' · ') }));
+            return { status: 'bot' };
+          }
+          const env = params.p_env && typeof params.p_env === 'object' && !Array.isArray(params.p_env) ? params.p_env : null;
+          const server = env ? /·Linux$/.test(ua || '') && !(Number(env.t) > 0)
+            && (/(swiftshader|llvmpipe|softpipe|lavapipe|mesa offscreen|software|^none$)/i.test(String(env.g || '')) || (env.o != null && Number(env.o) !== -480)) : null;
+          const devices = read('devices');
+          const firstBy = new Map();
+          devices.filter(inCands).forEach((d) => { const t = Date.parse(d.first_at || 0) || 0; firstBy.set(d.owner, Math.min(firstBy.has(d.owner) ? firstBy.get(d.owner) : Infinity, t)); });
+          const new7 = Array.from(firstBy.values()).filter((t) => now - t < 7 * 86400000).length;
+          const known = devices.some((d) => inCands(d) && d.owner === uid);
+          const pins = read('pins');
+          let setPin = false;
+          let reset = false;
+          let hold = null;
+          const hit = [];
+          if (!known) {
+            const mine = pins.filter(inCands);
+            reset = mine.some((p) => !p.pin_hash && p.reset_owner === uid);
+            const withPin = mine.filter((p) => p.pin_hash);
+            const unlocked = withPin.filter((p) => !(p.locked_until && Date.parse(p.locked_until) > now));
+            const asks = read('pinreqs').filter((q) => inCands(q) && q.owner === uid);
+            const forgot = asks.some((q) => q.status === 'pending') ? 'pending' : asks.some((q) => q.status === 'rejected') ? 'rejected' : null;
+            if (reset) {
+              const fresh = String(params.p_new_pin || '');
+              if (!/^\d{4}$/.test(fresh)) return { status: 'set_pin', reset: true };
+              if (weakPin(fresh, sid)) return { status: 'weak_pin' };
+              setPin = true;
+            } else if (withPin.length) {
+              if (!unlocked.length) return { status: 'locked', until: withPin.map((p) => p.locked_until).filter(Boolean).sort()[0] || null, teacher: withPin.every((p) => (p.locks || 0) >= 3) };
+              const typed = String(params.p_pin || '');
+              if (!/^\d{4}$/.test(typed)) return { status: 'need_pin', forgot };
+              for (const p of unlocked) {
+                if (await sha256(`${p.salt}:${typed}`) === p.pin_hash) hit.push(p);
+              }
+              if (!hit.length) {
+                unlocked.forEach((p) => {
+                  const count = (p.fails || 0) + 1;
+                  const locks = p.locks || 0;
+                  const minutes = count < 10 ? 0 : locks === 0 ? 15 : locks === 1 ? 60 : 10 * 365 * 24 * 60;
+                  const until = minutes ? new Date(now + minutes * 60000).toISOString() : null;
+                  Object.assign(p, { fails: until ? 0 : count, locks: locks + (until ? 1 : 0), locked_until: until, updated_at: at });
+                  log(until ? 'locked' : 'bad_pin', { course: (klassOf(p.class_id) || {}).course, class_id: p.class_id, sid, name: nm.slice(0, 20),
+                    detail: !until ? '免课堂码登录' : locks === 0 ? '15 分钟' : locks === 1 ? '1 小时' : '须教师解锁' });
+                });
+                write('pins', pins);
+                const still = withPin.filter((p) => !(p.locked_until && Date.parse(p.locked_until) > now));
+                if (!still.length) return { status: 'locked', until: withPin.map((p) => p.locked_until).filter(Boolean).sort()[0] || null, teacher: withPin.every((p) => (p.locks || 0) >= 3) };
+                return { status: 'bad_pin', left: Math.min(...still.map((p) => 10 - (p.fails || 0))), forgot };
+              }
+              hit.forEach((p) => Object.assign(p, { fails: 0, locks: 0, updated_at: at }));
+              write('pins', pins);
+              if (new7 >= 5) hold = 'many';   // 本机模拟没有 IP，不认“同一类浏览器、同一个 IP”
+            } else {
+              if (mine.some((p) => !p.pin_hash && p.reset_owner && p.reset_owner !== uid)) return { status: 'reset_other' };
+              // 名下有老班级（没有启用码）：第一次设口令仍要课堂码（网页改走 ck_join），和原来一样
+              if (cands.some((pc) => oldClass(pc.class_id))) return { status: 'need_code' };
+              const fresh = String(params.p_new_pin || '');
+              if (!/^\d{4}$/.test(fresh)) return { status: 'set_pin' };
+              if (weakPin(fresh, sid)) return { status: 'weak_pin' };
+              setPin = true;
+            }
+          } else {
+            devices.filter((d) => inCands(d) && d.owner === uid).forEach((d) => { d.last_at = at; if (ua) d.ua = ua; if (server != null) d.server = server; if (env) d.env = env; });
+            write('devices', devices);
+          }
+          if (!hold && server) hold = 'server';
+          if (hold) {
+            const reqs = read('devreqs');
+            const mineReqs = reqs.filter((q) => inCands(q) && q.owner === uid);
+            const dev = mineReqs.some((q) => q.status === 'approved') ? 'approved' : mineReqs.some((q) => q.status === 'rejected') ? 'rejected' : mineReqs.length ? 'pending' : null;
+            if (dev !== 'approved') {
+              if (!dev) {
+                const primary = cands.slice().sort((a, b) => lastRoomAt(b.class_id) - lastRoomAt(a.class_id) || Number(b.class_id) - Number(a.class_id))[0];
+                reqs.push({ id: Math.max(0, ...reqs.map((row) => Number(row.id) || 0)) + 1, class_id: primary.class_id, course: primary.course, sid, name: String(primary.person_name).slice(0, 20),
+                  owner: uid, ua, ip: null, devices: new7, status: 'pending', reason: hold === 'server' ? 'server' : null, created_at: at, decided_at: null });
+                write('devreqs', reqs);
+                log('device_hold', { course: primary.course, class_id: primary.class_id, sid, name: nm.slice(0, 20),
+                  detail: `${hold === 'server' ? ['服务器上的浏览器，等老师允许', ua].filter(Boolean).join(' · ') : '7 天内新设备满 5 台，等老师允许'}（免课堂码登录）` });
+              }
+              return { status: dev === 'rejected' ? 'device_rejected' : 'device_pending', ...(hold === 'server' ? { reason: 'server' } : {}) };
+            }
+          }
+          if (setPin || (!known && hit.length)) {
+            const value = setPin ? String(params.p_new_pin) : String(params.p_pin);
+            const fresh0 = !cands.some((pc) => isActive(pc.class_id, sid));
+            for (const pc of cands) {
+              let p = pins.find((row) => String(row.class_id) === String(pc.class_id) && row.sid === sid);
+              if (!setPin && hit.includes(p)) continue;
+              if (p && !((!p.pin_hash || (setPin && reset)) && (!p.reset_owner || p.reset_owner === uid))) continue;
+              const salt = Math.random().toString(36).slice(2);
+              if (!p) { p = { class_id: pc.class_id, sid }; pins.push(p); }
+              Object.assign(p, { pin_hash: await sha256(`${salt}:${value}`), salt, fails: 0, locks: 0, locked_until: null, set_at: at, updated_at: at, reset_owner: null });
+              log('pin_set', { course: pc.course, class_id: pc.class_id, sid, name: nm.slice(0, 20),
+                detail: [setPin ? (reset ? '免课堂码登录：老师同意重设后设新口令' : fresh0 ? '免课堂码登录：第一次设口令，名下的班都还没启用' : '免课堂码登录')
+                  : '免课堂码登录：沿用名下其他班级的口令', ua].filter(Boolean).join(' · ') });
+            }
+            write('pins', pins);
+            if (!setPin) cands.forEach((pc) => log('new_device', { course: pc.course, class_id: pc.class_id, sid, name: nm.slice(0, 20), detail: [ua, '免课堂码登录'].filter(Boolean).join(' · ') }));
+          }
+          const fresh = read('devices');
+          cands.forEach((pc) => {
+            const d = fresh.find((row) => String(row.class_id) === String(pc.class_id) && row.sid === sid && row.owner === uid);
+            if (d) { d.last_at = at; if (ua) d.ua = ua; if (server != null) d.server = server; if (env) d.env = env; }
+            else fresh.push({ class_id: pc.class_id, sid, owner: uid, first_at: at, last_at: at, ua, server, env });
+          });
+          write('devices', fresh);
+          return hubData(sid);
+        }
+        // 教师：更换班级启用码（规则同 cloudbase-pg-20261209-免课堂码登录.sql 的 ck_class_join_code_rotate；新班级的启用码不能关，老班级没有启用码）
+        if (name === 'ck_class_join_code_rotate') {
+          teacherOnly();
+          const rows = read('classes');
+          const row = rows.find((item) => String(item.id) === String(params.p_class));
+          if (!row) throw new Error('班级不存在');
+          if (!String(row.join_code || '').trim()) throw new Error('这是老班级，没有班级启用码（学生用课堂码）');
+          row.join_code = newJoinCode(rows);
+          row.updated_at = new Date().toISOString();
+          write('classes', rows);
+          secLog('join_code', { owner: 'teacher', course: row.course, class_id: row.id, detail: '更换班级启用码' });
+          return { status: 'ok', class_id: row.id, join_code: row.join_code };
         }
         // 分组讨论（规则同 cloudbase-pg.sql 的 ck_disc_state / join / board 与 ck_set_disc_awards）
         if (/^ck_disc_|^ck_set_disc_awards$/.test(name)) {
@@ -1829,16 +2281,21 @@
           const ask = asks.find((row) => String(row.id) === String(params.p_id));
           if (!ask) throw new Error('申请不存在');
           const at = new Date().toISOString();
+          // 2026-12-09 阶段 377（规则同 cloudbase-pg.sql）：同一台设备为同一学号在别的班提的、还没处理的申请（免课堂码的“忘记口令”给名下各班各记一条）一起处理
+          const group = asks.filter((row) => row === ask || (row.sid === ask.sid && row.owner === ask.owner && row.status === 'pending'));
           if (params.p_allow) {
             const pins = read('pins');
-            let pin = pins.find((row) => String(row.class_id) === String(ask.class_id) && row.sid === ask.sid);
-            if (!pin) { pin = { class_id: ask.class_id, sid: ask.sid }; pins.push(pin); }
-            Object.assign(pin, { pin_hash: null, salt: null, fails: 0, locks: 0, locked_until: null, set_at: null, updated_at: at, reset_owner: ask.owner });
+            group.forEach((one) => {
+              let pin = pins.find((row) => String(row.class_id) === String(one.class_id) && row.sid === one.sid);
+              if (!pin) { pin = { class_id: one.class_id, sid: one.sid }; pins.push(pin); }
+              Object.assign(pin, { pin_hash: null, salt: null, fails: 0, locks: 0, locked_until: null, set_at: null, updated_at: at, reset_owner: one.owner });
+            });
             write('pins', pins);
           }
-          Object.assign(ask, { status: params.p_allow ? 'approved' : 'rejected', decided_at: at });
+          group.forEach((one) => Object.assign(one, { status: params.p_allow ? 'approved' : 'rejected', decided_at: at }));
           write('pinreqs', asks);
-          secLog(params.p_allow ? 'pin_allow' : 'pin_deny', { course: ask.course, class_id: ask.class_id, sid: ask.sid, name: ask.name, owner: 'teacher' });
+          group.forEach((one) => secLog(params.p_allow ? 'pin_allow' : 'pin_deny', { course: one.course, class_id: one.class_id, sid: one.sid, name: one.name, owner: 'teacher',
+            ...(one === ask ? {} : { detail: '与同一学号在另一个班的申请一起处理' }) }));
           return params.p_allow ? 'approved' : 'rejected';
         }
         // 这堂课感觉怎么样（规则同 cloudbase-pg.sql 的 ck_set_mood / ck_my_mood / ck_mood_stats）：老师只看人数。
@@ -2275,6 +2732,98 @@
             .forEach((g) => { Object.assign(g, { stage: 'chat', reps: {}, event: null, shown: null, clock: null }); out.biz += 1; });
           if (out.biz) write('bizgames', biz);
           return out;
+        }
+        // 云间笔记（2026-12-09 阶段 376，规则同 tools/cloudbase-pg-20261209-云间笔记.sql 的 ck_memo_list／ck_memo_save／ck_memo_trash／ck_memo_versions）：
+        //   本机表 memos、memoversions，按教师账号分开（owner＝本机登录的教师）；保存带版本号，版本号对不上时以最新改动为准（比改动时刻）：
+        //   传进来的更新就覆盖（这里这一份进旧版本，kind=replaced，返回 ok＋replaced），更旧或一样就不覆盖（传进来的进旧版本，kind=lost、版本号记负数，返回 superseded）；
+        //   文件夹名单 _folders 照旧返回 conflict。正文最多 512KB、5000 段，每个账号 3000 篇；同一篇 10 分钟内最多存一份旧版本（p_snap、被盖掉时一定存；没采用的不算），
+        //   只留最近 20 份（按存进来的先后）；最近删除满 30 天不再显示（不真删）
+        if (/^ck_memo_(list|save|trash|versions)$/.test(name)) {
+          teacherOnly();
+          const owner = `teacher-${localStorage.getItem(prefix + 'teacher')}`;
+          const now = Date.now();
+          const rows = read('memos');
+          const mine = (r) => r.owner === owner;
+          const json = (r, body) => ({ id: r.id, folder: r.folder, title: r.title, pinned: r.pinned, version: r.version, device: r.device,
+            created_at: r.created_at, edited_at: r.edited_at, updated_at: r.updated_at, trashed_at: r.trashed_at == null ? null : r.trashed_at, ...(body ? { body: r.body } : {}) });
+          const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+          if (name === 'ck_memo_list') {
+            let touched = false;
+            rows.forEach((r) => { if (mine(r) && r.purged_at == null && r.trashed_at != null && r.trashed_at < now - 30 * 86400000) { r.purged_at = now; r.updated_at = now; touched = true; } });
+            if (touched) write('memos', rows);
+            const since = params.p_since == null ? null : Number(params.p_since);
+            return { status: 'ok', now,
+              memos: rows.filter((r) => mine(r) && r.purged_at == null && (since == null || r.updated_at > since)).sort((a, b) => b.edited_at - a.edited_at).map((r) => json(r, true)),
+              gone: since == null ? [] : rows.filter((r) => mine(r) && r.purged_at != null && r.updated_at > since).map((r) => r.id).sort() };
+          }
+          if (name === 'ck_memo_versions') {
+            const vers = read('memoversions').filter((v) => v.owner === owner && v.id === params.p_id);
+            if (params.p_version == null) {
+              return { status: 'ok', versions: vers.sort((a, b) => b.saved_at - a.saved_at || Math.abs(b.version) - Math.abs(a.version)).map((v) => ({ version: v.version, kind: v.kind || '', title: v.title, folder: v.folder, device: v.device, size: bytes(v.body), edited_at: v.edited_at, saved_at: v.saved_at })) };
+            }
+            const v = vers.find((x) => x.version === Number(params.p_version));
+            return v ? { status: 'ok', version: { version: v.version, kind: v.kind || '', title: v.title, folder: v.folder, pinned: v.pinned, body: v.body, device: v.device, edited_at: v.edited_at, saved_at: v.saved_at } } : { status: 'missing' };
+          }
+          const id = String(params.p_id || '');
+          let row = rows.find((r) => mine(r) && r.id === id);
+          if (name === 'ck_memo_trash') {
+            if (!['trash', 'restore', 'purge'].includes(params.p_action)) throw new Error('操作不对');
+            if (!row || row.purged_at != null) return { status: 'gone', memo: { id } };
+            if (params.p_action === 'purge' && row.trashed_at == null) throw new Error('先移到“最近删除”，才能彻底删除');
+            if (params.p_action === 'trash' && row.trashed_at == null) row.trashed_at = now;
+            if (params.p_action === 'restore') row.trashed_at = null;
+            row.purged_at = params.p_action === 'purge' ? now : null;
+            row.updated_at = now;
+            write('memos', rows);
+            return { status: 'ok', memo: { ...json(row, false), gone: row.purged_at != null } };
+          }
+          if (!/^[A-Za-z0-9_-]{4,40}$/.test(id)) throw new Error('笔记编号不对');
+          const body = params.p_body;
+          if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('笔记内容不对');
+          if (bytes(body) > 524288) throw Object.assign(new Error('笔记太长：一篇最多512KB（约17万个汉字），请分成两篇'), { code: '22001' });
+          if ('blocks' in body && (!Array.isArray(body.blocks) || body.blocks.length > 5000)) throw new Error('笔记内容不对：最多5000段');
+          if (String(params.p_folder || '').length > 60 || String(params.p_title || '').length > 200 || String(params.p_device || '').length > 40) throw new Error('文件夹名或标题太长');
+          const at = Math.min(params.p_edited == null ? now : Number(params.p_edited), now + 60000);
+          const fields = { folder: String(params.p_folder || ''), title: String(params.p_title || ''), pinned: Boolean(params.p_pinned), body, device: String(params.p_device || '') };
+          if (!row) {
+            if (rows.filter((r) => mine(r) && r.purged_at == null).length >= 3000) throw new Error('云间笔记最多3000篇，请先清理“最近删除”');
+            row = { owner, id, ...fields, version: 1, created_at: at, edited_at: at, updated_at: now, trashed_at: null, purged_at: null };
+            rows.push(row);
+            write('memos', rows);
+            return { status: 'ok', memo: json(row, false) };
+          }
+          if (row.purged_at != null) return { status: 'gone', memo: { id } };
+          const vers = read('memoversions');
+          const mineV = (v) => v.owner === owner && v.id === id;
+          let snap = Boolean(params.p_snap);
+          let kind = '';
+          let replaced = null;
+          if (Number(params.p_base || 0) !== row.version) {
+            if (id === '_folders') return { status: 'conflict', memo: json(row, true) };
+            if (at <= row.edited_at) {
+              if (JSON.stringify(body) !== JSON.stringify(row.body)) {
+                const n = Math.max(0, ...vers.filter((v) => mineV(v) && v.version < 0).map((v) => -v.version)) + 1;
+                vers.push({ owner, id, version: -n, folder: fields.folder, title: fields.title, pinned: fields.pinned, body, device: fields.device, edited_at: at, saved_at: now, kind: 'lost' });
+              }
+              kind = 'lost';
+            } else {
+              snap = true;
+              kind = 'replaced';
+              replaced = json(row, true);
+            }
+          }
+          if (kind !== 'lost') {
+            const last = Math.max(0, ...vers.filter((v) => mineV(v) && v.kind !== 'lost').map((v) => v.saved_at));
+            if ((snap || !last || last < now - 600000) && !vers.some((v) => mineV(v) && v.version === row.version)) {
+              vers.push({ owner, id, version: row.version, folder: row.folder, title: row.title, pinned: row.pinned, body: row.body, device: row.device, edited_at: row.edited_at, saved_at: now, kind });
+            }
+          }
+          const keep = new Set(vers.filter(mineV).sort((a, b) => b.saved_at - a.saved_at || Math.abs(b.version) - Math.abs(a.version)).slice(0, 20).map((v) => v.version));
+          write('memoversions', vers.filter((v) => !mineV(v) || keep.has(v.version)));
+          if (kind === 'lost') return { status: 'superseded', memo: json(row, true) };
+          Object.assign(row, fields, { version: row.version + 1, edited_at: at, updated_at: now });
+          write('memos', rows);
+          return { status: 'ok', memo: json(row, false), ...(replaced ? { replaced } : {}) };
         }
         // 老师在投屏页每道题下面记的备注（2026-12-04 阶段 371，规则同阶段 371 增量 SQL 的 ck_tnote_save／ck_tnote_list）：
         //   本机表 tnotes；改动时刻比已有的早时不覆盖（stale）；只有老师能读写
@@ -3459,7 +4008,8 @@
           if (!nameText) throw new Error('请填写班级名称');
           if (rows.some((row) => row.course === params.p_course && row.name === nameText)) throw new Error('duplicate key value violates unique constraint (mock)');
           const now = new Date().toISOString();
-          const row = { id: Math.max(Date.now(), ...rows.map((item) => Number(item.id) + 1 || 0)), course: params.p_course, name: nameText, roster: [], created_at: now, updated_at: now };
+          const row = { id: Math.max(Date.now(), ...rows.map((item) => Number(item.id) + 1 || 0)), course: params.p_course, name: nameText, roster: [], created_at: now, updated_at: now,
+            join_code: newJoinCode(rows) };   // 2026-12-09 阶段 377：新建的班级自动带班级启用码
           rows.push(row);
           write('classes', rows);
           return { ...row };
@@ -3751,8 +4301,21 @@
           if (!klass) throw new Error('班级不存在');
           const same = (row) => String(row.class_id) === String(params.p_class) && row.sid === sid;
           if (name === 'ck_reset_pin') {
-            write('pins', read('pins').filter((row) => !same(row)));
-            write('devices', read('devices').filter((row) => !same(row)));
+            // 2026-12-09 阶段 377（规则同 cloudbase-pg.sql 的 ck_reset_pin）：这位同学（学号、姓名都对得上）名下各班的口令、设备一起清掉
+            const allClasses = read('classes');
+            const listed = (k) => (Array.isArray(k.roster) ? k.roster : []).find((x) => sidKey(x.sid) === sid);
+            const auditOf = (k) => read('requests').find((r) => String(r.class_id) === String(k.id) && r.sid === sid && r.status === 'audit');
+            const who = (listed(klass) || auditOf(klass) || {}).name;
+            const ids = new Set([String(params.p_class)]);
+            if (who) allClasses.forEach((k) => { const p = listed(k) || auditOf(k); if (p && nameKey(p.name) === nameKey(who)) ids.add(String(k.id)); });
+            const hit = (row) => ids.has(String(row.class_id)) && row.sid === sid;
+            write('pins', read('pins').filter((row) => !hit(row)));
+            write('devices', read('devices').filter((row) => !hit(row)));   // 班级启用记录保留（启用码只输一次）
+            ids.forEach((id) => {
+              if (id === String(params.p_class)) return;
+              const k = allClasses.find((c) => String(c.id) === id);
+              secLog('pin_reset', { course: k ? k.course : null, class_id: k ? k.id : id, sid, owner: 'teacher', detail: '随同另一个班级一起重置（免课堂码登录：名下各班一起）' });
+            });
           } else {
             write('pins', read('pins').map((row) => (same(row) ? { ...row, fails: 0, locks: 0, locked_until: null } : row)));
           }
@@ -4232,6 +4795,20 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 阶段 377（2026-12-10 上线）：免课堂码登录、“我的课堂”、班级启用码、公用电脑自动退出
+        ['登录不用课堂码，新添“我的课堂”', '登录不用再填课堂码：在首页填姓名、学号和个人口令就能登录（用过的手机、电脑不用再输口令）；还没设过口令的同学，第一次登录时仍要填一次课堂码。'
+          + '登录以后先到“我的课堂”：老师开放的课堂点“进入课堂”（进入开着的课堂就算这次课登录）；往期课堂、知识图谱、理论知识点总结和云间灵田的入口也在这里，还能请假。'
+          + '新的班级显示“未启用”时，输一次老师在课上公布的班级启用码。'
+          + '在公用电脑上登录不要勾“保持登录”：30 分钟没有操作，或者关掉页面几分钟以后，会自动退出；用完也可以直接点“退出登录”。', '2026-12-10'],
+        // 阶段 378（2026-12-10 上线）：学生笔记——划线、批注、板块笔记、导出
+        ['我的笔记：划线、批注、导出', '选中页面上的一段字，可以划线（四种颜色）、写批注、复制；每个板块标题旁的“＋笔记”不用选字也能记一条。'
+          + '每条笔记自动记下课程、章节（案例）和知识点。左下角面板里的“我的笔记”（理论知识点总结页是左下角的小圆钮）按章节和知识点整理，可以搜索、按颜色筛选，点一条回到原文；'
+          + '还能导出 Word、Markdown 或打印成 PDF。笔记只有你自己看得到：存在这台设备上，并同步到课程后台，换设备登录也能看到。', '2026-12-10'],
+        // 阶段 380（2026-12-10 上线）：云间灵田冬日礼物（北京时间 12 月 11 日 6:00 起）、冬日限定小景和冬日红绒帽（每年 12 月）
+        ['云间灵田 · 冬日礼物', '从 12 月 11 日起，瑶光鹿送给每位同学（老师开放灵宠以后可见）；以前为它付出的灵石、草药、丹药、悟玉都原样退回，进灵田会收到一份礼物。'
+          + '《瑶林寻踪》这一章成了入门故事：不用缴、不用召唤，第一次走完照样给修为。', '2026-12-10'],
+        ['云间灵田 · 冬日限定', '每年 12 月，洞天布置里多出五件冬日小景：彩灯雪松、礼物堆、雪人、彩灯拱门、姜饼小屋，入夜彩灯一明一暗；'
+          + '灵宠面板里可以置办冬日红绒帽，买一次所有灵宠都能戴，每只可以单独戴上、摘下。过了 12 月不再出售、也不显示，东西一直留着，来年 12 月自动回来。', '2026-12-10'],
         // 阶段 374（2026-12-09）：静修“考试计划”；阶段 373：灵契闯关背景铺满整页、取题修好、功课一键领取、道藏卡牌包、道号（首成礼是彩蛋，不写）
         ['云间灵田 · 静修考试计划', '静修底栏新添“考试计划”：拍照、截图，或选 Excel、Word 考试安排表，课程、时间、地点自动认出来（也可以粘贴文字、手动添加）；选好每天复习多久，就排好每一天复习哪一门。'
           + '静修首页看得到考试倒计时和今天的复习，点“开始”直接静修，学完自动打勾，没做完的第二天顺延；还能导出到手机日历。考试信息只存在你自己的设备上，不上传。', '2026-12-09'],

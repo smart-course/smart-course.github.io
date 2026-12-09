@@ -1,0 +1,1999 @@
+/* 学生笔记：划线、批注、插入笔记（2026-12-09 阶段 378）
+ * 老师（2026-12-09）：“你看看能不能在学生端做一个笔记功能：支持在页面划线批注、插入笔记，笔记自动绑定对应课程 / 知识点，支持导出，
+ *   你思考一下如何实现，可以参照一下网上的一些做法。”
+ * 在哪里：政经、习经两门课的学生课堂页（caseNN.html、chNN.html）和理论知识点总结页（caseNN-notes.html、chNN-notes.html）；
+ *   首页“我的课堂”（阶段 377，有 live-hub.js 时）“复习与拓展”一栏末尾一张“我的笔记”卡片，打开看这位同学各门课的全部笔记。
+ *   投屏页、教师页、知识图谱页（同样带“notes”那一组脚本，这里认出来就不做）、期中考查作业页、两门研究生课、云间灵田都不加载或不启用。
+ * 怎么用：
+ *   · 选中正文里的一段字，弹出小工具条：四种颜色划线、“批注”、“复制”。点已有的划线弹出小卡片：换颜色、写或改批注、删除（删除后几秒内可“撤销”）。
+ *     带批注的划线下面多一条点线，末尾一个小记号。电脑上工具条在选区上方；手机上在选区下方（让开系统自带的“拷贝／全选”小条），放不下就贴在屏幕底部。
+ *   · 每个板块标题旁一个不显眼的“＋笔记”：不选字也能在这个位置记一条笔记（已有笔记的写着条数，点开能看、能改）。
+ *   · 学生面板里“我的笔记”（复习资料页没有面板，左下角一个同样样子的小圆钮）：抽屉里先列“本页”，可切到“这门课全部”；按章／案例 → 知识点归档，
+ *     可搜索、按颜色筛选；点一条回到原文并闪一下（在别的页面的：同一章的课堂页和复习资料页直接跳；别的章节经 ck_enter（阶段 377）取钥匙再跳，
+ *     没有 ck_enter 时只显示出处）；可以在这里改批注、删除。每道题下面原来的“我的备注”也只读地列在“本页”里（存法不变，点一条跳到那道题）。
+ *   · 导出：Markdown、Word（ClassLive.office，弯引号、宋体、两端对齐，同网站别的导出）、打印成 PDF；可以只导本页或这门课全部。
+ * 不改页面原文的结构（答题、拖动排序、一题一屏、全屏看题、字号、老师核对后放开解答都靠现有结构）：
+ *   着色用 CSS Custom Highlight API（CSS.highlights）；不支持的浏览器改用盖在文字上的色块层（跟着滚动，换行、字号、板块展开收起时重新摆）。
+ *   点划线靠坐标换算（caretPositionFromPoint／caretRangeFromPoint＋Range.isPointInRange），不往正文里塞标签；“＋笔记”、批注记号也在单独的一层里。
+ * 定位（参照 W3C 网页批注数据模型、Hypothesis 的做法）：每条划线存“原文＋前后文＋位置”（位置只当提示），按板块（有 id 的最近一块）分开算：
+ *   重新打开时先按位置核对原文 → 对不上就在所在板块里按原文和前后文找 → 再不行在整页里找 → 原文改了几个字的按前后文和相似度找（“原文有改动”）
+ *   → 实在找不到标成“原文有改动，找不到位置”，原文照样留着，不丢。比较时不看空白。
+ * 只认此刻看得见的字：选区跨过没显示的内容（老师还没放开的解答、收起的块、别的步骤、另一个案例）时，划线只落在看得见的几段上；
+ *   存下来的原文、前后文、笔记面板、导出里都不带没显示的字。划过的内容后来被收起时不画，重新显示时再画上（Highlight API 本来就这样）。
+ *   输入框、答题框、可编辑区域、按钮、弹幕和聊天室、表情盘、面板里的选中不弹工具条。
+ * 出处：自动记课程、章或案例、所在板块、知识点或题号，例如“政治经济学 · 案例07 · 绝对剩余价值 · 辨一辨 · 第2条”。
+ *   知识点：政经课堂页＝概念那一节（概念名同知识图谱）；习经课堂页＝研讨题 Qn 对应的知识点（“重点概念”“去教材哪里找依据”里写的，同理论知识点总结的知识点名）；
+ *   理论知识点总结页＝知识点编号和名称（如“5.2 劳动力商品”）；对不上的用最近的板块标题。
+ * 存法与同步：先存本机（IndexedDB classlive-snotes，按课程＋学号分开；打不开时退到本页内存），再同步到课程后台 ck_snotes_sync
+ *   （tools/cloudbase-pg-20261209-学生笔记.sql：只有本人能读写，以改动时刻晚的为准，删除只做标记）。离线能继续记，联网后补传；
+ *   旁听、学生版测试页只存本机（页面上写明）；后台还没执行那份 SQL、课程“学生登录”关着、这台设备没登录时也只存本机，以后再补传。
+ *   退出登录（首页“退出登录”、章节页“注销登录”都发 classlive:signout）：没同步上去的先尽量推一次，推不上去的留着（下次同一位同学登录再补传），
+ *   已同步的从这台设备上清掉。
+ * 不拖慢页面：页面显示以后（空闲时）再初始化；没有笔记时只挂几个事件。
+ * 接口：window.ClassLiveSnotes = { open(选项), leave(), list(课程), state() }。
+ */
+(function () {
+  'use strict';
+  if (window.ClassLiveSnotes) return;
+  const config = window.CLASS_LIVE_CONFIG || {};
+  const Live = window.ClassLive;
+  if (!Live || !config.provider || config.provider === 'off' || config.provider === 'offline') return;
+  const COURSES = {
+    'political-economy': { short: '政治经济学', title: '马克思主义政治经济学', review: '理论知识点总结（前七章）', unitWord: '案例' },
+    'xjp-economy': { short: '习近平经济思想概论', title: '习近平经济思想概论', review: '理论知识点总结', unitWord: '章' },
+  };
+  const HOME = !config.course && Boolean(document.querySelector('[data-hub]'));
+  const course = HOME ? '' : config.course;
+  if (!HOME && !COURSES[course]) return;
+  const unit = HOME ? '' : String(config.unit || (Live.unitOf && Live.unitOf()) || '');
+  const REVIEW = !HOME && !config.kind && Boolean(document.querySelector('.nt-chapter'));   // 理论知识点总结页（知识图谱页也带这一组脚本，但没有 .nt-chapter）
+  const CLASS = !HOME && Boolean(config.kind) && /^(ch|case)\d\d$/.test(unit);                // 学生课堂页（期中考查作业页 examNN 不做）
+  if (!HOME && !REVIEW && !CLASS) return;
+  const PE = course === 'political-economy';
+  const PREVIEW = CLASS && Number(new URLSearchParams(location.search).get('preview')) > 0;   // 学生版测试页（老师以“王不凡”身份看）
+
+  // ---------------- 小工具 ----------------
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const squash = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const noWs = (v) => String(v == null ? '' : v).replace(/\s+/g, '');
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 存不下就算了 */ } };
+  const one = (v) => (Array.isArray(v) ? v[0] : v) || {};
+  const newId = () => `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const fmtTime = (ms) => { if (!ms) return ''; const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  const hhmm = (ms) => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  const stampDay = () => { const d = new Date(); return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`; };
+  const missingFn = (p) => /PGRST202|42883|Could not find the function|未知的后台函数/.test(String((p && p.message) || p));
+  const coarse = () => window.matchMedia('(pointer: coarse)').matches || (window.innerWidth < 700 && 'ontouchstart' in window);
+  const idle = (fn, wait = 1500) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: wait }) : setTimeout(fn, 200));
+  const CN = '零一二三四五六七八九';
+  const cnNum = (n) => (n <= 10 ? (n === 10 ? '十' : CN[n]) : n < 20 ? `十${CN[n - 10]}` : `${CN[Math.floor(n / 10)]}十${n % 10 ? CN[n % 10] : ''}`);
+  const unitName = (u) => { const m = String(u || '').match(/^(ch|case)(\d\d)$/); if (!m) return String(u || ''); return m[1] === 'ch' ? (Number(m[2]) === 0 ? '导论' : `第${cnNum(Number(m[2]))}章`) : `案例${m[2]}`; };
+  const unitOrder = (u) => { const m = String(u || '').match(/(\d+)/); return m ? Number(m[1]) : 999; };
+
+  // 四种划线颜色（和网站的墨绿、朱红、金、米白相配；划线上的字保持原来的深色）
+  const COLORS = [
+    { id: 'y', name: '金黄', bg: 'rgba(242, 196, 64, .42)', solid: '#e9b831', line: '#8a5f00', word: 'C9A227', print: '#f8e3a3' },
+    { id: 'g', name: '青绿', bg: 'rgba(63, 168, 141, .30)', solid: '#3fa88d', line: '#1f6455', word: '3FA88D', print: '#cfe9e0' },
+    { id: 'b', name: '天蓝', bg: 'rgba(86, 146, 214, .30)', solid: '#5692d6', line: '#2c5d9e', word: '5692D6', print: '#d4e3f5' },
+    { id: 'r', name: '赭红', bg: 'rgba(205, 104, 78, .30)', solid: '#cd684e', line: '#9a3a22', word: 'C0583A', print: '#f2d2c8' },
+  ];
+  const colorOf = (id) => COLORS.find((c) => c.id === id) || COLORS[0];
+  const LIMIT = { quote: 1000, body: 2000, notes: 2000, push: 200 };
+  const KEY = { intro: 'classlive-snote-intro', color: 'classlive-snote-color', goto: 'classlive-snote-goto', purge: 'classlive-snote-purge', overlay: 'classlive-snote-overlay' };
+
+  // ---------------- 本机存储：IndexedDB（打不开时退到本页内存） ----------------
+  const memory = { notes: new Map(), meta: new Map() };
+  let dbp = null;
+  function idb() {
+    if (dbp) return dbp;
+    dbp = new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      setTimeout(() => finish(null), 5000);
+      try {
+        const req = window.indexedDB.open('classlive-snotes', 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('notes')) db.createObjectStore('notes', { keyPath: 'k' }).createIndex('o', 'o');
+          if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'k' });
+        };
+        req.onsuccess = () => finish(req.result);
+        req.onerror = () => finish(null);
+        req.onblocked = () => finish(null);
+      } catch (error) { finish(null); }
+    });
+    return dbp;
+  }
+  const tx = async (store, mode, fn) => {
+    const db = await idb();
+    if (!db) return fn(null);
+    return new Promise((resolve) => {
+      let out;
+      try {
+        const t = db.transaction(store, mode);
+        out = fn(t.objectStore(store));
+        t.oncomplete = () => resolve(out && out.result !== undefined && out.readyState ? out.result : out);
+        t.onerror = () => resolve(null);
+        t.onabort = () => resolve(null);
+      } catch (error) { resolve(fn(null)); }
+    });
+  };
+  const store = {
+    async all(owner) {
+      const db = await idb();
+      if (!db) return Array.from(memory.notes.values()).filter((r) => r.o === owner);
+      return new Promise((resolve) => {
+        try {
+          const req = db.transaction('notes', 'readonly').objectStore('notes').index('o').getAll(owner);
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        } catch (error) { resolve([]); }
+      });
+    },
+    async put(records) {
+      if (!records.length) return;
+      await tx('notes', 'readwrite', (s) => { records.forEach((r) => (s ? s.put(r) : memory.notes.set(r.k, r))); });
+    },
+    async remove(keys) {
+      if (!keys.length) return;
+      await tx('notes', 'readwrite', (s) => { keys.forEach((k) => (s ? s.delete(k) : memory.notes.delete(k))); });
+    },
+    async every() {
+      const db = await idb();
+      if (!db) return Array.from(memory.notes.values());
+      return new Promise((resolve) => {
+        try {
+          const req = db.transaction('notes', 'readonly').objectStore('notes').getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        } catch (error) { resolve([]); }
+      });
+    },
+    async meta(owner, value) {
+      const db = await idb();
+      if (value === undefined) {
+        if (!db) return memory.meta.get(owner) || {};
+        return new Promise((resolve) => {
+          try {
+            const req = db.transaction('meta', 'readonly').objectStore('meta').get(owner);
+            req.onsuccess = () => resolve((req.result && req.result.v) || {});
+            req.onerror = () => resolve({});
+          } catch (error) { resolve({}); }
+        });
+      }
+      if (!db) { memory.meta.set(owner, value); return value; }
+      await tx('meta', 'readwrite', (s) => { s.put({ k: owner, v: value }); });
+      return value;
+    },
+  };
+
+  // ---------------- 后台 ----------------
+  let backendCache = null;
+  function backend() {
+    if (HOME) return window.ClassJoin && window.ClassJoin.backend;
+    if (!backendCache) { try { backendCache = Live.create(config); } catch (error) { backendCache = null; } }
+    return backendCache;
+  }
+
+  // ---------------- 这台设备上的这位同学（和 live-student.js、live-presence.js 同一套认法） ----------------
+  function pageIdentity() {
+    if (PREVIEW) return { sid: 'WBF0001', name: '王不凡', mode: 'preview', classroom: Number(new URLSearchParams(location.search).get('preview')) || 0 };
+    const last = load('classlive-student', {}) || {};
+    const mine = load(`classlive-student:${course}:${unit}`, null);
+    const view = load(`classlive-view:${course}:${unit}`, null);
+    let id = (last.course === course && last.chapter === unit) || !(mine && mine.classroom) ? last : mine;
+    if (!(id && id.sid && id.course === course)) {
+      // 这一章没在这台设备上登录过（只查看、或从“我的笔记”跳过来）：找本机这门课最近一次的身份
+      let best = null;
+      try {
+        Object.keys(localStorage).filter((k) => k.indexOf(`classlive-student:${course}:`) === 0).forEach((k) => {
+          const v = load(k, null);
+          if (v && v.sid && (!best || Number(v.joined_at || 0) > Number(best.joined_at || 0))) best = v;
+        });
+      } catch (error) { best = null; }
+      const ids = (load('classlive-leave-ids', {}) || {})[course];
+      const me = load('classlive-hub-me', null);
+      id = best || (ids && ids.sid ? ids : null) || (me && me.sid ? { ...me, course } : null) || {};
+    }
+    const viewing = Boolean(view && view.classroom && (!id.joined_at || Number(view.at) > Number(id.joined_at)));
+    // 记在笔记上的课堂（以后从别的页面跳回来时凭它取钥匙）：只查看的那个课堂，或这一章登录的课堂；复习资料页各章是同一份，这门课的哪个课堂都行
+    const room = viewing ? Number(view.classroom) || 0 : id.course === course && (REVIEW || id.chapter === unit) ? Number(id.classroom) || 0 : 0;
+    return { sid: String(id.sid || '').replace(/\s+/g, '').toUpperCase(), name: id.name || '', mode: id.audit ? 'audit' : id.sid ? 'sync' : 'guest', classroom: room, chapter: id.chapter || '' };
+  }
+
+  // ---------------- 笔记本：每门课＋学号一本（本机一份，和后台同步） ----------------
+  const books = new Map();
+  const listeners = new Set();
+  const changed = (book, ids) => listeners.forEach((fn) => { try { fn(book, ids); } catch (error) { console.warn('[我的笔记]', error); } });
+  function getBook(courseId, sid, mode) {
+    const owner = `${courseId}|${sid || '~local'}`;
+    let book = books.get(owner);
+    if (!book) {
+      book = { owner, course: courseId, sid: sid || '', mode, notes: new Map(), meta: {}, status: 'idle', note: '', timer: 0, busy: false, lastCall: 0, ready: null, full: false };
+      book.ready = (async () => {
+        const [rows, meta] = await Promise.all([store.all(owner), store.meta(owner)]);
+        rows.forEach((r) => book.notes.set(r.id, r));
+        book.meta = meta || {};
+      })();
+      books.set(owner, book);
+    }
+    if (mode && book.mode !== mode) book.mode = mode;
+    return book;
+  }
+  const liveNotes = (book) => Array.from(book.notes.values()).filter((n) => !n.del);
+  const record = (book, fields) => ({ k: `${book.owner}|${fields.id}`, o: book.owner, course: book.course, sid: book.sid, s: 0, rev: 0, ...fields });
+  async function upsert(book, note, opts = {}) {
+    const rec = record(book, { ...note, err: '', at: opts.keepAt ? note.at : Date.now(), s: opts.synced ? 1 : 0 });
+    book.notes.set(rec.id, rec);
+    await store.put([rec]);
+    if (!opts.synced) schedule(book, opts.delay == null ? 1500 : opts.delay);
+    changed(book, [rec.id]);
+    return rec;
+  }
+
+  // ---------------- 同步 ----------------
+  const STATUS_TEXT = {
+    idle: '笔记存在这台设备上',
+    ok: '已同步到课程后台',
+    saving: '正在同步……',
+    pending: '已存在这台设备上，稍后同步',
+    offline: '离线：已存在这台设备上，联网后自动同步',
+    preview: '学生版测试页：笔记只存在这台设备上',
+    audit: '旁听：笔记只存在这台设备上，不同步到课程后台',
+    guest: '还没有登录：笔记只存在这台设备上',
+    login: '只存在这台设备上：从“我的课堂”进入本课程的课堂以后自动同步',
+    closed: '这门课暂停开放：笔记只存在这台设备上，恢复开放后自动同步',
+    nosql: '课程后台还没开通笔记同步：笔记只存在这台设备上',
+    busy: '同步太频繁，稍后自动再试',
+    error: '这次没同步上：已存在这台设备上，稍后再试',
+    full: '这门课的笔记已到 2000 条上限：新的只存在这台设备上',
+  };
+  function statusOf(book) {
+    if (book.mode === 'preview' || book.mode === 'audit' || book.mode === 'guest') return book.mode;
+    if (book.status === 'ok' && Array.from(book.notes.values()).some((n) => !n.s)) return 'pending';
+    return book.status;
+  }
+  function schedule(book, delay) {
+    if (book.mode !== 'sync') { changed(book, []); return; }
+    clearTimeout(book.timer);
+    const wait = Math.max(delay, 3000 - (Date.now() - book.lastCall));
+    book.timer = setTimeout(() => runSync(book), wait);
+  }
+  function adopt(book, row) {
+    const local = book.notes.get(row.id);
+    if (local && !local.s && Number(local.at) > Number(row.at)) return null;   // 本机改得更晚、还没传上去：留本机的（下次推上去）
+    if (row.del) {
+      if (!local) return null;
+      return record(book, { ...local, del: true, at: Number(row.at), s: 1, rev: Number(row.rev) || 0 });
+    }
+    return record(book, { id: row.id, unit: row.unit || '', page: row.page || 'class', kind: row.kind || 'mark', color: row.color || '', quote: row.quote || '',
+      body: row.body || '', data: row.data || {}, at: Number(row.at) || 0, made: Number(row.made) || Number(row.at) || 0, del: false, s: 1, rev: Number(row.rev) || 0 });
+  }
+  async function runSync(book, opts = {}) {
+    if (book.mode !== 'sync' || book.busy) return;
+    await book.ready;
+    if (navigator.onLine === false) { book.status = 'offline'; changed(book, []); return; }
+    const api = backend();
+    if (!api) { book.status = 'login'; changed(book, []); return; }
+    book.busy = true;
+    book.status = 'saving';
+    changed(book, []);
+    let rounds = 0;
+    try {
+      const session = await Promise.resolve(api.session ? api.session() : {}).catch(() => null);
+      if (!session) { book.status = 'login'; return; }
+      for (;;) {
+        rounds += 1;
+        const dirty = Array.from(book.notes.values()).filter((n) => !n.s);
+        // 还没同步过就删掉的：后台本来没有，不用传
+        const drop = dirty.filter((n) => n.del && !n.rev);
+        if (drop.length) { drop.forEach((n) => { n.s = 1; }); await store.put(drop); }
+        // 刚点“＋笔记”、还一个字没写的：先不传
+        const push = dirty.filter((n) => !(n.del && !n.rev) && !(n.kind === 'note' && !noWs(n.body) && !n.rev) && !n.err).slice(0, LIMIT.push);
+        const changes = push.map((n) => ({ id: n.id, unit: n.unit, page: n.page, kind: n.kind, color: n.color, quote: n.quote, body: n.body, data: n.data, at: n.at, made: n.made, del: Boolean(n.del) }));
+        book.lastCall = Date.now();
+        const res = one(await api.rpc('ck_snotes_sync', { p_course: book.course, p_sid: book.sid, p_since: Number(book.meta.since) || 0, p_changes: changes }));
+        if (res.status === 'busy') { book.status = 'busy'; clearTimeout(book.timer); book.timer = setTimeout(() => runSync(book), (Number(res.wait) || 20) * 1000 + 500); return; }
+        if (res.status !== 'ok') { book.status = ['login', 'closed', 'invalid'].includes(res.status) ? (res.status === 'invalid' ? 'error' : res.status) : 'error'; return; }
+        const writes = [];
+        const sent = new Map(push.map((n) => [n.id, n]));
+        (res.saved || []).forEach((s) => {
+          const n = book.notes.get(s.id);
+          const was = sent.get(s.id);
+          if (n && was && Number(n.at) === Number(was.at)) { n.s = 1; n.rev = Number(s.rev) || n.rev || 0; writes.push(n); }
+        });
+        (res.rejected || []).forEach((r) => {
+          const n = book.notes.get(r.id);
+          if (!n) return;
+          if (r.why === 'full') book.full = true;
+          n.err = r.why;
+          writes.push(n);
+        });
+        const touched = [];
+        (res.stale || []).concat(res.notes || []).forEach((row) => {
+          const rec = adopt(book, row);
+          if (rec) { book.notes.set(rec.id, rec); writes.push(rec); touched.push(rec.id); }
+        });
+        await store.put(writes);
+        book.meta = { ...book.meta, since: Number(res.since) || Number(book.meta.since) || 0, at: Date.now() };
+        await store.meta(book.owner, book.meta);
+        if (touched.length) changed(book, touched);
+        const moreDirty = Array.from(book.notes.values()).some((n) => !n.s && !n.err);
+        if (!res.more && !(moreDirty && push.length === LIMIT.push)) break;
+        if (rounds >= 20) break;
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+      book.status = book.full ? 'full' : 'ok';
+      book.syncedAt = Date.now();
+    } catch (problem) {
+      book.status = missingFn(problem) ? 'nosql' : navigator.onLine === false ? 'offline' : 'error';
+      if (book.status === 'error') console.warn('[我的笔记] 同步没有完成', problem);
+    } finally {
+      book.busy = false;
+      changed(book, []);
+    }
+    // 同步的时候又改了：再传一次
+    if (book.status === 'ok' && Array.from(book.notes.values()).some((n) => !n.s && !n.err)) schedule(book, 1500);
+  }
+  window.addEventListener('online', () => books.forEach((b) => { if (b.mode === 'sync') schedule(b, 200); }));
+  window.addEventListener('offline', () => books.forEach((b) => { if (b.mode === 'sync') { b.status = 'offline'; changed(b, []); } }));
+  document.addEventListener('visibilitychange', () => {
+    books.forEach((b) => {
+      if (b.mode !== 'sync') return;
+      if (document.hidden) { if (Array.from(b.notes.values()).some((n) => !n.s)) runSync(b); }
+      else if (!b.lastCall || Date.now() - b.lastCall > 60000) schedule(b, 300);
+    });
+  });
+  setInterval(() => { if (!document.hidden) books.forEach((b) => { if (b.mode === 'sync' && Date.now() - b.lastCall > 180000) schedule(b, 0); }); }, 60000);
+
+  // 退出登录：没同步上去的先尽量推一次（推不上去的留着），已同步的从这台设备上清掉
+  async function purgeSynced() {
+    const rows = await store.every();
+    const keys = rows.filter((r) => r.s).map((r) => r.k);
+    await store.remove(keys);
+    const owners = new Set(rows.map((r) => r.o));
+    for (const o of owners) await store.meta(o, {});   // 下次登录从头取
+    books.forEach((b) => { Array.from(b.notes.values()).forEach((n) => { if (n.s) b.notes.delete(n.id); }); b.meta = {}; changed(b, []); });
+    save(KEY.purge, 0);
+    return keys.length;
+  }
+  async function leave() {
+    save(KEY.purge, Date.now());   // 页面马上要跳走时，下次打开任何一页先把这件事做完
+    const pending = Array.from(books.values()).filter((b) => b.mode === 'sync');
+    await Promise.all(pending.map((b) => Promise.race([runSync(b), new Promise((r) => setTimeout(r, 2500))])));
+    return purgeSynced();
+  }
+  window.addEventListener('classlive:signout', () => { leave().catch(() => {}); });
+  // 点“退出登录”“注销登录”的那一刻（还没确认、后台还没忘掉这台设备）先推一次，免得退出以后推不上去
+  document.addEventListener('click', (event) => {
+    const hit = event.target && event.target.closest && event.target.closest('[data-cl-switch], [data-hub-logout]');
+    if (hit) books.forEach((b) => { if (b.mode === 'sync' && Array.from(b.notes.values()).some((n) => !n.s)) runSync(b); });
+  }, true);
+  if (Number(load(KEY.purge, 0)) > 0) purgeSynced().catch(() => {});
+
+  // ---------------- 样式 ----------------
+  let styled = false;
+  function addStyle() {
+    if (styled) return;
+    styled = true;
+    const st = document.createElement('style');
+    st.dataset.readable = 'panel';
+    const hl = COLORS.map((c) => `::highlight(sn-${c.id}) { background-color: ${c.bg}; color: inherit; }
+  ::highlight(sn-${c.id}c) { background-color: ${c.bg}; color: inherit; text-decoration: underline dotted 2px ${c.line}; text-underline-offset: 4px; }`).join('\n  ');
+    st.textContent = `
+  ${hl}
+  ::highlight(sn-act) { text-decoration: underline solid 2px #201c18; text-underline-offset: 4px; }
+  ::highlight(sn-flash) { background-color: rgba(255, 171, 64, .75); color: inherit; }
+  .sn-root { display: contents; }
+  .sn-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4; pointer-events: none; }   /* 盖在正文上、压在吸顶的目录和顶栏（z-index 5 以上）下面 */
+  .sn-block { position: absolute; border-radius: 2px; mix-blend-mode: multiply; pointer-events: none; }
+  .sn-block.is-flash { background: rgba(255, 171, 64, .75) !important; }
+  .sn-block.is-act { box-shadow: inset 0 -2px 0 #201c18; }
+  .sn-badge { position: absolute; display: grid; place-items: center; width: 17px; height: 17px; margin: 0; padding: 0; border: 1.5px solid #fff; border-radius: 50% 50% 50% 3px;
+    background: var(--sn-c, #8a5f00); color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); cursor: pointer; pointer-events: auto; font: 700 10px/1 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .sn-badge svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+  .sn-add { position: absolute; display: inline-flex; align-items: center; gap: 3px; height: 24px; margin: 0; padding: 0 9px 0 7px; border: 1px dashed rgba(35, 101, 95, .5); border-radius: 999px;
+    background: rgba(255, 253, 248, .92); color: #23655f; font: 700 12.5px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; letter-spacing: .02em;
+    white-space: nowrap; cursor: pointer; pointer-events: auto; opacity: .5; transition: opacity .15s, background .15s, border-color .15s; }
+  .sn-add:hover, .sn-add:focus-visible { opacity: 1; border-style: solid; background: #eef6f2; outline: none; }
+  .sn-add.has-notes { opacity: .9; border-style: solid; background: #f1f7f4; }
+  .sn-add b { font-weight: 800; }
+  @media (hover: none) { .sn-add { opacity: .72; } }
+  html.clp-fs .sn-layer, html.cl-st .sn-layer, html.st-on .sn-layer, html.sn-printing .sn-layer { display: none !important; }
+  .sn-bar, .sn-card, .sn-toast, .sn-drawer, .sn-fab { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #201c18; }
+  .sn-bar { position: fixed; z-index: 2147482600; display: flex; align-items: center; gap: 4px; padding: 5px 6px; border-radius: 12px; background: rgba(32, 28, 24, .94);
+    box-shadow: 0 8px 24px rgba(0,0,0,.28); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+  .sn-bar[hidden], .sn-card[hidden], .sn-drawer[hidden], .sn-toast[hidden], .sn-fab[hidden] { display: none !important; }
+  .sn-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; min-width: 32px; margin: 0; padding: 0 9px; border: 0; border-radius: 8px;
+    background: transparent; color: #fff; font: 700 13.5px/1 inherit; font-family: inherit; cursor: pointer; }
+  .sn-bar button:hover, .sn-bar button:focus-visible { background: rgba(255,255,255,.14); outline: none; }
+  .sn-bar .sn-dot { width: 32px; padding: 0; }
+  .sn-dot i { display: block; width: 19px; height: 19px; border: 2px solid rgba(255,255,255,.85); border-radius: 50%; background: var(--sn-c); }
+  .sn-bar .sn-sep { width: 1px; height: 22px; margin: 0 3px; background: rgba(255,255,255,.22); }
+  .sn-bar svg, .sn-card svg, .sn-drawer svg, .sn-fab svg, .sn-panelbtn svg, .sn-add svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+  .sn-panelbtn svg, .sn-add svg { width: 14px; height: 14px; }
+  .sn-card { position: fixed; z-index: 2147482600; width: min(360px, calc(100vw - 20px)); box-sizing: border-box; padding: 12px 14px 12px; border: 1px solid rgba(35,101,95,.28); border-radius: 14px;
+    background: #fffdf8; box-shadow: 0 14px 40px rgba(40,30,20,.22); font-size: 14px; line-height: 1.6; }
+  .sn-card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .sn-card-top .sn-dot { width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; border-radius: 50%; }
+  .sn-card-top .sn-dot i { width: 20px; height: 20px; border-color: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+  .sn-card-top .sn-dot[aria-pressed="true"] i { box-shadow: 0 0 0 2px #201c18; }
+  .sn-card-top .sn-grow { flex: 1 1 auto; }
+  .sn-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; border: 1px solid rgba(70,51,34,.16); border-radius: 8px; background: #fff; color: #4a443c; cursor: pointer; }
+  .sn-icon:hover, .sn-icon:focus-visible { border-color: #23655f; color: #23655f; outline: none; }
+  .sn-icon.is-danger:hover { border-color: #a4492d; color: #a4492d; }
+  .sn-card-quote { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--sn-c, #c9a227); border-radius: 0 8px 8px 0; background: #fbf6ea;
+    font: 14.5px/1.7 "Songti SC", "STSong", "SimSun", serif; color: #201c18; max-height: 7.2em; overflow: auto; }
+  .sn-card textarea { display: block; box-sizing: border-box; width: 100%; min-height: 76px; margin: 0; padding: 8px 10px; border: 1.5px solid rgba(35,101,95,.28); border-radius: 10px;
+    background: #fff; color: #201c18; font: 14.5px/1.65 inherit; font-family: inherit; resize: vertical; }
+  .sn-card textarea:focus { outline: none; border-color: #23655f; box-shadow: 0 0 0 3px rgba(35,101,95,.14); }
+  .sn-card-src { margin: 8px 0 0; color: #6d6259; font-size: 12.5px; line-height: 1.5; }
+  .sn-card-len { float: right; margin-left: 8px; color: #23655f; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sn-card-len.is-near { color: #c47a12; }
+  .sn-card-state { margin: 4px 0 0; color: #6d6259; font-size: 12px; }
+  .sn-card-state.is-warn { color: #a4492d; }
+  .sn-card-head { margin: 0 0 8px; color: #23655f; font-weight: 800; font-size: 14px; }
+  .sn-card-list { display: grid; gap: 6px; max-height: 40vh; overflow: auto; margin: 0 0 8px; padding: 0; list-style: none; }
+  .sn-card-list li { padding: 7px 9px; border: 1px solid rgba(70,51,34,.14); border-radius: 9px; background: #fff; font-size: 13.5px; }
+  .sn-card-list li small { display: block; color: #8a7f74; font-size: 11.5px; }
+  .sn-card-list li button { margin: 4px 6px 0 0; padding: 2px 9px; border: 1px solid rgba(35,101,95,.35); border-radius: 999px; background: #fff; color: #23655f; font: 700 12px/1.6 inherit; font-family: inherit; cursor: pointer; }
+  .sn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+  .sn-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; margin: 0; padding: 0 12px; border: 1px solid rgba(35,101,95,.45); border-radius: 999px; background: #fff;
+    color: #23655f; font: 700 13px/1 inherit; font-family: inherit; cursor: pointer; text-decoration: none; }
+  .sn-btn:hover, .sn-btn:focus-visible { background: #eef6f2; outline: none; }
+  .sn-btn.is-main { border-color: #23655f; background: #23655f; color: #fff; }
+  .sn-btn.is-main:hover { background: #1c524c; }
+  .sn-btn[disabled] { opacity: .45; cursor: default; }
+  .sn-toast { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); z-index: 2147482700; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+    max-width: min(560px, calc(100vw - 24px)); box-sizing: border-box; padding: 9px 14px; border-radius: 12px; background: rgba(32,28,24,.94); color: #fff; font-size: 13.5px; line-height: 1.55;
+    box-shadow: 0 10px 28px rgba(0,0,0,.3); }
+  .sn-toast button { flex: 0 0 auto; padding: 4px 10px; border: 1px solid rgba(255,255,255,.4); border-radius: 999px; background: transparent; color: #ffd98a; font: 700 13px/1.2 inherit; font-family: inherit; cursor: pointer; }
+  .sn-fab { position: fixed; left: 18px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); z-index: 60; display: grid; place-items: center; width: 46px; height: 46px; padding: 0;
+    border: 1px solid #1f6455; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #9fe3cc, #3fa88d 55%, #2a7d69); color: #f2fffa;
+    box-shadow: 0 6px 16px rgba(0,0,0,.2); cursor: pointer; }
+  .sn-fab svg { width: 22px; height: 22px; stroke-width: 1.9; }
+  .sn-fab b { position: absolute; top: -4px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 2px solid #fff; border-radius: 999px;
+    background: #a4492d; color: #fff; font: 800 10.5px/14px -apple-system, "PingFang SC", sans-serif; }
+  .sn-fab b:empty { display: none; }
+  @media print { .sn-fab, .sn-bar, .sn-card, .sn-toast, .sn-drawer, .sn-layer { display: none !important; } }
+  .sn-panelrow { padding: 0 14px 10px; }
+  .clp-progress[hidden] + .sn-panelrow, .clp-body > .sn-panelrow:first-child { padding-top: 10px; }
+  .clp-gate .sn-panelrow, .is-gate .sn-panelrow { padding: 8px 0 0; }
+  .sn-panelbtn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 34px; box-sizing: border-box; padding: 3px 12px; border: 1px solid #9cc7bb;
+    border-radius: 10px; background: linear-gradient(180deg, #f3faf7, #dcefe8); color: #1f6455; box-shadow: inset 0 1px 0 rgba(255,255,255,.9);
+    font: 800 12.5px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; white-space: nowrap; cursor: pointer; }
+  .sn-panelbtn:hover, .sn-panelbtn:focus-visible { border-color: #23655f; background: linear-gradient(180deg, #e9f5f0, #cfe7de); outline: none; }
+  .sn-panelbtn small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #4f7f73; font-size: 11.5px; font-weight: 700; }
+  .sn-panelbtn em { font-style: normal; padding: 0 6px; border-radius: 999px; background: #23655f; color: #fff; font-size: 11px; }
+  .sn-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 2147482500; display: flex; flex-direction: column; width: min(440px, 100vw); box-sizing: border-box;
+    border-left: 1px solid rgba(35,101,95,.25); background: #faf6ee; box-shadow: -18px 0 40px rgba(40,30,20,.18); font-size: 14px; line-height: 1.6; }
+  .sn-dr-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid rgba(70,51,34,.12); background: #fffdf8; }
+  .sn-dr-head h2 { flex: 1 1 auto; margin: 0; color: #201c18; font: 800 19px/1.3 "Songti SC", "STSong", serif; }
+  .sn-dr-head h2 small { display: block; margin-top: 2px; color: #6d6259; font: 600 12px/1.4 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .sn-dr-state { display: inline-flex; align-items: center; gap: 5px; max-width: 46%; color: #23655f; font-size: 12px; font-weight: 700; line-height: 1.35; text-align: right; }
+  .sn-dr-state.is-warn { color: #a4492d; }
+  .sn-dr-state i { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .sn-dr-body { flex: 1 1 auto; overflow: auto; padding: 10px 16px 16px; overscroll-behavior: contain; }
+  .sn-intro { margin: 0 0 10px; padding: 9px 12px; border: 1px solid rgba(184,128,26,.35); border-radius: 10px; background: #fff7e2; color: #5a3a00; font-size: 13px; line-height: 1.6; }
+  .sn-intro button { margin-left: 6px; padding: 1px 9px; border: 1px solid rgba(90,58,0,.35); border-radius: 999px; background: #fff; color: #5a3a00; font: 700 12px/1.6 inherit; font-family: inherit; cursor: pointer; }
+  .sn-tabs { display: flex; gap: 4px; margin: 0 0 10px; padding: 3px; border-radius: 11px; background: rgba(70,51,34,.07); }
+  .sn-tabs button { flex: 1 1 0; min-width: 0; min-height: 34px; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; color: #4a443c; font: 700 13.5px/1.2 inherit; font-family: inherit;
+    cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sn-tabs button[aria-pressed="true"] { background: #fff; color: #23655f; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  .sn-tabs button em { font-style: normal; color: #8a7f74; font-size: 12px; font-weight: 600; }
+  .sn-search { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 0 10px; border: 1.5px solid rgba(35,101,95,.25); border-radius: 10px; background: #fff; }
+  .sn-search input { flex: 1 1 auto; min-width: 0; height: 36px; border: 0; background: transparent; color: #201c18; font: 14px/1 inherit; font-family: inherit; outline: none; }
+  .sn-search:focus-within { border-color: #23655f; }
+  .sn-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+  .sn-filters button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border: 1px solid rgba(70,51,34,.18); border-radius: 999px; background: #fff;
+    color: #4a443c; font: 700 12.5px/1 inherit; font-family: inherit; cursor: pointer; }
+  .sn-filters button i { width: 12px; height: 12px; border-radius: 50%; background: var(--sn-c); box-shadow: 0 0 0 1px rgba(0,0,0,.1); }
+  .sn-filters button[aria-pressed="true"] { border-color: #23655f; background: #23655f; color: #fff; }
+  .sn-group { margin: 0 0 14px; }
+  .sn-group > h3 { margin: 0 0 6px; padding: 4px 0; border-bottom: 1.5px solid rgba(35,101,95,.25); color: #1f5a50; font: 800 15.5px/1.4 "Songti SC", "STSong", serif; }
+  .sn-group > h3 small { margin-left: 6px; color: #8a7f74; font: 600 12px/1 -apple-system, "PingFang SC", sans-serif; }
+  .sn-kgroup > h4 { margin: 8px 0 6px; color: #a4492d; font-size: 13.5px; font-weight: 800; }
+  .sn-item { margin: 0 0 8px; padding: 9px 11px; border: 1px solid rgba(70,51,34,.13); border-left: 4px solid var(--sn-c, #c9a227); border-radius: 10px; background: #fffdf8; }
+  .sn-item.is-note { border-left-color: #23655f; }
+  .sn-item.is-memo { border-left-color: #a4492d; background: #fffaf6; }
+  .sn-item blockquote { margin: 0 0 4px; color: #201c18; font: 14.5px/1.7 "Songti SC", "STSong", "SimSun", serif; word-break: break-word; }
+  .sn-item .sn-body { margin: 2px 0 4px; color: #23453f; font-size: 13.5px; white-space: pre-wrap; word-break: break-word; }
+  .sn-item .sn-body b { color: #23655f; }
+  .sn-item .sn-meta { color: #8a7f74; font-size: 11.5px; line-height: 1.5; }
+  .sn-item .sn-warn { display: inline-block; margin: 2px 0; padding: 0 7px; border-radius: 999px; background: #fbe9e3; color: #a4492d; font-size: 11.5px; font-weight: 700; }
+  .sn-item .sn-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .sn-item .sn-acts button { min-height: 26px; padding: 0 10px; border: 1px solid rgba(35,101,95,.35); border-radius: 999px; background: #fff; color: #23655f; font: 700 12px/1 inherit; font-family: inherit; cursor: pointer; }
+  .sn-item .sn-acts button.is-danger { border-color: rgba(164,73,45,.35); color: #a4492d; }
+  .sn-item textarea { display: block; box-sizing: border-box; width: 100%; min-height: 64px; margin: 6px 0 0; padding: 7px 9px; border: 1.5px solid rgba(35,101,95,.3); border-radius: 8px; background: #fff;
+    color: #201c18; font: 14px/1.6 inherit; font-family: inherit; resize: vertical; }
+  .sn-empty { margin: 18px 0; color: #8a7f74; font-size: 13.5px; text-align: center; }
+  .sn-more { display: block; margin: 6px auto 12px; }
+  .sn-dr-foot { padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid rgba(70,51,34,.12); background: #fffdf8; }
+  .sn-dr-foot p { margin: 0 0 6px; color: #6d6259; font-size: 12px; }
+  .sn-dr-foot label { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; font-size: 13px; color: #4a443c; }
+  .sn-dr-foot .sn-row { margin-top: 6px; }
+  .sn-dr-foot .sn-link { padding: 0; border: 0; background: none; color: #6d6259; font: 12px/1.6 inherit; font-family: inherit; text-decoration: underline; cursor: pointer; }
+  .sn-backdrop { position: fixed; inset: 0; z-index: 2147482400; background: rgba(32,28,24,.28); }
+  .sn-backdrop[hidden] { display: none; }
+  @media (max-width: 700px) {
+    .sn-drawer { width: 100vw; border-left: 0; }
+    .sn-card { left: 8px !important; right: 8px; width: auto; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); top: auto !important; max-height: 62vh; overflow: auto; }
+  }
+  #sn-print-view { display: none; }
+  @media print {
+    html.sn-printing body > *:not(#sn-print-view) { display: none !important; }
+    html.sn-printing #sn-print-view { display: block !important; }
+  }
+  `;
+    document.head.appendChild(st);
+  }
+  const ICON = {
+    note: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M14.5 3.5V7.5H18.5"/><path d="M9 11h6.5M9 14.5h6.5M9 18h4"/></svg>',
+    pen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/><path d="M10 11v5.5M14 11v5.5"/></svg>',
+    close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>',
+    go: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>',
+    bubble: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v9H10l-4 3.5V15H5z"/></svg>',
+  };
+  // 我的 UI 一律放在 .sn-root（display: contents）里：一题一屏进入时 live-student.js 会把 body 下看得见的直接子元素藏起来，contents 的容器不算
+  let uiRoot = null;
+  function ui() {
+    if (uiRoot && uiRoot.isConnected) return uiRoot;
+    addStyle();
+    uiRoot = document.createElement('div');
+    uiRoot.className = 'sn-root';
+    uiRoot.setAttribute('data-sn-ui', '');
+    uiRoot.setAttribute('data-ix', '');
+    // 点、按键、输入都不传给页面（页面自己的“点空白翻页”“方向键翻页”、作答的自动保存都不会碰到）
+    ['click', 'keydown', 'keyup', 'input', 'change', 'mouseup', 'touchend', 'wheel'].forEach((type) => uiRoot.addEventListener(type, (event) => event.stopPropagation()));
+    document.body.appendChild(uiRoot);
+    return uiRoot;
+  }
+
+  // ---------------- 轻提示 ----------------
+  let toastBox = null;
+  let toastTimer = 0;
+  function toast(text, action, ms = 3200) {
+    if (!toastBox) {
+      toastBox = document.createElement('div');
+      toastBox.className = 'sn-toast';
+      toastBox.setAttribute('role', 'status');
+      toastBox.hidden = true;
+      ui().appendChild(toastBox);
+    }
+    toastBox.innerHTML = `<span>${esc(text)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ''}`;
+    if (action) toastBox.querySelector('button').addEventListener('click', () => { toastBox.hidden = true; action.run(); });
+    toastBox.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastBox.hidden = true; }, ms);
+  }
+  function introOnce() {
+    if (load(KEY.intro, 0)) return;
+    save(KEY.intro, Date.now());
+    toast(introText(), null, 7000);
+  }
+  function introText(book) {
+    const mode = book ? book.mode : pageBookMode();
+    if (mode === 'audit') return '你是旁听：笔记只有你自己看得到，只存在这台设备上，不同步到课程后台。';
+    if (mode === 'preview') return '学生版测试页：笔记只存在这台设备上，不同步。';
+    return '笔记只有你自己看得到；存在这台设备上，并同步到课程后台，换设备登录也能看到。';
+  }
+
+  // =====================================================================
+  //                         课堂页、复习资料页
+  // =====================================================================
+  let pageBook = null;
+  let who = null;
+  const pageBookMode = () => (pageBook ? pageBook.mode : 'sync');
+  const ROOT = HOME ? null : ($('main') || $('.nt-wrap') || document.body);
+  // 不算正文的：脚本样式、表单控件、按钮、导航、对话框、面板、递交条、备注框、弹幕和聊天室、表情盘、使用说明、课堂工具、状态提示……
+  const EXCLUDE = ['script', 'style', 'noscript', 'template', 'textarea', 'input', 'select', 'option', 'button', 'svg', 'canvas', 'iframe', 'video', 'audio', 'object', 'nav', 'dialog',
+    '[contenteditable]:not([contenteditable="false"])', '[role="dialog"]', '[aria-live]', '[role="status"]', '[aria-hidden="true"]', '[data-sn-ui]',
+    '.clp-panel', '.clp-q-row', '.clp-note', '.clp-ex-note', '.tn-note', '.clp-watermark', '.clp-fs-ui', '.clp-poll', '.clp-stk-box', '.clp-pzd',
+    '.dbr', '.dm-slot', '.dmq-card', '.peg-modal', '.guide-modal', '.reader-modal', '.classroom-toolbox', '.ctb-box', '.nt-actions', '.page-counter', '.rail', '.section-rail', '.topbar'].join(', ');
+  const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+  const NO_BAR = `${FIELD}, button, .clp-panel, .dbr, .dm-slot, .dmq-card, .clp-stk-box, .clp-poll, .clp-pzd, .tn-note, .clp-note, [data-sn-ui], .peg-modal, .guide-modal, .reader-modal, .classroom-toolbox, .ctb-box, dialog`;
+  const SCOPE = 'article.nt-point[id], section.nt-chapter[id], .nt-wrap > section[id], section.page[id], section.page-section[id]';
+  const isExcluded = (el) => Boolean(el && el.closest && el.closest(EXCLUDE));
+
+  // ---------- 正文的字（一块一块地算，缓存到下一次页面变动） ----------
+  let version = 0;
+  const streams = new WeakMap();
+  function streamOf(scope) {
+    const hit = streams.get(scope);
+    if (hit && hit.v === version) return hit;
+    const nodes = [];
+    const starts = [];
+    let raw = '';
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node.nodeType === 1) return node.matches(EXCLUDE) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+        return node.data.length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) { nodes.push(n); starts.push(raw.length); raw += n.data; }
+    const n2r = new Int32Array(raw.length + 1);
+    let norm = '';
+    let k = 0;
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = raw.charCodeAt(i);
+      if (ch === 32 || ch === 10 || ch === 9 || ch === 13 || ch === 12 || ch === 160 || ch === 0x3000 || ch === 0x200b) continue;
+      norm += raw[i];
+      n2r[k] = i;
+      k += 1;
+    }
+    n2r[k] = raw.length;
+    const index = new Map(nodes.map((n, i) => [n, i]));
+    const out = { v: version, scope, nodes, starts, raw, norm, n2r, index };
+    streams.set(scope, out);
+    return out;
+  }
+  // 原始位置 ↔ 去空白后的位置
+  const normStart = (c, rawPos) => { let lo = 0; let hi = c.norm.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (c.n2r[mid] < rawPos) lo = mid + 1; else hi = mid; } return lo; };
+  const normEnd = (c, rawPos) => normStart(c, rawPos);   // 去空白后在 rawPos 之前的字数
+  function nodeAt(c, rawPos, isEnd) {
+    let lo = 0;
+    let hi = c.nodes.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (c.starts[mid] <= rawPos - (isEnd ? 1 : 0)) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+  function rangeFromNorm(c, a, b) {
+    if (!(b > a) || !c.nodes.length) return null;
+    const rawA = c.n2r[a];
+    const rawB = c.n2r[b - 1] + 1;
+    const i = nodeAt(c, rawA, false);
+    const j = nodeAt(c, rawB, true);
+    const r = document.createRange();
+    try {
+      r.setStart(c.nodes[i], rawA - c.starts[i]);
+      r.setEnd(c.nodes[j], rawB - c.starts[j]);
+    } catch (error) { return null; }
+    return r;
+  }
+  const scopeOf = (node) => { const el = node.nodeType === 1 ? node : node.parentElement; return (el && el.closest(SCOPE)) || ROOT; };
+  const scopeId = (scope) => (scope && scope !== ROOT && scope.id) || '';
+  let scopeOrder = null;
+  const orderOf = (scope) => { if (!scopeOrder) { scopeOrder = new Map(); $$(SCOPE, ROOT).forEach((el, i) => scopeOrder.set(el, i + 1)); } return scopeOrder.get(scope) || 0; };
+
+  // ---------- 看得见吗 ----------
+  // 这个节点此刻有没有画出来：收起的 <details>（新版 Chrome 收起时内容还有布局框，getClientRects 量得出来，不能只看框）、display:none、
+  // content-visibility:hidden 里的都不算
+  function rendered(node) {
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!el || !el.isConnected) return false;
+    if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+    for (let d = el.closest('details:not([open])'); d; d = d.parentElement && d.parentElement.closest('details:not([open])')) {
+      const sum = el.closest('summary');
+      if (!(sum && sum.parentElement === d)) return false;
+    }
+    return true;
+  }
+  function shownPiece(node, s, e) {
+    const el = node.parentElement;
+    if (!el || !rendered(el)) return false;
+    const cs = getComputedStyle(el);
+    if (cs.visibility !== 'visible' || Number(cs.opacity) === 0) return false;
+    const r = document.createRange();
+    try { r.setStart(node, s); r.setEnd(node, e); } catch (error) { return false; }
+    const rect = Array.from(r.getClientRects()).find((x) => x.width > 0 && x.height > 0);
+    if (!rect) return false;
+    // 被收起的框（高度为 0、overflow 藏起来）裁掉的也不算
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      const ps = getComputedStyle(p);
+      if (/(hidden|clip)/.test(ps.overflowX + ps.overflowY)) {
+        const box = p.getBoundingClientRect();
+        if (box.width < 1 || box.height < 1 || rect.bottom <= box.top || rect.top >= box.bottom || rect.right <= box.left || rect.left >= box.right) return false;
+      }
+    }
+    return true;
+  }
+  const shownNode = (node) => shownPiece(node, 0, node.data.length);
+
+  // ---------- 选区 → 只取看得见的几段 ----------
+  function pieceFromBoundary(c, container, offset, isEnd) {
+    if (container.nodeType === 3 && c.index.has(container)) return c.starts[c.index.get(container)] + offset;
+    // 边界在元素上（或在不算正文的节点里）：找边界后面第一个（或前面最后一个）正文字
+    const probe = document.createRange();
+    try { probe.setStart(container, offset); } catch (error) { return null; }
+    probe.collapse(true);
+    let lo = 0;
+    let hi = c.nodes.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (probe.comparePoint(c.nodes[mid], 0) < 0) lo = mid + 1; else hi = mid; }
+    if (!isEnd) return lo < c.nodes.length ? c.starts[lo] : c.raw.length;
+    const prev = lo - 1;
+    return prev >= 0 ? c.starts[prev] + c.nodes[prev].data.length : 0;
+  }
+  function segmentsFromSelection(sel) {
+    const pieces = [];
+    for (let i = 0; i < sel.rangeCount; i += 1) {
+      const R = sel.getRangeAt(i);
+      if (R.collapsed) continue;
+      const startScope = scopeOf(R.startContainer);
+      const endScope = scopeOf(R.endContainer);
+      const scopes = startScope === endScope ? [startScope] : $$(SCOPE, ROOT).filter((el) => R.intersectsNode(el) && el === scopeOf(el));
+      (scopes.length ? scopes : [ROOT]).forEach((scope) => {
+        const c = streamOf(scope);
+        let from = scope.contains(R.startContainer) ? pieceFromBoundary(c, R.startContainer, R.startOffset, false) : 0;
+        let to = scope.contains(R.endContainer) ? pieceFromBoundary(c, R.endContainer, R.endOffset, true) : c.raw.length;
+        if (from == null || to == null || to <= from) return;
+        // 一个个正文字节点，看得见的连成一段，中间夹着看不见的就断开
+        let run = null;
+        const flush = () => { if (run) { pieces.push(run); run = null; } };
+        for (let n = nodeAt(c, from, false); n < c.nodes.length && c.starts[n] < to; n += 1) {
+          const node = c.nodes[n];
+          const s = Math.max(0, from - c.starts[n]);
+          const e = Math.min(node.data.length, to - c.starts[n]);
+          if (e <= s) continue;
+          if (!noWs(node.data.slice(s, e))) { if (run) run.b = c.starts[n] + e; continue; }   // 只有空白的：不断开
+          if (scopeOf(node) !== scope || !shownPiece(node, s, e)) { flush(); continue; }
+          if (run && run.b === c.starts[n] + s) run.b = c.starts[n] + e;
+          else if (run && !noWs(c.raw.slice(run.b, c.starts[n] + s))) run.b = c.starts[n] + e;
+          else { flush(); run = { scope, c, a: c.starts[n] + s, b: c.starts[n] + e }; }
+        }
+        flush();
+      });
+    }
+    // 跨了几块（板块里套着知识点）时按页面上的先后排
+    const firstNode = (p) => p.c.nodes[nodeAt(p.c, p.a, false)];
+    pieces.sort((x, y) => (firstNode(x) === firstNode(y) ? x.a - y.a : firstNode(x).compareDocumentPosition(firstNode(y)) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    return pieces.map((p) => {
+      const a = normStart(p.c, p.a);
+      const b = normEnd(p.c, p.b);
+      if (b <= a) return null;
+      return { scope: p.scope, c: p.c, a, b, x: squash(p.c.raw.slice(p.c.n2r[a], p.c.n2r[b - 1] + 1)), node: p.c.nodes[nodeAt(p.c, p.c.n2r[a], false)] };
+    }).filter(Boolean);
+  }
+  // 前后文：只取看得见的字（去空白），各 24 个
+  function context(seg) {
+    const c = seg.c;
+    let pre = '';
+    for (let n = nodeAt(c, c.n2r[seg.a], false); n >= 0 && pre.length < 24; n -= 1) {
+      const node = c.nodes[n];
+      const cut = Math.min(node.data.length, c.n2r[seg.a] - c.starts[n]);
+      if (cut <= 0) continue;
+      if (!shownPiece(node, 0, cut)) break;
+      pre = noWs(node.data.slice(0, cut)) + pre;
+    }
+    let suf = '';
+    const endRaw = c.n2r[seg.b - 1] + 1;
+    for (let n = nodeAt(c, endRaw, true); n < c.nodes.length && suf.length < 24; n += 1) {
+      const node = c.nodes[n];
+      const from = Math.max(0, endRaw - c.starts[n]);
+      if (from >= node.data.length) continue;
+      if (!shownPiece(node, from, node.data.length)) break;
+      suf += noWs(node.data.slice(from));
+    }
+    return { p: pre.slice(-24), f: suf.slice(0, 24) };
+  }
+
+  // ---------- 存下来的位置 → 页面上的范围 ----------
+  const common = (a, b, fromEnd) => { let i = 0; const n = Math.min(a.length, b.length); while (i < n && (fromEnd ? a[a.length - 1 - i] === b[b.length - 1 - i] : a[i] === b[i])) i += 1; return i; };
+  function findAll(hay, needle, max = 60) {
+    const out = [];
+    if (!needle) return out;
+    for (let i = hay.indexOf(needle); i >= 0 && out.length < max; i = hay.indexOf(needle, i + 1)) out.push(i);
+    return out;
+  }
+  function bestHit(c, xN, seg, hits, hinted) {
+    let best = null;
+    hits.forEach((i) => {
+      const score = common(c.norm.slice(Math.max(0, i - 24), i), seg.p || '', true) + common(c.norm.slice(i + xN.length, i + xN.length + 24), seg.f || '', false)
+        - (hinted ? Math.abs(i - (Number(seg.a) || 0)) / 4000 : 0);
+      if (!best || score > best.score) best = { i, score };
+    });
+    return best;
+  }
+  function bigrams(s) { const m = new Map(); for (let i = 0; i < s.length - 1; i += 1) { const g = s.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return m; }
+  function similar(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    if (a.length < 2 || b.length < 2) return 0;
+    const A = bigrams(a);
+    const B = bigrams(b);
+    let inter = 0;
+    A.forEach((n, g) => { inter += Math.min(n, B.get(g) || 0); });
+    return (2 * inter) / (a.length - 1 + b.length - 1);
+  }
+  function fuzzy(c, xN, seg) {
+    const L = xN.length;
+    if (L < 4) return null;
+    const pk = (seg.p || '').slice(-8);
+    const sk = (seg.f || '').slice(0, 8);
+    const cands = [];
+    const preHits = pk.length >= 4 ? findAll(c.norm, pk, 40) : [];
+    const sufHits = sk.length >= 4 ? findAll(c.norm, sk, 40) : [];
+    preHits.forEach((p) => {
+      const s = p + pk.length;
+      const end = sufHits.find((q) => q >= s + Math.floor(L * 0.5) && q <= s + Math.ceil(L * 1.5) + 4);
+      cands.push([s, end != null ? end : s + L, end != null]);
+    });
+    sufHits.forEach((q) => { if (!cands.some((x) => x[1] === q)) cands.push([Math.max(0, q - L), q, false]); });
+    let best = null;
+    cands.forEach(([s, e, both]) => {
+      if (e <= s) return;
+      const sim = similar(xN, c.norm.slice(s, e));
+      if (sim >= (both ? 0.4 : 0.6) && (!best || sim > best.sim)) best = { a: s, b: e, sim };
+    });
+    return best;
+  }
+  function locateSeg(seg) {
+    const xN = noWs(seg.x);
+    if (!xN) return null;
+    const scope = (seg.s && document.getElementById(seg.s)) || null;
+    const tries = scope && ROOT.contains(scope) ? [scope, ROOT] : [ROOT];
+    for (const where of tries) {
+      const c = streamOf(where);
+      if (where === scope && c.norm.substr(Number(seg.a) || 0, xN.length) === xN) return { c, a: Number(seg.a) || 0, b: (Number(seg.a) || 0) + xN.length, how: 'pos' };
+      const hit = bestHit(c, xN, seg, findAll(c.norm, xN), where === scope);
+      if (hit) return { c, a: hit.i, b: hit.i + xN.length, how: where === scope ? 'quote' : 'page' };
+    }
+    for (const where of tries) {
+      const c = streamOf(where);
+      const hit = fuzzy(c, xN, seg);
+      if (hit) return { c, a: hit.a, b: hit.b, how: 'fuzzy' };
+    }
+    return null;
+  }
+
+  // ---------- 出处：课程、章或案例、板块、知识点、题号 ----------
+  // 只取正文的字：标题里后来插进去的按钮（如“⤢ 全屏”）、装饰图标不算
+  function textOf(el) {
+    if (!el) return '';
+    let out = '';
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) { if (node.nodeType === 1) return node !== el && node.matches(EXCLUDE) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP; return NodeFilter.FILTER_ACCEPT; },
+    });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) out += n.data;
+    return squash(out);
+  }
+  const docTitle = () => {
+    const parts = String(document.title || '').split(' · ');
+    if (PE) return { u: unitName(unit), ut: (parts[1] || '').trim() };
+    const m = (parts[0] || '').match(/^(第[一二三四五六七八九十]+章|导论)\s*(.*)$/);
+    return { u: unitName(unit), ut: m ? m[2] : '' };
+  };
+  const STEPS = { discover: '先想一想', check: '辨一辨', apply: '用一用', explain: '一句话说清', learn: '学习概念' };
+  function xjpKnowledge(caseNo, q) {
+    if (!caseNo || !q) return '';
+    const group = document.getElementById(`case-${caseNo}-q${String(q).padStart(2, '0')}`);
+    const concept = group && group.querySelector('.quiz-group-concept');
+    if (concept) return textOf(concept).replace(/^重点概念\s*/, '');
+    const box = $(`section.rf-box[data-case="${caseNo}"]`);
+    const item = box && $$('details.rf-more li b', box).find((b) => new RegExp(`^Q${q}\\s*·`).test(textOf(b)));
+    if (item) { const t = textOf(item); return t.slice(t.lastIndexOf('：') + 1) || ''; }
+    const mark = box && box.querySelector(`.rf-mark[data-rf-item="q${q}"]`);
+    if (mark) return textOf(mark.firstChild && mark.firstChild.nodeType === 3 ? mark.firstChild : mark).replace(/^Q\d+\s*·\s*/, '').replace(/掌握了.*$/, '').trim();
+    return '';
+  }
+  function prevStepTitle(el, within) {
+    // 习经：步骤卡（.ix-step）在它管的内容前面；往上一层层找前面的兄弟
+    for (let p = el; p && p !== within && p !== ROOT; p = p.parentElement) {
+      for (let s = p.previousElementSibling; s; s = s.previousElementSibling) {
+        if (s.matches('.ix-step')) return textOf(s.querySelector('.ix-step-title strong'));
+        const inner = s.querySelector && $$('.ix-step', s).pop();
+        if (inner) return textOf(inner.querySelector('.ix-step-title strong'));
+      }
+    }
+    return '';
+  }
+  function sourceOf(node) {
+    const el = !node ? ROOT : node.nodeType === 1 ? node : node.parentElement;
+    const info = COURSES[course];
+    const t = docTitle();
+    const out = { c: info.short, u: t.u, ut: t.ut, cs: '', k: '', b: '', q: '', aid: '' };
+    if (!el) return out;
+    const holder = el.closest('[id]');
+    out.aid = holder && ROOT.contains(holder) ? holder.id : '';
+    if (REVIEW) {
+      out.u = info.review;
+      out.ut = '';
+      const point = el.closest('article.nt-point');
+      const sec = el.closest('section.nt-chapter, .nt-wrap > section[id]');
+      if (sec) out.b = textOf(sec.querySelector(':scope > h2'));
+      if (point) {
+        const h = point.querySelector('h4');
+        out.k = h ? squash(Array.from(h.childNodes).filter((n) => !(n.nodeType === 1 && (n.matches('.nt-tag') || n.matches(EXCLUDE)))).map((n) => (n.nodeType === 1 && n.matches('.nt-no') ? `${n.textContent} ` : n.nodeType === 1 ? textOf(n) : n.textContent)).join('')) : '';
+        out.aid = point.id;
+        const block = el.closest('.nt-quote, .nt-keys, .nt-memo, .nt-trap, .nt-formula');
+        const label = block && block.querySelector('.nt-label, b');
+        if (label && block !== el.closest('h4')) out.q = textOf(label);
+      } else if (sec) {
+        out.aid = sec.id;
+        const h3 = $$('h3', sec).filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+        if (h3) out.q = textOf(h3).replace(/^[一二三四五六七八九十]+、/, '');
+        const qa = el.closest('details.nt-qa');
+        if (qa) out.q = '课后思考';
+      }
+      return out;
+    }
+    if (PE) {
+      const pg = el.closest('section.page[data-label]');
+      if (pg) {
+        const label = pg.dataset.label || '';
+        const m = label.match(/^概念\s*\d+\s*(.+)$/);
+        if (m) out.k = m[1].trim(); else out.b = label;
+        out.aid = pg.id;
+        if (/^线索/.test(label)) { const h = pg.querySelector('.story-card h3, h2'); if (h) out.b = `${label}：${textOf(h)}`; }
+      }
+      const step = el.closest('section.cl-step[data-step]');
+      if (step) out.b = STEPS[step.dataset.step] || textOf(step.querySelector('.cl-step-label strong'));
+      const clue = el.closest('.cl-clue');
+      if (clue) out.q = textOf(clue.querySelector('header span')) || '线索';
+      const item = el.closest('.cl-items > .cl-item[data-index], .cl-fields > .cl-field[data-index]');
+      if (item) out.q = `第${Number(item.dataset.index) + 1}${item.matches('.cl-field') ? '空' : item.closest('.cl-tk-list') ? '个小案例' : '条'}`;
+      const exit = el.closest('.cl-exit-item');
+      if (exit) out.q = `出门测第${$$('.cl-exit-item').indexOf(exit) + 1}题`;
+      const block = el.closest('.cl-xl-block');
+      if (block && !exit) out.q = textOf(block.querySelector('h3, h4, header strong, .cl-xl-tag')).slice(0, 16);
+      const kp = el.closest('.cl-kp');
+      if (kp) out.q = '本节课重点';
+      const ex = el.closest('.clp-ex-body');
+      if (ex) out.q = `${out.q ? `${out.q} · ` : ''}解答`;
+      return out;
+    }
+    // 习经
+    const sec = el.closest('section.page-section[id]');
+    const caseEl = el.closest('[id^="case-"]');
+    const caseNo = ((caseEl && caseEl.id.match(/^case-(\d\d)/)) || (sec && sec.id.match(/^case-(\d\d)/)) || [])[1]
+      || ((el.closest('[data-case], [data-kp-case], [data-practice]') || {}).dataset || {}).case
+      || ((el.closest('[data-kp-case]') || {}).dataset || {}).kpCase || ((el.closest('[data-practice]') || {}).dataset || {}).practice || '';
+    if (caseNo) out.cs = `案例${caseNo}`;
+    let q = 0;
+    const group = el.closest('.quiz-group[id]');
+    if (group) q = Number((group.id.match(/-q0*(\d+)$/) || [])[1]) || 0;
+    const qi = el.closest('article.question-item[id]');
+    if (qi) q = Number((qi.id.match(/-q0*(\d+)$/) || [])[1]) || q;
+    const quiz = el.closest('[data-quiz-title]');
+    if (quiz) { out.q = quiz.dataset.quizTitle || ''; const m = out.q.match(/^Q(\d+)/); if (m) q = Number(m[1]); }
+    const truth = el.closest('[data-kp-need]');
+    if (truth && !q) q = Number(((truth.dataset.kpNeed || '').match(/:q(\d+)/) || [])[1]) || 0;
+    const rf = el.closest('.rf-mark[data-rf-item]');
+    if (rf && !q) q = Number((rf.dataset.rfItem || '').replace(/\D/g, '')) || 0;
+    if (q && caseNo) out.k = xjpKnowledge(caseNo, q);
+    if (qi && !out.q) out.q = `研讨题 Q${q}`;
+    const thread = el.closest('.thread-item');
+    if (thread) out.k = textOf(thread.querySelector('strong'));
+    const step = prevStepTitle(el, sec);
+    if (el.closest('.lesson-kp')) out.b = '本节课重点';
+    else if (el.closest('.rf-box')) out.b = '课后心得';
+    else if (el.closest('.chapter-takeaway, .chapter-thread')) out.b = '本章知识点小结';
+    else if (step) out.b = step;
+    else if (sec) out.b = textOf(sec.querySelector('.section-heading h2')) || sec.dataset.nav || '';
+    if (sec && /^chapter-sources$/.test(sec.id)) { const box = el.closest('.reading-box'); out.b = '资料与延伸阅读'; if (box) out.q = textOf(box.querySelector('h3')).slice(0, 16); }
+    if (el.closest('.clp-ex-body')) out.q = `${out.q ? `${out.q} · ` : ''}解答`;
+    return out;
+  }
+  function sourceText(n, withCourse = true) {
+    const s = (n.data && n.data.src) || {};
+    const review = n.page === 'review';
+    return [withCourse ? s.c || (COURSES[n.course || course] || {}).short : '', review ? s.u || (COURSES[n.course || course] || {}).review : s.u || unitName(n.unit), s.cs,
+      review ? s.b : '', s.k || (review ? '' : s.b), s.k && !review ? s.b : '', s.q].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+  }
+
+  // ---------- 着色：CSS Custom Highlight API；不支持时盖色块 ----------
+  const HL_OK = Boolean(window.CSS && CSS.highlights && window.Highlight) && !load(KEY.overlay, 0);
+  const HL = {};
+  if (HL_OK) {
+    COLORS.forEach((c) => { HL[c.id] = new Highlight(); HL[`${c.id}c`] = new Highlight(); });
+    HL.act = new Highlight();
+    HL.flash = new Highlight();
+    HL.flash.priority = 3;
+    HL.act.priority = 2;
+  }
+  const placed = new Map();   // 笔记编号 → { ranges, how }
+  let activeId = '';
+  let flashRanges = [];
+  let layer = null;
+  function paint() {
+    if (HOME) return;
+    if (HL_OK) {
+      Object.values(HL).forEach((h) => h.clear());
+      placed.forEach((p, id) => {
+        const n = pageBook && pageBook.notes.get(id);
+        if (!n || n.del || n.kind !== 'mark') return;
+        const h = HL[`${colorOf(n.color).id}${noWs(n.body) ? 'c' : ''}`];
+        p.ranges.forEach((r) => h.add(r));
+        if (id === activeId) p.ranges.forEach((r) => HL.act.add(r));
+      });
+      flashRanges.forEach((r) => HL.flash.add(r));
+      Object.entries(HL).forEach(([name, h]) => { if (!CSS.highlights.has(`sn-${name}`)) CSS.highlights.set(`sn-${name}`, h); });
+    }
+    relayout(true);
+  }
+  // 盖在上面的一层：没有 Highlight API 时的色块、批注小记号、“＋笔记”
+  function layerEl() {
+    if (layer && layer.isConnected) return layer;
+    layer = document.createElement('div');
+    layer.className = 'sn-layer';
+    layer.setAttribute('aria-hidden', 'false');
+    ui().appendChild(layer);
+    layer.addEventListener('click', (event) => {
+      const badge = event.target.closest('[data-sn-badge]');
+      if (badge) { event.preventDefault(); openCard(badge.dataset.snBadge, badge.getBoundingClientRect()); return; }
+      const add = event.target.closest('[data-sn-add]');
+      if (add) { event.preventDefault(); openHeadCard(add.dataset.snAdd, add.getBoundingClientRect()); }
+    });
+    return layer;
+  }
+  let relayoutTimer = 0;
+  function relayout(soon) {
+    clearTimeout(relayoutTimer);
+    relayoutTimer = setTimeout(() => requestAnimationFrame(drawLayer), soon ? 30 : 160);
+  }
+  const stats = { place: [], draw: [] };   // 最近几次安放、重摆各用了多少毫秒（排查卡不卡用）
+  const timed = (list, t0) => { list.push(Math.round((performance.now() - t0) * 10) / 10); if (list.length > 30) list.shift(); };
+  function drawLayer() {
+    if (HOME || !pageBook) return;
+    const t0 = performance.now();
+    const box = layerEl();
+    const origin = box.getBoundingClientRect();
+    const html = [];
+    const ox = -origin.left;
+    const oy = -origin.top;
+    placed.forEach((p, id) => {
+      const n = pageBook.notes.get(id);
+      if (!n || n.del || n.kind !== 'mark') return;
+      if (HL_OK && !noWs(n.body)) return;   // 用 Highlight API 着色、又没有批注的：这一层里没它的东西
+      const col = colorOf(n.color);
+      let last = null;
+      p.ranges.forEach((r) => {
+        if (!rendered(r.startContainer) && !rendered(r.endContainer)) return;   // 收起来的：不画色块、不放小记号
+        const rects = Array.from(r.getClientRects()).filter((x) => x.width > 0.5 && x.height > 0.5);
+        if (!HL_OK) rects.forEach((x) => html.push(`<i class="sn-block${id === activeId ? ' is-act' : ''}" style="left:${(x.left + ox).toFixed(1)}px;top:${(x.top + oy).toFixed(1)}px;width:${x.width.toFixed(1)}px;height:${x.height.toFixed(1)}px;background:${col.bg}"></i>`));
+        if (rects.length) last = rects[rects.length - 1];
+      });
+      if (last && noWs(n.body)) html.push(`<button type="button" class="sn-badge" data-sn-badge="${esc(id)}" title="看批注" aria-label="看批注" style="--sn-c:${col.line};left:${(last.right + ox + 1).toFixed(1)}px;top:${(last.top + oy - 8).toFixed(1)}px">${ICON.bubble}</button>`);
+    });
+    if (!HL_OK) flashRanges.forEach((r) => Array.from(r.getClientRects()).forEach((x) => html.push(`<i class="sn-block is-flash" style="left:${(x.left + ox).toFixed(1)}px;top:${(x.top + oy).toFixed(1)}px;width:${x.width.toFixed(1)}px;height:${x.height.toFixed(1)}px"></i>`)));
+    const vw = document.documentElement.clientWidth;
+    const counts = new Map();
+    liveNotes(pageBook).forEach((n) => { if (n.kind === 'note' && onThisPage(n)) { const k = `${(n.data || {}).aid}#${(n.data || {}).h}`; counts.set(k, (counts.get(k) || 0) + 1); } });
+    heads.forEach((h) => {
+      if (!h.el.isConnected || !rendered(h.el)) return;
+      const rects = (() => { const r = document.createRange(); r.selectNodeContents(h.el); return Array.from(r.getClientRects()).filter((x) => x.width > 0.5 && x.height > 0.5); })();
+      if (!rects.length) return;
+      const lastLine = rects[rects.length - 1];
+      const cell = h.el.getBoundingClientRect();
+      const count = counts.get(h.key) || 0;
+      const width = count ? 78 : 62;
+      // 放在标题最后一行的末尾；那一行放不下，就放到标题下面靠右
+      const limit = Math.min(vw - 8, Math.max(cell.right, (h.el.parentElement || h.el).getBoundingClientRect().right));
+      let x = lastLine.right + 10;
+      let y = lastLine.top + (lastLine.height - 24) / 2;
+      if (x + width > limit) { x = Math.max(cell.left, limit - width); y = lastLine.bottom + 3; }
+      html.push(`<button type="button" class="sn-add${count ? ' has-notes' : ''}" data-sn-add="${esc(h.key)}" title="在这里记一条笔记（不用选字）" style="left:${(x + ox).toFixed(1)}px;top:${(y + oy).toFixed(1)}px">`
+        + `${count ? `${ICON.note}<b>笔记 ${count}</b>` : '<b>＋</b>笔记'}</button>`);
+    });
+    box.innerHTML = html.join('');
+    timed(stats.draw, t0);
+  }
+
+  // ---------- “＋笔记”：板块标题 ----------
+  let heads = [];
+  const HEAD_SEL = REVIEW ? '.nt-wrap > section[id] > h2, article.nt-point > h4'
+    : PE ? 'section.page[id] header.page-head h2, section.page[id] header.cl-unit-head > h2'
+      : 'section.page-section[id] header.section-heading h2, .ix-step .ix-step-title';
+  function collectHeads() {
+    heads = $$(HEAD_SEL, ROOT).map((el) => {
+      const holder = el.closest('.ix-step[id]') || el.closest('[id]');
+      const label = el.matches('.ix-step-title') ? el.querySelector('strong') || el : el;   // 习经步骤卡：按钮放在“阅读案例 6 分钟 · 案例细读”整行后面，名字只取“阅读案例”
+      const text = noWs(el.matches('h4') ? Array.from(el.childNodes).filter((n) => !(n.nodeType === 1 && (n.matches('.nt-tag') || n.matches(EXCLUDE)))).map((n) => (n.nodeType === 1 ? textOf(n) : n.textContent)).join('') : textOf(label)).slice(0, 40);
+      return { el, aid: holder ? holder.id : '', h: text, key: `${holder ? holder.id : ''}#${text}` };
+    }).filter((h) => h.aid && h.h);
+  }
+  const headNotes = (h) => (pageBook ? liveNotes(pageBook).filter((n) => n.kind === 'note' && n.page === (REVIEW ? 'review' : 'class') && (REVIEW || n.unit === unit)
+    && (n.data || {}).aid === h.aid && (n.data || {}).h === h.h) : []);
+
+  // ---------- 安放：把本页的笔记对到页面上 ----------
+  const onThisPage = (n) => !n.del && (REVIEW ? n.page === 'review' : n.page === 'class' && n.unit === unit);
+  function place(ids) {
+    if (!pageBook) return;
+    const t0 = performance.now();
+    const list = ids ? ids.map((id) => pageBook.notes.get(id)).filter(Boolean) : Array.from(pageBook.notes.values());
+    list.forEach((n) => {
+      if (!onThisPage(n) || n.kind !== 'mark') { placed.delete(n.id); return; }
+      const segs = ((n.data || {}).seg || []);
+      const ranges = [];
+      let how = 'pos';
+      segs.forEach((seg) => {
+        const hit = locateSeg(seg);
+        if (!hit) { how = how === 'pos' ? 'part' : how; return; }
+        const r = rangeFromNorm(hit.c, hit.a, hit.b);
+        if (r) ranges.push(r);
+        if (hit.how === 'fuzzy') how = 'fuzzy';
+        else if (hit.how !== 'pos' && how === 'pos') how = 'moved';
+      });
+      if (ranges.length) placed.set(n.id, { ranges, how: ranges.length < segs.length ? 'part' : how, xs: segs.map((s) => noWs(s.x)).join('') });
+      else placed.set(n.id, { ranges: [], how: 'lost' });
+    });
+    timed(stats.place, t0);
+    paint();
+  }
+  // 页面变了（老师放开解答、板块重画……）：核对已安放的范围还对不对，不对的重新找
+  function recheck() {
+    if (!pageBook) return;
+    version += 1;
+    scopeOrder = null;
+    const bad = [];
+    placed.forEach((p, id) => {
+      const n = pageBook.notes.get(id);
+      if (!n) return;
+      if (p.how === 'lost' || p.how === 'part') { bad.push(id); return; }
+      const ok = p.ranges.every((r) => r.startContainer.isConnected && r.endContainer.isConnected && !r.collapsed)
+        && p.ranges.map((r) => noWs(r.toString())).join('') === p.xs;
+      if (!ok) bad.push(id);
+    });
+    if (bad.length) place(bad); else relayout();
+  }
+
+  // ---------- 新建、修改、删除 ----------
+  function currentRoom() { return (who && who.classroom) || 0; }
+  async function createFromSegments(segs, color, opts = {}) {
+    if (!pageBook) return null;
+    await pageBook.ready;
+    if (liveNotes(pageBook).length >= LIMIT.notes) { toast(`这门课的笔记已经有 ${LIMIT.notes} 条了：先删掉一些不要的再记。`); return null; }
+    const quote = segs.map((s) => s.x).join(' … ');
+    if (Array.from(quote).length > LIMIT.quote) { toast(`一次最多划 ${LIMIT.quote} 字：请分几段划。`); return null; }
+    const src = sourceOf(segs[0].node);
+    const note = {
+      id: newId(), unit, page: REVIEW ? 'review' : 'class', kind: 'mark', color, quote, body: '', made: Date.now(), del: false,
+      data: { seg: segs.map((s) => { const ctx = context(s); return { s: scopeId(s.scope), a: s.a, b: s.b, x: s.x, p: ctx.p, f: ctx.f }; }), src, aid: src.aid,
+        o: orderOf(segs[0].scope) * 1e6 + segs[0].a, room: currentRoom() },
+    };
+    const rec = await upsert(pageBook, note);
+    placed.set(rec.id, { ranges: segs.map((s) => rangeFromNorm(s.c, s.a, s.b)).filter(Boolean), how: 'pos', xs: segs.map((s) => noWs(s.x)).join('') });
+    paint();
+    introOnce();
+    return rec;
+  }
+  async function updateNote(book, id, change) {
+    const n = book.notes.get(id);
+    if (!n) return null;
+    const rec = await upsert(book, { ...n, ...change }, { delay: change.del ? 6500 : 1500 });
+    if (book === pageBook) { if (change.del) placed.delete(id); paint(); }
+    return rec;
+  }
+  async function removeNote(book, id) {
+    const before = book.notes.get(id);
+    if (!before) return;
+    await updateNote(book, id, { del: true });
+    closeCard();
+    toast(before.kind === 'note' ? '已删除这条笔记' : '已删除这条划线', { label: '撤销', run: async () => {
+      await upsert(book, { ...before, del: false });
+      if (book === pageBook) place([id]);
+    } }, 6000);
+  }
+
+  // ---------- 选中文字的小工具条 ----------
+  let bar = null;
+  let barSegs = null;
+  function barEl() {
+    if (bar) return bar;
+    bar = document.createElement('div');
+    bar.className = 'sn-bar';
+    bar.hidden = true;
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', '划线和批注');
+    bar.innerHTML = COLORS.map((c) => `<button type="button" class="sn-dot" data-sn-color="${c.id}" title="划线（${c.name}）" aria-label="划线（${c.name}）" style="--sn-c:${c.solid}"><i></i></button>`).join('')
+      + `<span class="sn-sep" aria-hidden="true"></span><button type="button" data-sn-comment title="划线并写批注">${ICON.pen}批注</button>`
+      + `<button type="button" data-sn-copy title="复制选中的字（只复制看得见的）">${ICON.copy}复制</button>`;
+    // 点工具条不能把选区弄丢：鼠标按下时不让浏览器挪选区；手指点的时候不能拦 touchstart（拦了就没有 click），
+    // 选区万一被系统收起，也有工具条弹出时记下的那几段（barSegs）
+    bar.addEventListener('mousedown', (event) => { event.preventDefault(); event.stopPropagation(); });
+    bar.addEventListener('pointerdown', (event) => { if (event.pointerType === 'mouse') event.preventDefault(); event.stopPropagation(); });
+    bar.addEventListener('touchstart', (event) => { event.stopPropagation(); }, { passive: true });
+    bar.addEventListener('click', async (event) => {
+      const button = event.target.closest('button');
+      if (!button || !barSegs) return;
+      const segs = barSegs;
+      if (button.dataset.snColor) {
+        save(KEY.color, button.dataset.snColor);
+        hideBar(true);
+        await createFromSegments(segs, button.dataset.snColor);
+      } else if (button.hasAttribute('data-sn-comment')) {
+        const rect = segs[segs.length - 1].c && rangeFromNorm(segs[segs.length - 1].c, segs[segs.length - 1].a, segs[segs.length - 1].b);
+        const at = rect ? rect.getBoundingClientRect() : null;
+        hideBar(true);
+        const rec = await createFromSegments(segs, colorOf(load(KEY.color, 'y')).id);
+        if (rec) openCard(rec.id, at, true);
+      } else if (button.hasAttribute('data-sn-copy')) {
+        const text = segs.map((s) => s.x).join(' … ');
+        let done = false;
+        try { await navigator.clipboard.writeText(text); done = true; } catch (error) {
+          const t = document.createElement('textarea');
+          t.value = text; t.style.cssText = 'position:fixed;left:-9999px;top:0';
+          document.body.appendChild(t); t.select();
+          try { done = document.execCommand('copy'); } catch (e) { done = false; }
+          t.remove();
+        }
+        hideBar(true);
+        toast(done ? '已复制（只复制了看得见的字）' : '没能复制：请用系统的“拷贝”');
+      }
+    });
+    ui().appendChild(bar);
+    return bar;
+  }
+  function hideBar(clear) {
+    if (bar) bar.hidden = true;
+    barSegs = null;
+    if (clear) { try { window.getSelection().removeAllRanges(); } catch (error) { /* 忽略 */ } }
+  }
+  function placeBar(segs) {
+    const el = barEl();
+    const rects = [];
+    segs.forEach((s) => { const r = rangeFromNorm(s.c, s.a, s.b); if (r) rects.push(...Array.from(r.getClientRects()).filter((x) => x.width > 0 && x.height > 0)); });
+    if (!rects.length) { hideBar(); return; }
+    el.hidden = false;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const vw = document.documentElement.clientWidth;
+    const vh = window.innerHeight;
+    const first = rects[0];
+    const last = rects[rects.length - 1];
+    let x;
+    let y;
+    if (coarse()) {
+      // 手机：放在选区下方（让开系统自带的“拷贝／全选”小条和选区两头的拖动柄），放不下就贴在屏幕底部
+      x = Math.min(Math.max(8, last.left + last.width / 2 - w / 2), vw - w - 8);
+      y = last.bottom + 34;
+      if (y + h > vh - 12) { y = vh - h - 14; x = Math.max(8, (vw - w) / 2); }
+    } else {
+      const top = Math.min(...rects.map((r) => r.top));
+      const left = Math.min(...rects.map((r) => r.left));
+      const right = Math.max(...rects.map((r) => r.right));
+      x = Math.min(Math.max(8, (left + right) / 2 - w / 2), vw - w - 8);
+      y = top - h - 10;
+      if (y < 8) y = last.bottom + 10;
+      if (y + h > vh - 8) y = Math.max(8, first.top + 12);
+    }
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y)}px`;
+  }
+  let selTimer = 0;
+  let pointerDown = false;
+  function checkSelection() {
+    clearTimeout(selTimer);
+    selTimer = setTimeout(() => {
+      if (pointerDown) return;
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !pageBook) { hideBar(); return; }
+      const anchor = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+      const focus = sel.focusNode && (sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement);
+      const active = document.activeElement;
+      if (!anchor || !focus || !ROOT.contains(anchor) || !ROOT.contains(focus) || anchor.closest(NO_BAR) || focus.closest(NO_BAR) || (active && active !== document.body && active.matches && active.matches(FIELD))) { hideBar(); return; }
+      if (document.documentElement.classList.contains('clp-fs-rot')) { hideBar(); return; }   // 手机竖着拿、画面转了 90 度的全屏答题：工具条方向对不上，先不弹
+      let segs = [];
+      try { segs = segmentsFromSelection(sel); } catch (error) { console.warn('[我的笔记]', error); segs = []; }
+      if (!segs.length) { hideBar(); return; }
+      barSegs = segs;
+      placeBar(segs);
+    }, coarse() ? 320 : 160);
+  }
+
+  // ---------- 点划线：坐标换算 ----------
+  function caretAt(x, y) {
+    if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); return p ? { node: p.offsetNode, offset: p.offset } : null; }
+    if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); return r ? { node: r.startContainer, offset: r.startOffset } : null; }
+    return null;
+  }
+  function hitNote(x, y) {
+    const caret = caretAt(x, y);
+    let best = null;
+    placed.forEach((p, id) => {
+      const n = pageBook && pageBook.notes.get(id);
+      if (!n || n.del || n.kind !== 'mark') return;
+      p.ranges.forEach((r) => {
+        if (!rendered(r.startContainer)) return;
+        const inRect = Array.from(r.getClientRects()).some((q) => x >= q.left - 1 && x <= q.right + 1 && y >= q.top - 1 && y <= q.bottom + 1);
+        if (!inRect) return;
+        let inside = true;
+        if (caret && caret.node) { try { inside = r.isPointInRange(caret.node, caret.offset) || r.comparePoint(caret.node, caret.offset) === 0; } catch (error) { inside = true; } }
+        const len = r.toString().length;
+        if (inside && (!best || len < best.len)) best = { id, len, rect: Array.from(r.getClientRects()).find((q) => y >= q.top - 1 && y <= q.bottom + 1) };
+      });
+    });
+    return best;
+  }
+  const INTERACTIVE = 'a, button, label, input, select, textarea, summary, [role="button"]:not(.story-card), [data-action], [draggable="true"], [contenteditable]:not([contenteditable="false"]), .quiz-option, .cl-seg';
+  let downAt = null;
+  function onClick(event) {
+    if (!pageBook || !placed.size || event.button !== 0 || event.defaultPrevented) return;
+    if (!window.getSelection().isCollapsed) return;
+    if (downAt && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 6) return;   // 拖动（排序、滑动）完松手，不算点
+    const t = event.target;
+    if (!t || !t.closest || t.closest('[data-sn-ui]') || !ROOT.contains(t) || t.closest(INTERACTIVE)) return;
+    const html = document.documentElement;
+    if (html.classList.contains('cl-st') || html.classList.contains('st-on')) return;   // 全屏看题：点字是翻到下一题，不抢
+    const hit = hitNote(event.clientX, event.clientY);
+    if (!hit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openCard(hit.id, hit.rect || { left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY, width: 0, height: 0 });
+  }
+
+  // ---------- 小卡片：换颜色、写批注、删除 ----------
+  let card = null;
+  let cardId = '';
+  let cardBook = null;
+  let cardTimer = 0;
+  function cardEl() {
+    if (card) return card;
+    card = document.createElement('div');
+    card.className = 'sn-card';
+    card.hidden = true;
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', '笔记');
+    ui().appendChild(card);
+    document.addEventListener('mousedown', (event) => { if (card && !card.hidden && !card.contains(event.target) && !(event.target.closest && event.target.closest('[data-sn-badge], [data-sn-add]'))) closeCard(); }, true);
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && card && !card.hidden) { closeCard(); } }, true);
+    return card;
+  }
+  function positionCard(rect) {
+    const el = cardEl();
+    if (window.innerWidth <= 700 || !rect) { el.style.left = ''; el.style.top = ''; return; }
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const vw = document.documentElement.clientWidth;
+    const vh = window.innerHeight;
+    let x = Math.min(Math.max(10, rect.left), vw - w - 10);
+    let y = rect.bottom + 10;
+    if (y + h > vh - 10) y = Math.max(10, rect.top - h - 10);
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y)}px`;
+  }
+  function closeCard() {
+    if (card) card.hidden = true;
+    if (cardId && cardBook) { const n = cardBook.notes.get(cardId); if (n && n.kind === 'note' && !noWs(n.body) && !n.rev && !n.s) { updateNote(cardBook, cardId, { del: true }); } }
+    cardId = '';
+    cardBook = null;
+    if (activeId) { activeId = ''; paint(); }
+  }
+  function cardState(book) {
+    const s = statusOf(book);
+    const warn = ['offline', 'login', 'closed', 'nosql', 'error', 'full', 'busy'].includes(s);
+    return `<p class="sn-card-state${warn ? ' is-warn' : ''}" data-sn-state>${esc(s === 'ok' ? `已保存，已同步${book.syncedAt ? `（${hhmm(book.syncedAt)}）` : ''}` : STATUS_TEXT[s] || '')}</p>`;
+  }
+  function openCard(id, rect, focus, book = pageBook) {
+    const n = book && book.notes.get(id);
+    if (!n || n.del) return;
+    hideBar();
+    const el = cardEl();
+    cardId = id;
+    cardBook = book;
+    activeId = book === pageBook && n.kind === 'mark' ? id : '';
+    const col = colorOf(n.color);
+    el.style.setProperty('--sn-c', n.kind === 'mark' ? col.solid : '#23655f');
+    el.innerHTML = `<div class="sn-card-top">${n.kind === 'mark' ? COLORS.map((c) => `<button type="button" class="sn-dot" data-sn-recolor="${c.id}" aria-pressed="${c.id === col.id}" title="换成${c.name}" style="--sn-c:${c.solid}"><i></i></button>`).join('') : `<span class="sn-card-head">${ICON.note} 板块笔记</span>`}
+        <span class="sn-grow"></span><button type="button" class="sn-icon" data-sn-copyq title="复制">${ICON.copy}</button><button type="button" class="sn-icon is-danger" data-sn-del title="删除">${ICON.trash}</button><button type="button" class="sn-icon" data-sn-x title="关闭">${ICON.close}</button></div>
+      ${n.kind === 'mark' ? `<blockquote class="sn-card-quote">${esc(n.quote)}</blockquote>` : ''}
+      <textarea maxlength="${LIMIT.body}" rows="3" data-no-count placeholder="${n.kind === 'mark' ? '写批注：自己的理解、疑问、联想到的例子……（自动保存）' : '在这个位置记一条笔记……（自动保存）'}" aria-label="批注">${esc(n.body)}</textarea>
+      <p class="sn-card-src">出处：${esc(sourceText(n))}<span class="sn-card-len" data-sn-len>${Array.from(n.body || '').length} / ${LIMIT.body} 字</span></p>${cardState(book)}`;
+    el.hidden = false;
+    positionCard(rect);
+    paint();
+    const area = el.querySelector('textarea');
+    // 字数：网站别处有字数上限的框点进去会在框下面浮出“已写／最多”（live-student.js 的字数提示），这张卡片下面紧挨着出处，改成写在出处那一行末尾
+    area.addEventListener('input', () => {
+      const len = el.querySelector('[data-sn-len]');
+      if (len) { len.textContent = `${Array.from(area.value).length} / ${LIMIT.body} 字`; len.classList.toggle('is-near', area.value.length >= LIMIT.body * 0.9); }
+      clearTimeout(cardTimer);
+      const value = area.value.slice(0, LIMIT.body);
+      cardTimer = setTimeout(() => updateNote(book, id, { body: value }).then(() => { const st = el.querySelector('[data-sn-state]'); if (st) st.outerHTML = cardState(book); }), 500);
+    });
+    el.onclick = (event) => {
+      const b = event.target.closest('button');
+      if (!b) return;
+      if (b.dataset.snRecolor) { save(KEY.color, b.dataset.snRecolor); updateNote(book, id, { color: b.dataset.snRecolor }).then(() => openCard(id, rect, false, book)); }
+      else if (b.hasAttribute('data-sn-del')) removeNote(book, id);
+      else if (b.hasAttribute('data-sn-x')) closeCard();
+      else if (b.hasAttribute('data-sn-copyq')) {
+        const cur = book.notes.get(id);
+        const text = cur.kind === 'mark' ? `${cur.quote}${noWs(cur.body) ? `\n批注：${cur.body}` : ''}\n（${sourceText(cur)}）` : `${cur.body}\n（${sourceText(cur)}）`;
+        (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast('已复制'), () => toast('没能复制：请长按文字用系统的“拷贝”'));
+      }
+    };
+    if (focus) setTimeout(() => area.focus({ preventScroll: true }), 30);
+  }
+  // “＋笔记”：这个板块已有的笔记＋写一条新的
+  async function openHeadCard(key, rect) {
+    const h = heads.find((x) => x.key === key);
+    if (!h || !pageBook) return;
+    await pageBook.ready;
+    const old = headNotes(h);
+    if (!old.length) {
+      if (liveNotes(pageBook).length >= LIMIT.notes) { toast(`这门课的笔记已经有 ${LIMIT.notes} 条了：先删掉一些不要的再记。`); return; }
+      const src = sourceOf(h.el);
+      const rec = await upsert(pageBook, { id: newId(), unit, page: REVIEW ? 'review' : 'class', kind: 'note', color: '', quote: '', body: '', made: Date.now(), del: false,
+        data: { aid: h.aid, h: h.h, src, o: orderOf(scopeOf(h.el)) * 1e6, room: currentRoom() } }, { delay: 4000 });
+      relayout(true);
+      openCard(rec.id, rect, true);
+      introOnce();
+      return;
+    }
+    const el = cardEl();
+    cardId = '';
+    cardBook = pageBook;
+    el.style.setProperty('--sn-c', '#23655f');
+    el.innerHTML = `<div class="sn-card-top"><span class="sn-card-head">${ICON.note} ${esc(textOf(h.el).slice(0, 24))} · 板块笔记 ${old.length} 条</span><span class="sn-grow"></span><button type="button" class="sn-icon" data-sn-x title="关闭">${ICON.close}</button></div>
+      <ul class="sn-card-list">${old.map((n) => `<li><span>${esc(n.body || '（空）')}</span><small>${esc(fmtTime(n.at))}</small><button type="button" data-sn-edit="${esc(n.id)}">改</button><button type="button" data-sn-rm="${esc(n.id)}">删除</button></li>`).join('')}</ul>
+      <div class="sn-row"><button type="button" class="sn-btn is-main" data-sn-new>＋ 再记一条</button></div>${cardState(pageBook)}`;
+    el.hidden = false;
+    positionCard(rect);
+    el.onclick = async (event) => {
+      const b = event.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-sn-x')) closeCard();
+      else if (b.dataset.snEdit) openCard(b.dataset.snEdit, rect, true);
+      else if (b.dataset.snRm) removeNote(pageBook, b.dataset.snRm);
+      else if (b.hasAttribute('data-sn-new')) {
+        const src = sourceOf(h.el);
+        const rec = await upsert(pageBook, { id: newId(), unit, page: REVIEW ? 'review' : 'class', kind: 'note', color: '', quote: '', body: '', made: Date.now(), del: false,
+          data: { aid: h.aid, h: h.h, src, o: orderOf(scopeOf(h.el)) * 1e6, room: currentRoom() } }, { delay: 4000 });
+        relayout(true);
+        openCard(rec.id, rect, true);
+      }
+    };
+  }
+
+  // ---------- 回到原文、闪一下 ----------
+  function flash(ranges) {
+    flashRanges = ranges;
+    paint();
+    setTimeout(() => { flashRanges = []; paint(); }, 1700);
+  }
+  function scrollToRect(rect) {
+    const html = document.documentElement;
+    const old = html.style.scrollBehavior;
+    html.style.scrollBehavior = 'auto';
+    window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - window.innerHeight * 0.32), behavior: 'auto' });
+    html.style.scrollBehavior = old;
+  }
+  function openDetailsAround(node) {
+    for (let p = node.nodeType === 1 ? node : node.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS' && !p.open) p.open = true;
+  }
+  function revealNote(n) {
+    const p = placed.get(n.id);
+    if (n.kind === 'mark' && p && p.ranges.length) {
+      openDetailsAround(p.ranges[0].startContainer);
+      const rect = rendered(p.ranges[0].startContainer) && Array.from(p.ranges[0].getClientRects()).find((x) => x.width > 0 && x.height > 0);
+      if (!rect) { toast('这条划线所在的内容现在没有显示（收起的部分、另一个案例，或老师还没放开的解答）。'); return false; }
+      scrollToRect(rect);
+      setTimeout(() => flash(p.ranges), 60);
+      return true;
+    }
+    const target = n.kind === 'note' ? (heads.find((h) => h.aid === (n.data || {}).aid && h.h === (n.data || {}).h) || {}).el || document.getElementById((n.data || {}).aid || '')
+      : document.getElementById((n.data || {}).aid || '');
+    if (target && target.getClientRects().length) {
+      openDetailsAround(target);
+      scrollToRect(target.getBoundingClientRect());
+      if (n.kind === 'note') setTimeout(() => openCard(n.id, target.getBoundingClientRect()), 120);
+      else toast('原文有改动，找不到这条划线的位置：已跳到它原来所在的板块。');
+      return true;
+    }
+    toast(n.kind === 'mark' ? '原文有改动，找不到这条划线的位置。' : '找不到这条笔记所在的板块了（页面改过）。');
+    return false;
+  }
+
+  // =====================================================================
+  //                              我的笔记（抽屉）
+  // =====================================================================
+  let drawer = null;
+  let backdrop = null;
+  const view = { tab: HOME ? '' : 'page', q: '', color: '', limit: 300, courses: [] };
+  function drawerEl() {
+    if (drawer) return drawer;
+    backdrop = document.createElement('div');
+    backdrop.className = 'sn-backdrop';
+    backdrop.hidden = true;
+    backdrop.addEventListener('click', closeDrawer);
+    drawer = document.createElement('aside');
+    drawer.className = 'sn-drawer';
+    drawer.hidden = true;
+    drawer.setAttribute('role', 'dialog');
+    drawer.setAttribute('aria-label', '我的笔记');
+    ui().append(backdrop, drawer);
+    drawer.addEventListener('click', onDrawerClick);
+    drawer.addEventListener('input', (event) => {
+      if (event.target.matches('[data-sn-q]')) { view.q = event.target.value; view.limit = 300; renderList(); }
+      const area = event.target.closest('[data-sn-edit-area]');
+      if (area) {
+        clearTimeout(area.timer);
+        area.timer = setTimeout(() => { const b = bookOfItem(area.dataset.snBook); if (b) updateNote(b, area.dataset.snEditArea, { body: area.value.slice(0, LIMIT.body) }); }, 600);
+      }
+    });
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && drawer && !drawer.hidden && (!card || card.hidden)) closeDrawer(); }, true);
+    return drawer;
+  }
+  const bookOfItem = (owner) => books.get(owner) || null;
+  function drawerBooks() {
+    if (!HOME) return pageBook ? [pageBook] : [];
+    return view.courses.map((c) => c.book).filter(Boolean);
+  }
+  function currentBook() {
+    if (!HOME) return pageBook;
+    const c = view.courses.find((x) => x.course === view.tab) || view.courses[0];
+    return c ? c.book : null;
+  }
+  function memoItems() {
+    // 每道题下面原来的“我的备注”（live-student.js 存在本机），只读地列出来
+    if (!CLASS) return [];
+    return $$('.clp-q', ROOT).map((bar, i) => {
+      const area = bar.querySelector('.clp-note textarea');
+      const text = area ? area.value.trim() : '';
+      if (!text) return null;
+      const src = sourceOf(bar.previousElementSibling || bar.parentElement || bar);
+      return { id: `memo-${i}`, memo: true, bar, kind: 'memo', body: text, unit, page: 'class', data: { src, o: orderOf(scopeOf(bar)) * 1e6 + i }, course };
+    }).filter(Boolean);
+  }
+  function filtered(book) {
+    const tab = HOME ? 'course' : view.tab;
+    let list = liveNotes(book).filter((n) => (tab === 'page' ? onThisPage(n) : true));
+    if (tab === 'page') list = list.concat(memoItems());
+    if (view.color === 'note') list = list.filter((n) => n.kind === 'note');
+    else if (view.color === 'body') list = list.filter((n) => noWs(n.body) && n.kind !== 'memo');
+    else if (view.color === 'memo') list = list.filter((n) => n.kind === 'memo');
+    else if (view.color) list = list.filter((n) => n.kind === 'mark' && colorOf(n.color).id === view.color);
+    const q = noWs(view.q).toLowerCase();
+    if (q) list = list.filter((n) => noWs(`${n.quote || ''}${n.body || ''}${sourceText(n)}`).toLowerCase().includes(q));
+    return list;
+  }
+  // 按章／案例 → 知识点归档
+  function grouped(list) {
+    const units = new Map();
+    list.forEach((n) => {
+      const review = n.page === 'review';
+      const ukey = review ? '~review' : n.unit;
+      if (!units.has(ukey)) {
+        const s = (n.data || {}).src || {};
+        units.set(ukey, { key: ukey, title: review ? (COURSES[n.course || course] || {}).review : `${s.u || unitName(n.unit)}${s.ut ? ` · ${s.ut}` : ''}`, order: review ? 9999 : unitOrder(n.unit), ks: new Map() });
+      }
+      const g = units.get(ukey);
+      const s = (n.data || {}).src || {};
+      const k = review ? [s.b, s.k].filter(Boolean).join(' · ') || '其他' : [s.cs, s.k || s.b].filter(Boolean).join(' · ') || '其他';
+      if (!g.ks.has(k)) g.ks.set(k, []);
+      g.ks.get(k).push(n);
+    });
+    return Array.from(units.values()).sort((a, b) => a.order - b.order).map((g) => ({
+      ...g, ks: Array.from(g.ks.entries()).map(([k, items]) => [k, items.sort((a, b) => (Number((a.data || {}).o) || 0) - (Number((b.data || {}).o) || 0) || (a.made || 0) - (b.made || 0))])
+        .sort((a, b) => (Number((a[1][0].data || {}).o) || 0) - (Number((b[1][0].data || {}).o) || 0)),
+    }));
+  }
+  function itemHtml(n, book) {
+    if (n.kind === 'memo') {
+      return `<article class="sn-item is-memo"><div class="sn-body"><b>我的备注</b>　${esc(n.body)}</div><div class="sn-meta">${esc(sourceText(n))} · 每道题下面的备注只存在这台设备上</div>`
+        + `<div class="sn-acts"><button type="button" data-sn-memo="${esc(n.id)}">${ICON.go}跳到这道题</button></div></article>`;
+    }
+    const p = placed.get(n.id);
+    const here = book === pageBook && onThisPage(n);
+    const warn = here && n.kind === 'mark' && p ? (p.how === 'lost' ? '原文有改动，找不到位置' : p.how === 'fuzzy' ? '原文有改动，已按前后文找到' : p.how === 'part' ? '原文有改动，只找到一部分' : '') : '';
+    const col = colorOf(n.color);
+    return `<article class="sn-item${n.kind === 'note' ? ' is-note' : ''}" style="--sn-c:${col.solid}" data-sn-item="${esc(n.id)}">`
+      + (n.kind === 'mark' ? `<blockquote>${esc(n.quote)}</blockquote>` : '')
+      + (noWs(n.body) ? `<div class="sn-body">${n.kind === 'mark' ? '<b>批注</b>　' : '<b>笔记</b>　'}${esc(n.body)}</div>` : n.kind === 'note' ? '<div class="sn-body"><b>笔记</b>　（还没写字）</div>' : '')
+      + (warn ? `<span class="sn-warn">${esc(warn)}</span>` : '')
+      + (n.err === 'full' ? '<span class="sn-warn">这门课的笔记满 2000 条了，这一条没同步上去</span>' : n.err ? '<span class="sn-warn">这一条没同步上去（内容太长）</span>' : '')
+      + `<div class="sn-meta">${esc(sourceText(n))} · ${esc(fmtTime(n.at || n.made))}${n.s ? '' : ' · 还没同步'}</div>`
+      + `<div class="sn-acts"><button type="button" data-sn-go="${esc(n.id)}" data-sn-book="${esc(book.owner)}">${ICON.go}回到原文</button>`
+      + `<button type="button" data-sn-editb="${esc(n.id)}" data-sn-book="${esc(book.owner)}">${n.kind === 'mark' ? (noWs(n.body) ? '改批注' : '写批注') : '改'}</button>`
+      + `<button type="button" class="is-danger" data-sn-rmb="${esc(n.id)}" data-sn-book="${esc(book.owner)}">删除</button></div></article>`;
+  }
+  function renderHead() {
+    const book = currentBook();
+    const box = drawer.querySelector('[data-sn-head-state]');
+    if (!box || !book) return;
+    const s = statusOf(book);
+    const warn = ['offline', 'login', 'closed', 'nosql', 'error', 'full', 'busy'].includes(s);
+    box.className = `sn-dr-state${warn ? ' is-warn' : ''}`;
+    box.innerHTML = `<i aria-hidden="true"></i><span>${esc(s === 'ok' ? `已同步${book.syncedAt ? ` · ${hhmm(book.syncedAt)}` : ''}` : STATUS_TEXT[s] || '')}</span>`;
+    box.title = STATUS_TEXT[s] || '';
+  }
+  function renderDrawer() {
+    const d = drawerEl();
+    const book = currentBook();
+    const tabs = HOME
+      ? view.courses.map((c) => `<button type="button" data-sn-tab="${esc(c.course)}" aria-pressed="${c.course === view.tab}">${esc(COURSES[c.course].short)} <em>${c.book ? liveNotes(c.book).length : 0}</em></button>`).join('')
+      : `<button type="button" data-sn-tab="page" aria-pressed="${view.tab === 'page'}">本页 <em>${pageBook ? liveNotes(pageBook).filter(onThisPage).length + memoItems().length : 0}</em></button>`
+        + `<button type="button" data-sn-tab="all" aria-pressed="${view.tab === 'all'}">这门课全部 <em>${pageBook ? liveNotes(pageBook).length : 0}</em></button>`;
+    const intro = load(KEY.intro + '-drawer', 0) ? '' : `<p class="sn-intro">${esc(introText(book))}<button type="button" data-sn-intro-ok>知道了</button></p>`;
+    const subtitle = HOME ? '各门课的划线、批注和笔记' : `${COURSES[course].short} · ${REVIEW ? COURSES[course].review : `${docTitle().u}${docTitle().ut ? ` ${docTitle().ut}` : ''}`}`;
+    d.innerHTML = `<header class="sn-dr-head"><h2>我的笔记<small>${esc(subtitle)}</small></h2><span class="sn-dr-state" data-sn-head-state></span>
+        <button type="button" class="sn-icon" data-sn-close title="关闭" aria-label="关闭我的笔记">${ICON.close}</button></header>
+      <div class="sn-dr-body">${intro}
+        ${tabs ? `<div class="sn-tabs" role="group" aria-label="范围">${tabs}</div>` : ''}
+        <label class="sn-search">${ICON.search}<input type="search" data-sn-q placeholder="搜索划线原文、批注、出处" value="${esc(view.q)}" aria-label="搜索笔记"></label>
+        <div class="sn-filters" role="group" aria-label="按颜色筛选"><button type="button" data-sn-color-f="" aria-pressed="${!view.color}">全部</button>`
+        + COLORS.map((c) => `<button type="button" data-sn-color-f="${c.id}" aria-pressed="${view.color === c.id}" style="--sn-c:${c.solid}"><i></i>${c.name}</button>`).join('')
+        + `<button type="button" data-sn-color-f="body" aria-pressed="${view.color === 'body'}">有批注</button><button type="button" data-sn-color-f="note" aria-pressed="${view.color === 'note'}">板块笔记</button>`
+        + (CLASS && view.tab === 'page' ? `<button type="button" data-sn-color-f="memo" aria-pressed="${view.color === 'memo'}">我的备注</button>` : '')
+        + `</div><div data-sn-list></div></div>
+      <footer class="sn-dr-foot"><p>导出${HOME ? '这门课的全部笔记' : ''}：划线原文、批注、出处，按${PE ? '案例' : '章'}和知识点排好</p>
+        ${HOME ? '' : `<div><label><input type="radio" name="sn-scope" value="page"${view.tab === 'page' ? ' checked' : ''}>本页</label><label><input type="radio" name="sn-scope" value="all"${view.tab === 'all' ? ' checked' : ''}>这门课全部</label></div>`}
+        <div class="sn-row"><button type="button" class="sn-btn is-main" data-sn-export="word">导出 Word</button><button type="button" class="sn-btn" data-sn-export="md">导出 Markdown</button>
+          <button type="button" class="sn-btn" data-sn-export="pdf">打印成 PDF</button></div>
+        <div class="sn-row"><button type="button" class="sn-link" data-sn-resync title="把后台的笔记从头再取一遍">重新同步</button></div></footer>`;
+    renderHead();
+    renderList();
+  }
+  function renderList() {
+    if (!drawer) return;
+    const box = drawer.querySelector('[data-sn-list]');
+    if (!box) return;
+    const book = currentBook();
+    if (!book) { box.innerHTML = '<p class="sn-empty">这里还没有笔记。</p>'; return; }
+    const list = filtered(book);
+    if (!list.length) {
+      box.innerHTML = `<p class="sn-empty">${view.q || view.color ? '没有找到对得上的笔记。' : HOME ? '这门课还没有笔记：在课堂页或理论知识点总结页选中文字，就能划线、写批注。' : view.tab === 'page' ? '本页还没有笔记：选中一段文字试试划线、写批注；或者点板块标题旁的“＋笔记”。' : '这门课还没有笔记。'}</p>`;
+      return;
+    }
+    let shown = 0;
+    const html = grouped(list).map((g) => `<section class="sn-group"><h3>${esc(g.title)}<small>${g.ks.reduce((s, [, items]) => s + items.length, 0)} 条</small></h3>`
+      + g.ks.map(([k, items]) => `<div class="sn-kgroup"><h4>${esc(k)}</h4>${items.map((n) => { shown += 1; return shown > view.limit ? '' : itemHtml(n, book); }).join('')}</div>`).join('') + '</section>').join('');
+    box.innerHTML = html + (shown > view.limit ? `<button type="button" class="sn-btn sn-more" data-sn-more>再显示 300 条（共 ${shown} 条）</button>` : '');
+  }
+  async function onDrawerClick(event) {
+    const b = event.target.closest('button, input[type=radio]');
+    if (!b) return;
+    if (b.hasAttribute('data-sn-close')) { closeDrawer(); return; }
+    if (b.hasAttribute('data-sn-intro-ok')) { save(KEY.intro + '-drawer', Date.now()); save(KEY.intro, Date.now()); renderDrawer(); return; }
+    if (b.dataset.snTab !== undefined) { view.tab = b.dataset.snTab; view.limit = 300; if (view.color === 'memo' && view.tab !== 'page') view.color = ''; renderDrawer(); return; }
+    if (b.dataset.snColorF !== undefined) { view.color = b.dataset.snColorF; view.limit = 300; renderDrawer(); return; }
+    if (b.hasAttribute('data-sn-more')) { view.limit += 300; renderList(); return; }
+    if (b.name === 'sn-scope') return;
+    if (b.dataset.snExport) { exportNotes(b.dataset.snExport, HOME ? 'all' : ((drawer.querySelector('input[name=sn-scope]:checked') || {}).value || 'page')); return; }
+    if (b.hasAttribute('data-sn-resync')) {
+      const book = currentBook();
+      if (!book || book.mode !== 'sync') { toast(STATUS_TEXT[book ? statusOf(book) : 'login']); return; }
+      book.meta = { ...book.meta, since: 0 };
+      await store.meta(book.owner, book.meta);
+      runSync(book);
+      toast('正在从课程后台重新取一遍……');
+      return;
+    }
+    if (b.dataset.snMemo) {
+      const m = memoItems().find((x) => x.id === b.dataset.snMemo);
+      if (m) { closeDrawer(); scrollToRect(m.bar.getBoundingClientRect()); const det = m.bar.querySelector('.clp-note'); if (det) det.open = true; }
+      return;
+    }
+    const book = b.dataset.snBook ? bookOfItem(b.dataset.snBook) : null;
+    if (!book) return;
+    if (b.dataset.snGo) { goTo(book, b.dataset.snGo); return; }
+    if (b.dataset.snRmb) {
+      const id = b.dataset.snRmb;
+      const before = book.notes.get(id);
+      await updateNote(book, id, { del: true });
+      renderDrawer();
+      toast(before && before.kind === 'note' ? '已删除这条笔记' : '已删除这条划线', { label: '撤销', run: async () => { await upsert(book, { ...before, del: false }); if (book === pageBook) place([id]); renderDrawer(); } }, 6000);
+      return;
+    }
+    if (b.dataset.snEditb) {
+      const item = b.closest('.sn-item');
+      if (!item || item.querySelector('textarea')) return;
+      const n = book.notes.get(b.dataset.snEditb);
+      const area = document.createElement('textarea');
+      area.maxLength = LIMIT.body;
+      area.setAttribute('data-no-count', '');
+      area.value = n.body || '';
+      area.placeholder = n.kind === 'mark' ? '写批注（自动保存）' : '写笔记（自动保存）';
+      area.dataset.snEditArea = n.id;
+      area.dataset.snBook = book.owner;
+      item.insertBefore(area, item.querySelector('.sn-meta'));
+      area.focus();
+    }
+  }
+  function openDrawer(opts = {}) {
+    addStyle();
+    const d = drawerEl();
+    if (opts.tab) view.tab = opts.tab;
+    if (HOME && !view.courses.some((c) => c.course === view.tab)) view.tab = (view.courses[0] || {}).course || '';
+    renderDrawer();
+    d.hidden = false;
+    backdrop.hidden = window.innerWidth > 700 ? false : true;
+    closeCard();
+    hideBar();
+    drawerBooks().forEach((b) => { if (b.mode === 'sync' && (!b.lastCall || Date.now() - b.lastCall > 20000)) schedule(b, 0); });
+    const input = d.querySelector('[data-sn-q]');
+    if (input && window.innerWidth > 700) setTimeout(() => input.focus({ preventScroll: true }), 50);
+  }
+  function closeDrawer() {
+    if (drawer) drawer.hidden = true;
+    if (backdrop) backdrop.hidden = true;
+  }
+  listeners.add((book) => {
+    if (drawer && !drawer.hidden && drawerBooks().includes(book)) {
+      const editing = drawer.querySelector('textarea[data-sn-edit-area]');
+      const typing = document.activeElement && drawer.contains(document.activeElement) && document.activeElement.matches('input, textarea');
+      if (!editing && !typing) renderDrawer(); else renderHead();
+    }
+    if (card && !card.hidden && cardBook === book) { const st = card.querySelector('[data-sn-state]'); if (st) st.outerHTML = cardState(book); }
+    paintEntry();
+  });
+
+  // ---------- 跳到别的页面（同一章：直接跳；别的章节：经 ck_enter 取钥匙） ----------
+  function setGoto(book, n) { try { sessionStorage.setItem(KEY.goto, JSON.stringify({ course: book.course, unit: n.unit, page: n.page, id: n.id, t: Date.now() })); } catch (error) { /* 忽略 */ } }
+  const ENTER_TEXT = {
+    need_activation: '那个班还没有启用：请回“我的课堂”输入班级启用码。', not_open: '那一课老师还没开过课，暂时打不开。',
+    login: '这台设备的登录已经失效：请回首页重新登录。', not_member: '你已经不在那个班的点名册上，打不开那一课。', closed: '这门课暂停开放，暂时打不开。',
+    gone: '那一课的课堂已经不在了。', invalid: '没能打开那一课。',
+  };
+  let hubData = null;
+  function roomsFor(book, n) {
+    const list = [];
+    const add = (id) => { const v = Number(id) || 0; if (v && !list.includes(v)) list.push(v); };
+    (hubData && hubData.classes ? hubData.classes : []).filter((k) => k.course === book.course && k.active !== false).forEach((k) => {
+      if (n.page === 'review') { if (k.ref) add(k.ref.classroom); (k.open || []).forEach((r) => add(r.classroom)); (k.past || []).forEach((r) => add(r.classroom)); }
+      else { (k.open || []).concat(k.past || []).filter((r) => r.chapter === n.unit).forEach((r) => add(r.classroom)); if (k.ref && k.ref.chapter === n.unit) add(k.ref.classroom); }
+    });
+    add((n.data || {}).room);
+    return list;
+  }
+  async function goTo(book, id) {
+    const n = book.notes.get(id);
+    if (!n) return;
+    if (!HOME && book === pageBook && onThisPage(n)) { closeDrawer(); revealNote(n); return; }
+    // 同一章（案例）的课堂页和复习资料页同一把钥匙：直接跳；复习资料页各章是同一份，从任何一章的复习资料页都能看
+    if (!HOME && book === pageBook && (n.unit === unit || n.page === 'review')) {
+      setGoto(book, n);
+      location.href = n.page === 'review' ? `${unit}-notes.html` : `${n.unit}.html`;
+      return;
+    }
+    const api = backend();
+    const where = `${n.page === 'review' ? (COURSES[book.course] || {}).review : unitName(n.unit)}`;
+    const fallback = `这条笔记在${where}：请从“我的课堂”进入那一课，再在“我的笔记”里点它回到原文。`;
+    if (!api) { toast(fallback, null, 6000); return; }
+    toast('正在打开……', null, 8000);
+    let rooms = roomsFor(book, n);
+    let res = null;
+    try {
+      if (!HOME && api.rpc && rooms.length <= 1) {
+        // 章节页上没有“我的课堂”的数据：问一次 ck_my_hub，看这位同学名下这一章还有哪些课堂
+        const hub = one(await api.rpc('ck_my_hub', { p_sid: book.sid || null }).catch(() => null));
+        if (hub && hub.status === 'ok') { hubData = hub; rooms = roomsFor(book, n); }
+      }
+      for (const room of rooms) {
+        res = one(await api.rpc('ck_enter', { p_classroom: room, p_purpose: 'notes', p_sid: book.sid || null }));
+        if (res.status === 'key' && (n.page === 'review' || res.chapter === n.unit)) break;
+        if (res.status === 'key') res = { status: 'invalid' };
+      }
+    } catch (problem) {
+      if (missingFn(problem)) { toast(fallback, null, 6000); return; }
+      res = { status: 'error' };
+    }
+    if (res && res.status === 'key' && res.course && res.chapter) {
+      setGoto(book, n);
+      location.href = `/${res.course}/cases/${res.chapter}${n.page === 'review' ? '-notes' : ''}.html${res.pwd_hash ? `#staticrypt_pwd=${res.pwd_hash}&remember_me` : ''}`;
+      return;
+    }
+    toast(res && ENTER_TEXT[res.status] ? ENTER_TEXT[res.status] : !rooms.length ? fallback : '没能打开那一课，请检查网络后再试一次。', null, 6000);
+  }
+  function takeGoto() {
+    let g = null;
+    try { g = JSON.parse(sessionStorage.getItem(KEY.goto) || 'null'); } catch (error) { g = null; }
+    if (!g) return;
+    try { sessionStorage.removeItem(KEY.goto); } catch (error) { /* 忽略 */ }
+    if (!pageBook || g.course !== course || Date.now() - Number(g.t) > 300000) return;
+    if (REVIEW ? g.page !== 'review' : g.page !== 'class' || g.unit !== unit) return;
+    const n = pageBook.notes.get(g.id);
+    if (n) setTimeout(() => revealNote(n), 400);
+  }
+
+  // ---------- 导出：Markdown、Word、打印成 PDF ----------
+  function exportList(scope) {
+    const book = currentBook();
+    if (!book) return { book: null, list: [] };
+    let list = liveNotes(book);
+    if (!HOME && scope === 'page') list = list.filter(onThisPage).concat(memoItems());
+    return { book, list };
+  }
+  function exportHead(book, scope) {
+    const info = COURSES[book.course];
+    const where = HOME || scope === 'all' ? '全部笔记' : REVIEW ? info.review : `${docTitle().u}${docTitle().ut ? ` ${docTitle().ut}` : ''}`;
+    const person = HOME ? hubData && hubData.name ? `${hubData.name} ${hubData.sid || ''}`.trim() : '' : who && who.name ? `${who.name} ${who.sid}`.trim() : '';
+    return { info, where, person };
+  }
+  function fileName(book, scope, ext) {
+    const { info, where, person } = exportHead(book, scope);
+    return `${person ? `${person.replace(/\s+/g, '_')}_` : ''}我的笔记_${info.short}_${where}_${stampDay()}.${ext}`.replace(/[\\/:*?"<>|\s·]+/g, '_');
+  }
+  function exportNotes(kind, scope) {
+    const { book, list } = exportList(scope);
+    if (!book || !list.length) { toast(scope === 'page' ? '本页还没有笔记可以导出。' : '这门课还没有笔记可以导出。'); return; }
+    const groups = grouped(list);
+    const { info, where, person } = exportHead(book, scope);
+    const when = new Date().toLocaleString('zh-CN', { hour12: false });
+    const count = list.length;
+    const label = (n) => (n.kind === 'memo' ? '我的备注' : n.kind === 'note' ? '笔记' : '批注');
+    if (kind === 'md') {
+      const out = [`# 我的笔记 · ${info.short}`, '', `${where}${person ? `　${person}` : ''}　导出时间：${when}　共 ${count} 条`, ''];
+      groups.forEach((g) => {
+        out.push(`## ${g.title}`, '');
+        g.ks.forEach(([k, items]) => {
+          out.push(`### ${k}`, '');
+          items.forEach((n) => {
+            if (n.kind === 'mark') out.push(...String(n.quote).split(/\n/).map((line) => `> ${line}`), '');
+            if (noWs(n.body)) out.push(`**${label(n)}**：${String(n.body).trim()}`, '');
+            out.push(`出处：${sourceText(n)}${n.at || n.made ? `（${fmtTime(n.at || n.made)}）` : ''}`, '');
+          });
+        });
+      });
+      Live.office.save(new Blob(['﻿' + out.join('\n')], { type: 'text/markdown;charset=utf-8' }), fileName(book, scope, 'md'));
+      toast('已生成 Markdown 文件（在“下载”里找到）');
+      return;
+    }
+    if (kind === 'word') {
+      const O = Live.office;
+      const quotePara = (text, col) => `<w:p><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="${col.word}"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="F7F2E6"/>`
+        + `<w:spacing w:before="60" w:after="60" w:line="360" w:lineRule="auto"/><w:ind w:left="360" w:right="120"/><w:jc w:val="both"/></w:pPr>${O.runs(text, { east: '楷体', size: 24 })}</w:p>`;
+      let body = O.para('我的笔记', 'title') + O.para(`${info.title} · ${where}`, 'subtitle') + O.para(`${person ? `${person}　` : ''}导出时间：${when}　共 ${count} 条`, 'note');
+      groups.forEach((g) => {
+        body += O.para(g.title, 'h');
+        g.ks.forEach(([k, items]) => {
+          body += O.para([{ text: k, bold: true, east: '黑体' }], 'plain');
+          items.forEach((n) => {
+            if (n.kind === 'mark') String(n.quote).split(/\n/).forEach((line) => { body += quotePara(line, colorOf(n.color)); });
+            if (noWs(n.body)) String(n.body).trim().split(/\r?\n/).forEach((line, i) => { body += O.para(i ? [line] : [{ text: `${label(n)}：`, bold: true }, line], 'body'); });
+            body += O.para(`出处：${sourceText(n)}${n.at || n.made ? `（${fmtTime(n.at || n.made)}）` : ''}`, 'note');
+            body += O.para('', 'plain');
+          });
+        });
+      });
+      O.save(O.docx(body), fileName(book, scope, 'docx'));
+      toast('已生成 Word 文件（在“下载”里找到）');
+      return;
+    }
+    // 打印成 PDF：只打印笔记，在打印对话框里选“存储为 PDF”
+    let printView = document.getElementById('sn-print-view');
+    if (!printView) { printView = document.createElement('div'); printView.id = 'sn-print-view'; document.body.appendChild(printView); }
+    const css = `#sn-print-view{font:12pt/1.75 "Songti SC","STSong","SimSun",serif;color:#000}#sn-print-view h1{margin:0 0 2mm;font:700 20pt/1.3 "Heiti SC","STHeiti","SimHei",sans-serif;text-align:center}
+      #sn-print-view .sub{margin:0 0 6mm;text-align:center;font:500 10.5pt/1.5 "Kaiti SC","STKaiti","KaiTi",serif}#sn-print-view h2{margin:7mm 0 3mm;padding-bottom:1.5mm;border-bottom:1.2pt solid #000;font:700 14pt/1.4 "Heiti SC","STHeiti","SimHei",sans-serif;break-after:avoid}
+      #sn-print-view h3{margin:4mm 0 2mm;font:700 12pt/1.4 "Heiti SC","STHeiti","SimHei",sans-serif;break-after:avoid}#sn-print-view .it{margin:0 0 4mm;break-inside:avoid}
+      #sn-print-view blockquote{margin:0 0 1.5mm;padding:1mm 0 1mm 4mm;border-left:3pt solid;font-family:"Kaiti SC","STKaiti","KaiTi",serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      #sn-print-view .b{margin:0 0 1mm;font-weight:500}#sn-print-view .m{margin:0;font:500 9.5pt/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#000}`;
+    printView.innerHTML = `<style>@media print{@page{size:A4;margin:20mm 18mm}${css}}</style><h1>我的笔记</h1><p class="sub">${esc(info.title)} · ${esc(where)}${person ? `　${esc(person)}` : ''}　导出时间：${esc(when)}　共 ${count} 条</p>`
+      + groups.map((g) => `<h2>${esc(g.title)}</h2>` + g.ks.map(([k, items]) => `<h3>${esc(k)}</h3>` + items.map((n) => `<div class="it">${n.kind === 'mark' ? `<blockquote style="border-color:${colorOf(n.color).solid};background:${colorOf(n.color).print}">${esc(n.quote)}</blockquote>` : ''}`
+        + `${noWs(n.body) ? `<p class="b"><b>${label(n)}：</b>${esc(n.body)}</p>` : ''}<p class="m">出处：${esc(sourceText(n))}${n.at || n.made ? `（${esc(fmtTime(n.at || n.made))}）` : ''}</p></div>`).join('')).join('')).join('');
+    const html = document.documentElement;
+    html.classList.add('sn-printing');
+    const done = () => { html.classList.remove('sn-printing'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    toast(/MicroMessenger/i.test(navigator.userAgent) ? '微信里可能无法打印：请点右上角“…”，在浏览器中打开后再导出。' : '在打印窗口的“目标打印机”里选“存储为 PDF”（手机上选“打印”后再分享或存储）。', null, 6000);
+    try { window.print(); } catch (error) { done(); }
+    setTimeout(done, 60000);
+  }
+
+  // ---------- 入口：学生面板一项、复习资料页左下角小圆钮 ----------
+  let entry = null;
+  function paintEntry() {
+    if (!entry || !pageBook) return;
+    const here = liveNotes(pageBook).filter(onThisPage).length;
+    const badge = entry.querySelector('[data-sn-count]');
+    if (badge) badge.textContent = here ? String(here) : '';
+  }
+  function addEntry() {
+    if (REVIEW) {
+      entry = document.createElement('button');
+      entry.type = 'button';
+      entry.className = 'sn-fab';
+      entry.title = '我的笔记：划线、批注和板块笔记，可搜索、导出';
+      entry.setAttribute('aria-label', '我的笔记');
+      entry.innerHTML = `${ICON.note}<b data-sn-count></b>`;
+      entry.addEventListener('click', () => openDrawer());
+      ui().appendChild(entry);
+      paintEntry();
+      return;
+    }
+    const panel = $('.clp-panel');
+    if (!panel) return;
+    const put = () => {
+      if (panel.querySelector('.sn-panelrow')) return;
+      const body = panel.querySelector('.clp-body') || panel;
+      const row = document.createElement('div');
+      row.className = 'sn-panelrow';
+      row.setAttribute('data-sn-ui', '');
+      row.innerHTML = `<button type="button" class="sn-panelbtn" data-sn-open title="我的笔记：本页和这门课的划线、批注、板块笔记，可搜索、导出">${ICON.note}<b>我的笔记</b><small>划线 · 批注 · 导出</small><em data-sn-count></em></button>`;
+      row.querySelector('button').addEventListener('click', (event) => { event.stopPropagation(); openDrawer(); });
+      ['click', 'keydown', 'mousedown', 'touchstart'].forEach((type) => row.addEventListener(type, (event) => event.stopPropagation()));
+      const after = body.querySelector(':scope > .clp-fbrow') || body.querySelector(':scope > .clp-progress');
+      if (after) after.insertAdjacentElement('afterend', row);
+      else body.appendChild(row);
+      entry = row;
+      paintEntry();
+    };
+    put();
+    new MutationObserver(() => { if (!panel.querySelector('.sn-panelrow')) put(); }).observe(panel, { childList: true });
+  }
+
+  // ---------- 课堂页、复习资料页的初始化（页面显示以后、空闲时） ----------
+  async function initPage() {
+    who = pageIdentity();
+    const mode = PREVIEW ? 'preview' : who.mode;
+    pageBook = getBook(course, mode === 'guest' ? '' : (mode === 'preview' ? 'PREVIEW' : who.sid), mode === 'guest' ? 'guest' : mode);
+    addStyle();
+    addEntry();
+    await pageBook.ready;
+    collectHeads();
+    place();
+    takeGoto();
+    listeners.add((book, ids) => { if (book === pageBook && ids && ids.length) place(ids.filter((id) => { const n = pageBook.notes.get(id); return n && (onThisPage(n) || placed.has(id)); })); });
+    if (pageBook.mode === 'sync') schedule(pageBook, 2500);
+    // 选中文字
+    document.addEventListener('selectionchange', checkSelection);
+    document.addEventListener('pointerdown', (event) => {
+      downAt = { x: event.clientX, y: event.clientY };
+      if (!(event.target.closest && event.target.closest('[data-sn-ui]'))) pointerDown = true;
+    }, true);
+    const up = () => { pointerDown = false; checkSelection(); };
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
+    document.addEventListener('keyup', (event) => { if (event.shiftKey || /Arrow/.test(event.key)) checkSelection(); }, true);
+    window.addEventListener('scroll', () => { if (bar && !bar.hidden && barSegs) placeBar(barSegs); }, { passive: true, capture: true });
+    // 点划线
+    window.addEventListener('click', onClick, true);
+    // 位置跟着页面走：大小、字号、展开收起、页面内容变化
+    window.addEventListener('resize', () => relayout());
+    if (window.ClassReadable && window.ClassReadable.onChange) window.ClassReadable.onChange(() => { version += 1; relayout(); });
+    document.addEventListener('toggle', () => relayout(), true);
+    if ('ResizeObserver' in window) new ResizeObserver(() => relayout()).observe(document.body);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => relayout());
+    let mutTimer = 0;
+    new MutationObserver((records) => {
+      if (!records.some((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && !t.closest('[data-sn-ui], .clp-panel, .clp-q-row, .clp-note, [aria-live], .clp-watermark'); })) return;
+      clearTimeout(mutTimer);
+      mutTimer = setTimeout(() => { recheck(); if (heads.some((h) => !h.el.isConnected)) collectHeads(); }, 700);
+    }).observe(ROOT, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
+    paintEntry();
+  }
+
+  // =====================================================================
+  //                         首页“我的课堂”的入口卡片
+  // =====================================================================
+  function initHome() {
+    const cards = window.ClassHubCards || (window.ClassHubCards = []);
+    cards.push(({ hub, classes }) => {
+      hubData = hub;
+      const mine = Array.from(new Set((classes || []).filter((k) => COURSES[k.course]).map((k) => k.course)));
+      if (!mine.length || !window.ClassHub) return '';
+      view.courses = mine.map((c) => {
+        const all = (classes || []).filter((k) => k.course === c);
+        const audit = all.length && all.every((k) => k.audit);
+        return { course: c, book: getBook(c, String(hub.sid || '').toUpperCase(), audit ? 'audit' : 'sync') };
+      });
+      return window.ClassHub.card({ tone: 'teal', icon: 'notes', label: mine.map((c) => COURSES[c].short).join(' · '), title: '我的笔记',
+        text: '划线、批注和板块笔记，按课程、章节和知识点整理；可以搜索，导出 Word、Markdown 或 PDF。', attrs: 'data-sn-hub-open' });
+    });
+    document.addEventListener('click', (event) => {
+      const t = event.target.closest && event.target.closest('[data-sn-hub-open]');
+      if (!t) return;
+      event.preventDefault();
+      if (!view.courses.length) return;
+      openDrawer();
+      Promise.all(view.courses.map((c) => c.book.ready)).then(() => renderDrawer());
+    });
+    // 已经画好的“我的课堂”（这份脚本比卡片晚到时）重画一次
+    const host = document.querySelector('[data-hub]');
+    if (host && !host.hidden && window.ClassHub && window.ClassHub.refresh) window.ClassHub.refresh();
+  }
+
+  let readyDone;
+  const ready = new Promise((resolve) => { readyDone = resolve; });
+  window.ClassLiveSnotes = {
+    open: (opts) => openDrawer(opts || {}),
+    leave,
+    ready,
+    list: (courseId) => { const b = Array.from(books.values()).find((x) => x.course === (courseId || course)); return b ? liveNotes(b) : []; },
+    state: () => Array.from(books.values()).map((b) => ({ course: b.course, sid: b.sid, mode: b.mode, status: statusOf(b), notes: liveNotes(b).length, placed: placed.size })),
+    // 只读的核对信息（测试、排查用）：本页每条划线找到了没有、怎么找到的（pos 按位置、moved 按原文、page 整页里找到、fuzzy 原文有改动、part 只找到一部分、lost 找不到）
+    placement: () => Object.fromEntries(Array.from(placed.entries()).map(([id, p]) => [id, { how: p.how, text: p.ranges.map((r) => r.toString()).join(' … ') }])),
+    highlights: HL_OK ? 'css' : 'overlay',
+    stats: () => ({ place: stats.place.slice(), draw: stats.draw.slice(), placed: placed.size }),
+  };
+
+  if (HOME) { initHome(); readyDone(true); return; }
+  const start = () => idle(() => { initPage().then(() => readyDone(true), (error) => { console.warn('[我的笔记] 没有启用：', error); readyDone(false); }); }, 2500);
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start, { once: true });
+})();

@@ -1812,6 +1812,8 @@
         ${upcoming.length ? upcoming.map((group) => `<div class="pl-agenda-day"><button type="button" data-pl-day="${group.k}">${group.k === ymd(today()) ? '今天' : `${md(group.d)} 周${WEEKDAYS[weekday(group.d) - 1]}`}</button>
           <ul>${group.list.map((item) => `<li class="${item.cls ? 'is-class' : ''}" style="--c:${item.kind.c};--s:${item.kind.s}"><time>${esc(item.time)}</time>${esc(item.text)}</li>`).join('')}</ul></div>`).join('') : '<p class="pl-quiet">今后 7 天没有课和安排。</p>'}
       </section>`;
+    // 云间笔记（2026-12-09 阶段 376）：告诉 live-memo.js 现在看的是哪一天，它在下面列出笔记里这一天标题下的条目；没有加载笔记时谁也不接，什么也不做
+    document.dispatchEvent(new CustomEvent('classlive:planner-day', { detail: { day: key, side } }));
   }
   async function saveEvent(form) {
     const error = $('[data-pl-ev-error]', view);
@@ -2350,5 +2352,64 @@
     NOT_READY,
     open,
     close,
+    // 云间笔记（2026-12-09 阶段 376，live-memo.js）用的只读小接口：只读课表、日程、校历已经算好的结果，不改这里的任何东西
+    peek: {
+      loaded: () => state.loaded,
+      load: () => load(),
+      term: () => ({ term: state.settings.term, start: state.settings.start, weeks: state.settings.weeks }),
+      // 本学期课表里的班级（含“其他课程”）：排课表时的颜色、上课时间的简短写法
+      classes: () => {
+        const seen = new Map();
+        sessionsOf(state.settings.term).forEach((it) => {
+          const k = it.klass;
+          if (!seen.has(String(k.id))) seen.set(String(k.id), { id: String(k.id), name: k.name, course: k.course || '', courseTitle: titleOf(k), tag: tagOf(k), extra: Boolean(k.extra), c: it.c, s: it.s, summary: summary(k.schedule) });
+        });
+        return Array.from(seen.values());
+      },
+      // 某一天：第几周、校历上的节假日或调休、是否停课、节日，以及这一天的课（已按课表调整和校历处理；off＝这次不上课的原因，away＝调走了）
+      day: (key) => {
+        const date = parseDay(key);
+        if (!date) return null;
+        const week = weekOf(date);
+        const { holiday, work } = schoolDay(key);
+        const off = holidayOn(key);
+        const ev = state.events.find((item) => String(item.day).slice(0, 10) === key && item.color === 'holiday');
+        const why = off ? ((schoolOff(key) || {}).name || (ev && ev.title) || '放假停课') : '';
+        return {
+          key, week: week >= 1 && week <= state.settings.weeks ? week : null,
+          holiday: holiday ? { name: holiday.name, type: holiday.type, statutory: Boolean(holiday.statutory) } : null,
+          work: work ? { as: Number(work.as) } : null, off, festivals: festivalsOf(date).list,
+          sessions: classesOn(date, { away: true }).map((it) => ({
+            klass: String(it.klass.id), name: it.klass.name, course: it.klass.course || '', courseTitle: titleOf(it.klass),
+            from: it.from || 0, to: it.to || 0, time: it.final ? finalTime(it.final) : timeOf(it.from, it.to), room: it.room || '',
+            off: it.final ? '' : (it.off || (off && !it.makeup ? why : '')), away: Boolean(it.away), exam: it.exam || '',
+            moved: Boolean(it.moved), makeup: Boolean(it.makeup), final: Boolean(it.final), c: it.c, s: it.s,
+          })),
+        };
+      },
+      // 这个班下一次上课：从现在起往后找，跳过放假、停课、调走的；今天的课还没下课也算
+      next: (klassId) => {
+        const now = new Date();
+        const minutes = now.getHours() * 60 + now.getMinutes();
+        for (let i = 0; i < 200; i += 1) {
+          const date = addDays(today(), i);
+          const key = ymd(date);
+          const off = holidayOn(key);
+          const hit = classesOn(date).filter((it) => !it.final && String(it.klass.id) === String(klassId) && !it.off && !(off && !it.makeup))
+            .find((it) => { if (i) return true; const t = state.settings.times[(it.to || it.from) - 1]; const m = t && /^(\d{2}):(\d{2})$/.exec(t.to || ''); return !m || Number(m[1]) * 60 + Number(m[2]) > minutes; });
+          if (hit) return { key, from: hit.from, to: hit.to, time: timeOf(hit.from, hit.to), room: hit.room || '', note: [hit.exam ? '期中考试' : '', hit.makeup ? '调休补课' : '', hit.moved ? '调课' : ''].filter(Boolean).join('、') };
+        }
+        return null;
+      },
+      // 打开“日程”，定位到这一天
+      openDay: (key) => {
+        const date = parseDay(key);
+        if (!date) return;
+        state.day = key;
+        state.editing = null;
+        state.month = new Date(date.getFullYear(), date.getMonth(), 1);
+        open('calendar');
+      },
+    },
   };
 })();

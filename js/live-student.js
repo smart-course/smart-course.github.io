@@ -91,9 +91,9 @@
   const stamp = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit' }).format(new Date());
   const joinUrl = () => '/' + (identity.code ? `?join=${encodeURIComponent(identity.code)}` : '');
-  const closedText = '本课堂已结束提交或已停止，请留意老师发布的新课堂码';
+  const closedText = '本课堂已结束提交或已停止，请回“我的课堂”看老师新开放的课堂';
   // 身份核对：本设备没有经首页核对（课堂码＋点名册＋个人口令），或老师重置了口令，就要回首页重新登录
-  const reloginText = '请回首页重新登录：本课堂要核对身份（课堂码＋点名册＋个人口令）';
+  const reloginText = '请回“我的课堂”重新进入本堂课：要核对身份（点名册＋个人口令）';   // 2026-12-09 阶段 377 起登录不要课堂码
   let loginNeeded = false;
   let onBlocked = () => {};   // 面板建好后换成“向后台核对是否要重新登录”
   const needsRelogin = (problem) => loginNeeded || /重新登录/.test(String((problem && problem.message) || problem || ''));
@@ -1072,7 +1072,7 @@
   .clp-v2 .clp-foot-links .clp-link { white-space: nowrap; }
   .clp-v2 .clp-foot-links .clp-link { font-size: 12.5px; }
   /* 注销登录（原头部的“不是我”，2026-10-22 用户要求改名、放到面板最下面） */
-  .clp-v2 .clp-out { display: flex; justify-content: flex-end; margin-top: 7px; padding-top: 7px; border-top: 1px dashed rgba(70,51,34,.16); }
+  .clp-v2 .clp-out { display: flex; justify-content: flex-end; gap: 8px; margin-top: 7px; padding-top: 7px; border-top: 1px dashed rgba(70,51,34,.16); }
   .clp-v2 .clp-out .clp-link { --clp-chip-ink: #7d7064; --clp-chip-bg: rgba(125,112,100,.07); --clp-chip-line: rgba(125,112,100,.26); --clp-chip-bg-hover: rgba(125,112,100,.14); --clp-chip-line-hover: rgba(125,112,100,.46); font-size: 12.5px; }
   /* 手机端收起时只留一个境界小图标（像“使用说明”的问号），点一下展开 */
   .clp-v2 .clp-mini { display: none; position: relative; place-items: center; width: 46px; height: 46px; padding: 0; border: 1px solid #b9b1a3; border-radius: 50%;
@@ -1761,7 +1761,7 @@
   let gateLevel = OFFLINE || PREVIEW ? 4 : AUDIT ? 0 : cachedRealm ? Number(cachedRealm.realm) || 0 : -1;   // -1：还不知道本人境界；旁听按炼气
   const EXPLAIN_TEXT = {
     none: '这道题是开放题，没有标准解答，请对照课堂讲评。', todo: '后台还没收到你这道题的递交：递交成功后再来看解答。',
-    locked: '达到「筑基」境界才能看解答：老师结算修为后，境界会更新。', login: '请回首页用课堂码重新登录后再看解答。',
+    locked: '达到「筑基」境界才能看解答：老师结算修为后，境界会更新。', login: '请回“我的课堂”重新进入本堂课后再看解答。',
     wait: '老师还没有核对这道题。课上老师核对以后，或者课后老师发布答案以后，这里就能看到解答。',
   };
   // 解答等老师核对后显示（2026-11-26，用户：“概念解答等，得等老师核对以后才在学生端显示，学生自己提前做完题不显示。然后教师端再设置一个一键发布答案的按钮”）：
@@ -2453,7 +2453,7 @@
           paintPage(act, 'done');
         } else if (res.status === 'wait') { offset += 300; ui.send.textContent = '交卷'; ui.send.disabled = false; }
         else {
-          renderResult(act, null, res.status === 'late' ? '时间到了，没有交上' : res.status === 'closed' ? '老师已经结束了这一局' : res.status === 'login' ? '请回首页用课堂码重新登录' : '这一局已经结束');
+          renderResult(act, null, res.status === 'late' ? '时间到了，没有交上' : res.status === 'closed' ? '老师已经结束了这一局' : res.status === 'login' ? '请回“我的课堂”重新进入本堂课' : '这一局已经结束');
           paintPage(act, 'over');
         }
       } catch (problem) {
@@ -2845,7 +2845,7 @@
       try {
         const value = await backend.rpc('ck_my_review', { p_classroom: room() });
         const res = (Array.isArray(value) ? value[0] : value) || {};
-        if (res.status === 'login') { list.innerHTML = '<p class="clp-hw-state">这台设备还没有通过本堂课的登录核对，看不到回温：请回首页用课堂码重新登录。</p>'; return; }
+        if (res.status === 'login') { list.innerHTML = '<p class="clp-hw-state">这台设备还没有通过本堂课的登录核对，看不到回温：请回“我的课堂”重新进入本堂课。</p>'; return; }
         if (res.status !== 'ok') throw new Error(res.status || 'failed');
         data = { items: Array.isArray(res.items) ? res.items : [], done: Number(res.done) || 0, realm: Number(res.realm) || 0, need: Number(res.need) || 1, preview: Boolean(res.preview) };
         settled.forEach((result) => { result.counted = true; });
@@ -2907,7 +2907,7 @@
         return;
       }
       if (res.status !== 'ok') {
-        say(el, 'is-bad', res.status === 'busy' ? '今天回温做得太多了，明天再来。' : res.status === 'login' ? '请回首页用课堂码重新登录后再做。' : '没能提交，请稍后再试。');
+        say(el, 'is-bad', res.status === 'busy' ? '今天回温做得太多了，明天再来。' : res.status === 'login' ? '请回“我的课堂”重新进入本堂课后再做。' : '没能提交，请稍后再试。');
         go.disabled = false;
         return;
       }
@@ -3258,7 +3258,7 @@
       const open = rush ? '开启' : '开放';
       if (mode === 'login') {
         return `<b>${icon} ${rush ? '这道题由老师在课堂上开启' : '闯关由老师在课堂上开放'}</b>`
-          + `<p>用本堂课的课堂码登录以后，老师${open}了才能${rush ? '作答（可能是抢答）' : '参加闯关'}。</p>`;
+          + `<p>从“我的课堂”进入本堂课以后，老师${open}了才能${rush ? '作答（可能是抢答）' : '参加闯关'}。</p>`;
       }
       if (mode === 'audit') {
         return `<b>${icon} ${rush ? '这道题是课堂抢答' : '这里是课堂闯关'}，旁听不参加</b>`
@@ -3269,7 +3269,7 @@
           + `<p>${rush ? '这道题' : '闯关'}由老师在课堂上${open}；这堂课没有${open}过，${when}时也不显示。</p>`;
       }
       if (state === 'absent') return `<b>${icon} ${rush ? '这道题是课堂抢答' : '这里是课堂闯关'}</b><p>由老师在课堂上${open}；这堂课你没有进课堂，${when}时不显示。</p>`;
-      if (state === 'noroom') return `<b>${icon} ${rush ? '这道题是课堂抢答' : '这里是课堂闯关'}</b><p>由老师在课堂上${open}；读不到是哪一堂课，先不显示。用这堂课的课堂码重新登录查看就好。</p>`;
+      if (state === 'noroom') return `<b>${icon} ${rush ? '这道题是课堂抢答' : '这里是课堂闯关'}</b><p>由老师在课堂上${open}；读不到是哪一堂课，先不显示。从“我的课堂”重新进入这堂课查看就好。</p>`;
       return `<b>${icon} ${rush ? '这道题是课堂抢答' : '这里是课堂闯关'}</b><p>由老师在课堂上${open}；正在读这堂课的情况，读到以前先不显示。</p>`;
     };
     acts.forEach((act) => {
@@ -3374,7 +3374,7 @@
       g.card.setAttribute('role', 'status');
       g.card.innerHTML = (!only ? `<b>${NAME[g.kind]} · 等老师开始</b><p>老师在大屏上点“开始”以后，这里才能${WHAT[g.kind]}。`
         + (g.kind === 'mech' ? '先看看上面的机制图，想一想第一步之后会发生什么。' : '上面的讨论题和角色卡可以先读一读。') + '</p>'
-        : !pastRoom ? `<b>${NAME[g.kind]} · 由老师在课堂上开始</b><p>用本堂课的课堂码登录以后，老师在大屏上点“开始”，这里才能${WHAT[g.kind]}。</p>`
+        : !pastRoom ? `<b>${NAME[g.kind]} · 由老师在课堂上开始</b><p>从“我的课堂”进入本堂课以后，老师在大屏上点“开始”，这里才能${WHAT[g.kind]}。</p>`
           : `<b>${NAME[g.kind]} · 老师没有开着</b><p>机制图闯关由老师在课堂上点“开始”以后才显示；这堂课现在没有开着，${MAKEUP ? '补做' : '只查看'}时也不显示。</p>`)
         + '<p class="clp-gate-net" data-gate-net hidden>网络不太稳，正在重新连接……</p>';
       shield(g.card);
@@ -3487,7 +3487,7 @@
   async function submit(q) {
     if (locked[q.key]) return;
     if (!joined) {   // 没进入本周课堂（含用历史课堂码只查看的）：点“递交”时说明原因，不再没反应
-      setQ(q, viewing ? '历史课堂只能查看，不能递交，也不计修为' : '进入本周课堂后才能递交：请先在首页输入老师发布的课堂码', 'error');
+      setQ(q, viewing ? '历史课堂只能查看，不能递交，也不计修为' : '进入本周课堂后才能递交：请先登录，从“我的课堂”进入本堂课', 'error');
       return;
     }
     if (q.stopped) { setQ(q, STOPPED, 'stopped'); return; }
@@ -4125,10 +4125,10 @@
     const viewed = viewing ? viewFlag : null;
     const pastNote = '历史课堂只能查看，';
     panel.innerHTML = (viewed
-      ? `<strong>历史课堂：只能查看</strong><div class="clp-room">你用“${esc(viewed.room || '历史课堂')}”的课堂码进入。这一课现在不是本周课堂：可以查看、写备注、导出复习，但不能递交、发弹幕，也不计修为。</div><a href="${joinUrl()}">回到登录页</a>`
+      ? `<strong>历史课堂：只能查看</strong><div class="clp-room">你进入的是“${esc(viewed.room || '历史课堂')}”。这一课现在不是本周课堂：可以查看、写备注、导出复习，但不能递交、发弹幕，也不计修为。</div><a href="/">回“我的课堂”</a>`
       : elsewhere
-      ? `<strong>本周课堂不在这一页</strong><div class="clp-room">你已进入“${esc(identity.classroom_name)}”。本页可以写备注、导出复习，但不能递交。</div><a href="${joinUrl()}">回到登录页</a>${window.ClassLeave ? '<button type="button" class="clp-gate-leave" data-cl-leave>请假</button>' : ''}`
-      : '<strong>还没有进入课堂</strong><div class="clp-room">请在首页输入老师发布的课堂码并填写个人信息，才能递交作答。本页可以写备注、导出复习。</div><a href="/">去登录</a>')
+      ? `<strong>本周课堂不在这一页</strong><div class="clp-room">你已进入“${esc(identity.classroom_name)}”。本页可以写备注、导出复习，但不能递交。</div><a href="/">回“我的课堂”</a>${window.ClassLeave ? '<button type="button" class="clp-gate-leave" data-cl-leave>请假</button>' : ''}`
+      : '<strong>还没有进入课堂</strong><div class="clp-room">请在首页用姓名、学号和个人口令登录，从“我的课堂”进入本堂课，才能递交作答。本页可以写备注、导出复习。</div><a href="/">去“我的课堂”</a>')
       + (questions.length ? tools : '') + fontChoices('clp-gate-font');
     // 2026-11-06（用户：“你再看下还有些地方会挡住字体”）：这张卡片在手机上很大、又不能收起，一直压着正文——
     // 改成和课堂面板一样：标题一行带“收起／展开”，手机上默认收起
@@ -4147,8 +4147,8 @@
     bindTools();
     bindFont();
     if (elsewhere) bindLeave();
-    setupMechDanmaku(false, viewed ? `${pastNote}这里不能发弹幕。` : elsewhere ? '本周课堂不在这一页，这里不能发弹幕。' : '进入课堂后才能发弹幕：请先在首页输入老师发布的课堂码。');
-    setupFeedback(false, viewed ? `${pastNote}这里不能提交${FB.what}。` : elsewhere ? `本周课堂不在这一页，这里不能提交${FB.what}。` : `进入课堂后才能提交${FB.what}：请先在首页输入老师发布的课堂码。`);
+    setupMechDanmaku(false, viewed ? `${pastNote}这里不能发弹幕。` : elsewhere ? '本周课堂不在这一页，这里不能发弹幕。' : '进入课堂后才能发弹幕：请先登录，从“我的课堂”进入本堂课。');
+    setupFeedback(false, viewed ? `${pastNote}这里不能提交${FB.what}。` : elsewhere ? `本周课堂不在这一页，这里不能提交${FB.what}。` : `进入课堂后才能提交${FB.what}：请先登录，从“我的课堂”进入本堂课。`);
     setupDebateRooms(false, viewed ? `${pastNote}聊天室不能进入。` : elsewhere ? '本周课堂不在这一页，聊天室不能进入。' : '进入本周课堂后，递交辩前票就能进入本方聊天室。');
     setupBizGames(false, viewed ? `${pastNote}经营会不能参加。` : elsewhere ? '本周课堂不在这一页，经营会不能参加。' : '进入本周课堂后，递交角色就能进入本组聊天室。');
     setupDiscuss(false, viewed ? `${pastNote}讨论聊天室不能进入。` : elsewhere ? '本周课堂不在这一页，讨论聊天室不能进入。' : '进入本周课堂后，递交角色就能进入本组聊天室。');
@@ -4213,7 +4213,7 @@
     <div class="clp-body">
       ${AUDIT ? `<section class="clp-sec clp-audit"><p>${esc(AUDIT_NOTE)}</p></section>` : ''}
       <section class="clp-sec"${AUDIT ? ' hidden' : ''}>
-        <div class="clp-relogin" data-cl-relogin hidden><b>请回首页重新登录</b>：本课堂要核对身份（课堂码＋点名册＋个人口令），核对通过后才能递交作答、发弹幕。<a href="${joinUrl()}" data-cl-relogin-link>去首页登录 →</a></div>
+        <div class="clp-relogin" data-cl-relogin hidden><b>请回“我的课堂”重新进入</b>：本课堂要核对身份（点名册＋个人口令），核对通过后才能递交作答、发弹幕。<a href="${joinUrl()}" data-cl-relogin-link>去“我的课堂” →</a></div>
         ${MAKEUP ? `<p class="clp-hint clp-makeup-note">${esc(MAKEUP_NOTE)}</p>` : ''}<div class="clp-dm-wrap"${MAKEUP ? ' hidden' : ''}>
         <div class="clp-sec-head"><span class="clp-sec-title">发弹幕</span>${Live.stickers && !OFFLINE ? `<button type="button" class="clp-stk-open" data-cl-stk-open aria-expanded="false" title="表情包（修仙小道友、小道友上大学）：点一个就发到投屏上（不计修为）"><img src="${Live.stickers.uri('miaoa')}" alt="" width="24" height="24">表情</button>` : ''}</div>
         <form class="clp-danmaku" data-cl-danmaku>
@@ -4239,7 +4239,7 @@
           <p class="clp-hint" data-cl-mydm-state></p>
         </details>
         <span class="clp-foot-links"><button type="button" class="clp-link" data-cl-news-open>更新说明</button><button type="button" class="clp-link clp-realm-open" data-cl-realm-open>修为说明</button></span>
-        ${PREVIEW ? '' : '<div class="clp-out"><button type="button" class="clp-link" data-cl-switch title="退出本机的登录（换同学用这台设备时点这里）">注销登录</button></div>'}
+        ${PREVIEW ? '' : '<div class="clp-out"><a class="clp-link clp-hub-link" href="/" title="回到首页的“我的课堂”：开放的课堂、知识图谱、理论知识点总结、云间灵田">我的课堂</a><button type="button" class="clp-link" data-cl-switch title="退出本机的登录（换同学用这台设备时点这里）">注销登录</button></div>'}
       </div>
     </div>`;
   if (window.ClassReadable) panel.insertAdjacentHTML('beforeend', fontChoices('clp-font-pop', true));
@@ -4249,7 +4249,9 @@
   // 注销登录（原“不是我”）：清掉本机的身份并退出这次登录（下一位同学在这台设备上登录算新设备，要输自己的口令）；先确认，免得误点
   const switchButton = panel.querySelector('[data-cl-switch]');   // 学生版测试页没有“注销登录”（以免退出老师的工作台登录）
   if (switchButton) switchButton.addEventListener('click', async () => {
-    if (!window.confirm('注销登录后，要重新输入课堂码、姓名、学号和口令才能再进来。确定注销吗？')) return;
+    if (!window.confirm('注销登录后，这台设备要重新输入姓名、学号和口令才能再进来（公用电脑用完一定要注销）。确定注销吗？')) return;
+    try { await backend.rpc('ck_logout', {}); } catch (error) { /* 后台还没有 ck_logout 时照旧只退出本机 */ }   // 2026-12-09 阶段 377：后台忘掉这台设备
+    try { window.dispatchEvent(new CustomEvent('classlive:signout')); } catch (error) { /* 忽略 */ }   // 别的模块（如笔记缓存）跟着清掉本机的东西
     save(STORE, { code: identity.code });
     try { Object.keys(localStorage).filter((key) => key.startsWith(`${STORE}:`)).forEach((key) => localStorage.removeItem(key)); } catch (error) { /* 忽略 */ }
     try { if (backend.signOutStudent) await backend.signOutStudent(); } catch (error) { /* 忽略 */ }
@@ -4866,7 +4868,7 @@
           const value = await backend.rpc('ck_reflect_save', { p_classroom: roomId, p_case: caseNo, p_pick: v.pick, p_marks: v.marks || {}, p_text: v.text || '' });
           const res = (Array.isArray(value) ? value[0] : value) || {};
           if (res.status === 'ok') { saved = JSON.stringify(v); say(`已交给老师（${clock(res.at)}），以后可以改了再保存。`, 'ok'); }
-          else say(res.status === 'login' ? '请回首页用课堂码重新登录后再保存。' : '没有保存成功，请再点一次。', 'error');
+          else say(res.status === 'login' ? '请回“我的课堂”重新进入本堂课后再保存。' : '没有保存成功，请再点一次。', 'error');
         } catch (problem) {
           const text = String((problem && problem.message) || problem);
           say(/PGRST202|42883|Could not find the function|未知的后台函数/.test(text) ? '课后心得还没有开通（老师后台尚未更新），已先保存在这台设备上。'
@@ -4925,7 +4927,7 @@
           box.innerHTML = `<p class="debate-room-off">${missing(problem) ? '辩论聊天室还没有开通（老师后台尚未更新）。' : '聊天室暂时连不上，请稍后刷新页面。'}</p>`;
           return;
         }
-        if (state.status === 'login') { box.innerHTML = '<p class="debate-room-off">请回首页用课堂码重新登录后再进聊天室。</p>'; return; }
+        if (state.status === 'login') { box.innerHTML = '<p class="debate-room-off">请回“我的课堂”重新进入本堂课后再进聊天室。</p>'; return; }
         if (state.status === 'pick') { showPick(); return; }
         if (state.status === 'nick' && state.test) {
           const side = localSide();
@@ -4980,7 +4982,7 @@
           try {
             const res = await call('ck_debate_join', { p_classroom: roomId, p_case: no, p_nick: legacy ? nick : '', p_side: side });
             const why = { taken: legacy ? '这个昵称已经有人用了，换一个吧。' : '没有进去，请再点一次。', own_name: '昵称里不能有你自己的名字（同学会认出你）。', bad_nick: `昵称要 2—${DB.nickMax} 个字。`,
-              closed: '这个课堂已经停止，聊天室关闭了。', pick: '先递交辩前票，才能进入本方聊天室。', login: '请回首页用课堂码重新登录。' };
+              closed: '这个课堂已经停止，聊天室关闭了。', pick: '先递交辩前票，才能进入本方聊天室。', login: '请回“我的课堂”重新进入本堂课。' };
             if (res.status === 'ok') { mode = ''; await refresh(); return; }
             if (!legacy && (res.status === 'bad_nick' || res.status === 'own_name')) { legacyJoin = true; showNick(state, true); return; }   // 后台还是旧版：先取昵称
             say(why[res.status] || '没有进去，请再试一次。', 'error');
@@ -5143,7 +5145,7 @@
     const CHECK_TEXT = {
       todo: '你没有递交论据卡，这一步没有可以对照的卡片；听听老师和同学怎么说，再投辩后票。',
       wait: '老师马上放开论据卡的倾向，稍等几秒……',
-      none: '暂时看不到论据卡的倾向，请听老师讲。', login: '请回首页用课堂码重新登录后再看。', locked: '暂时看不到论据卡的倾向，请听老师讲。',
+      none: '暂时看不到论据卡的倾向，请听老师讲。', login: '请回“我的课堂”重新进入本堂课后再看。', locked: '暂时看不到论据卡的倾向，请听老师讲。',
     };
     const roomId = Number(identity.classroom) || identity.classroom;
     const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -5435,7 +5437,7 @@
           mode = 'error';
           return;
         }
-        if (state.status === 'login') { if (roomBox) roomBox.innerHTML = '<p class="debate-room-off">请回首页用课堂码重新登录后再进聊天室。</p>'; mode = 'login'; return; }
+        if (state.status === 'login') { if (roomBox) roomBox.innerHTML = '<p class="debate-room-off">请回“我的课堂”重新进入本堂课后再进聊天室。</p>'; mode = 'login'; return; }
         if (roomBox) {
           if (state.status === 'pick') showPick();
           else if (state.status === 'nick') {
@@ -5503,7 +5505,7 @@
           try {
             const res = await call('ck_biz_join', { p_classroom: roomId, p_case: no, p_nick: legacy ? nick : '', p_role: role });
             const why = { taken: legacy ? '这个昵称已经有人用了，换一个吧。' : '没有进去，请再点一次。', own_name: '昵称里不能有你自己的名字（同学会认出你）。', bad_nick: `昵称要 2—${DB.nickMax} 个字。`,
-              closed: '这个课堂已经停止，聊天室关闭了。', pick: '先递交角色，才能进入本组聊天室。', login: '请回首页用课堂码重新登录。' };
+              closed: '这个课堂已经停止，聊天室关闭了。', pick: '先递交角色，才能进入本组聊天室。', login: '请回“我的课堂”重新进入本堂课。' };
             if (res.status === 'ok') { mode = ''; await tick(true); return; }
             if (!legacy && (res.status === 'bad_nick' || res.status === 'own_name')) { legacyJoin = true; showNick(role, test, true); return; }   // 后台还是旧版：先取昵称
             say(roomBox, why[res.status] || '没有进去，请再试一次。', 'error');
@@ -5679,7 +5681,7 @@
           button.disabled = true;
           try {
             const res = await call('ck_biz_vote', { p_classroom: roomId, p_case: no, p_decision: Number(d), p_choice: c });
-            const why = { not_rep: '你不是本组代表，只有代表能投票。', closed: '现在不是投票时间。', bad: '没有投上，请再试一次。', login: '请回首页用课堂码重新登录。' };
+            const why = { not_rep: '你不是本组代表，只有代表能投票。', closed: '现在不是投票时间。', bad: '没有投上，请再试一次。', login: '请回“我的课堂”重新进入本堂课。' };
             if (res.status !== 'ok') say(gameBox, why[res.status] || '没有投上，请再试一次。', 'error');
             await tick(true);
           } catch (problem) {
@@ -5743,7 +5745,7 @@
           mode = 'error';
           return;
         }
-        if (state.status === 'login') { roomBox.innerHTML = '<p class="debate-room-off">请回首页用课堂码重新登录后再进聊天室。</p>'; mode = 'login'; return; }
+        if (state.status === 'login') { roomBox.innerHTML = '<p class="debate-room-off">请回“我的课堂”重新进入本堂课后再进聊天室。</p>'; mode = 'login'; return; }
         if (state.status === 'pick') showPick();
         else if (state.status === 'nick') { const role = state.role || (state.test ? localRole() : ''); if (role) showNick(role, state.test); else showPick(); }
         else showRoom(force);
@@ -5779,7 +5781,7 @@
           try {
             const res = await call('ck_disc_join', { p_classroom: roomId, p_case: no, p_nick: legacy ? nick : '', p_roles: roles, p_role: role });
             const why = { taken: legacy ? '这个昵称已经有人用了，换一个吧。' : '没有进去，请再点一次。', own_name: '昵称里不能有你自己的名字（同学会认出你）。', bad_nick: `昵称要 2—${DB.nickMax} 个字。`,
-              closed: '这个课堂已经停止，聊天室关闭了。', pick: '先递交角色，才能进入本组聊天室。', login: '请回首页用课堂码重新登录。' };
+              closed: '这个课堂已经停止，聊天室关闭了。', pick: '先递交角色，才能进入本组聊天室。', login: '请回“我的课堂”重新进入本堂课。' };
             if (res.status === 'ok') { mode = ''; await tick(true); return; }
             if (!legacy && (res.status === 'bad_nick' || res.status === 'own_name')) { legacyJoin = true; showNick(role, test, true); return; }   // 后台还是旧版：先取昵称
             say(why[res.status] || '没有进去，请再试一次。', 'error');
@@ -5923,7 +5925,7 @@
         say('已撤回：原话放回了输入框，改好再点“发送”。', 'ok');
         await reload(true);
       } else {
-        const why = { gone: '这条发言已经不在了（可能已被老师隐藏）。', closed: '老师已结束提交，不能撤回了。', not_mine: '只能撤回自己的发言。', login: '请回首页用课堂码重新登录。' };
+        const why = { gone: '这条发言已经不在了（可能已被老师隐藏）。', closed: '老师已结束提交，不能撤回了。', not_mine: '只能撤回自己的发言。', login: '请回“我的课堂”重新进入本堂课。' };
         say(why[res.status] || '没有撤回，请再试一次。', 'error');
         if (res.status === 'gone') await reload(true);
       }
@@ -6460,7 +6462,7 @@
           say('时间到了，这次没有记上。', 'bad');
         } else if (data.status === 'login') {
           picked = before;
-          say('这台设备还没有登录本堂课：请回首页用课堂码重新登录。', 'bad');
+          say('这台设备还没有登录本堂课：请回“我的课堂”重新进入本堂课。', 'bad');
         } else {
           picked = before;
           say('这一题已经结束了。', 'bad');
@@ -6770,7 +6772,7 @@
           say('这一题已经结束了。');
           setTimeout(check, 800);
         } else if (status === 'login') {
-          say('这台设备还没有通过本堂课的登录核对：请回首页用课堂码重新登录。', 'bad');
+          say('这台设备还没有通过本堂课的登录核对：请回“我的课堂”重新进入本堂课。', 'bad');
           onBlocked();
         } else {
           paint();
@@ -6937,7 +6939,7 @@
           : await backend.rpc('ck_my_submissions', { p_classroom: Number(identity.classroom) || identity.classroom });
         const data = Array.isArray(result) ? result[0] : result;
         if (!data || data.status === 'login') {
-          stateEl.textContent = '这台设备还没有通过本堂课的登录核对，读不到递交记录：请回首页用课堂码重新登录。';
+          stateEl.textContent = '这台设备还没有通过本堂课的登录核对，读不到递交记录：请回“我的课堂”重新进入本堂课。';
           stateEl.dataset.state = 'error';
           return;
         }
@@ -7146,7 +7148,7 @@
   const ptsText = (value) => { const n = Number(value); return Number.isFinite(n) ? (Number.isInteger(n) ? String(n) : n.toFixed(1)) : ''; };
   const ptsHtml = (row, cls) => (row && row.points != null ? `<span class="${cls}">${ptsText(row.points)}<small> 修为</small></span>` : '');
   function rankBody(data) {
-    if (!data || data.status === 'login') return '<p class="clp-rank-state">这台设备还没有通过本堂课的登录核对，看不到修为榜：请回首页用课堂码重新登录。</p>';
+    if (!data || data.status === 'login') return '<p class="clp-rank-state">这台设备还没有通过本堂课的登录核对，看不到修为榜：请回“我的课堂”重新进入本堂课。</p>';
     const top = data.top || [];
     if (!top.length) return '<p class="clp-rank-state">老师还没有结算修为。结算以后，这里会显示本班修为前十名。</p>';
     const when = data.updated_at ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(data.updated_at)) : '';
@@ -7202,7 +7204,7 @@
       const res = (Array.isArray(value) ? value[0] : value) || {};
       if (res.status === 'ok') { rankCache = null; await openRank(); toast(res.hidden ? '已在修为榜上隐匿你的姓名，同学们看到的是“***”。' : '已恢复在修为榜上显示你的姓名。'); }
       else if (res.status === 'locked') { rankCache = null; await openRank(); toast('元婴以后，修为榜上照常显示姓名，不能再隐匿。'); }
-      else toast(res.status === 'realm' ? '达到「结丹」境界后才能在修为榜上隐匿姓名。' : '请回首页用课堂码重新登录后再试。');
+      else toast(res.status === 'realm' ? '达到「结丹」境界后才能在修为榜上隐匿姓名。' : '请回“我的课堂”重新进入本堂课后再试。');
     } catch (problem) {
       const missing = /PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem));
       toast(missing ? '隐匿姓名还没有开通（老师后台尚未更新）。' : '没有改成功，请检查网络后再试。');
@@ -7261,7 +7263,7 @@
       ${rings}${spokes}${shape('avg', 'is-avg')}${hasMe ? shape('me', 'is-me') : ''}${labels}</svg>`;
   }
   function lgBody(data) {
-    if (!data || data.status === 'login') return '<p class="clp-rank-state">这台设备还没有通过本堂课的登录核对，看不到灵根八相：请回首页用课堂码重新登录。</p>';
+    if (!data || data.status === 'login') return '<p class="clp-rank-state">这台设备还没有通过本堂课的登录核对，看不到灵根八相：请回“我的课堂”重新进入本堂课。</p>';
     if (!Number(data.held)) return '<p class="clp-rank-state">本班还没有上过课。上过课以后，这里会显示你在八个方向上的修炼情况。</p>';
     const byKey = new Map((data.rows || []).map((row) => [row.key, row]));
     const hasMe = !data.teacher && !PREVIEW && (data.rows || []).some((row) => row.me != null);
@@ -7457,7 +7459,7 @@
       ${inner}</div>`;
   const bigNum = (value) => { const n = Number(value) || 0; return n.toLocaleString('zh-CN', { maximumFractionDigits: 1 }); };
   function sectBody(data) {
-    if (!data || data.status === 'login') return '<p class="clp-rank-state">这台设备还没有通过本堂课的登录核对，看不到宗门榜：请回首页用课堂码重新登录。</p>';
+    if (!data || data.status === 'login') return '<p class="clp-rank-state">这台设备还没有通过本堂课的登录核对，看不到宗门榜：请回“我的课堂”重新进入本堂课。</p>';
     const list = SECTS.map((sect) => ({ ...sect, ...((data.sects || []).find((row) => row.key === sect.key) || {}) }))
       .sort((a, b) => (Number(b.points) || 0) - (Number(a.points) || 0));
     list.forEach((row) => { row.rank = 1 + list.filter((other) => (Number(other.points) || 0) > (Number(row.points) || 0)).length; });
@@ -7540,7 +7542,7 @@
     const now = sectOf(res.sect);
     return { ok: false, message: res.status === 'locked' || res.status === 'already' ? `你是「${now ? now.name : ''}」弟子：改投机会只有一次${Number(res.changes) >= 1 ? '，已经用过了' : ''}，也不能退为散修。`
       : res.status === 'realm' ? `达到「${REALMS[SECT_MIN].name}」境界后才能拜入宗门（按老师最近一次结算的境界）。`
-        : '请回首页用课堂码重新登录后再试。' };
+        : '请回“我的课堂”重新进入本堂课后再试。' };
   }
   // “山门大开”：四宗简介、宗训与宗风、特效与拜入庆贺（live-sect.js）；没加载到时退回宗门榜
   async function openGate(welcome) {
@@ -7601,7 +7603,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261209b-pe' : '20261209b-xjp';   // 12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261210-pe' : '20261210-xjp';   // 2026-12-10 上线：免课堂码登录与自动退出、我的笔记、云间灵田冬日礼物与冬日限定（阶段 377、378、380；之前是 20261209-378-*）；12-09 阶段 378：学生笔记（之前是 20261209-377-pe／20261209-377-xjp）；12-09 阶段 377：免课堂码登录、“我的课堂”、班级启用码（之前是 20261209b-*）；12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部
@@ -7959,7 +7961,7 @@
           }
           let result = await backend.rpc('ck_set_mood', { p_classroom: Number(identity.classroom) || identity.classroom, p_mood: want });
           if (Array.isArray(result)) result = result[0];
-          if (result && result.status === 'login') { say('没有记上：请回到首页用课堂码重新登录后再选。'); return; }
+          if (result && result.status === 'login') { say('没有记上：请回到“我的课堂”重新进入本堂课后再选。'); return; }
           if (result && result.status === 'closed') { say('这个课堂已经停止，不能再选了。'); return; }
           if (result && result.status === 'done') {   // 后台已经有这堂课的一票（别的设备先选了）：照后台的显示
             mine = Number(result.mood) || want;
@@ -8013,7 +8015,7 @@
           const message = `${(problem && problem.message) || problem || ''}`;
           throw Object.assign(new Error(message), {
             userMessage: notReady(problem) ? '建议箱还没有开通，请稍后再试。'
-              : /进入课堂|42501/.test(message) ? '提交没有成功：请回到首页用课堂码重新登录后再试。'
+              : /进入课堂|42501/.test(message) ? '提交没有成功：请回到“我的课堂”重新进入本堂课后再试。'
                 : /选标签/.test(message) ? '提交没有成功：请先选一个标签。' : '提交没有成功：请检查网络后再试。',
           });
         }
@@ -8099,7 +8101,7 @@
       try {
         const got = await backend.rpc('ck_my_feedback_history', { p_classroom: room });
         const row = Array.isArray(got) ? got[0] : got;
-        if (!row || row.status !== 'ok') { state.textContent = row && row.status === 'login' ? '登录已过期，请回首页用课堂码重新登录后再看。' : '暂时读不到，请稍后再试。'; return; }
+        if (!row || row.status !== 'ok') { state.textContent = row && row.status === 'login' ? '登录已过期，请回“我的课堂”重新进入本堂课后再看。' : '暂时读不到，请稍后再试。'; return; }
         const items = Array.isArray(row.items) ? row.items : [];
         state.textContent = items.length ? '' : '你在本班还没有提过建议。在上面写好、选标签、点“提交”以后，这里就能看到；老师回复了也会出现在这里。';
         list.innerHTML = items.map(item).join('');
