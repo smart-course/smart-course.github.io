@@ -1016,8 +1016,13 @@
   .clp-v2 .clp-colors button { width: 20px; height: 20px; border-radius: 50%; }
   .clp-v2 .clp-colors button[aria-pressed="true"] { outline: 2px solid #201c18; outline-offset: 2px; }
   .clp-v2 .clp-colors em { margin-left: 4px; font-size: 12px; }
-  .clp-v2 .clp-gifts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin: 7px 0 0; }
+  /* 2026-12-09（阶段 375）法宝分两行：上面一排点一下祭出、只有自己看得到、不限次数；下面一行“祭上大屏”（全班可见，每件一次、每次课一件） */
+  .clp-v2 .clp-gifts { display: block; margin: 8px 0 0; }
   .clp-v2 .clp-gifts[hidden] { display: none; }
+  .clp-v2 .clp-gift-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin: 0 0 5px; color: #8a7f74; font-size: 12px; line-height: 1.5; }
+  .clp-v2 .clp-gift-head[data-state="ok"] span:last-child { color: #23655f; font-weight: 700; }
+  .clp-v2 .clp-gift-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .clp-v2 .clp-gift-screen { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0 0; color: #8a7f74; font-size: 12px; line-height: 1.5; }
   .clp-v2 .clp-gifts button { display: flex; align-items: center; gap: 7px; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid #e0b64a; border-radius: 9px;
     background: linear-gradient(180deg, #fff8e1, #ffefc2); color: #5a3a00; font-family: inherit; font-weight: 800; font-size: 13px; line-height: 1; text-align: left; white-space: nowrap; }
   .clp-v2 .clp-gifts button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1026,10 +1031,11 @@
   .clp-v2 .clp-gifts .is-fenglei { border-color: #8fcfee; background: linear-gradient(180deg, #eef9ff, #d6effc); color: #0f3e57; }
   .clp-v2 .clp-gifts .is-zhangtian { border-color: #6fd39b; background: linear-gradient(180deg, #14261f, #0e1c16); color: #c9f7dc; box-shadow: 0 0 10px rgba(90,230,150,.35); }
   .clp-v2 .clp-gifts button.is-locked { border: 1px dashed #cfc5b5; background: #f6f1e8; color: #a59a8d; box-shadow: none; font-weight: 700; opacity: 1; }
-  .clp-gifts button.is-used { border-style: solid; background: #efe9df; color: #8a7f74; cursor: default; opacity: 1; }
-  .clp-v2 .clp-gifts button.is-used { border: 1px solid #d6cdbf; background: #efe9df; color: #8a7f74; box-shadow: none; }
-  .clp-gifts button.is-used small { color: #a4492d; font-weight: 800; }
   .clp-v2 .clp-gifts small { flex: 0 0 auto; margin-left: auto; font-size: 11px; font-weight: 700; }
+  .clp-v2 .clp-gifts .clp-gift-screen button { flex: 0 0 auto; height: 26px; padding: 0 10px; border: 1px solid rgba(164,73,45,.5); border-radius: 999px; background: #fff; color: #a4492d; box-shadow: none; font-size: 12px; }
+  .clp-v2 .clp-gifts .clp-gift-screen button:not([disabled]):hover { background: #fbeee4; }
+  .clp-v2 .clp-gifts .clp-gift-screen button.is-armed { border-color: #a4492d; background: #a4492d; color: #fff; }
+  .clp-v2 .clp-gifts .clp-gift-screen button.is-used { border: 1px dashed #cfc5b5; background: transparent; color: #a59a8d; font-weight: 700; opacity: 1; cursor: default; }
   /* 电脑上收起时：只留编号、姓名、境界、“展开”和“距下一境界”进度，窄一些、矮一些（学号、班级、“字号”“请假”展开后再看，“注销登录”在展开后的最下面；
      2026-10-22 用户反映收起时点“字号”，弹出的三档被收起的面板遮住，要求“只有在展开的时候才显示请假和字号”） */
   @media (min-width: 701px) {
@@ -1039,9 +1045,9 @@
     .clp-v2.is-folded [data-cl-font], .clp-v2.is-folded [data-cl-leave], .clp-v2.is-folded .clp-font-pop { display: none; }
   }
   @media (min-width: 701px) {
-    .clp-v2 .clp-gifts { display: flex; gap: 5px; }
-    .clp-v2 .clp-gifts button { flex: 1 1 auto; justify-content: center; gap: 4px; padding: 0 6px; font-size: 12.5px; }
-    .clp-v2 .clp-gifts small { display: none; }
+    .clp-v2 .clp-gift-row:not(.is-grid) { display: flex; gap: 5px; }   /* 解锁了三件以上的，一行放不下（名字会被截断），排成两行两列 */
+    .clp-v2 .clp-gift-row:not(.is-grid) button { flex: 1 1 auto; justify-content: center; gap: 4px; padding: 0 6px; font-size: 12.5px; }
+    .clp-v2 .clp-gift-row:not(.is-grid) small { display: none; }
   }
   .clp-v2 .clp-gi { flex: 0 0 auto; display: inline-grid; place-items: center; }
   .clp-v2 .clp-gi-dan { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #fff4c4, #ffc23a 40%, #c97300); box-shadow: 0 0 6px rgba(255,190,40,.8);
@@ -1631,6 +1637,13 @@
   //   政经叫“匿名建议和提问箱”：2026-10-22 起概念小结的“提问墙”弹幕删去，没想通的问题写在这里，老师下一堂课统一解答 ----------
   const fbCards = [];
   const FB = Live.feedbackBox ? Live.feedbackBox.texts(worksheet) : {};   // 文字、样式、卡片与投屏页共用（live-core.js；离线版没有建议箱）
+  // “上完这堂课，你感觉怎么样？”（2026-12-09 阶段 375 老师：“把匿名建议箱中的“上完这堂课，你感觉怎么样？”笑脸苦脸放到前面“课后心得”部分”）：
+  //   放在课后心得那一块的最上面（习经一章两个案例都上时只放第一个案例的，只上一个时放这个案例的）；没有课后心得的页面仍在建议箱里。每堂课一票的规则不变（setupMood）
+  const moodHost = OFFLINE || !(Live.feedbackBox && Live.feedbackBox.mood) ? null : $$('[data-reflect]').find((box) => !box.hidden) || null;
+  if (moodHost) {
+    moodHost.insertAdjacentHTML('afterbegin', Live.feedbackBox.mood(true));
+    shield(moodHost.firstElementChild);
+  }
   if (!OFFLINE) {
     const spots = worksheet
       ? [{ caseNo: (/(\d{2})$/.exec(unit) || [])[1], page: document.getElementById('sources') }]
@@ -1641,7 +1654,7 @@
       if (!/^\d{2}$/.test(caseNo || '') || !page) return;
       const card = document.createElement('section');
       card.className = 'clp-fb';
-      card.innerHTML = Live.feedbackBox.html(FB, false);
+      card.innerHTML = Live.feedbackBox.html(FB, false, { mood: !moodHost });
       // 政治经济学：放在“资料与延伸阅读”里、页面最后的“回到案例起点 ↑”之前（2026-11-19 起网站版不再有“上一案例／下一案例”）；
       // 习经：放在章节页“资料与延伸阅读”这一节的末尾
       const pager = worksheet ? page.querySelector('.case-sequence') || page.querySelector('.closing') : null;
@@ -4210,7 +4223,8 @@
         ${Live.stickers && !OFFLINE ? '<div class="clp-stk-box" data-cl-stk hidden><div class="clp-stk-head"><span class="clp-stk-tabs" data-cl-stk-tabs role="tablist" aria-label="表情包"></span><span>点一个就发出去 · 不计修为</span></div><div class="clp-stk-grid" data-cl-stk-grid></div></div>' : ''}
         <div class="clp-dm-meta"><p class="clp-hint" data-cl-dm-state>${DM_HINT}</p><span data-cl-dm-len>0/40</span></div>
         <div class="clp-colors" data-cl-colors hidden><span class="clp-label">字色</span><em data-cl-colors-note></em></div>
-        <div class="clp-gifts" data-cl-gifts hidden></div></div>
+        </div>
+        <div class="clp-gifts" data-cl-gifts hidden></div>
       </section>
       <section class="clp-sec clp-progress"${questions.length ? '' : ' hidden'}>
         <div class="clp-sec-head"><span class="clp-count" data-cl-count></span><span class="clp-sec-note" data-cl-count-note>每题点下方“递交”，递交后不能修改</span></div>
@@ -6393,7 +6407,9 @@
     function schedule() {
       clearTimeout(poll);
       // 游戏进行中：出题时每 1.5 秒、其余每 2.5 秒；没有游戏每 4 秒；这台设备没登录本课堂时 30 秒
-      poll = setTimeout(check, game ? (game.phase === 'ask' ? 1500 : 2500) : (noLogin || loginNeeded) ? 30000 : 4000);
+      // 数据猜猜猜 2026-12-09 起每题只有 8 秒：等题、揭晓时也每 1.5 秒问一次，免得题目到学生页上时已经过去两三秒
+      const quick = game && (game.phase === 'ask' || (kindOf() === 'numbers' && game.phase !== 'over'));
+      poll = setTimeout(check, game ? (quick ? 1500 : 2500) : (noLogin || loginNeeded) ? 30000 : 4000);
     }
     async function check() {
       clearTimeout(poll);
@@ -7073,7 +7089,7 @@
       </ul>
       <h4>境界与奖励</h4>
       ${ladderHtml(r ? level : 0)}
-      <p class="clp-hint">百分比＝修为占全学期满分的比例，每个境界再分初期、中期、后期${hasPeak ? '；「元婴」修为到 100% 以后、突破「化神」以前是「元后巅峰」' : ''}${(REALMS[REALMS.length - 1] || {}).min > 1 ? `；修炼场和额外奖励也计入修为，所以可以超过 100%，「${esc(REALMS[REALMS.length - 1].name)}」要到 ${Math.round(REALMS[REALMS.length - 1].min * 100)}%` : ''}。每升到一个境界，获得一次祭出该境界法宝的机会（每件只能祭出一次，每次课最多一件），不加修为。</p>
+      <p class="clp-hint">百分比＝修为占全学期满分的比例，每个境界再分初期、中期、后期${hasPeak ? '；「元婴」修为到 100% 以后、突破「化神」以前是「元后巅峰」' : ''}${(REALMS[REALMS.length - 1] || {}).min > 1 ? `；修炼场和额外奖励也计入修为，所以可以超过 100%，「${esc(REALMS[REALMS.length - 1].name)}」要到 ${Math.round(REALMS[REALMS.length - 1].min * 100)}%` : ''}。每升到一个境界，解锁该境界的法宝：在面板里点一下就能祭出，只有自己看得到，不限次数；“祭上大屏”让全班看到，每件只能一次、每次课最多一件。都不加修为。</p>
       <p class="clp-hint">突破「元婴」「化神」时，课堂投屏和你自己的页面都会播放一次突破画面（每台设备各一次）。修为榜隐匿姓名只在「结丹」：到「元婴」以后照常显示姓名。面板上的“灵根”可以看自己八个方向的所长和待补。</p>
       ${PREVIEW && window.ClassLiveAscend ? '<p class="clp-hint">测试页预览突破画面：<button type="button" class="clp-rank-link" data-realm-ascend="3">突破元婴</button> <button type="button" class="clp-rank-link" data-realm-ascend="4">突破化神</button></p>' : ''}</div>`;
     realmModal.hidden = false;
@@ -7585,7 +7601,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261209-pe' : '20261209-xjp';   // 12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261209b-pe' : '20261209b-xjp';   // 12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部
@@ -7672,7 +7688,54 @@
     zhangtian: '<svg class="clp-gi" aria-hidden="true" width="14" height="18" viewBox="0 0 128 176"><path d="M55 12h18v22c0 6 4 9 10 13 18 11 31 31 31 58 0 36-24 63-50 63S14 141 14 105c0-27 13-47 31-58 6-4 10-7 10-13z" fill="#2fae6a" stroke="#9ff0c2" stroke-width="6"/></svg>',
   };
   const STAGES = Live.STAGES || [];
-  let usedGifts = new Set();   // 本人已经祭出过的法宝（每件只能祭出一次，后台 ck_my_gifts）
+  let usedGifts = new Set();   // 本人已经祭上大屏过的法宝（每件只能一次，后台 ck_my_gifts）
+  // 法宝（2026-12-09 阶段 375 老师：“学生端可以一直祭出法宝，学生自己能看到效果，没有次数限制。”）分两种：
+  //   · 上面一排：解锁了的法宝点一下就祭出，画面只在自己这一页上放（不经后台、不上大屏、不发弹幕），随时可以，不限次数；放完一件再点下一件；
+  //   · 下面一行“祭上大屏”：就是原来的祭出——全班在大屏上看到，经后台 ck_send_gift 核对（每件一次、每次课一件、老师开着弹幕），点两下才算（头一下变成“确定祭上大屏？”）。
+  //   境界不够的照旧锁着；旁听没有法宝；请假补做不能上大屏，自己照样能看；测试页（王不凡）上大屏也不限次数
+  const GIFT_IDLE = '点一下祭出，只有自己看得到，不限次数';
+  let giftUntil = 0;      // 自己看的那一件放到几点（放完再点下一件）
+  let giftArmed = '';     // “祭上大屏”点过一下、等着再点一下的那件
+  let giftTimer = 0;
+  const giftSeal = (gift) => {
+    const top = PREVIEW ? GIFTS.reduce((n, item) => Math.max(n, item.level), 0) : (myRealm ? Number(myRealm.realm) || 0 : gift.level);
+    return (REALMS[Math.max(top, gift.level)] || REALMS[gift.level] || {}).name || '';
+  };
+  function giftSay(text, state) {
+    const head = giftBox.querySelector('.clp-gift-head');
+    if (!head) return;
+    head.dataset.state = state || '';
+    head.lastElementChild.textContent = text;
+  }
+  function playOwnGift(gift) {
+    if (!gift || !window.ClassLiveGifts || Date.now() < giftUntil) return;
+    const ms = (window.ClassLiveGifts.GIFT_MS || 3200) + 200;
+    giftUntil = Date.now() + ms;
+    giftSay(`正在祭出「${gift.name}」，只有你自己看得到`, 'ok');
+    setTimeout(() => giftSay(GIFT_IDLE), ms);
+    Promise.resolve(window.ClassLiveGifts.play({ gift, sealName: giftSeal(gift), who: `${identity.name}　${gift.verb || '祭出'}`, fit: 'narrow' }))
+      .catch((problem) => { console.warn('[法宝]', problem); giftUntil = 0; });
+  }
+  function paintGifts(r, level) {
+    giftBox.hidden = !GIFTS.length;
+    const open = (gift) => Boolean(r) && level >= gift.level;
+    const busy = Date.now() < giftUntil ? giftBox.querySelector('.clp-gift-head') : null;   // 正在放：说明那一句先留着
+    const first = GIFTS.find((gift) => !open(gift));
+    const idle = GIFTS.some(open) || !first ? GIFT_IDLE : `到「${REALMS[first.level].name}」解锁第一件`;
+    const said = busy ? [busy.lastElementChild.textContent, busy.dataset.state] : [idle, ''];
+    const own = GIFTS.map((gift) => (open(gift)
+      ? `<button type="button" class="is-${gift.id}" data-gift="${gift.id}" title="祭出「${esc(gift.name)}」：只在你自己的页面上显示，不限次数">${GIFT_ICONS[gift.id] || ''}<span>${esc(gift.name)}</span></button>`
+      : `<button type="button" class="is-${gift.id} is-locked" disabled title="${esc(REALMS[gift.level].name)}境界解锁"><span>${esc(gift.name)}</span><small>${esc(REALMS[gift.level].name)}解锁</small></button>`)).join('');
+    const mine = MAKEUP ? [] : GIFTS.filter(open);
+    const screen = mine.map((gift) => {
+      const used = usedGifts.has(gift.id);
+      const armed = !used && giftArmed === gift.id;
+      return `<button type="button" class="${used ? 'is-used' : armed ? 'is-armed' : ''}" data-gift-screen="${gift.id}"${used ? ' disabled' : ''} title="${used
+        ? `「${esc(gift.name)}」已经祭上大屏过了（每件只能一次）；上面点一下，自己随时能看` : `把「${esc(gift.name)}」祭上大屏，全班看到（每件只能一次，每次课最多一件）`}">${esc(gift.name)}${used ? ' ✓' : armed ? ' · 确定？' : ''}</button>`;
+    }).join('');
+    giftBox.innerHTML = `<div class="clp-gift-head" data-state="${said[1]}"><span class="clp-label">法宝</span><span>${esc(said[0])}</span></div><div class="clp-gift-row${GIFTS.filter(open).length > 2 ? ' is-grid' : ''}">${own}</div>`
+      + (screen ? `<div class="clp-gift-screen"><span title="全班在大屏上看到；每件只能一次，每次课最多一件">祭上大屏（每件一次）</span>${screen}</div>` : '');
+  }
   function showRealm(r) {
     const level = r ? Math.max(0, Math.min(REALMS.length - 1, Number(r.realm) || 0)) : 0;
     if (!PREVIEW) applyRealmGates(level);
@@ -7696,21 +7759,7 @@
       rise.querySelector('[data-cl-rise-label]').textContent = next ? `距「${next.name}」` : `已达${REALMS[level].name} · ${STAGES[stage] || ''}`;
       rise.querySelector('[data-cl-rise-fill]').style.width = `${Math.round(within * 100)}%`;
     }
-    giftBox.hidden = !GIFTS.length;
-    giftBox.querySelectorAll('button').forEach((button) => button.remove());
-    GIFTS.forEach((gift) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.gift = gift.id;
-      const used = usedGifts.has(gift.id);
-      const open = r && level >= gift.level && !used;
-      button.disabled = !open;
-      button.className = `is-${gift.id}${used ? ' is-used' : open ? '' : ' is-locked'}`;
-      button.innerHTML = used ? `${GIFT_ICONS[gift.id] || ''}<span>${esc(gift.name)}</span><small>已祭出</small>`
-        : open ? `${GIFT_ICONS[gift.id] || ''}<span>${esc(gift.name)}</span>` : `<span>${esc(gift.name)}</span><small>${esc(REALMS[gift.level].name)}解锁</small>`;
-      button.title = used ? `「${gift.name}」已经祭出过了（每件只能祭出一次）` : open ? `祭出法宝「${gift.name}」（只能祭出一次）` : `${REALMS[gift.level].name}境界解锁`;
-      giftBox.appendChild(button);
-    });
+    paintGifts(r, level);
     // 弹幕字色：每升一个境界多解锁两种（炼气白灰、筑基蓝绿、结丹金红、元婴粉紫、化神流光）；境界不够的显示但不能点
     colorBox.hidden = !COLORS.length;
     colorBox.querySelectorAll('button').forEach((button) => button.remove());
@@ -7779,7 +7828,7 @@
       }
       if (myRealm && fresh.realm > (Number(myRealm.realm) || 0)) {
         const gift = GIFTS.find((item) => item.level === fresh.realm);
-        toast(`恭喜突破！你已晋升「${REALMS[fresh.realm].name}」境界${gift ? `，解锁弹幕法宝「${gift.name}」（可祭出一次）。刚才是法宝预览，课上可在面板里祭出一次，投屏全班可见` : ''}。`);
+        toast(`恭喜突破！你已晋升「${REALMS[fresh.realm].name}」境界${gift ? `，解锁弹幕法宝「${gift.name}」。刚才是法宝预览：以后在面板里点它，自己随时能看；课上还可以祭上大屏一次，全班可见` : ''}。`);
         // 突破的同时，在本人页面预览这件法宝（只在自己页面上，不上投屏、不算祭出；画面在 live-gifts.js）
         if (gift && window.ClassLiveGifts) {
           window.ClassLiveGifts.play({ gift, sealName: REALMS[fresh.realm].name, who: `${identity.name}　突破${REALMS[fresh.realm].name} · 法宝预览`, fit: 'narrow' });
@@ -7801,16 +7850,27 @@
   });
   if (!LOCAL_ONLY) setInterval(() => { if (!document.hidden) refreshRealm().then(() => sectInit()); }, 60000);
   if (!LOCAL_ONLY) refreshRealmDone.then(() => sectInit());   // 宗门：已达筑基的读一次宗门榜，第一次自动弹出
-  // 本人已经祭出过的法宝：按钮显示“已祭出”（测试页法宝不限次数；旁听没有法宝）
+  // 本人已经祭上大屏过的法宝：“祭上大屏”一行里打勾、不能再点（测试页不限次数；旁听没有法宝）
   if (!LOCAL_ONLY) {
     checkedIn.then(() => backend.rpc('ck_my_gifts', { p_classroom: Number(identity.classroom) || identity.classroom }))
       .then((value) => { usedGifts = new Set(Live.stopList ? Live.stopList(value) : []); showRealm(myRealm); })
       .catch(() => { /* 后台还没有这项功能时忽略 */ });
   }
   giftBox.addEventListener('click', async (event) => {
-    const button = event.target.closest('[data-gift]');
+    const own = event.target.closest('[data-gift]');
+    if (own) { if (!own.disabled) playOwnGift(GIFTS.find((item) => item.id === own.dataset.gift)); return; }
+    const button = event.target.closest('[data-gift-screen]');
     if (!button || button.disabled) return;
-    const gift = GIFTS.find((item) => item.id === button.dataset.gift);
+    const gift = GIFTS.find((item) => item.id === button.dataset.giftScreen);
+    // 每件只有一次，点错了收不回来：头一下只是问一声，4 秒内再点一下才祭上大屏
+    clearTimeout(giftTimer);
+    if (giftArmed !== gift.id) {
+      giftArmed = gift.id;
+      showRealm(myRealm);
+      giftTimer = setTimeout(() => { giftArmed = ''; showRealm(myRealm); }, 4000);
+      return;
+    }
+    giftArmed = '';
     giftBox.querySelectorAll('button').forEach((item) => { item.disabled = true; });
     try {
       if (PREVIEW) {
@@ -7819,38 +7879,38 @@
       } else {
         await backend.rpc('ck_send_gift', { p_classroom: Number(identity.classroom) || identity.classroom, p_gift: gift.id });
         usedGifts.add(gift.id);
-        dmState.textContent = `已祭出法宝「${gift.name}」，正在飞上投屏！每件法宝只能祭出一次。`;
+        dmState.textContent = `「${gift.name}」正在飞上大屏！每件法宝只能上大屏一次，自己看不限次数。`;
       }
       dmState.dataset.state = 'ok';
       // 2026-11-04 用户：“学生在使用法宝的时候，自己的页面也会显示”——祭出成功后，本人页面也放一遍同样的法宝画面（名牌与投屏一致：本人境界＋姓名）
       if (window.ClassLiveGifts) {
-        const level = PREVIEW ? GIFTS.reduce((top, item) => Math.max(top, item.level), 0) : (myRealm ? Number(myRealm.realm) || 0 : gift.level);
-        const sealName = (REALMS[Math.max(level, gift.level)] || REALMS[gift.level] || {}).name || '';
-        window.ClassLiveGifts.play({ gift, sealName, who: `${identity.name}　${gift.verb || '祭出'}`, fit: 'narrow' });
+        giftUntil = Date.now() + (window.ClassLiveGifts.GIFT_MS || 3200) + 200;   // 这件放完以前，上面一排先不放别的
+        window.ClassLiveGifts.play({ gift, sealName: giftSeal(gift), who: `${identity.name}　${gift.verb || '祭出'}`, fit: 'narrow' });
       }
     } catch (problem) {
       console.warn('[法宝]', problem);
       const text = String((problem && problem.message) || problem || '');
       dmState.dataset.state = 'error';
       if (/只能祭出一次|已经祭出过|23505|duplicate/i.test(text)) usedGifts.add(gift.id);
-      dmState.textContent = /只能祭出一次|已经祭出过|23505|duplicate/i.test(text) ? '这件法宝已经祭出过了（每件只能祭出一次）。'
-        : /每次课/.test(text) ? '这次课已经祭出过法宝了，下次课再来。'
+      dmState.textContent = /只能祭出一次|已经祭出过|23505|duplicate/i.test(text) ? '这件法宝已经祭上大屏过了（每件只能一次），自己看不限次数。'
+        : /每次课/.test(text) ? '这次课已经祭上大屏一件了，下次课再来；自己看不限次数。'
         : /境界/.test(text) ? '境界还不够，暂时不能祭出这件法宝。'
           : /重新登录/.test(text) ? reloginText + '。'
-            : /弹幕|42501/.test(text) ? '老师还没有开放弹幕，暂时不能祭出法宝。' : '祭出失败：请检查网络后再试。';
+            : /弹幕|42501/.test(text) ? '老师还没有开放弹幕，暂时不能祭上大屏；自己看不限次数。' : '没有祭上大屏：请检查网络后再试。';
     } finally {
       showRealm(myRealm);
     }
   });
 
   // 这堂课感觉怎么样（2026-10-28 用户：“意见提问箱旁边可以再设置一个笑脸或者不高兴脸的功能，让大家评判上完这节课的感觉怎么样”）：
-  //   建议箱里的一行笑脸 / 不高兴的脸（ck_set_mood，按学号记，换设备也是同一票）；老师在工作台“匿名建议”里只看到人数（ck_mood_stats）。
+  //   一行笑脸 / 不高兴的脸（2026-12-09 起在课后心得最上面，没有课后心得的页面在建议箱里；ck_set_mood，按学号记，换设备也是同一票）；
+  //   老师在工作台“匿名建议”里只看到人数（ck_mood_stats）。
   //   2026-12-03 用户：“匿名建议箱中的笑脸和苦脸，该堂课点过的同学就不能再点了”：每人每个课堂只有一票，选了不能改、不能撤回（以后台为准）——
   //   打开页面先问 ck_my_mood（问到以前两个脸先不能点），选过的（包括刷新、换设备再打开）两个脸都不能再点、已选的保持高亮；
   //   点的时候后台已经有了（别的设备先选了）会回 done 和已选的那一票，照它显示。后台还没有这组函数（未执行 SQL）时整行隐藏。
   //   学生版测试页（王不凡）不交后台，只在本机照同样的规则演示，刷新页面复原
   function setupMood(enabled) {
-    const rows = fbCards.map(({ card }) => card.querySelector('.clp-mood')).filter(Boolean);
+    const rows = $$('.clp-mood');
     if (!rows.length) return;
     const buttons = rows.flatMap((row) => Array.from(row.querySelectorAll('[data-mood]')));
     const say = (text) => rows.forEach((row) => { row.querySelector('.clp-mood-state').textContent = text; });
@@ -7869,7 +7929,7 @@
     };
     // fresh：刚选上的这一次
     const doneText = (fresh) => (mine > 0 ? `${fresh ? '已记下“开心”，谢谢！' : ''}这堂课你已经选过了：开心。`
-      : `${fresh ? '已记下“不开心”。' : ''}这堂课你已经选过了：不开心。可以在下面写写哪里不满意、希望怎么改，老师会看到。`);
+      : `${fresh ? '已记下“不开心”。' : ''}这堂课你已经选过了：不开心。${moodHost ? '哪里不满意、希望怎么改，可以写在下面的心得里（老师看得到是谁写的），也可以写进页面最后的匿名建议箱。' : '可以在下面写写哪里不满意、希望怎么改，老师会看到。'}`);
     paint();
     if (!PREVIEW) {
       const open = () => { if (!ready) { ready = true; paint(); } };

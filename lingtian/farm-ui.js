@@ -15,6 +15,10 @@
     const color=value=>/^#[a-f\d]{6}$/i.test(value||'')?value:'#8a9d71';
     const cropName=id=>crops[id]?.name || '灵草';
     const remaining=c=>Math.max(0,c.expiresAt-engine.now());
+    // 触发概率（阶段 373）：基础比例由老师定，灵植品阶每高一级再加四分之一；云端给出每种灵植的数，旧版云端只有一个数
+    const guardList=rules=>Object.values(crops).filter(c=>Number.isFinite(rules?.guardChances?.[c.id])).sort((a,b)=>(a.grade||0)-(b.grade||0)).map(c=>[c.name,rules.guardChances[c.id]]);
+    const guardSpan=rules=>{const values=guardList(rules).map(x=>x[1]);if(!values.length)return rules.guardChance+'%';const low=Math.min(...values),high=Math.max(...values);return low===high?low+'%':low+'%—'+high+'%';};
+    const guardNote=rules=>{const list=guardList(rules);return list.length&&list[0][1]!==list[list.length-1][1]?`灵植品阶越高越容易触发：${list.map(x=>x[0]+' '+x[1]+'%').join('、')}。`:'';};
     function batchSummaryMarkup(inGuard=false) {
       if(!lastBatch || (inGuard && lastBatch.challengeId!==engine.pendingChallenge?.id)) return '';
       const paused=!!engine.pendingChallenge && lastBatch.challengeId===engine.pendingChallenge.id;
@@ -30,12 +34,19 @@
       const signature=JSON.stringify([c?.id,c?.expiresAt,c?.frozenStones,rules,disabled(),lastBatch,embedded]);
       if (signature!==panelSignature) {
         panelSignature=signature;
-        node.innerHTML=`<div class="farm-protection-heading"><span class="farm-seal" aria-hidden="true">${I('formation')}</span><div><strong>守田阵法</strong><span>每田独立判定 · ${E(rules.guardChance)}% 概率触发</span></div>${embedded?'':button('history',I('book')+'来访记录',true,false)}</div><p class="farm-protection-note">每田每茬最多被摘 ${E(rules.maxStolenPerPlot)} 株，主人至少保留 75% 收成。阵起须答题，答对方可采。</p>${batchSummaryMarkup()}${c?`<div class="farm-pending"><span>${I('formation')}</span><div><strong>有一道阵法待解 · 已冻结 ${E(c.frozenStones ?? c.penalty)} 灵石</strong><small>${E(c.farmerName)} · 第 ${E(c.plotIndex+1)} 田 · <time data-guard-pending-time>${clock(remaining(c))}</time></small></div>${button('resume','继续答题',false,disabled())}</div>`:''}`;
+        node.innerHTML=`<div class="farm-protection-heading"><span class="farm-seal" aria-hidden="true">${I('formation')}</span><div><strong>守田阵法</strong><span>每田独立判定 · ${E(guardSpan(rules))} 概率触发${guardNote(rules)?'，品阶越高越容易':''}</span></div>${embedded?'':button('history',I('book')+'来访记录',true,false)}</div><p class="farm-protection-note">每田每茬最多被摘 ${E(rules.maxStolenPerPlot)} 株，主人至少保留 75% 收成。阵起须答题，答对方可采。</p>${batchSummaryMarkup()}${c?`<div class="farm-pending"><span>${I('formation')}</span><div><strong>有一道阵法待解 · 已冻结 ${E(c.frozenStones ?? c.penalty)} 灵石</strong><small>${E(c.farmerName)} · 第 ${E(c.plotIndex+1)} 田 · <time data-guard-pending-time>${clock(remaining(c))}</time></small></div>${button('resume','继续答题',false,disabled())}</div>`:''}`;
       }
       const timer=node.querySelector('[data-guard-pending-time]');
       if (timer && c) timer.textContent=remaining(c)>0?'还剩 '+clock(remaining(c)):'已到时，等待结算';
     }
 
+    // 举报不雅的道号（阶段 373，老师：“在偷菜的界面，学生可以举报不雅的昵称”）：道号旁的小旗；点了由接入层先确认一下。举报过的变成“已举报”
+    const FLAG='<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4.5c4.5-2.5 7.5 2.2 12.5-.2v9c-5 2.4-8-2.3-12.5.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    function reportButton(id,name,className='farm-report') {
+      if(!engine.online || typeof global.LingtianBridge?.reportAlias!=='function' || !id || !name) return '';
+      if(global.LingtianBridge.isReported(id,name)) return `<span class="${className} is-done" title="已经转告老师了">${FLAG}<span>已举报</span></span>`;
+      return `<button type="button" class="${className}" data-farm-ui="report" data-farmer="${E(id)}" data-alias="${E(name)}" aria-label="举报“${E(name)}”这个道号" title="道号不文明、不雅观？告诉老师">${FLAG}<span>举报</span></button>`;
+    }
     function emptyDirectory() {
       const loading=engine.farmLoading, error=engine.farmError;
       return `<div class="farm-empty"><span class="farm-empty-emblem">${I(error?'wind':'users')}</span><h3>${loading?'正在寻访云间道友':error?'名册暂未连接':'还没有其他道友入境'}</h3><p>${loading?'稍候片刻，仙山名册即将展开。':error?E(error):'其他学生进入云端洞天后，会出现在这里。先照料自己的灵草，静候同学相逢。'}</p>${loading?'':newBatchButton()}</div>${batchBar()}`;
@@ -53,7 +64,7 @@
     }
     function directoryMarkup() {
       const farms=engine.getNeighbors();
-      return `<div class="farm-shell"><div class="farm-directory-intro"><span class="farm-mode">${I('users')}同学的真实洞天</span><span>今日还可探访 <b>${E(engine.getAlchemyInfo().stealAttemptsLeft)}</b> / ${E(engine.farmRules.dailyAttempts)} 田</span></div><p class="farm-intro">道友名单每批随机 5 位（全校各课、各届都可能刷到，优先刷到有成熟灵草的）。成熟才可采，同人同田每茬一次；每块田的共享偷采额度仅 1 株。每次偷采有 ${E(engine.farmRules.guardChance)}% 概率触发守田阵法，题目来自本课程的修炼场：答对才采得到，答错、超时或放弃按灵草等级赔 5～30 灵石给田主。一键偷采在元婴解锁。</p>${batchBar()}${farms.length?`<div class="farm-directory-grid">${farms.map(f=>`<article class="farm-directory-card"><div class="farm-person"><span class="avatar" style="--farm-avatar:${color(f.color)}">${E(f.avatar || '友')}</span><div><h3>${E(f.name)}</h3><p>${E(f.title)}</p></div></div><div class="farm-directory-facts"><span>${I('grid')}${E(f.openCount)} 块灵田</span><span class="${f.stealableCount?'is-ripe':''}">${I('leaf')}${f.stealableCount?E(f.stealableCount)+' 田可探访':'静候下一场丰收'}</span></div>${button('visit',I('wind')+'拜访洞天',false,engine.farmLoading,`data-farmer="${E(f.id)}"`)}</article>`).join('')}</div><div class="farm-directory-footer"><small>道友们看到的是昵称，不展示账户与行囊。</small><div>${newBatchButton()}</div></div>`:emptyDirectory()}</div>`;
+      return `<div class="farm-shell"><div class="farm-directory-intro"><span class="farm-mode">${I('users')}同学的真实洞天</span><span>今日还可探访 <b>${E(engine.getAlchemyInfo().stealAttemptsLeft)}</b> / ${E(engine.farmRules.dailyAttempts)} 田</span></div><p class="farm-intro">道友名单每批随机 5 位（全校各课、各届都可能刷到，优先刷到有成熟灵草的）。成熟才可采，同人同田每茬一次；每块田的共享偷采额度仅 1 株。每次偷采有 ${E(guardSpan(engine.farmRules))} 概率触发守田阵法，题目来自本课程的修炼场：答对才采得到，答错、超时或放弃按灵草等级赔 5～30 灵石给田主。${E(guardNote(engine.farmRules))}一键偷采在元婴解锁。</p>${batchBar()}${farms.length?`<div class="farm-directory-grid">${farms.map(f=>`<article class="farm-directory-card"><div class="farm-person"><span class="avatar" style="--farm-avatar:${color(f.color)}">${E(f.avatar || '友')}</span><div><h3>${E(f.name)}</h3><p>${E(f.title)}</p></div>${reportButton(f.id,f.name)}</div><div class="farm-directory-facts"><span>${I('grid')}${E(f.openCount)} 块灵田</span><span class="${f.stealableCount?'is-ripe':''}">${I('leaf')}${f.stealableCount?E(f.stealableCount)+' 田可探访':'静候下一场丰收'}</span></div>${button('visit',I('wind')+'拜访洞天',false,engine.farmLoading,`data-farmer="${E(f.id)}"`)}</article>`).join('')}</div><div class="farm-directory-footer"><small>道友们看到的是昵称，不展示账户与行囊。</small><div>${newBatchButton()}</div></div>`:emptyDirectory()}</div>`;
     }
     function renderDirectory(force=false) {
       if (!visible('farm-directory')) return;
@@ -209,6 +220,11 @@
         }
         return;
       }
+      if(action==='report') {
+        const done=await global.LingtianBridge?.reportAlias?.({id:buttonNode.dataset.farmer,name:buttonNode.dataset.alias});
+        if(done) {renderDirectory(true);options.renderGame?.();}
+        return;
+      }
       if(action==='sync') {await engine.refresh();renderGuard(true);return;}
       if(action==='new-batch') {
         await engine.refreshFarms();   // 结果提示由 online-client 的 settle 统一弹出，这里不再重复
@@ -220,7 +236,7 @@
       if(action==='refresh-history') {await loadActivityHistory();renderHistory(true);}
     }
     return {
-      attempt,attemptAll,openDirectory,openChallenge,openHistory,refreshActivityHistory,loadActivityHistory,
+      reportButton,attempt,attemptAll,openDirectory,openChallenge,openHistory,refreshActivityHistory,loadActivityHistory,
       initialize(){if(engine.online) void engine.loadNeighbors();},
       refresh(kind){panel();refreshActivityHistory();if(kind==='guard')renderGuard();if(kind==='farm-directory')renderDirectory();if(kind==='farm-history')renderHistory();},
       handleClick(event){const buttonNode=event.target.closest('[data-farm-ui]');if(!buttonNode)return false;if(!buttonNode.disabled) void dispatch(buttonNode.dataset.farmUi,buttonNode).catch(error=>options.toast(error.message || '这次操作暂未完成，请稍后重试。','error'));return true;},

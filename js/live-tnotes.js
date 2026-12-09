@@ -284,7 +284,8 @@
     if (backend && !TRIAL && cloud !== 'nosql') {
       try {
         const res = one(await backend.rpc('ck_tnote_list', { p_course: config.course, p_unit: null }));
-        (res.notes || []).forEach((n) => take(n.unit, n.item, { t: n.body, at: n.at, title: n.title, seq: n.seq }));
+        // 2026-12-09 工作台的“课堂备注”（live-rnotes.js）也存在这张表里，页面名写 room00：在工作台另外导出，这里不要
+        (res.notes || []).filter((n) => !/^room\d\d$/.test(n.unit)).forEach((n) => take(n.unit, n.item, { t: n.body, at: n.at, title: n.title, seq: n.seq }));
       } catch (problem) { note = missing(problem) ? '（云端还没开通，只导出了这台电脑上的）' : '（没连上云端，只导出了这台电脑上的）'; }
     } else note = TRIAL ? '（试讲中不连云端，只导出了这台电脑上的）' : '（只导出了这台电脑上的）';
     return { pages, note };

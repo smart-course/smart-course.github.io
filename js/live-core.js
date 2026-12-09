@@ -32,7 +32,7 @@
  *       ck_poll_open / ck_poll_close（投屏页课堂工具“投票器”发起、结束投票；教师读 ck_polls、ck_poll_votes）、ck_poll_live / ck_poll_vote（学生页弹出投票、投票）
  *       ck_set_class_schedule（班级的上课时间、教室，工作台“课表”）、ck_save_teacher_setting（课表设置：学期、第 1 周、各节时间；校历 calendar）、ck_save_event（“日程”里的安排；教师读、删 ck_teacher_events）
  *       ck_room_reset_games（投屏页“复原”：这个课堂的大屏游戏、辩论流程、老师开始的门等回到还没开始，学生数据不删；2026-12-04）、
- *       ck_tnote_save／ck_tnote_list（老师在投屏页每道题下面记的备注，只有教师账号能读写；2026-12-04）
+ *       ck_tnote_save／ck_tnote_list（老师在投屏页每道题下面记的备注，只有教师账号能读写；2026-12-04。工作台课堂卡片上的“课堂备注”也存在这里，页面名 room00，见 live-rnotes.js；2026-12-09）
  *       试讲模式（2026-12-04）：投屏页开着试讲时，create 给本机模拟课堂（trialProvider），不连云端
  * 修为境界：ClassLive.REALMS / GIFTS / realmOf，学生页、投屏弹幕、教师工作台共用（规则见工作台“修为境界”与学生面板“修为说明”）
  */
@@ -173,20 +173,25 @@
   //   可以让他们看自己选择的论据卡是否跟自己的立场一致。然后再进行辩后投票。”）：prep＝选立场，talk＝选论据卡 · 自由讨论，新加 check＝论据卡对一对，借用阶段名 con_sum
   const DEBATE_STAGE = { prep: 'pro_open', talk: 'con_open', chat: 'free', check: 'con_sum', vote: 'vote', result: 'done' };
   // 辩论赛聊天室只显示姓（2026-11-27 用户：“辩论赛讨论的发言人只显示姓”）：张三 → 张同学，欧阳娜娜 → 欧阳同学；同名的同学后面加的“·07”留着（张同学·07）；
-  //   少数民族姓名“买买提·艾力”取第一段（买买提同学）；不是汉字姓名的（以前取的昵称、“同学1234”）照原样。只改显示：学生页的辩论聊天室、投屏页的辩论看板，
-  //   投屏页点“揭晓姓名”看全名。经营沙盘、分组讨论的聊天室照旧显示全名
+  //   不是汉字姓名的（以前取的昵称、“同学1234”）照原样。只改显示：学生页的辩论聊天室（11-27 阶段 344 起经营沙盘、分组讨论的聊天室和修为榜也用它）、
+  //   投屏页的辩论看板；投屏页点“揭晓姓名”看全名
+  // 2026-12-09（阶段 375）老师：“新疆同学的名字很长，在辩论赛聊天室等地方的匿名，就取姓氏的第一个字作为匿名，而不是整个姓，比如伊同学。”——
+  //   名字里有间隔号的（伊力亚尔·买买提，不管有几段、用的是哪种点），或者四个字以上、又不是常见复姓的，只取第一个字：伊同学（原来有间隔号的取整个第一段，
+  //   写了两个以上间隔号的、被后台截断剩一个点在末尾的认不出来，会把全名露出来）。两三个字的照旧取姓，常见复姓照旧取两个字。名字里的空格不算
   const COMPOUND_SURNAMES = ['欧阳', '司马', '上官', '诸葛', '东方', '皇甫', '尉迟', '公孙', '慕容', '长孙', '宇文', '司徒', '令狐', '夏侯', '轩辕', '端木', '独孤',
     '南宫', '西门', '百里', '呼延', '澹台', '公冶', '宗政', '濮阳', '淳于', '单于', '太叔', '申屠', '钟离', '闾丘', '东郭', '拓跋', '赫连', '万俟', '司空', '鲜于',
     '闻人', '仲孙', '第五', '左丘', '公羊', '梁丘', '段干', '巫马', '乐正', '漆雕', '颛孙', '亓官', '司寇', '羊舌', '微生', '公良', '夹谷', '宰父'];
+  const NAME_DOT = /[·‧・･•∙⋅᛫⸱.。．﹒,，、_\-‐‑‒–—―−－~～/／]/;   // 间隔号的各种写法（同后台 ck_name_key 认的那些）
   function shortName(nick) {
     const s = String(nick == null ? '' : nick).trim();
-    const m = s.match(/^([\u3400-\u9fff]+)(?:[·•・．.]([\u3400-\u9fff]+))?(·\d{2,4})?$/);
-    if (!m) return s;
-    const head = m[1];
-    const tail = m[3] || '';
-    if (m[2]) return `${head}同学${tail}`;   // 少数民族姓名：第一段
-    if (head.length < 2) return s;
-    const surname = head.length >= 3 && COMPOUND_SURNAMES.includes(head.slice(0, 2)) ? head.slice(0, 2) : head.slice(0, 1);
+    if (s.includes('同学')) return s;   // 本来就不是姓名：“同学1234”、试讲课堂的“试讲同学甲”
+    const tail = (s.match(/·\d{2,4}$/) || [''])[0];   // 同名的同学后面加的学号末几位
+    const name = s.slice(0, s.length - tail.length).replace(/\s+/g, '');
+    const chars = Array.from(name);
+    if (!chars.every((ch) => /\p{Script=Han}/u.test(ch) || NAME_DOT.test(ch)) || !/\p{Script=Han}/u.test(chars[0] || '')) return s;   // 不是汉字姓名
+    if (chars.length < 2) return s;
+    const dotted = chars.some((ch) => NAME_DOT.test(ch));
+    const surname = !dotted && chars.length >= 3 && COMPOUND_SURNAMES.includes(chars.slice(0, 2).join('')) ? chars.slice(0, 2).join('') : chars[0];
     return `${surname}同学${tail}`;
   }
   // 经营沙盘（2026-11-03，习经案例 08 第二课时）：四个角色组聊天室沿用辩论聊天室（房间＝案例号＋b，side＝r1—r4）；
@@ -275,6 +280,10 @@
   .clp-mood-state { flex: 1 1 100%; color: #6d6259; font-size: 12.5px; }
   .clp-mood.is-done .clp-mood-state { color: #23655f; font-weight: 700; }
   .clp-mood[hidden] { display: none; }
+  /* 2026-12-09 放在“课后心得”最上面的（两门课）：和下面的心得隔开一点；印出来、存成 PDF 时不要 */
+  .clp-mood.is-reflect { margin: 0 0 20px; color: #201c18; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; text-align: left; }
+  @media (max-width: 520px) { .clp-mood.is-reflect .clp-mood-q { flex: 1 1 100%; } }   /* 手机竖屏：问题单独一行，两个脸并排在下面 */
+  @media print { .clp-mood.is-reflect { display: none !important; } }
   /* 2026-11-23 两个标签：课程共建（琥珀色）、课程疑问（蓝色），必选一个；面板“建议箱”按钮弹出的对话框 */
   .clp-fb-step { margin: 12px 0 6px; color: #23655f; font-size: 14px; font-weight: 800; }
   .clp-fb-step span { margin-left: 4px; color: #a4492d; font-size: 13px; font-weight: 700; }
@@ -354,15 +363,20 @@
   .clp-fbh-form .stk-tray, .clp-fbh-form .stk-preview { grid-column: 1 / -1; margin-top: 0; }
   .clp-fb .stk-tray { margin-top: 8px; }
   `,
+    // “上完这堂课，你感觉怎么样？”一行（2026-10-28）。2026-12-09（阶段 375）老师：“把匿名建议箱中的“上完这堂课，你感觉怎么样？”笑脸苦脸放到前面“课后心得”部分”——
+    //   页面上有“课后心得”的（两门课的学生页、投屏页）放在课后心得那一块的最上面（reflect 为 true），没有课后心得的页面仍放在建议箱里（html 的 opts.mood）
+    mood(reflect) {
+      return `<div class="clp-mood${reflect ? ' is-reflect' : ''}" role="group" aria-label="上完这堂课的感觉"><span class="clp-mood-q">上完这堂课，你感觉怎么样？</span>
+          <button type="button" data-mood="1" aria-pressed="false" disabled><i aria-hidden="true">😊</i>开心</button>
+          <button type="button" data-mood="-1" aria-pressed="false" disabled><i aria-hidden="true">☹️</i>不开心</button>
+          <small class="clp-mood-state" role="status">点一下就行。每堂课只能选一次，选了不能改；老师只看到各有多少人，看不到是谁选的。</small></div>`;
+    },
     html(FB, teacher, opts = {}) {
       fbSeq += 1;
       const name = `clp-fbk-${fbSeq}`;
       const head = opts.head === false ? '' : `<div class="clp-fb-head"><span class="clp-fb-tag">${FB.tag}</span><span class="clp-fb-label">本堂课</span></div>
         <h4>${FB.title}</h4>`;
-      const mood = opts.mood === false ? '' : `<div class="clp-mood" role="group" aria-label="上完这堂课的感觉"><span class="clp-mood-q">上完这堂课，你感觉怎么样？</span>
-          <button type="button" data-mood="1" aria-pressed="false" disabled><i aria-hidden="true">😊</i>开心</button>
-          <button type="button" data-mood="-1" aria-pressed="false" disabled><i aria-hidden="true">☹️</i>不开心</button>
-          <small class="clp-mood-state" role="status">点一下就行。每堂课只能选一次，选了不能改；老师只看到各有多少人，看不到是谁选的。</small></div>`;
+      const mood = opts.mood === false ? '' : FEEDBACK_BOX.mood();
       const kinds = (FB.kinds || []).map((k) => `<label class="clp-fb-kind is-${k.key} is-off"><input type="radio" name="${name}" value="${k.key}" disabled>
           <span class="clp-fb-kind-top"><b>${k.name}</b><small>${k.lead}</small></span>
           <span class="clp-fb-kind-desc">${k.desc}</span>${k.gain ? `<span class="clp-fb-kind-gain">${k.gain}</span>` : ''}</label>`).join('');
@@ -472,10 +486,11 @@
   // 分值写在题库里〔practice_bank.py〕，上限写在 cloudbase-pg.sql 的 ck_practice_cap，gap、most 写在 ck_practice_answer／items／home，几处要一致）。
   // 10-22 用户：“修炼场真正的作用其实是后期为了上化神用的，只有平时有累积，后期才能更早上”——上限政经 10→30、习经 3→10，并加“隔几天再答对再得一次”：
   // 天天练的同学能更早到化神（课堂得分最好的同学练满：政经约第 9 次课、习经约第 8 次课），不练到不了或要到最后，临时突击补不回来。
+  // 2026-12-09（阶段 375）老师：“修炼场的上限能不能提高到32？因为题目给的分2/4/5不等，几乎每天都会有两分被浪费掉”——政经 30→32（4 分的题做到第 8 题正好 32），习经不变。
   const PRACTICE = {
     delay: 0, essayMin: 200, gap: 3, most: 2,
     // 2026-11-24 加思考辨析 think（先判断再说出道理，选项先遮住），分值同情境辨析
-    courses: { 'political-economy': { cap: 30, judge: 2, scene: 4, think: 4, feynman: 5 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
+    courses: { 'political-economy': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
     of(course) { return this.courses[course] || { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 }; },
     // “易错判断 +2、情境辨析和思考辨析 +4、讲给别人听 +5”（分值相同的合并）
     text(course) {
@@ -4217,6 +4232,18 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 阶段 374（2026-12-09）：静修“考试计划”；阶段 373：灵契闯关背景铺满整页、取题修好、功课一键领取、道藏卡牌包、道号（首成礼是彩蛋，不写）
+        ['云间灵田 · 静修考试计划', '静修底栏新添“考试计划”：拍照、截图，或选 Excel、Word 考试安排表，课程、时间、地点自动认出来（也可以粘贴文字、手动添加）；选好每天复习多久，就排好每一天复习哪一门。'
+          + '静修首页看得到考试倒计时和今天的复习，点“开始”直接静修，学完自动打勾，没做完的第二天顺延；还能导出到手机日历。考试信息只存在你自己的设备上，不上传。', '2026-12-09'],
+        ['云间灵田 · 灵契闯关', '闯灵契时，场景画铺满整个页面，灵宠和守关者就站在里面，手机横着、竖着都合适。有时“题目暂时取不到”的问题也修好了：在一门课开启的章节，从另一门课进灵田也能接着闯。', '2026-12-09'],
+        ['云间灵田 · 功课、卡牌包、道号', '每日功课可以一键领取；灵宠的宠粮铺（老师开放灵宠以后可见）上架道藏卡牌包，5000 灵石一包，每天最多 3 包；偷菜时，灵植品阶越高，越容易触发守田阵法；'
+          + '每位同学多一次改道号的机会（“设置”里点“改道号”）；看到不雅的道号，可以在道友名单里点“举报”，只有老师看得到是谁举报的。', '2026-12-09'],
+        // 阶段 375（2026-12-09）：法宝随时祭出、笑脸挪到课后心得、修炼场上限、辩论用时、数据猜猜猜 8 秒
+        ['法宝随时祭出', '解锁的法宝可以随时祭出：在左下角面板里点一下，画面只在你自己的页面上放，不限次数。全班都能看到的那种改叫“祭上大屏”，仍是每件一次、每次课最多一件，点两下才祭出。', '2026-12-09'],
+        ['课后心得 · 感觉怎么样', '“上完这堂课，你感觉怎么样？”从匿名建议箱挪到了“课后心得”最上面，还是每堂课选一次。', '2026-12-09'],
+        ...(config.course === 'political-economy' ? [['修炼场 · 每天上限 32', '修炼场每天的修为上限从 30 提高到 32，4 分的题做 8 道正好拿满。', '2026-12-09'],
+          ['辩论赛、数据猜猜猜', '辩论赛节奏加快：选论据卡和自由讨论 4 分钟，聊天室 2 分钟，论据卡对一对 30 秒。数据猜猜猜每题作答时间改为 8 秒。', '2026-12-09']] : []),
+        ...(config.course === 'xjp-economy' ? [['辩论赛、数据猜猜猜', '辩论赛节奏加快：选论据卡和自由讨论 3 分钟，聊天室 1 分 30 秒，论据卡对一对 30 秒；第七章的辩论赛挪到了快问快答前面。数据猜猜猜每题作答时间改为 8 秒。', '2026-12-09']] : []),
         // 阶段 372（2026-12-09）：灵契里的灵宠头像按头和身子居中
         ['云间灵田 · 灵宠头像', '灵契里的灵宠头像都挪到了圆框正中：丹霞鸾、玄岳麟、沧澜蛟不再蹲在下半截，七只大小也一致了。', '2026-12-09'],
         // 阶段 366（2026-12-04）：云间灵田背景音乐（默认关闭）、每日功课；阶段 363 后续：灵宠在灵田里走动、双击特写、单击摸摸
@@ -4490,7 +4517,7 @@
         ['登录', '学号不在本班点名册上时，登录页会提示核对姓名和学号（多半是填错了），不再自动向老师申请；确实不在本班名单上的同学（如重修、跨班旁听）点“申请加入本班”。换了手机或电脑又忘记口令，可以在输口令的地方点“忘记口令”向老师申请重设，老师同意后在这台设备上设新口令。', '2026-10-28'],
       ] },
       { title: '', items: [
-        ['修炼场多攒修为', `修炼场每天最多 ${(Live.PRACTICE || {}).of ? Live.PRACTICE.of(config.course).cap : 10} 修为（原来${config.course === 'political-economy' ? ' 10' : ' 3'}）；答对过的题隔 ${(Live.PRACTICE || {}).gap || 3} 天以上再答对，还能再得一次（“回炉巩固”里会出现到期的题）。境界按全学期满分算，平时天天练的同学能更早冲上「化神」。`, '2026-10-22'],
+        ['修炼场多攒修为', `修炼场每天最多 ${config.course === 'political-economy' ? 30 : 10} 修为（原来${config.course === 'political-economy' ? ' 10' : ' 3'}）；答对过的题隔 ${(Live.PRACTICE || {}).gap || 3} 天以上再答对，还能再得一次（“回炉巩固”里会出现到期的题）。境界按全学期满分算，平时天天练的同学能更早冲上「化神」。`, '2026-10-22'],
         ['修炼场', `面板上学号那一行新增绿色的“修炼场”：平时做本课程的题攒修为，有四种练法——专攻一块（西蒙学习法）、回炉巩固（间隔重复）、混合乱炼（交错练习）、讲给别人听（费曼学习法，有专门的题）。${practiceRule()}`, '2026-10-22'],
         ['境界与修为榜', `境界比例调整为：筑基 15%、结丹 35%、元婴 80%、化神 90%（占全学期满分）。修为榜现在显示每位同学的修为；结丹以上的同学，发弹幕的输入框有按境界变化的流光环绕。`, '2026-10-22'],
         ['境界解锁', '达到「筑基」后，题目递交以后可以在题目下方点“展开解答”看参考答案和讲解；达到「结丹」解锁“资料与延伸阅读”里的学习方法小锦囊（每上一次课多解锁一种方法，由浅入深），还可以在修为榜上隐匿姓名。', '2026-10-22'],

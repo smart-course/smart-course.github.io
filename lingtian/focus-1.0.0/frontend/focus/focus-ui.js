@@ -170,9 +170,10 @@
     function sceneInsets() {
       const width=global.innerWidth||refs['scene-stage'].clientWidth||1280;
       const height=global.innerHeight||refs['scene-stage'].clientHeight||800;
-      if(width>720&&height<=560)return {top:70,right:16,bottom:122,left:16};
-      if(width<=720)return {top:width<360?140:114,right:12,bottom:250,left:12};
-      return {top:width>1060?100:98,right:width>1060?22:16,bottom:width>1060?154:160,left:width>1060?22:16};
+      if((width>720||width>height)&&height<=560)return {top:70,right:16,bottom:122,left:16};   // 智慧课堂（阶段 374）：小手机横屏（宽不到 720）也按横屏摆
+      const clear=Math.min(height*.3,Number(root.dataset.sceneTop)||0);   // 智慧课堂（阶段 374）：首页小条（考试计划）占到哪里由它写在 data-scene-top 上，人物头上的牌子不压在小条下面
+      if(width<=720)return {top:Math.max(width<360?140:114,clear),right:12,bottom:250,left:12};
+      return {top:Math.max(width>1060?100:98,clear),right:width>1060?22:16,bottom:width>1060?154:160,left:width>1060?22:16};
     }
     const item = id => C.ITEM_MAP?.[id] || C.getItem?.(id) || C.ITEMS.find(entry=>entry.id===id);
     const settings = () => snapshot.settings || {};
@@ -875,8 +876,24 @@
         '<div class="fx-rule-note">'+icon('leaf')+'<p><strong>离开暂停，回来继续。</strong>页面内安静阅读，无需定时点击。打开衣橱、记录或更换场景时，先保留进度再暂停。</p></div>';
     }
 
+    // 智慧课堂（阶段 374 考试计划，2026-12-09）：宿主登记的面板 global.SpiritFocusPanels = { 名字: { eyebrow, title, mount(容器, { close }), unmount() } }。
+    // 和静修自己的面板共用外框（打开时暂停计时、Esc 关闭、焦点回到原处）；里面由宿主自己画，静修的刷新不重画它
+    function hostPanel(name) {
+      const all=global.SpiritFocusPanels;
+      return name&&all&&Object.prototype.hasOwnProperty.call(all,name)?all[name]:null;
+    }
+
     function renderPanel(force=false) {
       if(!panelName)return;
+      const extra=hostPanel(panelName);
+      if(extra){
+        if(panelKey===panelName)return;
+        panelKey=panelName;
+        setText(refs['panel-eyebrow'],extra.eyebrow||'');setText(refs['panel-title'],extra.title||'');refs.panel.dataset.kind=panelName;
+        refs['panel-content'].textContent='';refs['panel-content'].scrollTop=0;
+        try{extra.mount(refs['panel-content'],{close:closePanel});}catch(error){showToast(error?.message||'这一页暂时打不开，请稍后再试。','error');}
+        return;
+      }
       if(panelName==='history'&&progressContext&&progressContext!==progressSourceContext()){loadProgress({refresh:true});return;}
       let key=panelName;
       if(panelName==='shop'||panelName==='wardrobe')key += ':'+[selfAvatarId(),panelSlot,previewItem,snapshot.jade,(snapshot.owned||[]).join(','),JSON.stringify(snapshot.equipped)].join(':');
@@ -954,7 +971,9 @@
       avatarPreview?.setActive(false);
       if(!panelName)return;
       progressRequest++;clearTimeout(progressTimer);progressTimer=null;
+      const extra=hostPanel(panelName);
       panelName='';panelKey='';previewItem=null;pendingImport=null;refs['panel-layer'].hidden=true;
+      if(extra){try{extra.unmount?.();}catch(_){/* 宿主面板收尾出错不影响静修 */}refs['panel-content'].textContent='';}
       refs.main.inert=false;controls.header.inert=false;controls.footer.inert=false;
       updateMedia();render(snapshot);scheduleScene();
       const returnTarget=panelReturnFocus?.isConnected&&!panelReturnFocus.disabled?panelReturnFocus:refs.actions.querySelector('button:not(:disabled)')||controls.close;
@@ -1049,6 +1068,7 @@
         return;
       }
       if(['shop','wardrobe','history','settings','rooms'].includes(action)){if(action!=='rooms'||online)await openPanel(action);return;}
+      if(hostPanel(action)){await openPanel(action);return;}
       if(action==='reconnect'){await run(()=>engine.reconnect());return;}
       if(action==='room-tab'){roomTab=button.dataset.tab;panelKey='';renderPanel(true);refs['panel-content'].scrollTop=0;return;}
       if(action==='refresh-rooms'){await run(()=>engine.refreshRooms());return;}
@@ -1200,7 +1220,7 @@
       if(event.key==='Enter'&&event.target===refs.goal){event.preventDefault();root.querySelector('[data-fx-action="start"]')?.click();return;}
       if(event.key!=='Tab')return;
       const area=panelName?refs.panel:app;
-      const nodes=Array.from(area.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,a[href],[tabindex="0"]')).filter(n=>!n.closest('[hidden],[inert]')&&n.getClientRects().length);
+      const nodes=Array.from(area.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,a[href],[tabindex="0"]')).filter(n=>!n.closest('[hidden],[inert]')&&n.getClientRects().length);
       if(!nodes.length){event.preventDefault();area.focus();return;}
       const first=nodes[0],last=nodes[nodes.length-1];
       if(event.shiftKey&&(document.activeElement===first||document.activeElement===area)){event.preventDefault();last.focus();}
@@ -1232,6 +1252,40 @@
       if(online&&!hasOfferedRooms&&!snapshot.room&&snapshot.connection==='connected'&&!panelName){hasOfferedRooms=true;await openPanel('rooms');}
     }
 
+    // 智慧课堂（阶段 374 考试计划）：按给定的立愿、时长开始一段自由静修，和点“开始静修”走同一条路（提示、保持亮屏、提示音都一样）。
+    // 还没入席的替他在当前场景入席；有一段没结束、没连上的不开始，内容照样填进计时卡，把原因交给宿主去说。start:false 只填不开始
+    async function startWith(input={}) {
+      const target=String(input.target||'').trim().slice(0,60),minutes=Math.round(Number(input.minutes));
+      if(!opened||destroyed)return {ok:false,code:'focus_closed',message:'静修还没打开。'};
+      if(!target||!(minutes>=5&&minutes<=120))return {ok:false,code:'invalid_focus_plan',message:'一段静修要在 5—120 分钟之间。'};
+      if(busy)return {ok:false,code:'focus_action_pending',message:pendingMessage()||'上一项操作仍在处理中，请稍候。'};
+      if(panelName)closePanel();
+      const a=snapshot.active;
+      if(a&&['running','paused'].includes(a.status))return {ok:false,code:'unfinished_session',message:a.kind==='break'?'正在小憩，先结束小憩，再开始这一项。':'还有一段静修没结束，先把它继续做完，或者结束它。'};
+      if(a?.settlementPending)return {ok:false,code:'focus_settling',message:'上一段刚完成，正在结算悟玉，过半分钟再开始这一项。'};
+      draft.mode='single';draft.target=target;draft.minutes=minutes;draft.custom=![25,40,50].includes(minutes);
+      refs.goal.value=target;refs['custom-minutes'].value=String(minutes);
+      if(a)preparingNext=true;
+      actionsKey='';cycleKey='';layoutKey='';render(snapshot);
+      refs.goal.dispatchEvent(new Event('input',{bubbles:true}));
+      if(input.start===false){setConsoleExpanded(true);return {ok:true,filled:true};}
+      if(online&&snapshot.connection!=='connected'){setConsoleExpanded(true);return {ok:false,code:'focus_not_connected',message:connectionMessage()};}
+      if(online&&!snapshot.room||!Number.isInteger(snapshot.seatId)){
+        await perform(()=>online?engine.selectScene(snapshot.sceneId):engine.selectSeat(0),'',{action:'select-scene',label:'正在入席…'});
+        if(!opened||destroyed)return {ok:false,code:'focus_closed',message:''};
+        if(online&&!snapshot.room||!Number.isInteger(snapshot.seatId)){
+          setConsoleExpanded(true);
+          if(online&&!snapshot.room)await openPanel('rooms');
+          return {ok:false,code:'seat_required',message:'先选一间雅室入座，再点“开始静修”，内容已经替你填好了。'};
+        }
+      }
+      sound('click');
+      const result=await perform(()=>engine.start({target,minutes,mode:'single'}),'',{action:'start'});
+      if(!result.ok){setConsoleExpanded(true);return {...result,told:true};}
+      setConsoleExpanded(false);requestWake();
+      return {ok:true,sessionId:engine.getSnapshot().active?.id||''};
+    }
+
     async function close() {
       if(!opened || destroyed)return;
       opened=false;panelIntent++;panelPausePending=null;cancelAnimationFrame(sceneFrame);sceneFrame=null;closePanel();refs['sound-menu'].open=false;
@@ -1250,7 +1304,7 @@
       if(downloadURL)URL.revokeObjectURL(downloadURL);root.innerHTML='';
     }
 
-    return {open,close,destroy,isOpen:()=>opened,focus:()=>((panelName?refs.panel:null)||controls.close)?.focus({preventScroll:true}),getEngine:()=>engine,exportData:()=>engine.exportData(),importData:async data=>{const result=await engine.importData(data);snapshot=engine.getSnapshot();render(snapshot);return result;}};
+    return {open,close,destroy,startWith,isOpen:()=>opened,focus:()=>((panelName?refs.panel:null)||controls.close)?.focus({preventScroll:true}),getEngine:()=>engine,exportData:()=>engine.exportData(),importData:async data=>{const result=await engine.importData(data);snapshot=engine.getSnapshot();render(snapshot);return result;}};
   }
 
   global.SpiritFocusUI={create};

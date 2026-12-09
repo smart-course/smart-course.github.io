@@ -226,7 +226,7 @@
     }
     function guideScreen() {
       const r=rules(),grades=catalogue().rarities||[],odds=r.rarityOdds||{};
-      return `<section class="dz-guide"><div class="dz-section-title"><div><span class="dz-eyebrow">开卷有益 · 收藏有序</span><h3>道藏修习手册</h3></div></div><div class="dz-guide-grid"><article><b>一</b><h4>每日启封</h4><p>每天可免费启封 ${asCount(r.dailyPacks)} 卷，每卷 ${asCount(r.cardsPerPack)} 张卡。额度在北京时间 00:00 恢复，不消耗灵石。</p></article><article><b>二</b><h4>翻牌研读</h4><p>点按卡牌可读定义、要点、例子与教材出处。卡册中的所有理论均开放阅读，尚未收藏也可学习。</p></article><article><b>三</b><h4>珍藏流转</h4><p>卡牌可在同一课程的坊市挂牌，以灵石向道友购入。未成交卡牌可撤回，卡牌交易不增加游戏修为。</p></article></div><section class="dz-odds"><h4>五阶道藏 · 公开概率</h4><div>${grades.map(g=>`<article data-rarity="${E(g.id)}"><i>✦</i><strong>${E(g.name)}</strong><span>${E(g.id)}</span><b>${Number.isFinite(odds[g.id])?odds[g.id]+'%':'—'}</b></article>`).join('')}</div><p>${drawEnabled()?`${r.selectionAdjusted?'本期只按已启用品阶重新计算概率；':'普通卡位按以上概率抽取；'}每第 ${asCount(r.guaranteeEvery)} 卷至少一张${E(rarity(r.guaranteeMinimumRarity||'SR').name)}以上卡牌。保底卡位在符合品阶的本期卡池中抽取。${r.selectionAdjusted?'若本期未选玄品及以上卡牌，保底为当前已启用的最高品阶。':''}`:'当前卡池为空，拆封暂停且不消耗次数；启用卡牌后将按本期品阶公布概率和保底。'}</p></section><section class="dz-guide-principle"><h4>品阶如何设定？</h4><p>依据教材中的理论地位、章节贯通程度与复习重点，为卡牌设置收藏品阶。这是游戏的教学编辑评级，不代表考试分值，也不表示基础概念不重要。</p><p>卡牌正文以本课程教材与“理论知识点总结”为依据。修仙名称与插图用于收藏展示，不替代原有概念。</p></section>${studyUI?'<section class="dz-guide-principle"><h4>参悟如何成长？</h4><p>在“参悟”中每天最多完成三张藏真小问，本期卡池不足三张时按实际数量安排；也可以从本期卡背自由练习。读过是初识；独立作答形成明辨；在不同日期理解并应用后进入会用；经过至少七天的再次独立温习，才会留下巩固记录。</p><p>每张卡每天至多记一次独立进步。看过提示或依据后的重试用于练习，不直接提升独立掌握。收藏品级、交易库存与个人参悟分别记录。</p><h4>长卷与庭院纪念</h4><p>一个专题全部达到会用，会点亮对应纪念；一周任选三天完成当日参悟，可获得温习明灯。到“我的珍藏”选择纪念或三张陈列卡，回到灵田即可看见。错过一天不会清空已有记录。</p><h4>与课堂相连</h4><p>课堂回响集中展示本周核心卡与个人复习册。在线宗门每人每周贡献一盏灯；授权教师可设置任课班级的核心卡并查看汇总。</p></section>':''}</section>`;
+      return `<section class="dz-guide"><div class="dz-section-title"><div><span class="dz-eyebrow">开卷有益 · 收藏有序</span><h3>道藏修习手册</h3></div></div><div class="dz-guide-grid"><article><b>一</b><h4>每日启封</h4><p>每天可免费启封 ${asCount(r.dailyPacks)} 卷，每卷 ${asCount(r.cardsPerPack)} 张卡。额度在北京时间早上 6:00 恢复，不消耗灵石。</p></article><article><b>二</b><h4>翻牌研读</h4><p>点按卡牌可读定义、要点、例子与教材出处。卡册中的所有理论均开放阅读，尚未收藏也可学习。</p></article><article><b>三</b><h4>珍藏流转</h4><p>卡牌可在同一课程的坊市挂牌，以灵石向道友购入。未成交卡牌可撤回，卡牌交易不增加游戏修为。</p></article></div><section class="dz-odds"><h4>五阶道藏 · 公开概率</h4><div>${grades.map(g=>`<article data-rarity="${E(g.id)}"><i>✦</i><strong>${E(g.name)}</strong><span>${E(g.id)}</span><b>${Number.isFinite(odds[g.id])?odds[g.id]+'%':'—'}</b></article>`).join('')}</div><p>${drawEnabled()?`${r.selectionAdjusted?'本期只按已启用品阶重新计算概率；':'普通卡位按以上概率抽取；'}每第 ${asCount(r.guaranteeEvery)} 卷至少一张${E(rarity(r.guaranteeMinimumRarity||'SR').name)}以上卡牌。保底卡位在符合品阶的本期卡池中抽取。${r.selectionAdjusted?'若本期未选玄品及以上卡牌，保底为当前已启用的最高品阶。':''}`:'当前卡池为空，拆封暂停且不消耗次数；启用卡牌后将按本期品阶公布概率和保底。'}</p></section><section class="dz-guide-principle"><h4>品阶如何设定？</h4><p>依据教材中的理论地位、章节贯通程度与复习重点，为卡牌设置收藏品阶。这是游戏的教学编辑评级，不代表考试分值，也不表示基础概念不重要。</p><p>卡牌正文以本课程教材与“理论知识点总结”为依据。修仙名称与插图用于收藏展示，不替代原有概念。</p></section>${studyUI?'<section class="dz-guide-principle"><h4>参悟如何成长？</h4><p>在“参悟”中每天最多完成三张藏真小问，本期卡池不足三张时按实际数量安排；也可以从本期卡背自由练习。读过是初识；独立作答形成明辨；在不同日期理解并应用后进入会用；经过至少七天的再次独立温习，才会留下巩固记录。</p><p>每张卡每天至多记一次独立进步。看过提示或依据后的重试用于练习，不直接提升独立掌握。收藏品级、交易库存与个人参悟分别记录。</p><h4>长卷与庭院纪念</h4><p>一个专题全部达到会用，会点亮对应纪念；一周任选三天完成当日参悟，可获得温习明灯。到“我的珍藏”选择纪念或三张陈列卡，回到灵田即可看见。错过一天不会清空已有记录。</p><h4>与课堂相连</h4><p>课堂回响集中展示本周核心卡与个人复习册。在线宗门每人每周贡献一盏灯；授权教师可设置任课班级的核心卡并查看汇总。</p></section>':''}</section>`;
     }
     function detailScreen() {
       const card=getCard(detailId),shown=showingExhibit();if(!card||card.courseId!==current()?.courseId&&!shown){detailId=null;return collectionScreen();}
@@ -436,6 +436,12 @@
         later(3400,()=>{revealed=1;revealing=false;packPhase='presenting';openPackDetail();});
       }
       if(!revealing&&opened)openPackDetail();else {render(true);restoreScroll();}
+    }
+    // 灵宠小铺买来的一包（阶段 373，2026-12-09）：已经在云端开好了，这里只演启封、逐张揭晓，和每天免费的三卷一样
+    function presentPack(result) {
+      if(destroyed||!opened||embeddedMarket||!available()||!Array.isArray(result?.cards)||!result.cards.length||result.courseId!==current()?.courseId||!result.cards.every(entry=>getCard(entry.cardId)?.courseId===result.courseId))return false;
+      clearAnimations();clearDetailTurn();detailId=null;detailReturn=null;packResult=null;packSummary=false;packIndex=0;revealed=0;tab='draw';packEntrance={rect:null,started:Date.now()};
+      showPack(result);return true;
     }
     function turnPack(direction) {
       if(!packResult||packSummary||revealing||pageTurning||detailId&&!isPackDetail()||detailId&&(detailTurning||detailPhase!=='ready'))return;
@@ -700,7 +706,7 @@
       if(detailId!==id&&exhibit){exhibit=null;inspectReturn='';inspectionOnly=false;close();}
     }
     function selectMarketCard(id){if(busy())return false;const card=getCard(id);if(!card||card.courseId!==current()?.courseId)return false;marketCard=id;marketPage=0;marketSelectedTime=null;listingDraft.cardId=id;listingDraft.quantity='1';confirmation=null;render(true);if(opened)void load({cardId:id,page:0});return true;}
-    return {open,close,isOpen:()=>opened,isBusy:busy,render,dispose,inspectCard,selectMarketCard};
+    return {open,close,isOpen:()=>opened,isBusy:busy,render,dispose,inspectCard,selectMarketCard,presentPack};
   }
   global.createSpiritCardsUI=create;
 })(typeof window==='undefined'?globalThis:window);

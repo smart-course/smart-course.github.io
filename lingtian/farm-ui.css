@@ -171,3 +171,15 @@
   .farm-history-title { gap:4px; }
 }
 @media(prefers-reduced-motion:reduce) { .guard-option { transition:none; } }
+
+/* 举报不雅的道号（2026-12-09 阶段 373）：道友名片上道号右边的小旗；拜访时在道友条里、正在看的那位旁边。平时淡，碰到才深；手指点得中 */
+.farm-person .farm-report { margin-left:auto; align-self:flex-start; }
+.farm-report, .game-app .neighbor-strip .neighbor-report { display:inline-flex; align-items:center; gap:4px; flex:0 0 auto; min-height:34px; padding:4px 10px; border:1px solid #dcdcc6; border-radius:999px; background:#fbfaf0; color:#85806a; font-size:12px; line-height:1.4; white-space:nowrap; cursor:pointer; touch-action:manipulation; }
+.farm-report .icon, .neighbor-report .icon { width:14px!important; height:14px!important; flex:0 0 auto; }
+button.farm-report:hover, button.farm-report:focus-visible, .game-app .neighbor-strip button.neighbor-report:hover { border-color:#c98f6b; background:#fdf3ec; color:#9b4f2c; }
+.farm-report.is-done, .game-app .neighbor-strip .neighbor-report.is-done { border-style:dashed; background:transparent; color:#9b9880; cursor:default; }
+.game-app .neighbor-strip .neighbor-report { align-self:center; min-height:36px; background:#fffce8eb; box-shadow:0 2px 8px #5c6b4a1f; }
+.game-app .neighbor-strip .neighbor-report.is-done { background:#fffce8b8; box-shadow:none; }
+/* 手机竖着：道友条原来压在“每日功课”卡片底下，看不见也点不着，挪到卡片右边 */
+.game-app[data-phone-portrait="true"][data-game-view="neighbors"] .garden-card .neighbor-strip { left:calc(var(--hud-left) + 170px); right:var(--hud-right); }
+@media (hover:none) { .farm-report, .game-app .neighbor-strip .neighbor-report { min-height:40px; padding:6px 12px; } }

@@ -406,6 +406,9 @@
   const canSteal = p => engine.online ? p.canSteal === true : mature(p) && !p.stolen;
   const remainingYield = p => Math.max(0,(cropMap[p.cropId]?.yield || 0)-(p.stolenUnits || 0));
   const stealPenalty = p => engine.farmRules?.penalties?.[p.cropId] || 0;
+  // 守田阵法的触发概率（阶段 373）：老师设的基础比例按灵植品阶往上加，云端给出每种灵植的数（guardChances）；云端还是旧版时用那位道友名片上的一个数
+  const guardChance = p => engine.farmRules?.guardChances?.[p?.cropId] ?? getNeighbor()?.guard ?? 0;
+  const guardSpan = plots => { const values = plots.map(guardChance), low = Math.min(...values), high = Math.max(...values); return !values.length ? '' : low === high ? `${low}%` : `${low}%—${high}%`; };
   const batchStealMinimum = () => (engine.online ? engine.farmRules?.batchStealMinRealm : window.SpiritGame.BATCH_STEAL_MIN_REALM) ?? 3;
   const visitState = p => p.attemptStatus === 'pending' ? '阵法待解' : p.attemptStatus === 'success' ? '本茬已采' : p.attemptStatus ? '本茬已探访' : p.stolenUnits ? '已达保留线' : p.withered ? (p.witheredReason === 'frost' ? '冬寒冻枯' : '已收割') : !p.cropId ? '净土待播' : mature(p) ? '已成熟' : '生长中';
   farmUI = window.SpiritFarmUI.create({engine,openDialog,closeDialog,dismissDialog,getNavigationRevision:()=>dialogNavigationRevision,toast,icon,esc,clockTime,visitFarm:id=>setView('neighbors',id),renderGame:()=>render(true),onHarvest:result=>{if(mode==='neighbors' && result.farmerId===neighborId)harvestBurst(result.index,result.cropId,result.qty,result.delay || 0);}});
@@ -703,7 +706,10 @@
     const total=list.reduce((sum,n)=>sum+(engine.online?n.stealableCount:n.plots.filter(p=>mature(p)&&!p.stolen).length),0);
     $('stealable-count').textContent = total;
     $('stealable-count').hidden = !total;
-    $('neighbor-strip').innerHTML = list.map(n => `<button class="neighbor-tab ${neighborId === n.id ? 'active' : ''}" data-visit="${esc(n.id)}" aria-pressed="${neighborId === n.id}"><span class="avatar" style="background:${esc(n.color)}23;color:${esc(n.color)}">${esc(n.avatar)}</span>${esc(n.name)}<small>${engine.online?'守田阵法':n.guard+'% 护园 · 练习'}</small></button>`).join('')+(engine.online?'<button class="neighbor-tab" data-farm-ui="directory">'+icon('users')+'全部道友</button>':'');
+    $('neighbor-strip').innerHTML = list.map(n => `<button class="neighbor-tab ${neighborId === n.id ? 'active' : ''}" data-visit="${esc(n.id)}" aria-pressed="${neighborId === n.id}"><span class="avatar" style="background:${esc(n.color)}23;color:${esc(n.color)}">${esc(n.avatar)}</span>${esc(n.name)}<small>${engine.online?'守田阵法':n.guard+'% 护园 · 练习'}</small></button>${neighborId === n.id && mode === 'neighbors' ? farmUI?.reportButton?.(n.id,n.name,'neighbor-report') || '' : ''}`).join('')+(engine.online?'<button class="neighbor-tab" data-farm-ui="directory">'+icon('users')+'全部道友</button>':'');
+    // 换了一位道友：把他的名字（和旁边的“举报”）滑到看得见的地方（手机上这一条放不下全部道友；阶段 373）
+    const strip=$('neighbor-strip'), seen=mode==='neighbors'?String(neighborId||''):'';
+    if(strip.dataset.seen!==seen){strip.dataset.seen=seen;requestAnimationFrame(()=>{const tab=strip.querySelector('.neighbor-tab.active');if(tab)strip.scrollLeft=Math.max(0,tab.offsetLeft-2);});}
     const tip=document.querySelector('.neighbor-tip');
     if(tip)tip.textContent=engine.online?'同学入境后即可互访，田地与收成实时共享。':'本机模拟道友 · 练习资产独立保存。';
   }
@@ -727,7 +733,7 @@
       $('harvest-all').disabled = !stats.matureCount || farmActionsBlocked();
     } else {
       const count = n.plots.filter(canSteal).length;
-      $('garden-summary').innerHTML = `<b>${count} 块田可探访</b> · 今日剩 ${engine.getAlchemyInfo().stealAttemptsLeft} 次 · ${engine.online?'阵法触发':'被发现概率'} ${n.guard}%`;
+      $('garden-summary').innerHTML = `<b>${count} 块田可探访</b> · 今日剩 ${engine.getAlchemyInfo().stealAttemptsLeft} 次 · ${engine.online?'阵法触发 '+(guardSpan(n.plots.filter(canSteal)) || n.guard+'%'):'被发现概率 '+n.guard+'%'}`;
       $('scene-note-text').textContent = engine.online ? '每田共享 1 株可采额度 · 主人至少保留 75% · 答错须赔付' : `离线练习 · 被发现最多赔 ${n.penalty} 灵石 · ${timeLeft(n.nextRefresh - engine.now())}后重种`;
       $('harvest-all').disabled = engine.online ? !!engine.busy || (!pendingAnswer && (batchLocked || !n.plots.some(p=>canSteal(p) && engine.state.stones>=stealPenalty(p)) || !engine.getAlchemyInfo().stealAttemptsLeft)) : batchLocked || !count || !engine.getAlchemyInfo().stealAttemptsLeft;
     }
@@ -768,7 +774,7 @@
       if(engine.online) {
         const penalty=stealPenalty(p), pending=engine.pendingChallenge, canAfford=s.stones>=penalty;
         stateName=visitState(p); stateIcon=p.attemptStatus==='pending'?'formation':ready?'harvest':'leaf';tone=ready?'gold':'rest';
-        detail=p.attemptStatus==='pending'?'阵法正在等待你的答案；收起窗口不会重置本次问道。':p.attemptStatus==='success'?'本茬已采得 1 株，留些仙缘给道友。':p.attemptStatus?'本田本茬已经探访，待田主重新种植后再来。':p.stolenUnits?'这一茬的共享可采额度已用完，余下收成由田主收获。':p.withered?(p.witheredReason==='frost'?'这株灵植受到冬寒影响，已经冻枯，等待田主清理。':'田主已经收割，留下残茬等待清理。'):!c?'道友尚未播种，稍后来看看。':ready?`${n.guard}% 概率触发阵法；答错、超时或放弃，赔 ${penalty} 灵石给田主。`:'灵植由田主或真实雨水继续照料，成熟后才能探访。';
+        detail=p.attemptStatus==='pending'?'阵法正在等待你的答案；收起窗口不会重置本次问道。':p.attemptStatus==='success'?'本茬已采得 1 株，留些仙缘给道友。':p.attemptStatus?'本田本茬已经探访，待田主重新种植后再来。':p.stolenUnits?'这一茬的共享可采额度已用完，余下收成由田主收获。':p.withered?(p.witheredReason==='frost'?'这株灵植受到冬寒影响，已经冻枯，等待田主清理。':'田主已经收割，留下残茬等待清理。'):!c?'道友尚未播种，稍后来看看。':ready?`${guardChance(p)}% 概率触发阵法（灵植品阶越高越容易）；答错、超时或放弃，赔 ${penalty} 灵石给田主。`:'灵植由田主或真实雨水继续照料，成熟后才能探访。';
         if(c && ready) {statusLabel='田中剩余收成';statusValue=`${p.remainingYield ?? remainingYield(p)} <em>株灵草</em>`;statusFoot=`本茬最多被偷 1 株 · 已被采 ${p.stolenUnits || 0} 株`;}
         else if(c && !p.withered) {statusLabel=g.canWater?(isRaining()?'雨水正在滋润':'等待田主照料'):'下一次补水';statusValue=g.canWater?(isRaining()?'自动照料中':'待浇水'):clockTime(g.remainingMs);statusFoot=`已补水 ${g.waterings} / 4 次${p.rainWaterings?' · 雨水 '+p.rainWaterings+' 次':''}`;countdown=!g.canWater;}
         if(pending)action=`<button class="button button-primary" data-farm-ui="resume">${icon('formation')}继续阵法答题</button>`;
@@ -1146,7 +1152,7 @@
         description = `${cropMap[selectedCrop].name} · ${cropMap[selectedCrop].price} 灵石`; disabled = !atHome || s.stones < cropMap[selectedCrop].price;
       } else if (ripe) {
         tone = 'gold'; state = '已成熟'; glyph = atHome ? 'harvest' : 'hand'; label = atHome ? '采收' : '偷采'; action = atHome ? 'harvest' : 'steal';
-        description = atHome ? `可收获 ${remainingYield(p)} 份${p.stolenUnits?' · 本茬已被采 '+p.stolenUnits+' 株':' · 全售 '+remainingYield(p)*c.sellPrice+' 灵石'}` : engine.online ? `触阵 ${getNeighbor().guard}% · 失败赔 ${stealPenalty(p)} 灵石` : `练习成功率 ${100-getNeighbor().guard}% · 每轮可采一次`;
+        description = atHome ? `可收获 ${remainingYield(p)} 份${p.stolenUnits?' · 本茬已被采 '+p.stolenUnits+' 株':' · 全售 '+remainingYield(p)*c.sellPrice+' 灵石'}` : engine.online ? `触阵 ${guardChance(p)}% · 失败赔 ${stealPenalty(p)} 灵石` : `练习成功率 ${100-getNeighbor().guard}% · 每轮可采一次`;
         if(!atHome && engine.online){disabled=!canSteal(p)||engine.busy||!!engine.pendingChallenge||s.stones<stealPenalty(p)||!engine.getAlchemyInfo().stealAttemptsLeft;if(s.stones<stealPenalty(p))label='灵石不足';else if(engine.pendingChallenge)label='先完成答题';}
       } else if (atHome && isRaining()) {
         tone='water'; state='雨水照料'; glyph='drop'; label='自动补水'; disabled=true;
@@ -1739,6 +1745,13 @@
     get scene(){return scene;},
     openCards(cardId){openCards('collection',cardId||null);},
     openCardsMarket(cardId){openCardsMarket(cardId||null);},
+    // 灵宠小铺买的一包道藏（阶段 373）：先读一遍卡册（刚收的三张算进去），再打开道藏、直接进启封画面
+    async showCardPack(pack){
+      if(!cardsUI?.presentPack||!Array.isArray(pack?.cards)||!pack.cards.length)return false;
+      try{await engine.loadCards?.({});}catch(_){}
+      openCards('draw',null,{fullscreenDraw:true});
+      return cardsUI.isOpen()&&cardsUI.presentPack(pack)===true;
+    },
     toast,
     syncRendering(){syncGardenRendering();if(document.body.dataset.focusOpen!=='1'&&!document.hidden){engine.tick();render(true);}},
   });

@@ -162,6 +162,8 @@
           unsubscribe?.(); unsubscribeReady?.(); containers.delete(container);
         },
         isOpen: () => !destroyed && ui.isOpen(),
+        // 智慧课堂（阶段 374 考试计划）：按给定的立愿、时长开始一段自由静修（start:false 只填进计时卡）
+        ...(typeof ui.startWith === 'function' ? { startSession: input => (destroyed ? Promise.resolve({ ok: false, code: 'focus_destroyed' }) : ui.startWith(input)) } : {}),
         getSnapshot: () => engine.getSnapshot(),
         getEngine: () => engine,
         subscribe: listener => engine.subscribe(listener),

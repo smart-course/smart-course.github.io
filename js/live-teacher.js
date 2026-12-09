@@ -228,6 +228,7 @@
 
   $('[data-logout]').addEventListener('click', async () => {
     state.stops.forEach((stop) => stop());
+    if (roomNotes) await roomNotes.leave().catch(() => {});   // 课堂备注（2026-12-09）：没存上的先存好，已存到云端的从这台电脑上清掉
     try { await backend.signOut(); } catch (error) { /* 忽略 */ }
     location.reload();
   });
@@ -655,9 +656,14 @@
     return chapter ? chapter.cases.map((item) => caseMap.get(item.number)).filter((item) => item && (!only || Number(item.number) === only)) : [];
   };
 
+  // 课堂备注（2026-12-09 阶段 375 老师：“教师控制台，在每个章节的登录码那个卡片上，右上角增加一个备注按钮，点击进去可以记录教师对于本堂课的感想，
+  //   可以改进的地方等等。”）：见 live-rnotes.js；这里只放按钮、打开班级时读一次
+  const roomNotes = backend && window.ClassRoomNotes ? window.ClassRoomNotes.create({ backend, course: course.slug, courseTitle: course.title,
+    rooms: () => state.rooms, klass: () => state.klass, label: (room) => chapterLabel(room) }) : null;
   async function loadRooms(preferId) {
     const rows = (await backend.fetchAll('classrooms', { course: course.slug })).filter((room) => sameClass(room, state.klass));
     state.rooms = rows.sort((a, b) => Number(b.id) - Number(a.id));
+    if (roomNotes) roomNotes.load();
     $('[data-class-rooms]').textContent = state.rooms.length;
     $('[data-room-empty]').hidden = state.rooms.length > 0;
     $('[data-room-area]').hidden = state.rooms.length === 0;
@@ -683,7 +689,7 @@
           <strong>${esc(room.name)}</strong>
           <span class="tw-room-card-sub">${esc(sub)}</span>
           <span class="tw-room-card-meta"><code>${esc(room.code)}</code>${day ? `<span>${esc(day)}</span>` : ''}</span>
-        </button><button type="button" class="tw-trash" data-room-delete="${esc(room.id)}" title="删除本堂课" aria-label="删除课堂 ${esc(room.name)}">${TRASH_ICON}</button></div>`;
+        </button>${roomNotes ? roomNotes.button(room) : ''}<button type="button" class="tw-trash" data-room-delete="${esc(room.id)}" title="删除本堂课" aria-label="删除课堂 ${esc(room.name)}">${TRASH_ICON}</button></div>`;
     }).join('');
     renderPages();   // “课堂网页”卡片上的“上过／开放中／当前课堂”跟着课堂列表走
   }
@@ -763,6 +769,7 @@
     badge.textContent = status.text;
     badge.className = `tw-badge ${status.cls}`;
     $('[data-room-name]').textContent = room.name;
+    if (roomNotes) roomNotes.big($('[data-room-note-big]'), room);
     const chapter = chapterMap.get(room.chapter);
     $('[data-room-chapter]').textContent = !chapter ? room.chapter : isExam(room.chapter)
       ? `${chapterLabel(room)}；${chapter.type}题，总分 100 分，${chapter.words} 字左右`
@@ -1415,7 +1422,7 @@
       return `<div class="tw-mood-row"><span class="tw-mood-room">${esc(roomName.get(id) || '这堂课')}</span>`
         + `<span class="tw-mood-bar" role="img" aria-label="笑脸 ${up} 人次，不高兴 ${down} 人次"><i class="is-up" style="width:${share}%"></i><i class="is-down" style="width:${n ? 100 - share : 0}%"></i></span>`
         + `<span class="tw-mood-num">😊 ${up} 人次 · ☹️ ${down} 人次${n ? `<small>笑脸 ${share}%</small>` : ''}</span></div>`;
-    }).join('') || '<small>还没有同学选。学生在建议箱上方点笑脸或不高兴的脸，每人每堂课一票、选了不能改。</small>');
+    }).join('') || `<small>还没有同学选。学生在${PLAIN ? '建议箱上方' : '“课后心得”最上面'}点笑脸或不高兴的脸，每人每堂课一票、选了不能改。</small>`);   // 2026-12-09 起两门课挪到课后心得
   }
   // 建议是针对一堂课的：习经一个案例（两课时）就是一次课，政经一个案例一次课，用案例标明是哪次课
   const sessionLabel = (caseNo) => {
@@ -2190,19 +2197,34 @@
     if (!box) return;
     const word = ($('[data-lt-search]').value || '').trim();
     const rows = lt.players.filter((p) => (!state.klass || String(p.class_id) === String(state.klass.id)) && (!word || [p.sid, p.name, p.alias].some((v) => String(v || '').includes(word))));
+    // 2026-12-09 阶段 373（老师：“谁是谁，除了销号按钮以外，再设置一个提醒按钮……委婉地提醒学生更换昵称……在偷菜的界面，学生可以举报不雅的昵称。”）：
+    //   现在这个道号被同学举报过的排在最前，道号下面写被举报几次、谁举报的（只有老师看得到）；“处理”里多一个“提醒”，下面写提醒过没有、看到没有
+    const reportCount = (p) => (p.banned ? 0 : Number(p.reports) || 0);
+    rows.sort((a, b) => reportCount(b) - reportCount(a));
+    const reportDay = (value) => (value ? new Date(value).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric' }) : '');
+    const reportWho = (r) => `${r.name || '名单外的同学'}${r.sid ? `（${r.sid}）` : ''}${reportDay(r.at)}`;
+    const reportsOf = (p) => {
+      const all = Array.isArray(p.report_by) ? p.report_by : [];
+      if (p.banned || !all.length) return '';
+      const now = all.filter((r) => r.alias === p.alias), past = all.length - now.length;
+      return `<small class="tw-sub" title="${esc(all.map((r) => `${reportWho(r)}举报“${r.alias}”`).join('\n'))}">${now.length ? `<b class="tw-sec-bad">被举报 ${now.length} 次</b>：${esc(now.slice(0, 3).map(reportWho).join('、'))}${now.length > 3 ? ` 等 ${now.length} 位` : ''}` : ''}${past ? `${now.length ? '；' : ''}换掉的旧道号被举报过 ${past} 次` : ''}</small>`;
+    };
+    const noAlias = (p) => !p.alias || /^(道友|已销号)·[0-9A-F]{6,8}$/.test(p.alias) || /^F[A-HJ-NP-Z2-9]{8}$/.test(p.alias);   // 还没自己起道号（默认道号、道友码）：不用提醒
+    const remindOf = (p) => (Number(p.notices) ? `<small class="tw-sub">${Number(p.notice_unseen) ? '已提醒，还没看到' : p.noticed_alias && p.noticed_alias !== p.alias ? '提醒后已改名' : `提醒过${Number(p.notices) > 1 ? ` ${Number(p.notices)} 次` : ''}，看过了`}</small>` : '');
+    if (box.closest('table')) box.closest('table').classList.add('tw-sec-table');   // 两个按钮并排：用“登录安全”那几张表的小按钮样式
     // 道号：被销号的显示原来的道号（划掉）；“（还没起道号）”＝游戏给的默认道号或恢复后还没重新起
     const aliasOf = (p) => (p.banned ? `<s>${esc(p.banned_alias || '')}</s> <b class="tw-sec-bad">已销号</b>`
       : !p.alias || /^(道友|已销号)·[0-9A-F]{6,8}$/.test(p.alias) ? '（还没起道号）' : esc(p.alias));
     const rejects = (p) => (Number(p.rejects) ? `${Number(p.rejects)} 次 · 最近：${esc(p.last_reject || '')}` : '');
-    box.innerHTML = rows.map((p) => `<tr><td>${esc(p.sid)}</td><td>${esc(p.name)}</td><td>${aliasOf(p)}</td><td>${esc(ltSectName(p.sect))}</td><td>${esc(LT_REALMS[Number(p.realm) || 0])}</td><td>${rejects(p)}</td><td>${p.banned
+    box.innerHTML = rows.map((p) => `<tr><td>${esc(p.sid)}</td><td>${esc(p.name)}</td><td>${aliasOf(p)}${reportsOf(p)}</td><td>${esc(ltSectName(p.sect))}</td><td>${esc(LT_REALMS[Number(p.realm) || 0])}</td><td>${rejects(p)}</td><td>${p.banned
       ? `<button type="button" class="tw-secondary" data-lt-unban="${esc(p.actor_id)}">恢复</button>`
-      : `<button type="button" class="tw-secondary" data-lt-ban="${esc(p.actor_id)}">销号</button>`}</td></tr>`).join('')
+      : `${noAlias(p) ? '' : `<button type="button" class="tw-secondary" data-lt-remind="${esc(p.actor_id)}" title="委婉地请这位同学换一个道号：下次进灵田时弹出小纸条，带“去改名”按钮">提醒</button>`}<button type="button" class="tw-secondary" data-lt-ban="${esc(p.actor_id)}">销号</button>${remindOf(p)}`}</td></tr>`).join('')
       || `<tr><td colspan="7" class="empty">${state.klass ? '本班还没有同学进入过云间灵田。' : '还没有同学进入过云间灵田。'}</td></tr>`;
     ltStatsRender();
     ltPetRender();   // 换班以后灵宠那张表也按本班重画
-    const banned = rows.filter((p) => p.banned).length;
+    const banned = rows.filter((p) => p.banned).length, reported = rows.filter(reportCount).length;
     // 2026-11-19 用户：“‘谁是谁’中的有些内容不要跟前面数据分析的内容重复”：服丹折算修为、偷菜次数、最近进入都在上面的数据统计里，这里只管道号对照和销号
-    $('[data-lt-summary]').textContent = `${state.klass ? `本班（${state.klass.name}）` : '本课程'}已有 ${rows.length} 位同学开辟灵田${banned ? `（其中 ${banned} 位已销号）` : ''}。灵石、偷菜、服丹折算修为、最近进入等见上面的“数据统计”。`;
+    $('[data-lt-summary]').textContent = `${state.klass ? `本班（${state.klass.name}）` : '本课程'}已有 ${rows.length} 位同学开辟灵田${banned ? `（其中 ${banned} 位已销号）` : ''}${reported ? `，${reported} 位的道号被同学举报过（排在最前）` : ''}。灵石、偷菜、服丹折算修为、最近进入等见上面的“数据统计”。`;
   }
   // ---------- 数据统计（2026-11-15 用户：“教师工作台中的云间灵田还要能看到学生灵石数量等数据统计”） ----------
   // 数字直接读游戏存档（学生每做一步都会存），不是估算；全班汇总只算当前班级里进过灵田的同学
@@ -3076,6 +3098,26 @@
       await ltLoad();
     } catch (error) { $('[data-lt-anom-status]').textContent = `销号失败：${(error && error.message) || error}`; }
   }
+  // 提醒换道号（2026-12-09 阶段 373）：该生下次进灵田时弹出一张小纸条，带“去改名”，看过以后不再弹；这次改名不占半年一次的机会。
+  // 记在 lingtian.alias_notices（lt_admin_alias_notice），不算进“灵田异常”的警告次数
+  async function ltRemind(actor) {
+    const p = lt.players.find((row) => row.actor_id === actor);
+    if (!p) return;
+    const who = `${p.name}（${p.sid}）`;
+    const text = window.prompt(`请${who}换一个道号吗？下次进云间灵田时弹出一张小纸条，带“去改名”按钮，看过以后不再弹；这次改名不占半年一次的机会。${Number(p.notice_unseen) ? '\n上一次的提醒还没看到，这次会换掉那一条。' : ''}\n\n可以改一改下面的话（300 字以内）：`,
+      `你的道号“${p.alias || ''}”可能会让一些同学觉得不太合适。方便的话，请换一个更雅致的道号吧，这次改名不占你半年一次的机会。谢谢理解！`);
+    if (text === null) return;
+    $('[data-lt-summary]').textContent = '正在发送……';
+    try {
+      const value = await backend.rpc('lt_admin_alias_notice', { p_course: course.slug, p_actor: actor, p_message: text.trim().slice(0, 300) || null });
+      const res = (Array.isArray(value) ? value[0] : value) || {};
+      await ltLoad();
+      $('[data-lt-summary]').textContent = res.status === 'ok' ? `已提醒${who}换道号（${clock(Date.now())}），下次进灵田时弹出。` : '没有找到这位同学的灵田。';
+    } catch (error) {
+      $('[data-lt-summary]').textContent = /PGRST202|42883|Could not find the function|lt_admin_alias_notice/.test(String((error && error.message) || error))
+        ? '后台还没有“提醒换道号”：要先执行这一阶段的 SQL。' : `发送失败：${(error && error.message) || error}`;
+    }
+  }
   // 销号／恢复（2026-11-15 用户：“填写道号的时候也要提醒学生文明取名，否则会被销号”）
   async function ltBan(actor, on) {
     const p = lt.players.find((row) => row.actor_id === actor);
@@ -3372,9 +3414,10 @@
       ltStatsRender();
     });
     $('[data-lt-rows]').addEventListener('click', (event) => {
-      const ban = event.target.closest('[data-lt-ban]'), unban = event.target.closest('[data-lt-unban]');
+      const ban = event.target.closest('[data-lt-ban]'), unban = event.target.closest('[data-lt-unban]'), remind = event.target.closest('[data-lt-remind]');
       if (ban) ltBan(ban.dataset.ltBan, true);
       else if (unban) ltBan(unban.dataset.ltUnban, false);
+      else if (remind) ltRemind(remind.dataset.ltRemind);
     });
     $('[data-lt-pool-load]').addEventListener('click', ltPoolLoad);
     $('[data-lt-pool-save]').addEventListener('click', ltPoolSave);
@@ -6870,7 +6913,7 @@
     }
     I.tableView(cA, ['日期', '课堂', '到课', '到课率', '请假', '没来也没请假'], attendRows.map((r) => [r.l.day, r.l.room.name, r.n, `${r.rate}%`, r.leave, Math.max(0, total - r.n - r.leave)]));
     // 1b 课堂感受（笑脸）
-    const cB = card(grid, '课堂感受', '建议箱上方“上完这堂课感觉怎么样”：右边是开心、左边是不开心的人数（匿名，只有人数）。');
+    const cB = card(grid, '课堂感受', `${PLAIN ? '建议箱上方' : '课后心得最上面'}“上完这堂课，你感觉怎么样？”：右边是开心、左边是不开心的人数（匿名，只有人数）。`);
     const hostB = document.createElement('div'); cB.appendChild(hostB);
     const moodRows = lessons.map((l) => {
       const rows = L.moods.filter((m) => String(m.classroom) === String(l.room.id));

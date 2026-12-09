@@ -385,7 +385,7 @@
       // 课堂工具（猜词游戏得分榜）按“班级＋课堂”分开记（2026-10-28 用户：“猜词游戏的排行榜只限于本班级本堂课”）
       window.ClassLiveScope = room && room.chapter === unit ? { room: String(room.id), klass: String(room.class_id || 0) } : null;
       const only = room && room.chapter === unit ? Number(room.case_no) || 0 : 0;
-      if (window.ChapterCases && only !== shownCase) { shownCase = only; window.ChapterCases.show(only); stepLater(120); }
+      if (window.ChapterCases && only !== shownCase) { shownCase = only; window.ChapterCases.show(only); placeMood(); stepLater(120); }
     } catch (error) {
       room = null;
       show('：请先<a href="/teacher/" target="_blank" rel="noopener">登录教师工作台</a>', false);
@@ -646,6 +646,13 @@
     anchor.insertAdjacentElement('afterend', card);
   })();
 
+  // 笑脸那一行跟着学生页放在“课后心得”最上面（2026-12-09 阶段 375，投屏页只展示、不能点）：一章两个案例、课堂只上一个时，放在看得见的那个案例的
+  function moodHostOf() { return Array.from(document.querySelectorAll('[data-reflect-teacher]')).find((block) => !block.hidden) || null; }
+  function placeMood() {
+    const row = document.querySelector('.clp-mood.is-reflect');
+    const host = moodHostOf();
+    if (row && host && row.parentElement !== host) host.insertAdjacentElement('afterbegin', row);
+  }
   const fbCard = (() => {
     const box = window.ClassLive.feedbackBox;
     if (!box) return null;
@@ -659,7 +666,9 @@
     document.head.appendChild(css);
     const card = document.createElement('section');
     card.className = 'clp-fb';
-    card.innerHTML = box.html(FB, true);
+    const moodHost = box.mood ? moodHostOf() : null;
+    card.innerHTML = box.html(FB, true, { mood: !moodHost });
+    if (moodHost) moodHost.insertAdjacentHTML('afterbegin', box.mood(true));
     card.querySelector('form').addEventListener('submit', (event) => event.preventDefault());
     const pager = worksheet && page ? page.querySelector('.case-sequence') || page.querySelector('.closing') : null;
     if (old) old.replaceWith(card);
