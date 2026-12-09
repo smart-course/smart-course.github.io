@@ -335,3 +335,14 @@ body.lp-panel-open { overflow: hidden; }
   #lp-host .pet-home .lp-figure { min-height: 220px; }
   #lp-host .pet-home .lp-figure-img { max-height: 200px; }
 }
+
+/* 小铺里的道藏卡牌包（2026-12-09 阶段 373）：左边是密封包的图，右边名字、价钱、说明和按钮；确认时按钮换成主色 */
+#lp-host .pet-home .lp-pack-heading { margin-top: 22px; }
+#lp-host .pet-home .lp-pack-card { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 18px; align-items: center; background: linear-gradient(120deg, #f6f3e2, #fffdf6 62%); }
+#lp-host .pet-home .lp-pack-art { display: block; filter: drop-shadow(0 8px 14px rgba(52, 60, 40, .28)); transform: rotate(-3deg); }
+#lp-host .pet-home .lp-pack-art img { display: block; width: 100%; height: auto; border-radius: 10px; }
+#lp-host .pet-home .lp-pack-info { min-width: 0; }
+#lp-host .pet-home .lp-pack-card .lp-pack-info > p { margin: 8px 0 12px; font-size: 15px; line-height: 1.7; color: #5e5040; }
+#lp-host .pet-home .lp-pack-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#lp-host .pet-home .lp-pack-actions .pet-button { min-height: 44px; }
+@media (max-width: 600px) { #lp-host .pet-home .lp-pack-card { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: start; } #lp-host .pet-home .lp-pack-card .pet-food-title { flex-direction: column; align-items: flex-start; gap: 2px; } #lp-host .pet-home .lp-pack-actions .pet-button { flex: 1 1 100%; } }

@@ -2,6 +2,7 @@
  * 老师：“可以设计一些每日任务，确保学生每天完成后有一笔固定的收入。”
  * 入口：左上角一直看得到的“今日修行”卡片——标题换成“每日功课 3/6”，有能领的时右上角的小圆点（数字）亮起；点开“今日修行”面板，第一块就是每日功课：
  *   每项一行（名称、说明、进度条、+50、领取／去做），最下面一行全勤 +300；底下写明“明早 6:00 刷新”。领到时照收获的画法冒一圈金光、飘出“+50”，全勤时更大一圈。
+ *   一键领取（2026-12-09 阶段 373，老师：“设置一个一键领取所有每日功课的奖励。”）：标题下面一条金色按钮，写明这一下能领几项、多少灵石。
  * 数据：照料、收获、答题、拜访、灵宠、道藏的进度都在灵田存档里（每次同步都带回来）；静修分钟和第六项要云端算，读 /api/lessons：
  *   进灵田时读一次，之后在打开面板、关上静修、换了学习日时再读（不跟着 30 秒的刷新读，省云端调用）。
  * 离线练习版（没有云端）不显示。 */
@@ -72,10 +73,16 @@
     const bonusSide = b.claimed ? `<span class="lesson-done">${icon('check')}已领 ${b.reward}</span>`
       : b.canClaim ? `<button type="button" class="lesson-claim lesson-claim-bonus" data-lesson-claim="bonus"${busy ? ' disabled' : ''} aria-label="领取全勤奖 ${b.reward} 灵石">领 +${b.reward}</button>`
         : `<span class="lesson-reward">+${b.reward}</span>`;
+    // 一键领取：能领的几项，领完正好满六项时连全勤一起；今天都领完了就不显示
+    const ready = view.items.filter(item => item.canClaim), full = view.items.length === view.count && view.items.every(item => item.claimed || item.canClaim) && !b.claimed;
+    const sum = ready.reduce((n, item) => n + item.reward, 0) + (full ? b.reward : 0);
+    const all = b.claimed ? '' : `<button type="button" class="lesson-claim lesson-claim-all" data-lesson-claim="all"${busy || !sum ? ' disabled' : ''}>`
+      + (sum ? `${icon('spark')}<span>一键领取<b>${ready.length ? `${ready.length} 项` : ''}${full ? `${ready.length ? '＋' : ''}全勤` : ''}</b></span><em>+${sum} 灵石</em>` : `<span>一键领取</span><em>做完的功课在这里一次领齐</em>`) + '</button>';
     const refresh = new Date(view.refreshAt);
     const when = Number.isFinite(refresh.getTime()) ? '明早 6:00 刷新' : '每天早上 6:00 刷新';
     return `<div class="lesson-head"><div><h2>每日功课</h2><p>做完一项领 ${view.reward} 灵石，六项都领完再得全勤 ${b.reward}，每天共 ${view.total}。</p></div>
         <span class="lesson-tally" aria-label="已领 ${view.done} 项，共 ${view.count} 项"><b>${view.done}</b>/${view.count}</span></div>
+      ${all}
       <ol class="lesson-list">${items}</ol>
       <div class="lesson-bonus${b.claimed ? ' is-claimed' : b.canClaim ? ' is-ready' : ''}">
         <span class="lesson-seal" aria-hidden="true">勤</span>
@@ -127,6 +134,12 @@
     busy = '';
     render();
     if (result && result.ok) {
+      if (id === 'all') {   // 一键领取：在按钮上冒一圈；领到的几项各冒一个“+50”
+        const card = document.getElementById('lesson-card'), gained = result.reward ? result.reward.stones : 0;
+        burst(card && (card.querySelector('.lesson-claim-all') || card.querySelector('.lesson-head')), `+${gained} 灵石`, true);
+        (result.lessons || []).forEach(one => burst(card && card.querySelector(`[data-lesson="${one}"] .lesson-side`), '+50', false));
+        return;
+      }
       const anchor = document.querySelector(id === 'bonus' ? '#lesson-card .lesson-bonus .lesson-side' : `#lesson-card [data-lesson="${id}"] .lesson-side`) || button;
       burst(anchor, id === 'bonus' ? `全勤 +${result.reward ? result.reward.stones : 300} 灵石` : `+${result.reward ? result.reward.stones : 50} 灵石`, id === 'bonus');
     }

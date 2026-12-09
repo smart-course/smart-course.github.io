@@ -389,8 +389,8 @@
   .pq-page-stage > .pq-scene { grid-column: 1; grid-row: 1 / span 3; grid-template-columns: 1fr; justify-items: center; text-align: center; position: sticky; top: 0; }
   .pq-page-stage > .pq-scene .pq-meter { grid-template-columns: 1fr; justify-items: center; width: 100%; }
   .pq-page-stage > .pq-scene .pq-meter-bar { width: 100%; }
-  .pq-page-stage > :not(.pq-scene):not(.pq-arena) { grid-column: 2; }
-  .pq-page-stage > .pq-arena { grid-column: 1; grid-row: 1 / span 3; position: sticky; top: 0; }
+  .pq-page-stage > :not(.pq-scene):not(.pq-hud) { grid-column: 2; }
+  .pq-page-stage > .pq-hud { grid-column: 1; grid-row: 1 / span 3; position: sticky; top: 0; }
   .pq-page-stage > .pq-duel-body { grid-column: 2; }
   .pq-hand { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pq-portrait-xl { width: 110px; height: 110px; }
@@ -429,6 +429,7 @@
 .pq-cardhost.cards-host { position: static; inset: auto; z-index: auto; display: block; place-items: normal; padding: 0; isolation: auto; color: inherit; font: inherit; }
 .pq-cardhost.cards-host .dz-card { width: 100%; font: 13px/1.7 var(--sans, system-ui, sans-serif); }
 .pq-cardhost.cards-host .dz-card-title { font-size: 15px; letter-spacing: .4px; }
+.pq-cardhost.cards-host .dz-card-foot { grid-row: 5; }   /* 矮屏上卡册把释义一行藏起来，页脚会跟着挪上去、被压成一条线（阶段 373） */
 .pq-cardhost.cards-host .dz-card-art { display: block; width: 100%; height: auto; }
 .pq-cardhost.cards-host div.dz-card:hover { transform: none; filter: none; }
 .pq-nocard { display: grid; place-items: center; aspect-ratio: .65; border: 1px dashed var(--pq-line); border-radius: 10px; color: var(--pq-muted); font-size: 14px; padding: 8px; text-align: center; }
@@ -695,7 +696,6 @@ button.pq-chest-btn:hover .pq-chest-glow, button.pq-chest-btn:focus-visible .pq-
    用户：“灵宠的挑战关卡，你能根据故事设计融入一些图画、画面吗？要有美感，灵宠可以用图片这种风格，在这个过程中也可以让学生看一下召唤的灵宠各成长阶段的样子。
           兔子隐藏款不要出现兔子的具体形象，可以用黑色轮廓代替。”
    插画由 pet-scenes.js 画：背景（天色、远山、雾、中景）一层 svg，灵宠和守关者是图片，最前面一层草、雾、水纹盖住灵宠脚下的玉台；动效都很轻，系统设置减少动态效果时全部停住。 */
-.ps-slot { display: block; }
 .ps-scene { position: relative; display: block; overflow: hidden; margin: 0; width: 100%; aspect-ratio: 16 / 7; border-radius: 18px; background: #efe9da;
   border: 1px solid #e2d9bf; box-shadow: 0 10px 26px rgba(59, 47, 26, .14), inset 0 0 0 1px rgba(255, 255, 255, .35); isolation: isolate; }
 .ps-layer { position: absolute; inset: 0; }
@@ -716,19 +716,8 @@ button.pq-chest-btn:hover .pq-chest-glow, button.pq-chest-btn:focus-visible .pq-
 .ps-guard-kin.is-silver .ps-guard-img { filter: invert(1) brightness(1.5) drop-shadow(0 0 16px rgba(207, 224, 255, .85)); opacity: .92; }
 .ps-label { position: absolute; z-index: 4; right: 12px; top: 10px; padding: 4px 11px; border-radius: 999px; background: rgba(255, 253, 245, .88); color: #44503a;
   font: 700 13px/1.35 var(--pq-font-label, sans-serif); box-shadow: 0 2px 8px rgba(0, 0, 0, .12); backdrop-filter: blur(2px); }
-.pq-page-stage > .ps-scene, .pq-page-stage > .ps-slot { grid-column: 1 / -1; }
 .pq-scene.has-art { grid-template-columns: minmax(0, 1fr); }
-.pq-stage-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.pq-page-stage > .pq-stage-side { grid-column: 1 / -1; }
 @media (max-width: 560px) { .ps-scene { aspect-ratio: 16 / 10; border-radius: 14px; } .ps-label { font-size: 12px; top: 8px; right: 8px; padding: 3px 9px; } .ps-scene.is-duel .ps-pet-wrap { left: 74%; } .ps-guard { left: 25%; } }
-/* 横屏手机（矮屏）：问心关的插画放进左栏、在标题上面（右栏直接是故事）；论道关左栏是灵障和定力，插画在右栏、压矮一些 */
-@media (max-height: 520px) and (orientation: landscape) {
-  .pq-root .pq-page-stage > .pq-stage-side { grid-column: 1; grid-row: 1 / span 6; position: sticky; top: 0; }
-  .pq-root .pq-stage-side .ps-scene { aspect-ratio: auto; height: 124px; border-radius: 12px; }
-  .pq-root .pq-stage-side .ps-label { font-size: 11px; padding: 2px 7px; top: 6px; right: 6px; }
-  .pq-root .pq-stage-side > .pq-scene { position: static; }
-  .pq-root .pq-page-stage > .ps-scene.is-duel { grid-column: 2; height: 112px; aspect-ratio: auto; }
-}
 /* 动效 */
 @keyframes ps-twinkle { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 @keyframes ps-drift { from { transform: translateX(-14px); } to { transform: translateX(14px); } }
@@ -787,3 +776,134 @@ button.pq-chest-btn:hover .pq-chest-glow, button.pq-chest-btn:focus-visible .pq-
 .ps-painted .ps-bg { z-index: 0; }
 .ps-painted .ps-fg { z-index: 3; pointer-events: none; -webkit-mask-image: linear-gradient(to top, #000 0, #000 12%, transparent 20%); mask-image: linear-gradient(to top, #000 0, #000 12%, transparent 20%); }
 .ps-guard-art .ps-guard-pic { display: block; height: 100%; width: auto; user-select: none; -webkit-user-drag: none; filter: drop-shadow(0 8px 10px rgba(28, 36, 26, .25)); }
+
+/* ================= 闯关时场景铺满整个页面（阶段 373，2026-12-09） =================
+   老师：“挑战任务中的环境背景照片尽量铺满整个页面。”
+   故事关（问心）、论道关的场景画铺在整个页面后面、顶栏也透出来；灵宠、守关者（隐藏款是剪影）照旧站在场景里，放大了、让开文字；
+   标题和进度（.pq-hud）、正文题目按钮（.pq-panel）都放在半透明底板上。三种排法：
+   1. 电脑、平板横着：故事关文字在左、灵宠在右；论道关文字居中，守关者在左、灵宠在右；
+   2. 手机、平板竖着：画在上面（占六成到九成，文字短就多露一些），两位站在文字底板上方；同一张画虚化了铺到页底，整页都是这一关的景色；
+   3. 手机横着：左边是场景和进度，右边是文字。 */
+.pq-scenery { background: linear-gradient(180deg, #e3ebdb, #c3d2b6); }   /* 铺满、垫在最底下：写在 pet-quest-ui.js 的行内样式里（刚发布时浏览器还留着旧样式表也不会挡住内容） */
+.pq-scenery .ps-scene { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; background: none; }
+.pq-scenery::after { content: ''; position: absolute; inset: 0; z-index: 6; background: linear-gradient(180deg, rgba(14, 32, 26, .3) 0, transparent 24%, transparent 78%, rgba(14, 32, 26, .16) 100%); }
+.pq-immersive .pq-head { background: linear-gradient(180deg, rgba(20, 50, 40, .9), rgba(20, 50, 40, .7)); border-bottom: 1px solid rgba(232, 196, 106, .5); box-shadow: none;
+  -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2); }
+/* 半透明底板 */
+.pq-on-scene .pq-hud .pq-scene, .pq-on-scene .pq-sheet, .pq-page-stage.pq-on-scene[data-theme] .pq-page-card { background: rgba(255, 253, 245, .88); border: 1px solid rgba(255, 255, 255, .72);
+  box-shadow: 0 14px 38px rgba(18, 34, 24, .24); -webkit-backdrop-filter: blur(12px) saturate(1.25); backdrop-filter: blur(12px) saturate(1.25); }
+.pq-on-scene .pq-arena { background: linear-gradient(160deg, rgba(38, 78, 62, .88), rgba(20, 50, 40, .86)); border-color: rgba(232, 196, 106, .55); box-shadow: 0 14px 38px rgba(10, 26, 20, .3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); }
+.pq-on-scene .pq-hud, .pq-on-scene .pq-panel { min-width: 0; }
+.pq-me-form { display: none; margin-left: auto; font-size: 13px; font-weight: 600; color: #dfe7d8; }
+@media (orientation: portrait) { .pq-me-form { display: block; } }
+.pq-on-scene .pq-hud .pq-scene { padding: 12px 18px 13px; border-radius: 18px; gap: 6px 12px; }
+.pq-on-scene .pq-hud .pq-meter { color: #4b5d52; }
+.pq-on-scene .pq-meter-bar { background: rgba(120, 108, 70, .22); }
+.pq-on-scene .pq-progress { margin-top: 2px; }
+.pq-on-scene .pq-progress span { background: rgba(120, 108, 70, .24); }
+.pq-on-scene .pq-progress span.is-quiz { background: rgba(214, 170, 72, .5); }
+.pq-on-scene .pq-progress span.is-done { background: var(--pq-t); }
+.pq-on-scene .pq-progress span.is-now { background: var(--pq-gold-deep); }
+.pq-on-scene .pq-panel { display: flex; flex-direction: column; gap: 10px; }
+.pq-on-scene .pq-sheet { border-radius: 20px; padding: 18px 20px 20px; gap: 12px; }
+.pq-on-scene .pq-soft { color: #3f5348; }
+.pq-on-scene .pq-hud-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pq-on-scene .pq-hud-row > .pq-btn { min-height: 40px; margin: -8px -8px -8px 0; padding: 6px 10px; white-space: nowrap; text-decoration: underline; text-decoration-color: rgba(79, 97, 87, .4); text-underline-offset: 4px; }
+.pq-on-scene .pq-review-text { background: rgba(255, 253, 245, .93); box-shadow: 0 8px 24px rgba(18, 34, 24, .18); }
+/* 前景（同一张画，只露底下一截草地、沙地）盖住灵宠脚下的玉台；整页以后灵宠占的比例小了，露得也少一些 */
+.pq-scenery .ps-painted .ps-fg { -webkit-mask-image: linear-gradient(to top, #000 0, #000 var(--ps-hide, 8.5%), transparent var(--ps-fade, 13%)); mask-image: linear-gradient(to top, #000 0, #000 var(--ps-hide, 8.5%), transparent var(--ps-fade, 13%)); }
+/* 右上角的小签改成灵宠脚下的名牌 */
+.pq-scenery .ps-label { z-index: 5; top: auto; right: auto; left: var(--ps-pet-x, 78%); bottom: var(--ps-label-y, 2.2%); transform: translateX(-50%); white-space: nowrap; background: rgba(255, 253, 245, .86); }
+.pq-scenery .ps-pet-wrap { left: var(--ps-pet-x, 78%); bottom: var(--ps-pet-y, 2.4%); height: var(--ps-pet-h, 60%); }
+.pq-scenery .ps-scene.is-duel .ps-pet-wrap { left: var(--ps-pet-x, 87%); height: var(--ps-pet-h, 50%); }
+.pq-scenery .ps-guard { left: var(--ps-guard-x, 13%); bottom: var(--ps-guard-y, 6%); height: var(--ps-guard-h, 46%); }
+.pq-scenery .ps-guard.is-wide { height: calc(var(--ps-guard-h, 46%) * .66); bottom: calc(var(--ps-guard-y, 6%) + 14%); }
+@media (prefers-reduced-motion: no-preference) { .pq-scenery .ps-scene { animation: ps-scene-in .5s ease-out both; transition: height .4s ease; } @keyframes ps-scene-in { from { opacity: 0; } } }
+
+/* 论道答题，手机上（竖着、横着）：出过的那张卡缩小放在题目左边，选项在下面占满一行，少翻一屏 */
+@media (max-width: 640px), (max-height: 520px) {
+  .pq-on-scene .pq-table { grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; }
+  .pq-on-scene .pq-played.pq-cardhost.cards-host { grid-column: 1; grid-row: 1 / span 2; width: 132px; margin: 0; position: static; zoom: .74; }
+  .pq-on-scene .pq-table .pq-quiz { display: contents; }
+  .pq-on-scene .pq-table .pq-quiz-src { grid-column: 2; grid-row: 1; align-self: end; }
+  .pq-on-scene .pq-table .pq-quiz-q { grid-column: 2; grid-row: 2; align-self: start; font-size: 17px; line-height: 1.6; }
+  .pq-on-scene .pq-table .pq-opts, .pq-on-scene .pq-table .pq-verdict { grid-column: 1 / -1; }
+}
+
+/* 手机上不用磨砂（滚动时省力），底板厚一点 */
+@media (max-width: 640px), (max-height: 520px) {
+  .pq-immersive .pq-head, .pq-on-scene .pq-hud .pq-scene, .pq-on-scene .pq-sheet, .pq-on-scene .pq-arena, .pq-page-stage.pq-on-scene[data-theme] .pq-page-card { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .pq-on-scene .pq-hud .pq-scene, .pq-on-scene .pq-sheet, .pq-page-stage.pq-on-scene[data-theme] .pq-page-card { background: rgba(255, 253, 245, .91); }
+  .pq-on-scene .pq-arena { background: linear-gradient(160deg, rgba(38, 78, 62, .93), rgba(20, 50, 40, .92)); }
+}
+
+/* 1. 电脑、平板横着 */
+@media (orientation: landscape) {
+  .pq-scenery { --ps-pet-x: 78%; --ps-pet-h: min(62%, 38vw); --ps-hide: 10.5%; --ps-fade: 17%; }
+  .pq-scenery .is-duel { --ps-pet-x: 87.5%; --ps-pet-y: 4.6%; --ps-pet-h: min(52%, 24vw); --ps-guard-x: 12.3%; --ps-guard-y: 7.6%; --ps-guard-h: min(48%, 23vw); --ps-hide: 9.8%; --ps-fade: 14%; }
+  .pq-page-stage.pq-on-scene { max-width: none; min-height: 100%; display: grid; gap: 14px; align-content: center; padding: 20px 24px 26px; }
+  .pq-page-stage.pq-on-scene.is-story { grid-template-columns: minmax(0, min(660px, 54vw)); justify-content: start; padding-left: clamp(24px, 6vw, 130px); }
+  .pq-page-stage.pq-on-scene.is-duel { grid-template-columns: minmax(0, min(720px, 50vw)); justify-content: center; }
+  .pq-page-stage.pq-on-scene.is-duel .pq-handcards.pq-cardhost.cards-host { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 14px 12px; }
+}
+/* 2. 手机、平板竖着：场景在上（顶到屏幕边），文字底板从 --pq-level（页高的百分之 50、58、66、74，pet-quest-ui.js 按文字长短定）的地方开始；底下是同一张画虚化了铺满 */
+@media (orientation: portrait) {
+  .pq-scenery { --ps-hide: 16.8%; --ps-fade: 21.8%; }
+  .pq-scenery::before { content: ''; position: absolute; inset: -36px; background: var(--pq-bg, none) 50% 100% / cover no-repeat; filter: blur(22px) saturate(1.15); }
+  .pq-scenery .ps-scene { inset: 0 0 auto 0; height: calc(var(--pq-level, 50) * 1.2vh); height: calc(var(--pq-level, 50) * 1.2dvh); -webkit-mask-image: linear-gradient(180deg, #000 84%, transparent 99%); mask-image: linear-gradient(180deg, #000 84%, transparent 99%); --ps-pet-x: 63%; --ps-pet-y: 10.5%; --ps-pet-h: min(48%, 62vw); }
+  .pq-scenery .ps-scene.is-duel { --ps-pet-x: 75%; --ps-pet-h: min(42%, 46vw); --ps-guard-x: 25%; --ps-guard-y: 14%; --ps-guard-h: min(38%, 43vw); --ps-hide: 15%; --ps-fade: 18.8%; }
+  .pq-scenery .ps-label { left: 12px; bottom: 19.5%; transform: none; }
+  .pq-scenery .is-duel .ps-label { display: none; }
+  .pq-page-stage.pq-on-scene { max-width: 720px; min-height: 100%; gap: 0; padding: 10px 12px calc(28px + env(safe-area-inset-bottom)); }
+  .pq-on-scene .pq-hud { flex: none; min-height: calc(var(--pq-level, 50) * 1vh - 84px); min-height: calc(var(--pq-level, 50) * 1dvh - 84px); padding-bottom: 10px; }
+  .pq-on-scene .pq-hud .pq-scene { padding: 9px 14px 11px; border-radius: 16px; }
+  .pq-on-scene .pq-hud .pq-scene-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .pq-on-scene .pq-hud .pq-scene-title h2 { font-size: 20px; }
+  .pq-on-scene .pq-arena { padding: 9px 12px; gap: 6px; border-radius: 16px; }
+  .pq-on-scene .pq-arena .pq-guardian { grid-template-columns: 44px minmax(0, 1fr); gap: 10px; }
+  .pq-on-scene .pq-arena .pq-seal-lg { width: 44px; height: 44px; font-size: 18px; border-radius: 9px; }
+  .pq-on-scene .pq-arena .pq-guardian-info { gap: 2px; }
+  .pq-on-scene .pq-arena .pq-guardian-info h2 { font-size: 19px; }
+  .pq-on-scene .pq-arena .pq-me { padding-top: 4px; }
+  .pq-on-scene .pq-arena .pq-taunt { font-size: 14px; line-height: 1.5; padding: 3px 10px; }
+  .pq-on-scene .pq-sheet { padding: 14px 14px 16px; border-radius: 18px; }
+}
+/* 竖着的小屏手机：上面的小底板收紧、灵宠小一点，头顶不被挡住 */
+@media (orientation: portrait) and (max-height: 720px) {
+  .pq-scenery .ps-scene { --ps-pet-h: min(43%, 56vw); }
+  .pq-scenery .ps-scene.is-duel { --ps-pet-h: min(36%, 42vw); --ps-guard-h: min(34%, 40vw); }
+  .pq-on-scene .pq-hud .pq-scene { gap: 2px 12px; padding: 7px 14px 9px; }
+  .pq-on-scene .pq-hud .pq-scene-title small { display: none; }
+  .pq-on-scene .pq-arena .pq-guardian-info small { display: none; }
+}
+/* 3. 手机横着（矮屏）：左栏是场景和进度，右栏是文字 */
+@media (max-height: 520px) and (orientation: landscape) {
+  .pq-scenery { --ps-pet-x: 19%; --ps-pet-h: min(58%, 30vw); --ps-hide: 10%; --ps-fade: 16%; }
+  .pq-scenery .is-duel { --ps-pet-x: 29%; --ps-pet-h: min(48%, 18vw); --ps-guard-x: 10%; --ps-guard-h: min(44%, 17vw); }
+  .pq-page-stage.pq-on-scene.is-story, .pq-page-stage.pq-on-scene.is-duel { grid-template-columns: 38% minmax(0, 1fr); justify-content: stretch; align-content: start; align-items: start; gap: 0 14px; padding: 8px max(12px, env(safe-area-inset-right)) 16px max(12px, env(safe-area-inset-left)); }
+  .pq-page-stage.pq-on-scene > .pq-hud { grid-column: 1; grid-row: 1; position: sticky; top: 8px; }
+  .pq-page-stage.pq-on-scene > .pq-panel { grid-column: 2; grid-row: 1; }
+  .pq-on-scene .pq-hud .pq-scene { padding: 8px 12px 9px; border-radius: 14px; gap: 3px 10px; grid-template-columns: minmax(0, 1fr); justify-items: stretch; text-align: left; }
+  .pq-on-scene .pq-hud .pq-scene-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+  .pq-on-scene .pq-hud .pq-scene-title h2 { font-size: 18px; }
+  .pq-on-scene .pq-hud .pq-meter { grid-template-columns: auto minmax(40px, 1fr) auto; justify-items: stretch; align-items: center; }
+  .pq-on-scene .pq-arena { padding: 8px 10px; gap: 4px; border-radius: 14px; }
+  .pq-on-scene .pq-arena .pq-guardian { grid-template-columns: 38px minmax(0, 1fr); gap: 8px; }
+  .pq-on-scene .pq-arena .pq-seal-lg { width: 38px; height: 38px; font-size: 16px; border-radius: 8px; }
+  .pq-on-scene .pq-arena .pq-guardian-info { gap: 1px; }
+  .pq-on-scene .pq-arena .pq-guardian-info small { font-size: 12px; }
+  .pq-on-scene .pq-arena .pq-guardian-info h2 { font-size: 17px; }
+  .pq-on-scene .pq-arena .pq-me { padding-top: 3px; font-size: 13px; }
+  .pq-on-scene .pq-arena .pq-heart-ic { width: 18px; height: 18px; }
+  .pq-on-scene .pq-arena .pq-taunt { font-size: 13px; line-height: 1.5; padding: 2px 8px; }
+  .pq-on-scene .pq-sheet { padding: 12px 14px 14px; border-radius: 16px; gap: 8px; }
+  .pq-on-scene .pq-story-text { font-size: 16px; line-height: 1.75; }
+  .pq-on-scene .pq-hand-title { font-size: 18px; }
+  .pq-page-stage.pq-on-scene[data-theme] .pq-page-card { padding: 12px 16px 14px 18px; gap: 10px; }
+  .pq-scenery .ps-label { font-size: 11px; padding: 2px 8px; }
+}
+.pq-elsewhere { border-color: #b9d3b6; background: #eff6ea; color: #34543f; }
+/* 阵图下面：买一包道藏（阶段 373） */
+.pq-packrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-top: 12px; border-top: 1px dashed var(--pq-line); }
+.pq-packrow .pq-note { flex: 1 1 260px; }

@@ -199,3 +199,23 @@
   .focus-root .fx-room-card-art .fx-room-lock-badge .fx-icon { width: 17px; height: 17px; }
   .focus-root .fx-room-card-body .fx-room-lock-note { margin-top: 6px !important; font-size: 11px; }
 }
+
+/* ---------- 小手机横屏（阶段 374）：宽不到 720、又矮的（如 667×375），模块原来按竖屏摆，计时卡横着盖住整间屋子。
+   改成和大手机横屏一样：计时卡收在右下角，座位、功能入口在左下角；展开的计时卡铺满下半屏、可以滑 ---------- */
+@media (max-width: 720px) and (max-height: 430px) and (orientation: landscape) {
+  .fx-console[data-expanded="false"] { left: auto; right: 10px; bottom: 8px; width: 264px; grid-template-columns: 84px minmax(0, 1fr); padding: 4px 11px 8px; }
+  .fx-console[data-expanded="false"] .fx-clock-ring { height: 44px; }
+  .fx-console[data-expanded="false"] .fx-clock-label, .fx-console[data-expanded="false"] .fx-primary-actions .fx-button-quiet { display: none; }
+  .fx-console[data-expanded="false"] .fx-clock-face strong { font-size: 26px; }
+  .fx-console[data-expanded="true"] { bottom: 8px; max-height: calc(100dvh - 66px); }
+  .fx-seat-line, .focus-root[data-scene="rain"] .fx-seat-line { left: 10px; bottom: 70px; height: 40px; padding: 1px 6px; transform: none; }
+  .focus-root .fx-footer { left: 10px; right: auto; bottom: 8px; width: auto; }
+  .focus-root .fx-footer .fx-today { display: none; }
+  .fx-toast { bottom: 128px; }
+}
+/* 窄手机（360 左右）竖屏：顶栏的场景下拉框原来压住悟玉，收窄一点 */
+@media (min-width: 360px) and (max-width: 380px) {
+  .fx-header .fx-select select { width: 74px; padding-left: 8px; padding-right: 17px; }
+  .fx-header .fx-select::after { right: 8px; }
+  .fx-header-tools { gap: 4px; }
+}

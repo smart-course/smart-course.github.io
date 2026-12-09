@@ -1243,6 +1243,28 @@
       record.claimed.push(id);
       return complete(`完成每日功课「${item.name}」，得 ${LESSON_REWARD} 灵石。`, { lesson: id, reward: { stones: LESSON_REWARD }, period: 'lesson', lessonDay: record.day });
     }
+    // 一键领取（阶段 373，2026-12-09 老师：“设置一个一键领取所有每日功课的奖励。”）：做完了还没领的一次领完；领完正好满六项，全勤一起领。
+    // 一项都没有可领的说清楚；灵石快到存放上限时，领到放得下为止
+    function claimAllLessons(ext = {}) {
+      tick();
+      const current = Date.now(), record = rollLessons(current);
+      if (record.slot === null && LESSON_SLOTS.includes(ext && ext.slot)) record.slot = ext.slot;
+      const lessons = [];
+      let stones = 0, bonus = false, full = false;
+      for (const item of getLessonsInfo(ext).items) {
+        if (item.claimed || !item.ready) continue;
+        if (state.stones + LESSON_REWARD > MAX_VALUE) { full = true; break; }
+        state.stones += LESSON_REWARD; stones += LESSON_REWARD;
+        record.claimed.push(item.id); lessons.push(item.id);
+      }
+      if (getLessonsInfo(ext).bonus.canClaim) { state.stones += LESSON_BONUS; stones += LESSON_BONUS; record.bonus = true; bonus = true; }
+      if (!lessons.length && !bonus) {
+        if (full) return fail('灵石已接近存放上限，请先使用一部分。', { code: 'wallet_capacity' });
+        return record.bonus ? fail('今天的功课和全勤奖都领过了，明早 6:00 刷新。', { code: 'lesson_claimed' }) : fail('现在还没有做完待领的功课。', { code: 'lesson_not_ready' });
+      }
+      const what = [lessons.length ? `${lessons.length} 项功课` : '', bonus ? '全勤奖' : ''].filter(Boolean).join('和');
+      return complete(`一次领了${lessons.length ? ' ' : ''}${what}，共得 ${stones} 灵石。${bonus ? '六项全勤，明早 6:00 刷新。' : ''}`, { lesson: 'all', lessons, bonus, reward: { stones }, period: 'lesson', lessonDay: record.day });
+    }
     // 云函数在“答对一道题、看了道友的灵田、照料了灵宠、开了一卷道藏”那一步里记一笔（cap：记到多少就不再记，免得白写存档）。网页调不到（不在操作白名单里）
     function noteLesson(kind, amount = 1, cap = LESSON_CAP) {
       if (!LESSON_COUNTERS.includes(kind)) return false;
@@ -1482,6 +1504,7 @@
       claimCommission,
       getLessonsInfo,
       claimLesson,
+      claimAllLessons,
       noteLesson,
       fixLessonSlot,
       claimAchievement,

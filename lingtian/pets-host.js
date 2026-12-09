@@ -77,6 +77,7 @@
     // 宿主加的：饮水、调养、灵契（挑战、召唤、宝箱）、兑换
     buyPetWater: (waterId, quantity) => command('buyPetWater', { waterId, quantity: quantity ?? 1 }), givePetWater: (petId, waterId) => command('givePetWater', { petId, waterId }),
     revivePet: petId => command('revivePet', { petId }),
+    buyCardPack: () => command('buyCardPack', {}),   // 道藏卡牌包（阶段 373）
     startQuest: speciesId => command('startQuest', { speciesId }), rerollQuestCard: (speciesId, slot) => command('rerollQuestCard', { speciesId, slot }),
     beginQuestStage: (speciesId, stage) => command('beginQuestStage', { speciesId, stage }), advanceQuestStory: (speciesId, stage) => command('advanceQuestStory', { speciesId, stage }),
     answerQuestStage: (speciesId, stage, optionId) => command('answerQuestStage', { speciesId, stage, optionId }), playQuestCard: (speciesId, stage, cardId) => command('playQuestCard', { speciesId, stage, cardId }),
@@ -155,7 +156,7 @@
       if (!global.SpiritPetsBundle) throw new Error('灵宠资源没有加载上，请刷新页面再试。');
       const loaded = await global.SpiritPetsBundle.load({ baseURL: BASE });
       const petUI = global.SpiritPetUI.create({ engine, container: container(), title: '灵宠', assetBase: loaded.assetBase, icon,
-        onFocus: openFocus, onQuest: speciesId => openQuest({ quest: speciesId }), onOpen: () => panelChanged(true), onClose: () => panelChanged(false) });
+        onFocus: openFocus, onQuest: speciesId => openQuest({ quest: speciesId }), onPack: pack => { void showPack(pack); }, onOpen: () => panelChanged(true), onClose: () => panelChanged(false) });
       addPanelLinks(petUI);
       module = { loaded, petUI };
       attachScene();
@@ -215,8 +216,17 @@
     if (!questUI) questUI = global.SpiritPetQuestUI.create({ engine, container: container(), baseURL: BASE, icon, toast,
       // 去卡册、去卡牌坊市：先把灵契、灵宠面板收起来（它们盖着整屏），记下是从哪一章去的，再点“灵宠”就回到那一章
       openCards: cardId => { leaveFor(cardId); host()?.openCards?.(cardId); }, openCardMarket: cardId => { leaveFor(cardId); host()?.openCardsMarket?.(cardId); }, openFocus,
+      showPack: (pack, view) => { void showPack(pack, view); },
       openPets: speciesId => { questUI.close(); void openPets(speciesId); }, onOpen: () => panelChanged(true), onClose: () => panelChanged(false) });
     questUI.open(view || 'ladder');
+  }
+  /** 买到一包道藏（阶段 373）：收起灵宠、灵契，用道藏自己的启封画面逐张揭晓（和每天免费的三卷一样）。view：从灵契哪一页买的，再点“灵宠”就回到那一页 */
+  async function showPack(pack, view) {
+    module?.petUI.close(); questUI?.close?.();
+    resumeView = view || null;
+    let shown = false;
+    try { shown = await host()?.showCardPack?.(pack); } catch (_) { shown = false; }
+    if (!shown) toast('三张道藏已收入卡册，去“道藏 · 卡册”看看。', 'success');
   }
   /** 从灵契跳到别处之前：记下是哪一章（阵图里有这张卡、正在挑战的那一章），收起灵契和灵宠面板 */
   function leaveFor(cardId) {

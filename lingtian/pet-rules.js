@@ -77,6 +77,9 @@
     // 照料：食物和水的灵石价；吃饱喝足的线；没人照料多久没精神、多久回灵契休养；调养费
     care: { food: { cloudgrain: 800, dewfruit: 2000, spiritcake: 3600 }, water: { springwater: 300, morningdew: 800 }, fullLine: 90,
       listlessHours: 24, dormantHours: 72, reviveStones: 2000, hydrationMinutes: 30 },
+    // 道藏卡牌包（2026-12-09 阶段 373，老师：“灵宠中可以设置一个5000灵石可以购买道藏卡牌包”）：一包多少灵石、每人每个学习日最多买几包（0＝不卖）。
+    // 开出来和每天免费的三卷一样；价钱是老师定的整数，不跟着“灵石价格”那个比例变
+    cardPack: { stones: 5000, daily: 3 },
     // 成长试炼（连续答对 5／10／15 题）开一次收的灵石和丹药
     trial: { 2: { stones: 5000, pills: { juqi: 1 } }, 3: { stones: 15000, pills: { peiyuan: 1 } }, 4: { stones: 30000, pills: { yusui: 2 } } }
   });
@@ -115,6 +118,8 @@
     jm.enabled = jm.enabled ? 1 : 0; jm.feePct = Math.min(20, Math.max(0, jm.feePct)); jm.minPrice = Math.max(1, Math.round(jm.minPrice)); jm.maxPrice = Math.max(jm.minPrice, Math.round(jm.maxPrice));
     jm.maxOpen = Math.min(20, Math.max(1, Math.round(jm.maxOpen))); jm.maxPerListing = Math.min(1000, Math.max(1, Math.round(jm.maxPerListing)));
     merged.exchange.targetDaily = Math.max(0, Math.round(merged.exchange.targetDaily));
+    merged.cardPack.stones = Math.min(1000000, Math.max(0, Math.round(merged.cardPack.stones / 10) * 10));
+    merged.cardPack.daily = Math.min(20, Math.max(0, Math.round(merged.cardPack.daily)));
     return merged;
   }
   const stonesOf = (value, cfg) => Math.max(0, Math.round(value * cfg.scale.stones / 10) * 10);
@@ -254,17 +259,54 @@
     return { ok: true, speciesId, slot, cardId: pick.id, stones };
   }
 
+  /** 阵图里有没有混进别的课的卡（2026-12-09 以前从另一门课进来“换一张”，会换进那门课的卡，从此在开章那门课里永远备不齐） */
+  const strayCard = (quest, slot) => !!global.SpiritCards?.getCourse(quest.courseId) && global.SpiritCards.getCard(slot.cardId)?.courseId !== quest.courseId;
+  const hasStray = quest => record(quest) && quest.status === 'running' && Array.isArray(quest.lineup) && quest.lineup.some(slot => strayCard(quest, slot)) && !quest.stages.some(s => s.type === 'duel' && s.status === 'active');
+  /** 把混进来的换回开章那门课的：同一档（高阶／低阶），先挑同品阶的。pool：这一章在那门课的卡池。论道正打着时不动（hasStray 已经挡住） */
+  function mendLineup(quest, speciesId, pool) {
+    if (!hasStray(quest)) return false;
+    const spec = LADDER_MAP[speciesId].lineup, fits = (slot, card) => slot.grade === 'high' ? HIGH.includes(card.rarity) || (spec.allowUR && card.rarity === 'UR') : LOW.includes(card.rarity);
+    let changed = false;
+    quest.lineup.forEach((slot, index) => {
+      if (!strayCard(quest, slot)) return;
+      const taken = new Set(quest.lineup.map(item => item.cardId)), rarity = global.SpiritCards.getCard(slot.cardId)?.rarity;
+      const open = list => list.filter(card => !taken.has(card.id) && fits(slot, card));
+      let choices = open(pool); if (!choices.length) choices = open(chapterPool(speciesId, quest.courseId, null));
+      const same = choices.filter(card => card.rarity === rarity); if (same.length) choices = same;
+      if (!choices.length) return;
+      quest.lineup[index] = { cardId: shuffled(choices, seeded(quest.seed + ':mend:' + index))[0].id, grade: slot.grade, need: slot.need }; changed = true;
+    });
+    return changed;
+  }
+
   // ----- 出题（只在云函数里：要完整题库） -----
-  function bankQuestions(courseId, cardId) {
-    const bank = global.SpiritStudyCourseBanks?.[courseId]?.cards?.[cardId]?.questions;
+  // 灵宠档案跟人走、两门课共用一份：修政经又修习经的同学（老师的试玩账号王不凡也是）会在这门课开了一章、从另一门课进灵田接着闯。
+  // 一章的题和卡始终用“开章那门课”的（quest.courseId）；卡池、卡册、参悟阶段由云函数按那门课给（pets/pet-service.ts 的 questEnv）。
+  // 阶段 373（2026-12-09 老师：“灵宠挑战任务会有题目提取不到的情况，你看看是什么bug？尤其是老虎那个。”）：原来卡池给的是“现在进来的这门课”的，
+  // 题却到“开章那门课”的题库里找，从另一门课进来时故事关一道题都取不到；老虎四关里有两关论道、卡都要参悟到“明辨”，最费日子，中间换一门课进来的机会最多。
+  // 现在题按卡自己属于哪门课去找；给的几张卡万一都没有题，再一层层放宽，题库在就一定出得了题，不让同学卡住。
+  function bankQuestions(cardId) {
+    const banks = global.SpiritStudyCourseBanks || {}, home = global.SpiritCards?.getCard(cardId)?.courseId;
+    const bank = banks[home]?.cards?.[cardId]?.questions;
     return Array.isArray(bank) ? bank.filter(q => record(q) && typeof q.id === 'string' && Array.isArray(q.options) && integer(q.answer, 0, q.options.length - 1)) : [];
   }
-  /** 从给定的几张卡里抽一道这一轮还没出过的题；选项顺序打乱。都出过了就从最早出过的里再抽 */
-  function drawQuestion(quest, cardIds, tag) {
+  /** 从给定的几张卡里抽一道这一轮还没出过的题，选项顺序打乱。都出过了，从最久没出的四分之一里再抽；
+   *  这几张卡一道题都没有（正常不会）就放宽：阵图里的卡 → 这一章全部的卡 → 这门课全部的卡 → 所有课的卡 */
+  function drawQuestion(quest, speciesId, cardIds, tag) {
     const random = seeded(quest.seed + ':q:' + tag + ':' + quest.seen.length), cards = global.SpiritCards;
+    const lastSeen = new Map(quest.seen.map((id, index) => [id, index])), courseCards = id => (cards.getCourse(id)?.cards || []).map(card => card.id);
+    const circles = [() => cardIds, () => quest.lineup.map(slot => slot.cardId), () => chapterPool(speciesId, quest.courseId, null).map(card => card.id), () => courseCards(quest.courseId),
+      () => Object.keys(global.SpiritStudyCourseBanks || {}).flatMap(courseCards)];
     let candidates = [];
-    for (const cardId of shuffled(cardIds, random)) { const fresh = bankQuestions(quest.courseId, cardId).filter(q => !quest.seen.includes(q.id)); if (fresh.length) { candidates = fresh.map(q => ({ cardId, q })); break; } }
-    if (!candidates.length) for (const cardId of cardIds) candidates.push(...bankQuestions(quest.courseId, cardId).map(q => ({ cardId, q })));
+    for (const circle of circles) {
+      const list = circle();
+      for (const cardId of shuffled(list, random)) { const fresh = bankQuestions(cardId).filter(q => !lastSeen.has(q.id)); if (fresh.length) { candidates = fresh.map(q => ({ cardId, q })); break; } }
+      if (!candidates.length) {
+        const all = list.flatMap(cardId => bankQuestions(cardId).map(q => ({ cardId, q }))).sort((a, b) => lastSeen.get(a.q.id) - lastSeen.get(b.q.id));
+        candidates = all.slice(0, Math.ceil(all.length / 4));
+      }
+      if (candidates.length) break;
+    }
     if (!candidates.length) fail('pet_questions_unavailable', '这一章的题目暂时取不到，请稍后再试。');
     const { cardId, q } = candidates[Math.floor(random() * candidates.length)];
     const order = shuffled(q.options.map((text, index) => index), random), card = cards.getCard(cardId);
@@ -272,7 +314,14 @@
     return { sourceId: q.id, cardId, cardTitle: card?.title || '', prompt: q.prompt, options: order.map((index, position) => ({ id: 'o' + position, text: q.options[index] })),
       answerId: 'o' + order.indexOf(q.answer), explanation: typeof q.explanation === 'string' ? q.explanation : '' };
   }
-  const publicQuestion = q => q ? { cardId: q.cardId, cardTitle: q.cardTitle, prompt: q.prompt, options: q.options.map(o => ({ id: o.id, text: o.text })), second: q.second === true } : null;
+  // 论道关：题旁边显示的是出的那张卡（playedId），题本来就出自它；只有放宽出题时才会出自别的卡
+  const publicQuestion = q => q ? { cardId: q.playedId || q.cardId, cardTitle: q.cardTitle, prompt: q.prompt, options: q.options.map(o => ({ id: o.id, text: o.text })), second: q.second === true } : null;
+  /** 故事关从哪些卡里出题：这一章卡池里、阵图以外的卡（只算开章那门课的）；没有就用阵图里的 */
+  function storyCards(quest, pool) {
+    const lineup = quest.lineup.map(slot => slot.cardId), cards = global.SpiritCards, home = !!cards?.getCourse(quest.courseId);
+    const others = pool.map(card => card.id).filter(id => !lineup.includes(id) && (!home || cards.getCard(id)?.courseId === quest.courseId));
+    return others.length ? others : lineup;
+  }
   const storyOf = (speciesId, stageIndex) => { const stage = global.SpiritPetStories?.species?.[speciesId]?.stages?.[stageIndex]; if (!stage) fail('pet_story_missing', '这一关的故事还没有准备好。'); return stage; };
 
   function stageOf(quest, stageIndex) {
@@ -324,8 +373,7 @@
       const done = finishStage(account, speciesId, quest, stageIndex, passed, now); touch(account, now);
       return { ok: true, finished: true, score, max, need, ...done };
     }
-    const lineupIds = quest.lineup.map(item => item.cardId), others = env.pool.map(card => card.id).filter(id => !lineupIds.includes(id));
-    play.quiz = { ...drawQuestion(quest, others.length ? others : lineupIds, 's' + stageIndex + 'n' + play.node), second: false };
+    play.quiz = { ...drawQuestion(quest, speciesId, storyCards(quest, env.pool), 's' + stageIndex + 'n' + play.node), second: false };
     touch(account, now);
     return { ok: true, finished: false, node: play.node };
   }
@@ -339,17 +387,16 @@
     if (stage.type === 'story') {
       if (correct) { play.score += q.second ? 1 : 2; play.quiz = null; play.answered++; play.node++; }
       else if (!q.second) {   // 第一次答错：看解析，换一题再答，这一题只算一半
-        const lineupIds = quest.lineup.map(item => item.cardId), others = env.pool.map(card => card.id).filter(id => !lineupIds.includes(id));
-        play.quiz = { ...drawQuestion(quest, others.length ? others : lineupIds, 's' + stageIndex + 'n' + play.node + 'b'), second: true };
+        play.quiz = { ...drawQuestion(quest, speciesId, storyCards(quest, env.pool), 's' + stageIndex + 'n' + play.node + 'b'), second: true };
       } else { play.quiz = null; play.answered++; play.node++; }
       play.feedback = feedback; touch(account, now);
       return { ok: true, correct, feedback, finished: false };
     }
-    const card = play.hand.find(item => item.cardId === q.cardId);
+    const playedId = q.playedId || q.cardId, card = play.hand.find(item => item.cardId === playedId);
     play.quiz = null; play.round++;
     let damage = 0;
     if (correct) { damage = card ? card.power : 0; play.barrier = Math.max(0, play.barrier - damage); } else play.hearts = Math.max(0, play.hearts - 1);
-    play.feedback = feedback; play.last = { correct, damage, cardId: q.cardId };
+    play.feedback = feedback; play.last = { correct, damage, cardId: playedId };
     const exhausted = play.hand.every(item => item.left <= 0), final = { barrier: play.barrier, barrierMax: play.barrierMax, hearts: play.hearts, heartsMax: play.heartsMax };
     let result = { finished: false };
     if (play.barrier <= 0) result = { finished: true, final, ...finishStage(account, speciesId, quest, stageIndex, true, now) };
@@ -366,7 +413,7 @@
     if (!card) fail('pet_quest_card', '请从阵图里选一张卡。');
     if (card.left <= 0) fail('pet_quest_card_used', '这张卡这一关已经出过两次了。');
     card.left--; play.feedback = null;
-    play.quiz = { ...drawQuestion(quest, [cardId], 'd' + stageIndex + 'r' + play.round), second: false };
+    play.quiz = { ...drawQuestion(quest, speciesId, [cardId], 'd' + stageIndex + 'r' + play.round), second: false, playedId: cardId };
     touch(account, now);
     return { ok: true, cardId };
   }
@@ -511,6 +558,19 @@
     account.care.water[waterId] += quantity; touch(account, now);
     return { ok: true, waterId, quantity, stones: stonesOf(env.config.care.water[waterId], env.config) * quantity };
   }
+  /** 道藏卡牌包今天买了几包、还能买几包。档案里的 packs 是后加的，以前的档案没有，按 0 算 */
+  function packInfo(account, cfg, day) {
+    const p = account.packs, bought = record(p) && p.day === day && integer(p.count, 0, 99) ? p.count : 0;
+    return { stones: cfg.cardPack.stones, daily: cfg.cardPack.daily, bought, left: Math.max(0, cfg.cardPack.daily - bought) };
+  }
+  /** 买一包道藏：这里只记次数；灵石由云函数扣，三张卡由云函数照道藏的规矩开出来（card-service.ts） */
+  function buyPack(account, env, now) {
+    const info = packInfo(account, env.config, env.day);
+    if (info.daily <= 0) fail('pet_pack_closed', '老师没有开放道藏卡牌包。');
+    if (info.left <= 0) fail('pet_pack_limit', `每人每天最多买 ${info.daily} 包道藏，明天早上 6 点以后再来。`);
+    account.packs = { day: env.day, count: info.bought + 1 }; touch(account, now);
+    return { ok: true, stones: info.stones, bought: info.bought + 1, left: info.left - 1 };
+  }
   /** 喂食：吃饱了不肯再吃；没精神时这一口的成长、净化减半。state：包内规则要的 {jade,totalFocusMs,revision,updatedAt,active,pets} */
   function feed(account, state, petId, foodId, env, now) {
     const Pets = global.SpiritPetCore, pet = petOf(account, petId), cfg = env.config, cond = condition(account, pet, now, cfg);
@@ -574,12 +634,13 @@
         intro: stories[item.speciesId]?.intro || '', status, poolReady: poolEnough(item.speciesId, pool), chest: CHEST_SPECIES.includes(item.speciesId),
         fee, summonJade: summonJadeOf(item.speciesId, cfg), qi: item.qi, lineupSpec: { ...item.lineup, needHighName: STUDY_STAGES[item.lineup.needHigh], needLowName: STUDY_STAGES[item.lineup.needLow] },
         stageTypes: item.stages.slice(), round: quest?.round || 0, awarded: quest?.awarded === true,
-        quest: quest ? { runId: quest.runId, round: quest.round, status: quest.status, rerolls: quest.rerolls, rerollCosts: cfg.quest.rerolls.map(n => stonesOf(n, cfg)),
+        quest: quest ? { runId: quest.runId, round: quest.round, status: quest.status, courseName: global.SpiritCards?.getCourse(quest.courseId)?.name || '', elsewhere: !!env.courseId && quest.courseId !== env.courseId, rerolls: quest.rerolls, rerollCosts: cfg.quest.rerolls.map(n => stonesOf(n, cfg)),
           lineup: lineupView(quest, env.holdings || {}), stages: quest.stages.map((stage, index) => publicStage(stage, index, item.speciesId, cfg, env.day, trial)), clearedAt: quest.clearedAt } : null };
     });
     const care = { fullLine: cfg.care.fullLine, foods: Pets.FOODS.map(food => ({ id: food.id, name: food.name, stones: stonesOf(cfg.care.food[food.id], cfg), growth: food.growth, purity: food.purity, satiety: food.satiety, bond: food.bond, description: food.description, owned: account.pets.inventory[food.id] })),
       waters: WATERS.map(water => ({ ...water, stones: stonesOf(cfg.care.water[water.id], cfg), owned: account.care.water[water.id] })), reviveStones: stonesOf(cfg.care.reviveStones, cfg),
       pets: Object.fromEntries(account.pets.collection.map(pet => [pet.id, { hydration: hydrationAt(account, pet.id, now, cfg), ...condition(account, pet, now, cfg) }])) };
+    care.pack = { ...packInfo(account, cfg, env.day), ready: env.packReady !== false };   // ready：本班道藏有启用的卡（没有就开不出来）
     const mine = account.exchange.day === env.day ? account.exchange : { bought: 0, sold: 0 };
     return { version: VERSION, trial, realm: env.realm, realmName: Number.isInteger(env.realm) ? REALM_NAMES[env.realm] : '', ladder, chest: { ...chestInfo(account, cfg, trial), history: account.chest.rounds.map(item => ({ ...item })), bonus: { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi } },
       care, trialFees: Object.fromEntries([2, 3, 4].map(stage => [stage, trialFee(stage, cfg)])),
@@ -593,6 +654,6 @@
 
   global.SpiritPetRules = Object.freeze({ VERSION, LADDER, LADDER_MAP, CHEST_SPECIES, DEFAULTS, WATERS, WATER_MAP, REALM_NAMES, STUDY_STAGES, POWER,
     config, feeOf, summonJadeOf, emptyAccount, validAccount, owns, chapterPool, poolEnough, drawLineup, lineupView, ladderStatus, startQuest, rerollCard,
-    beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,
-    hydrationAt, condition, buyFood, buyWater, feed, giveWater, revive, trialFee, focusBase, focusBonus, listingCheck, marketFee, view, seeded });
+    mendLineup, hasStray, beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,
+    hydrationAt, condition, buyFood, buyWater, packInfo, buyPack, feed, giveWater, revive, trialFee, focusBase, focusBonus, listingCheck, marketFee, view, seeded });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

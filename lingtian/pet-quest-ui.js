@@ -76,7 +76,7 @@
     const root = doc.createElement('section');
     root.className = 'pq-root'; root.hidden = true;
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-labelledby', uid + '-title');
-    root.innerHTML = '<div class="pq-shell"><header class="pq-head" data-pq-ref="head"></header>' +
+    root.innerHTML = '<div class="pq-shell"><div class="pq-scenery" data-pq-ref="scenery" style="position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none" hidden></div><header class="pq-head" data-pq-ref="head"></header>' +
       '<div class="pq-notice" data-pq-ref="notice" role="status" aria-live="polite"></div>' +
       '<main class="pq-main" data-pq-ref="main" tabindex="-1"></main>' +
       '<div class="pq-busy" data-pq-ref="busy" role="status" aria-live="polite" hidden></div>' +
@@ -84,7 +84,7 @@
       '<div class="pq-layer" data-pq-ref="layer" hidden></div>';
     host.appendChild(root);
     const ref = name => root.querySelector('[data-pq-ref="' + name + '"]');
-    const headEl = ref('head'), noticeEl = ref('notice'), mainEl = ref('main'), busyEl = ref('busy'), toastEl = ref('toast'), layerEl = ref('layer');
+    const headEl = ref('head'), noticeEl = ref('notice'), mainEl = ref('main'), busyEl = ref('busy'), toastEl = ref('toast'), layerEl = ref('layer'), sceneryEl = ref('scenery');
 
     let snap = engine.getSnapshot();
     let opened = false, destroyed = false, busy = '', notice = null, confirmBox = null, returnFocus = null, toastTimer = null, lastViewKey = '', loadingTried = false;
@@ -159,31 +159,40 @@
       return '<span class="pq-portrait ' + (cls || '') + (SHADOWED(id) ? ' is-shadow' : '') + (art ? ' is-art' : '') + (pos ? ' is-framed' : '') + '"><img src="' + E(url) + '" alt="' + E(nameOf(id)) + '"' + style + ' decoding="async" onerror="this.style.visibility=\'hidden\'"></span>';
     }
     // ----- 插画与成长四态（阶段 363，用户：“灵宠的挑战关卡，你能根据故事设计融入一些图画、画面吗？……在这个过程中也可以让学生看一下召唤的灵宠各成长阶段的样子。”） -----
-    // 插画由 pet-scenes.js 画；这里先放一个占位，整页重画以后换回同一幅（同一关的图不重建，动效不断、图片不闪）
+    // 插画由 pet-scenes.js 画。阶段 373（2026-12-09 老师：“挑战任务中的环境背景照片尽量铺满整个页面。”）：故事关、论道关的场景铺在整个页面后面（.pq-scenery），
+    // 灵宠、守关者照旧站在场景里，文字、题目、按钮放在半透明的底板上。页面内容整页重画时这一层不动（同一关的图不重建，动效不断、图片不闪）
     const sceneCache = new Map();
+    let sceneWanted = '', sceneShown = '';
     function formLabel(id, index) {
-      const sp = species(id), names = sp && (sp.visualStageNames || sp.formNames) || [];
-      return '第' + '一二三四'.charAt(index) + '关 · ' + STAGE_NAMES[index] + (isHidden(id) || !names[index] ? '' : ' · ' + names[index]);
+      const sp = species(id), names = sp && (sp.visualStageNames || sp.formNames) || [], name = isHidden(id) ? '' : String(names[index] || '').replace(/\s*·\s*化境$/, '');
+      return '第' + '一二三四'.charAt(index) + '关 · ' + STAGE_NAMES[index] + (name ? ' · ' + name : '');
     }
-    function sceneSlot(id, index, kind, guardianName) {
-      if (!global.SpiritPetScenes || !global.SpiritPetScenes.hasScene(id, index)) return '';
-      const key = [id, index, kind, guardianName || '', SHADOWED(id) ? 1 : 0, isHidden(id) ? 1 : 0].join('|');
-      return '<div class="ps-slot" data-ps-slot="' + E(key) + '"></div>';
+    /** 画这一页时用：这一关有插画就记下要铺哪一幅，返回有没有（没有的照原来的排法，头像放在标题旁） */
+    function useScene(id, index, kind, guardianName) {
+      if (!global.SpiritPetScenes || !global.SpiritPetScenes.hasScene(id, index)) return false;
+      sceneWanted = [id, index, kind, guardianName || '', SHADOWED(id) ? 1 : 0, isHidden(id) ? 1 : 0].join('|');
+      return true;
     }
-    function hydrateScenes() {
-      mainEl.querySelectorAll('[data-ps-slot]').forEach(slot => {
-        const key = slot.dataset.psSlot, [id, index, kind, guardianName, shadow, hidden] = key.split('|');
-        let node = sceneCache.get(key);
-        if (!node) {
-          const holder = doc.createElement('div');
-          holder.innerHTML = global.SpiritPetScenes.scene({ speciesId: id, index: Number(index), hidden: shadow === '1', kind, guardianName, label: formLabel(id, Number(index)), petAlt: hidden === '1' ? HIDDEN_NAME : nameOf(id) });
-          node = holder.firstElementChild;
-          if (!node) { slot.remove(); return; }
-          if (sceneCache.size > 12) sceneCache.delete(sceneCache.keys().next().value);
-          sceneCache.set(key, node);
-        }
-        slot.replaceWith(node);
-      });
+    function mountScenery() {
+      root.classList.toggle('pq-immersive', !!sceneWanted);
+      sceneryEl.hidden = !sceneWanted;
+      if (sceneWanted === sceneShown) return;
+      sceneShown = sceneWanted;
+      while (sceneryEl.firstChild) sceneryEl.removeChild(sceneryEl.firstChild);
+      if (!sceneWanted) return;
+      const key = sceneWanted, [id, index, kind, guardianName, shadow, hidden] = key.split('|');
+      let node = sceneCache.get(key);
+      if (!node) {
+        const holder = doc.createElement('div');
+        holder.innerHTML = global.SpiritPetScenes.scene({ speciesId: id, index: Number(index), hidden: shadow === '1', kind, guardianName, label: formLabel(id, Number(index)), petAlt: hidden === '1' ? HIDDEN_NAME : nameOf(id) });
+        node = holder.firstElementChild;
+        if (sceneCache.size > 12) sceneCache.delete(sceneCache.keys().next().value);
+        if (node) sceneCache.set(key, node);
+      }
+      // 手机竖屏：画面清楚的一幅在上半页，同一张图虚化了铺满整页、接到底（地址交给 pet-quest.css）
+      const art = global.SpiritPetSceneArt, bg = art ? art.url('bg', id + '-' + (Number(index) + 1)) : '';
+      sceneryEl.style.setProperty('--pq-bg', bg ? 'url("' + bg + '")' : 'none');
+      if (node) sceneryEl.appendChild(node);
     }
     function growthSection(item) {
       if (!global.SpiritPetScenes || !global.SpiritPetArt) return '';
@@ -283,8 +292,12 @@
       headEl.innerHTML = renderHead();
       noticeEl.innerHTML = notice ? '<div class="pq-notice-box pq-notice-' + E(notice.type) + '"><span>' + E(notice.text) + '</span>' +
         (notice.retry ? btn('retry', icon('retry') + '<span>重试</span>', { cls: 'pq-btn-small' }) : '') + btn('dismiss', icon('close'), { cls: 'pq-btn-icon pq-btn-small', label: '知道了' }) + '</div>' : '';
-      mainEl.innerHTML = '<div class="pq-page pq-page-' + E(route.name) + '" data-theme="' + E(route.species || '') + '">' + renderBody() + '</div>';
-      hydrateScenes();
+      sceneWanted = '';
+      const body = renderBody(), sceneKind = sceneWanted ? sceneWanted.split('|')[2] : '';
+      mainEl.innerHTML = '<div class="pq-page pq-page-' + E(route.name) + (sceneKind ? ' pq-on-scene is-' + sceneKind : '') + '" data-theme="' + E(route.species || '') + '">' + body + '</div>';
+      mountScenery();
+      fitTitles();
+      setLevel();
       busyEl.hidden = !busy; busyEl.innerHTML = busy ? '<span class="pq-spinner" aria-hidden="true"></span><span>' + E(busy) + '</span>' : '';
       if (sameView) mainEl.scrollTop = scroll;
       else { mainEl.scrollTop = 0; lastViewKey = key; }
@@ -292,6 +305,22 @@
       const again = focusKey && root.querySelector('[data-pq-key="' + (global.CSS && CSS.escape ? CSS.escape(focusKey) : focusKey) + '"]');
       if (again && !again.disabled) again.focus({ preventScroll: true });
       else if (!sameView || (focusKey && !again) || (again && again.disabled)) { const h = mainEl.querySelector('[data-pq-focus]') || mainEl; h.focus({ preventScroll: true }); }
+    }
+    // 手机竖着：文字短的那几页，底板往下放、场景多露一些（分四档，免得每翻一页画面都跟着动；样式在 pet-quest.css 的 --pq-level）
+    function setLevel() {
+      const panel = mainEl.querySelector('.pq-on-scene .pq-panel'), height = root.clientHeight;
+      if (!panel || !height) return;
+      const room = (height - panel.offsetHeight - 30) / height;
+      root.style.setProperty('--pq-level', [74, 66, 58].find(level => room * 100 >= level) || 50);
+    }
+    // 卡面上的题名长的缩小字号、一行放下（同卡册 cards-ui.js 的 fitCardTitles；阶段 373 以前在灵契里两头会被切掉）
+    function fitTitles() {
+      mainEl.querySelectorAll('.pq-cardhost .dz-card-title').forEach(title => {
+        const text = title.querySelector('.dz-title-text'), room = title.clientWidth - 2;
+        title.style.removeProperty('font-size');
+        if (!text || room <= 0) return;
+        for (let i = 0; i < 2 && text.scrollWidth > room; i++) title.style.fontSize = Math.floor(parseFloat(global.getComputedStyle(title).fontSize) * room / text.scrollWidth * 10) / 10 + 'px';
+      });
     }
     function renderHead() {
       const x = ext(), sub = route.name === 'ladder' ? '灵宠的挑战 · 召唤 · 宝箱' : route.name === 'chest' ? '四章宝箱' : route.name === 'exchange' ? (x && x.exchange && num(x.exchange.dailySell) > 0 ? '灵石 ⇄ 悟玉' : '灵石换悟玉') : route.name === 'market' ? '悟玉集市' : (itemOf(route.species) ? '第' + itemOf(route.species).tier + '阶 · ' + itemOf(route.species).title : '');
@@ -383,8 +412,16 @@
         else if (item.status === 'cleared') html += '<section class="pq-card pq-center"><p>' + icon('check') + '已留下印记，集齐四章开宝箱。</p>' + btn('nav', icon('chest') + '<span>去看宝箱</span>', { data: { view: 'chest' }, cls: 'pq-btn-dark' }) + '</section>';
         else html += renderEntry(item);
       }
-      if (q && q.status === 'running') html += renderLineup(item) + renderStages(item);
+      if (q && q.status === 'running') html += elsewhereNote(item) + renderLineup(item) + renderStages(item);
       return html;
+    }
+    // 灵宠跟人走、两门课共用：这一章在另一门课开启的，题目和阵图都按那门课来，从这里也能接着闯（阶段 373）。缺的卡在那门课的卡册、坊市里，这里的按钮收起来
+    function elsewhereNote(item) {
+      const q = item.quest;
+      if (!q.elsewhere) return '';
+      const name = q.courseName ? '《' + E(q.courseName) + '》' : '另一门课';
+      return '<p class="pq-trial pq-elsewhere">' + chip('跨课', 'pq-chip-run') + '<span>这一章是从' + name + '开启的：题目和阵图都按那门课的道藏来，在这里也能接着闯。' +
+        (!trial() && q.lineup.some(c => !c.ready) ? '还没备齐的卡，要从' + name + '的课堂进灵田，到那边的卡册和坊市里找。' : '') + '</span></p>';
     }
     function renderEntry(item) {
       if (!item.poolReady) return '<section class="pq-card pq-center"><p>这一章要用的道藏卡还不够，等老师讲到这一章再开放。</p></section>';
@@ -441,9 +478,18 @@
         '<p class="pq-note">斗法要用这几张道藏卡：收藏到手、参悟到要求的阶段才算备齐，卡不会被用掉。' + (trial() ? '试玩身份的阵图自动备齐。' : '') + E(rerollNote) + '</p><ul class="pq-deck cards-host pq-cardhost">' + q.lineup.map(c =>
           '<li class="pq-slot ' + (c.ready ? 'is-ready' : c.owned ? 'is-study' : 'is-missing') + '">' + cardFace(c.cardId, { owned: c.owned, title: c.title, label: c.ready ? '已备齐' : c.owned ? '要参悟到' + c.needName : '还没收藏' }) +
           '<p class="pq-slot-state">' + (c.ready ? '<span class="pq-ok">' + icon('check') + '已备齐</span>' : c.owned ? '<b>要参悟到“' + E(c.needName) + '”</b><small>现在：' + E(c.stageName) + '</small>' : '<b class="pq-bad">还没收藏</b><small>要参悟到“' + E(c.needName) + '”</small>') + '</p>' +
-          '<div class="pq-slot-actions">' + (!c.ready && typeof options.openCards === 'function' ? btn('go-cards', icon('book') + '<span>' + (c.owned ? '去参悟' : '去卡册') + '</span>', { data: { card: c.cardId }, cls: 'pq-btn-small pq-btn-line' }) : '') +
-          (!c.owned && typeof options.openCardMarket === 'function' ? btn('go-market', icon('market') + '<span>去坊市</span>', { data: { card: c.cardId }, cls: 'pq-btn-small pq-btn-line' }) : '') +
-          (!locked && left > 0 ? btn('reroll', '换一张', { data: { species: item.speciesId, slot: c.slot }, cls: 'pq-btn-small pq-btn-quiet', disabled: !canReroll }) : '') + '</div></li>').join('') + '</ul></section>';
+          '<div class="pq-slot-actions">' + (!c.ready && !q.elsewhere && typeof options.openCards === 'function' ? btn('go-cards', icon('book') + '<span>' + (c.owned ? '去参悟' : '去卡册') + '</span>', { data: { card: c.cardId }, cls: 'pq-btn-small pq-btn-line' }) : '') +
+          (!c.owned && !q.elsewhere && typeof options.openCardMarket === 'function' ? btn('go-market', icon('market') + '<span>去坊市</span>', { data: { card: c.cardId }, cls: 'pq-btn-small pq-btn-line' }) : '') +
+          (!locked && left > 0 ? btn('reroll', '换一张', { data: { species: item.speciesId, slot: c.slot }, cls: 'pq-btn-small pq-btn-quiet', disabled: !canReroll }) : '') + '</div></li>').join('') + '</ul>' + packRow(item) + '</section>';
+    }
+    // 阵图里还有没收藏的卡：也可以就地买包道藏碰碰运气（和灵宠小铺里的是同一样、每天的次数合在一起算；阶段 373）
+    function packRow(item) {
+      const pack = ext() && ext().care && ext().care.pack, q = item.quest;
+      if (!pack || !num(pack.daily) || q.elsewhere || trial() || q.lineup.every(c => c.owned) || typeof engine.buyCardPack !== 'function' || typeof options.showPack !== 'function') return '';
+      const left = num(pack.left), lack = num(pack.stones) - num(wallet().stones);
+      return '<div class="pq-packrow"><p class="pq-note">缺的卡也可以买包道藏碰碰运气：每包 3 张，随机开出，收进卡册' + (left ? '，今天还能买 ' + left + ' 包' : '') + '。</p>' +
+        btn('buy-pack', icon('book') + '<span>' + (!pack.ready ? '本期卡牌暂未启用' : !left ? '今天的 ' + num(pack.daily) + ' 包买完了' : lack > 0 ? '灵石还差 ' + fmt(lack) : '买一包 · ' + fmt(num(pack.stones)) + ' 灵石') + '</span>',
+          { data: { species: item.speciesId }, cls: 'pq-btn-line', disabled: !pack.ready || !left || lack > 0 }) + '</div>';
     }
     // 守关者的朱印（两个字，如“白鹤”）
     function sealMark(text, cls) { return '<span class="pq-seal' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + E(String(text || '论道').slice(0, 2)) + '</span>'; }
@@ -505,19 +551,23 @@
     }
     function renderStory(item, index) {
       const id = item.speciesId, stage = item.quest.stages[index], script = stageScript(id, index) || { nodes: [] }, nodes = script.nodes || [], st = storyState(item, index), play = stage.play;
-      const art = sceneSlot(id, index, 'story', '');
-      const top = (art ? '<div class="pq-stage-side">' : '') + art + '<div class="pq-scene' + (art ? ' has-art' : '') + '">' + (art ? '' : portrait(id, 'pq-portrait-md')) + '<div class="pq-scene-title"><small>第' + (index + 1) + '关 · 问心</small><h2>' + E(stage.title) + '</h2></div>' + scoreMeter(play || (st.end ? { score: st.end.score, max: st.end.max, need: st.end.need } : null)) + '</div>' + (art ? '</div>' : '');
+      const art = useScene(id, index, 'story', '');
+      // 有场景：标题、灵契值、读到哪放进场景上方的小底板（.pq-hud），正文放进下面的底板（.pq-panel）；没有场景照原来的排
+      const layout = (dots, content) => {
+        const head = '<div class="pq-scene' + (art ? ' has-art' : '') + '">' + (art ? '' : portrait(id, 'pq-portrait-md')) + '<div class="pq-scene-title"><small>第' + (index + 1) + '关 · 问心</small><h2>' + E(stage.title) + '</h2></div>' + scoreMeter(play || (st.end ? { score: st.end.score, max: st.end.max, need: st.end.need } : null));
+        return art ? '<div class="pq-hud">' + head + dots + '</div></div><div class="pq-panel">' + content + '</div>' : head + '</div>' + dots + content;
+      };
       let body = '';
       if (st.phase === 'pre' || st.phase === 'done') {
         if (stage.status === 'done') body = '<div class="pq-page-card"><p class="pq-story-text" data-pq-focus tabindex="-1">这一关已经过了。</p>' + (script.outro ? '<p class="pq-story-text pq-soft">' + E(script.outro) + '</p>' : '') + '<div class="pq-actions">' + btn('nav', '回到本章', { data: { view: 'quest', species: id }, cls: 'pq-btn-gold' }) + '</div></div>';
         else body = '<div class="pq-page-card"><p class="pq-story-text" data-pq-focus tabindex="-1">' + E(index === 0 ? maskText(id, item.intro) : '翻开新的一页。') + '</p><p class="pq-note">' + (trial() ? '试玩身份不限次数。' : '开始后算今天的一次（今天还能试 ' + num(stage.triesLeft) + ' 次）。') + '读到题目时答一答：第一次答对得 2 点灵契值，答错会换一题再答、答对得 1 点；灵契值到满分的 ' + num((ext().questRules || {}).storyPassPct || 60) + '% 就过关。</p>' +
           '<div class="pq-actions">' + (stage.triesLeft > 0 ? btn('begin', '开始', { data: { species: id, stage: index }, cls: 'pq-btn-gold pq-btn-wide' }) : '<p class="pq-warn">这一关今天的次数用完了，明天早上 6 点以后再来。</p>') + '</div></div>';
-        return top + body;
+        return layout('', body);
       }
-      if (st.phase === 'end') return top + renderStoryEnd(item, index, st, script);
+      if (st.phase === 'end') return layout('', renderStoryEnd(item, index, st, script));
       // 前文随时可回看（断线重进时前面的叙述直接略过，靠这里补看）
-      const backlog = st.cursor > 0 ? '<div class="pq-review">' + btn('review', local.review ? '收起前文' : '回看前文', { cls: 'pq-btn-small pq-btn-quiet' }) +
-        (local.review ? '<div class="pq-review-text">' + nodes.slice(0, st.cursor).map(n => n.kind === 'quiz' ? '<p class="pq-soft">' + E(n.lead) + '</p>' : '<p>' + E(n.text) + '</p>').join('') + '</div>' : '') + '</div>' : '';
+      const reviewBtn = st.cursor > 0 ? btn('review', local.review ? '收起前文' : '回看前文', { cls: 'pq-btn-small pq-btn-quiet' }) : '';
+      const reviewText = st.cursor > 0 && local.review ? '<div class="pq-review-text">' + nodes.slice(0, st.cursor).map(n => n.kind === 'quiz' ? '<p class="pq-soft">' + E(n.lead) + '</p>' : '<p>' + E(n.text) + '</p>').join('') + '</div>' : '';
       const node = nodes[st.cursor];
       if (st.phase === 'quiz' && st.quiz) {
         body = '<div class="pq-page-card">' + (node && node.kind === 'quiz' ? '<p class="pq-story-text pq-soft">' + E(node.lead) + '</p>' : '') + quizBlock(st.quiz, null, 'story-answer') + '</div>';
@@ -536,7 +586,8 @@
         body = '<div class="pq-page-card"><p class="pq-story-text" data-pq-focus tabindex="-1">' + E(node.text) + '</p><div class="pq-actions">' + btn('story-next', '继续', { cls: 'pq-btn-gold pq-btn-wide' }) + '</div></div>';
       }
       const dots = '<p class="pq-progress" aria-label="读到第 ' + Math.min(nodes.length, st.cursor + 1) + ' 段，共 ' + nodes.length + ' 段">' + nodes.map((n, i) => '<span class="' + (i < st.cursor ? 'is-done' : i === st.cursor ? 'is-now' : '') + (n.kind === 'quiz' ? ' is-quiz' : '') + '"></span>').join('') + '</p>';
-      return top + dots + backlog + body;
+      // 有场景时“回看前文”放进上面的小底板、和进度点一行，不占正文的地方
+      return art ? layout('<div class="pq-hud-row">' + dots + reviewBtn + '</div>', reviewText + body) : layout(dots, (reviewBtn ? '<div class="pq-review">' + reviewBtn + reviewText + '</div>' : '') + body);
     }
     function renderStoryEnd(item, index, st, script) {
       const r = st.end, id = item.speciesId, stage = item.quest ? item.quest.stages[index] : null, s = storyOf(id) || {};
@@ -577,15 +628,16 @@
       const guardian = '<div class="pq-guardian"><div class="pq-guardian-face" aria-hidden="true">' + sealMark(script.seal || (script.guardianName || '').slice(-2), 'pq-seal-lg') + '</div><div class="pq-guardian-info"><small>第' + (index + 1) + '关 · 论道 · ' + E(stage.title) + '</small><h2>' + E(script.guardianName || '守关灵兽') + '</h2>' +
         (play ? '<div class="pq-barrier" role="img" aria-label="灵障 ' + num(play.barrier) + '/' + num(play.barrierMax) + '"><span class="pq-barrier-bar"><span style="width:' + Math.max(0, Math.min(100, num(play.barrier) / Math.max(1, num(play.barrierMax)) * 100)) + '%"></span></span><b>灵障 ' + fmt(play.barrier) + '/' + fmt(play.barrierMax) + '</b></div>' : '') + '</div></div>' +
         (st.taunt && st.phase === 'hand' ? '<p class="pq-taunt">“' + E(st.taunt) + '”</p>' : '');
-      const art = sceneSlot(id, index, 'duel', script.guardianName || '');
-      const me = play ? '<div class="pq-me">' + (art ? '' : portrait(id, 'pq-portrait-sm')) + '<span>定力</span>' + hearts(num(play.hearts), num(play.heartsMax)) + '</div>' : '';
+      const art = useScene(id, index, 'duel', script.guardianName || '');
+      const layout = (extra, content, plain) => '<div class="pq-hud"><div class="pq-arena' + (art ? ' has-art' : '') + '">' + guardian + extra + '</div></div>' + (plain ? '<div class="pq-panel">' + content + '</div>' : '<div class="pq-panel pq-duel-body pq-sheet">' + content + '</div>');
+      const me = play ? '<div class="pq-me">' + (art ? '' : portrait(id, 'pq-portrait-sm')) + '<span>定力</span>' + hearts(num(play.hearts), num(play.heartsMax)) + (art ? '<small class="pq-me-form">' + E(formLabel(id, index).replace(/^第.关 · /, '')) + '</small>' : '') + '</div>' : '';
       let body = '';
       if (st.phase === 'pre' || st.phase === 'done') {
         const ready = item.quest.lineup.every(c => c.ready);
         if (stage.status === 'done') body = '<div class="pq-page-card"><p class="pq-story-text" data-pq-focus tabindex="-1">这一关已经过了。</p><div class="pq-actions">' + btn('nav', '回到本章', { data: { view: 'quest', species: id }, cls: 'pq-btn-gold' }) + '</div></div>';
         else body = '<div class="pq-page-card"><p class="pq-story-text" data-pq-focus tabindex="-1">' + E(script.intro || '') + '</p><p class="pq-note">规则：每回合出一张阵图里的卡，答对就削去灵障（道韵越高削得越多），答错掉一颗定力。灵障打空就过关；定力用完或卡都出完就没过。每张卡最多出两次。' + (trial() ? '试玩身份不限次数。' : '开始后算今天的一次（今天还能试 ' + num(stage.triesLeft) + ' 次）。') + '</p>' +
           '<div class="pq-actions">' + (!ready ? '<p class="pq-warn">阵图还没备齐，先回本章看看缺哪几张。</p>' + btn('nav', '回到本章', { data: { view: 'quest', species: id }, cls: 'pq-btn-line' }) : stage.triesLeft > 0 ? btn('begin', '开始斗法', { data: { species: id, stage: index }, cls: 'pq-btn-gold pq-btn-wide' }) : '<p class="pq-warn">这一关今天的次数用完了，明天早上 6 点以后再来。</p>') + '</div></div>';
-        return art + '<div class="pq-arena' + (art ? ' has-art' : '') + '">' + guardian + '</div>' + body;
+        return layout('', body, true);
       }
       if (st.phase === 'hand') {
         body = (num(play.round) === 0 ? '<p class="pq-story-text pq-soft">' + E(script.intro || '') + '</p>' : '') + '<h3 class="pq-hand-title" data-pq-focus tabindex="-1">出一张卡</h3><ul class="pq-handcards cards-host pq-cardhost">' + play.hand.map(c => {
@@ -606,7 +658,7 @@
             (num(stage.triesLeft) > 0 && stage.status === 'open' ? btn('begin', '再来一次（' + triesText(stage.triesLeft) + '）', { data: { species: id, stage: index }, cls: 'pq-btn-gold pq-btn-wide' }) : '<p class="pq-warn">这一关今天的次数用完了，明天早上 6 点以后再来。</p>') +
             btn('nav', '回到本章', { data: { view: 'quest', species: id }, cls: 'pq-btn-line' }) + '</div></div>';
       }
-      return art + '<div class="pq-arena' + (art ? ' has-art' : '') + '">' + guardian + me + '</div><div class="pq-duel-body">' + body + '</div>';
+      return layout(me, body, st.phase === 'end');
     }
 
     // ----- 宝箱 -----
@@ -801,6 +853,11 @@
       if (!(await ask('换掉这张？', '<p>换掉《' + E(card ? card.title : '') + '》，同一档里随机换一张。</p><p>' + (trial() ? '试玩身份不扣灵石（同学这次要花 ' + fmt(cost) + ' 灵石）' : '这次花 ' + stoneAmt(cost)) + '，换完还能换 ' + Math.max(0, left) + ' 次。</p>', '换一张'))) return;
       run('正在记录…', () => engine.rerollQuestCard(id, slot), () => { const now = itemOf(id), c = now && now.quest && now.quest.lineup[slot]; toast(c ? '换成了《' + c.title + '》' : '换好了'); }, true);
     }
+    async function buyPack(id) {
+      const pack = ext() && ext().care && ext().care.pack; if (!pack) return;
+      if (!(await ask('买一包道藏？', '<p>花 ' + stoneAmt(num(pack.stones)) + '，当场启封 3 张。和每天免费的三卷一样随机，不一定有阵图里缺的那张。</p><p>今天还能买 ' + num(pack.left) + ' 包。</p>', '买一包'))) return;
+      run('正在取一包道藏…', () => engine.buyCardPack(), r => { if (r.pack) options.showPack(r.pack, { quest: id }); }, true);
+    }
     function openStage(id, index) {
       const stage = stageOf(id, index); if (!stage) return;
       if (stage.status === 'active') { go({ name: 'stage', species: id, stage: index }); return; }
@@ -912,6 +969,7 @@
         case 'confirm-no': closeConfirm(false); break;
         case 'start-quest': startQuest(d.species); break;
         case 'reroll': reroll(d.species, Number(d.slot)); break;
+        case 'buy-pack': buyPack(d.species); break;
         case 'stage': if (stageOf(d.species, Number(d.stage)) && stageOf(d.species, Number(d.stage)).status === 'active') openStage(d.species, Number(d.stage)); else begin(d.species, Number(d.stage)); break;
         case 'begin': begin(d.species, Number(d.stage)); break;
         case 'review': local.review = !local.review; render(); break;
@@ -975,6 +1033,9 @@
     });
 
     const unsubscribe = engine.subscribe(next => { snap = next || snap; if (opened) render(); });
+    let fitFrame = 0;
+    const onResize = () => { if (opened && !fitFrame) fitFrame = global.requestAnimationFrame(() => { fitFrame = 0; if (opened) { fitTitles(); setLevel(); } }); };   // 转屏、改窗口大小：卡面题名、底板的高低重新量
+    global.addEventListener('resize', onResize);
 
     // ---------- 六、对外 ----------
     function parseView(v) {
@@ -1015,7 +1076,7 @@
     }
     function destroy() {
       if (destroyed) return;
-      close(); destroyed = true; clearTimeout(toastTimer);
+      close(); destroyed = true; clearTimeout(toastTimer); global.removeEventListener('resize', onResize);
       try { unsubscribe && unsubscribe(); } catch (e) { /* 宿主的取消函数出错也照样拆 */ }
       root.remove();
     }

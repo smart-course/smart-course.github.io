@@ -6,6 +6,7 @@
  * 4. 境界以课程网站为准：隐藏游戏原来的“修为进度、尝试突破”，说明服丹折算网站修为的规则；
  * 5. 学生版测试页的老师（王不凡，2026-11-16）：宗门是老师在测试页替他选的（记在这台设备上，随每次请求带给云函数）；只看不交换、别人看不到他，
  *    页面上标明“测试 · 只看”，第一次进入时说明一次。
+ * 6. 2026-12-09 阶段 373：老师请同学换道号的委婉提醒（带“去改名”）、每人多一次改名机会、偷菜时举报不雅的道号、宗门共建首成礼的惊喜提示（彩蛋）。
  */
 (function (global) {
   'use strict';
@@ -187,8 +188,13 @@
       ? `<p class="lt-note">你还没有自己的道号，道友们现在看到的是你的道友码 <b class="lt-code">${esc(change.friendCode || current || '')}</b>（道友码相当于每个人的身份证，在静修“同修”里也能看到）。起好道号才能进入云间灵田。</p>`
       : force ? '<p class="lt-note">起好道号才能进入云间灵田。道友们看到的是道号（2—12 个汉字、字母或数字），老师在工作台能对上是谁。</p>'
         : '<p class="lt-note">道友们看到的是道号（2—12 个汉字、字母或数字），老师在工作台能对上是谁。</p>';
-    const limit = change && !change.free
-      ? `<p class="lt-limit" role="note">道号每 ${months} 个月可以改一次：这次改了以后，下次要到${esc(dayText(addMonths(Date.now(), months)))}才能再改。</p>`
+    // 阶段 373：老师请他换的不占机会；还没到半年的，用老师给每人多的那一次
+    const limit = change && change.via === 'notice' && !force
+      ? `<p class="lt-limit" role="note">这次换道号不占你半年一次的机会，放心换一个喜欢的、大家看着也舒服的。</p>`
+      : change && change.via === 'extra' && !force
+        ? `<p class="lt-limit" role="note">平常道号每 ${months} 个月可以改一次${change.nextAt ? `（你下一次是${esc(dayText(change.nextAt))}）` : ''}。老师另外给每位同学多一次机会，这次用的就是它，用过就没有了，请想好再定。</p>`
+      : change && !change.free
+      ? `<p class="lt-limit" role="note">道号每 ${months} 个月可以改一次：这次改了以后，下次要到${esc(dayText(addMonths(Date.now(), months)))}才能再改${change.extraLeft ? '（另外还有老师给的一次额外机会）' : ''}。</p>`
       : `<p class="lt-limit" role="note">${force || (change && change.free) ? '第一次起道号不受限制；' : ''}起好以后每 ${months} 个月可以改一次，请想好再定。</p>`;
     return new Promise((resolve) => {
       const node = openLayer(`<p class="lt-eyebrow">云 间 灵 田</p><h2>${force ? '先给自己起个道号' : '给自己起个道号'}</h2>
@@ -208,7 +214,8 @@
         if (out.status === 200 && out.body && out.body.ok) {
           closeLayer();
           if (lastProfile && !out.body.unchanged) lastProfile = Object.assign({}, lastProfile, { alias: out.body.alias, needsAlias: false,
-            aliasChange: Object.assign({}, lastProfile.aliasChange || {}, { allowed: false, free: false, isCode: false, lastChange: Date.now(), nextAt: out.body.nextAt || null }) });
+            aliasNotice: null, aliasChange: Object.assign({}, lastProfile.aliasChange || {}, { allowed: !out.body.nextAt || !!out.body.extraLeft, free: false, isCode: false, lastChange: Date.now(), nextAt: out.body.nextAt || null,
+              extraLeft: !!out.body.extraLeft, noticed: false, via: out.body.nextAt ? 'extra' : 'self' }) });
           resolve(out.body.alias);
         }
         else status.textContent = (out.body && out.body.message) || '暂时没登记上，请稍后再试。';
@@ -237,6 +244,8 @@
       if (profile.observer) observerNote();
       // 老师的警告（2026-11-27 阶段 344）：一条一条弹，点“我知道了”才算看过（以后不再弹）；夜间休田（3:00—6:00）挂一条提示
       if (Array.isArray(profile.warnings) && profile.warnings.length) await showWarnings(profile.warnings);
+      if (profile.aliasNotice) await showAliasNotice(profile.aliasNotice, engine);
+      if (profile.sectGift) onSectGift(profile.sectGift, engine);
     }
     addAliasEntry(engine);
     watchNightRest();
@@ -258,6 +267,93 @@
         });
       });
     }
+  }
+
+  // 老师请换道号的提醒（2026-12-09 阶段 373，老师：“再设置一个提醒按钮，类似于异常登录的提醒，委婉地提醒学生更换昵称。”）：
+  // 进灵田后弹一次，语气和颜色都放软（不是警告）；点“去改名”直接打开起道号，点“知道了”先不改；两样都算看过，以后不再弹
+  async function showAliasNotice(notice, engine) {
+    const current = (lastProfile && lastProfile.alias) || (engine.player && engine.player.alias) || '';
+    const go = await new Promise((resolve) => {
+      const node = openLayer(`<p class="lt-eyebrow">老 师 的 小 纸 条</p><h2>换一个道号，好吗？</h2>
+        <p class="lt-note lt-notice-text">${esc(notice.message)}</p>
+        ${current ? `<p class="lt-notice-alias">你现在的道号<b>${esc(current)}</b></p>` : ''}
+        <div class="lt-actions"><button type="button" class="lt-btn" data-lt-later>知道了</button><button type="button" class="lt-btn lt-primary" data-lt-go>去改名</button></div>`, 'lt-notice');
+      const answer = async (value) => {
+        node.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+        try { await request('/api/profile', { action: 'ackAliasNotice', id: Number(notice.id) }); } catch (error) { /* 没确认上：下次进灵田再弹 */ }
+        closeLayer();
+        resolve(value);
+      };
+      node.querySelector('[data-lt-later]').addEventListener('click', () => answer(false));
+      node.querySelector('[data-lt-go]').addEventListener('click', () => answer(true));
+    });
+    if (!go) return;
+    const alias = await askAlias(current, false, lastProfile && lastProfile.aliasChange);
+    if (alias) { try { await engine.refresh(); } catch (error) { /* 下次刷新再更新 */ } }
+  }
+
+  // 举报不雅的道号（2026-12-09 阶段 373，老师：“在偷菜的界面，学生可以举报不雅的昵称。”）：先确认一下；同一个道号只能举报一次（云端记着，本机也记一份好把按钮变成“已举报”）
+  const REPORT_KEY = 'lingtian-alias-reported-v1';
+  const reported = new Set();
+  try { (JSON.parse(localStorage.getItem(REPORT_KEY) || '[]') || []).forEach((item) => reported.add(String(item))); } catch (error) { /* 浏览器禁用存储时只记这一次打开 */ }
+  const isReported = (id, name) => reported.has(`${id}|${name}`);
+  function reportAlias(target) {
+    const id = String((target && target.id) || ''), name = String((target && target.name) || '');
+    if (!id || isReported(id, name)) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const node = openLayer(`<p class="lt-eyebrow">云 间 道 友</p><h2>举报这个道号？</h2>
+        <p class="lt-note">觉得<b class="lt-report-name">${esc(name)}</b>这个道号不文明、不雅观？举报以后老师会看到，由老师来处理。除了老师，没有人知道是谁举报的。</p>
+        <p class="lt-status" role="status"></p>
+        <div class="lt-actions"><button type="button" class="lt-btn" data-lt-cancel>先不举报</button><button type="button" class="lt-btn lt-primary" data-lt-report>举报</button></div>`, 'lt-report');
+      const status = node.querySelector('.lt-status'), actions = node.querySelector('.lt-actions');
+      let done = false;
+      const finish = () => { closeLayer(); resolve(done); };
+      node.querySelector('[data-lt-cancel]').addEventListener('click', finish);
+      node.querySelector('[data-lt-report]').addEventListener('click', async (event) => {
+        event.currentTarget.disabled = true;
+        status.textContent = '正在转告老师……';
+        const out = await request('/api/profile', { action: 'reportAlias', farmerId: id }).catch((error) => ({ status: 503, body: { message: error.message } }));
+        done = out.status === 200 && !!(out.body && out.body.ok);
+        status.className = `lt-status ${done ? 'is-ok' : 'is-bad'}`;
+        status.textContent = (out.body && out.body.message) || '这次没有记上，请稍后再试。';
+        if (done) {
+          reported.add(`${id}|${name}`);
+          try { localStorage.setItem(REPORT_KEY, JSON.stringify([...reported].slice(-200))); } catch (error) { /* 忽略 */ }
+        }
+        actions.innerHTML = '<button type="button" class="lt-btn lt-primary" data-lt-close>知道了</button>';
+        actions.querySelector('[data-lt-close]').addEventListener('click', finish);
+      });
+    });
+  }
+
+  // 宗门共建首成礼（2026-12-09 阶段 373，彩蛋）。老师：“第一个成功完成宗门共建的，返还所有参与过共建的道友，他们各自贡献过的灵植总量的1/3
+  // （核算成药铺价格的灵石）作为奖励。”——进灵田时（资料里带着）、打开宗门时（宗门页带着）弹一次惊喜提示，点“收下”灵石到账
+  let giftShown = '';
+  function onSectGift(gift, engine) {
+    if (!gift || !gift.stones || giftShown === gift.term || !engine || typeof engine.claimSectGift !== 'function') return;
+    giftShown = gift.term;
+    // 有别的弹窗（起道号、答题、警告）时等它关了再弹
+    const wait = (tries) => { if (layer && tries > 0) { setTimeout(() => wait(tries - 1), 1200); return; } if (layer) { giftShown = ''; return; } showSectGift(gift, engine); };
+    setTimeout(() => wait(60), 600);
+  }
+  function showSectGift(gift, engine) {
+    const palette = (global.SpiritSects && global.SpiritSects.get && global.SpiritSects.get(gift.sectId) || {}).palette || {};
+    const colors = [palette.accent || '#ce8d50', palette.primary || '#87503b', '#f2c14e', '#8fbf7f', '#f7e3a3'];
+    const art = (typeof global.spiritSectArt === 'function' ? global.spiritSectArt(gift.sectId, { stage: 'library', className: 'lt-gift-art' }) : '').replace('<svg ', '<svg preserveAspectRatio="xMidYMid slice" ');   // 铺满弹窗上半截
+    const bits = Array.from({ length: 26 }, (_, i) => `<i style="left:${(i * 37) % 100}%;--c:${colors[i % colors.length]};--d:${(i % 9) * .22}s;--t:${2.6 + (i % 5) * .45}s;--r:${(i * 53) % 360}deg"></i>`).join('');
+    const num = (value) => Number(value || 0).toLocaleString('zh-CN');
+    const node = openLayer(`<div class="lt-gift-scene" aria-hidden="true">${art}<span class="lt-gift-bits">${bits}</span></div>
+      <div class="lt-gift-text"><p class="lt-eyebrow">宗 门 共 建 · 首 成 之 喜</p><h2>${esc(gift.sectName)}最先建成了！</h2>
+      <p class="lt-note">这学期四个宗门里，${esc(gift.sectName)}第一个把三处共建全部建成。你为它捐过 <b>${num(gift.units)}</b> 份灵植，按药铺的收购价合 <b>${num(gift.worth)}</b> 灵石，宗门拿出三分之一谢你。</p>
+      <p class="lt-gift-stones"><svg class="icon" aria-hidden="true"><use href="#i-stone"/></svg><b>+${num(gift.stones)}</b><span>灵石</span></p>
+      <div class="lt-actions"><button type="button" class="lt-btn lt-primary" data-lt-gift>收下</button></div></div>`, 'lt-gift');
+    node.querySelector('[data-lt-gift]').addEventListener('click', async (event) => {
+      event.currentTarget.disabled = true;
+      node.querySelector('.lt-card').classList.add('is-taken');
+      const result = await Promise.resolve().then(() => engine.claimSectGift()).catch(() => null);   // 结果的提示由 online-client 统一弹；没确认上的会留作“待确认”，云端只结算一次
+      if (!result || (!result.ok && !result.pending && result.code !== 'sect_gift_none')) giftShown = '';   // 没收上：下次打开宗门再弹
+      setTimeout(closeLayer, 450);
+    });
   }
 
   // 夜间休田：北京时间 3:00—6:00 页面顶上挂一条提示（操作本身由云函数挡下）；页面一直开着时每分钟看一次
@@ -318,20 +414,22 @@
       const change = lastProfile && lastProfile.aliasChange;
       if (change && change.allowed === false && change.nextAt) {
         const node = openLayer(`<p class="lt-eyebrow">云 间 灵 田</p><h2>道号暂时不能改</h2>
-          <p class="lt-note">道号每 ${esc(change.months || 6)} 个月可以改一次。你上次改道号是${esc(change.lastChange ? dayText(change.lastChange) : '最近')}，下次可以改的日子是 <b>${esc(dayText(change.nextAt))}</b>。</p>
+          <p class="lt-note">道号每 ${esc(change.months || 6)} 个月可以改一次，老师给的那一次额外机会也已经用过了。你上次改道号是${esc(change.lastChange ? dayText(change.lastChange) : '最近')}，下次可以改的日子是 <b>${esc(dayText(change.nextAt))}</b>。</p>
           <div class="lt-actions"><button type="button" class="lt-btn lt-primary" data-lt-close>知道了</button></div>`, 'lt-alias');
         node.querySelector('[data-lt-close]').addEventListener('click', closeLayer);
         return;
       }
-      askAlias(engine.player && engine.player.alias, !!(change && change.isCode), change).then((alias) => { if (alias) engine.refresh(); });
+      askAlias(engine.player && engine.player.alias, !!(change && change.isCode), change).then((alias) => { if (alias) { target.textContent = entryLabel(); engine.refresh(); } });
     });
+    // 还没到半年、但老师给的额外机会还在（或老师请他换）：入口上写明
+    const entryLabel = () => { const change = lastProfile && lastProfile.aliasChange; return change && change.allowed && change.nextAt ? '改道号（还有一次机会）' : '改道号'; };
     const observer = new MutationObserver(() => {
       // 2026-11-26：标了 data-no-rename 的按钮区（如“铲掉这株灵植？”确认框）不加“改道号”
       const box = document.querySelector('#game-dialog .settings-actions:not([data-no-rename])');
       if (box && !box.querySelector('[data-lt-rename]')) {
         const button = document.createElement('button');
         button.type = 'button'; button.className = 'button button-quiet'; button.setAttribute('data-lt-rename', '');
-        button.textContent = '改道号';
+        button.textContent = entryLabel();
         box.appendChild(button);
       }
     });
@@ -390,5 +488,5 @@
     });
   }
 
-  global.LingtianBridge = { request, explain, goBack, afterBoot, onQuiz, askAlias, get rules() { return rules; }, get profile() { return lastProfile; }, room };
+  global.LingtianBridge = { request, explain, goBack, afterBoot, onQuiz, askAlias, reportAlias, isReported, onSectGift, get rules() { return rules; }, get profile() { return lastProfile; }, room };
 })(window);

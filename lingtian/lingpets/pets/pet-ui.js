@@ -53,6 +53,7 @@
     let error = '', notice = '', pendingAction = '', feedback = '', renaming = false, nameDraft = '', returnLabel = '返回灵田';
     let trialMode = false, trialSelected = '', trialQuestionId = '', trialAcknowledged = '', trialLastQuestion = null;
     let showroom = null, showroomHost = null, showroomPetKey = '', showroomOwner = '', showroomAutoRotate = false;
+    let packAsk = false, packAskTimer = null, packAskAt = 0;   // 智慧课堂（阶段 373）：道藏卡牌包点了第一下、等着确认（隔半秒以上再点才算确认，手快连点两下不会误买）
     let show3D = false, shopOpen = false;   // 智慧课堂（阶段 363）：三维观灵台点了才载入；宠粮铺点开才显示
     let showroomFeedbackAt = 0, pendingShowroomRender = false, showroomRenderQueued = false;
     let feedbackAt = 0, feedbackUntil = 0, touchCount = 0, lastCareAt = Date.now();
@@ -225,7 +226,7 @@
       const chips = foods.map(food => button('feed', icon(food.iconName)+'<span>'+E(food.name)+'</span><small>×'+food.count+'</small>', 'data-food="'+E(food.id)+'" aria-label="喂一份'+E(food.name)+'，背包里还有 '+food.count+' 份"'+disabled(fed||dormant||busy||reading), 'lp-care-chip')).join('') +
         waters.map(water => button('give-water', icon('leaf')+'<span>'+E(water.name)+'</span><small>×'+num(water.owned)+'</small>', 'data-food="'+E(water.id)+'" aria-label="喂一份'+E(water.name)+'，背包里还有 '+num(water.owned)+' 份"'+disabled(drunk||dormant||busy||reading), 'lp-care-chip is-water')).join('');
       const hint = dormant ? '先替它调养' : fed && (!care || drunk) ? '吃饱喝足了' : '点一下喂一份';
-      return '<section class="lp-care" aria-label="照料"><div class="lp-care-head"><h3>照料</h3><span>'+hint+'</span>'+button('shop-toggle', icon('grain')+(shopOpen?'收起宠粮铺':'宠粮铺 · 灵泉'), 'aria-expanded="'+shopOpen+'"', 'pet-button-soft lp-shop-toggle')+'</div>'+
+      return '<section class="lp-care" aria-label="照料"><div class="lp-care-head"><h3>照料</h3><span>'+hint+'</span>'+button('shop-toggle', icon('grain')+(shopOpen?'收起宠粮铺':'宠粮铺 · 灵泉'+(num(ext()?.care?.pack?.daily)?' · 道藏':'')), 'aria-expanded="'+shopOpen+'"', 'pet-button-soft lp-shop-toggle')+'</div>'+
         (chips ? '<div class="lp-care-chips">'+chips+'</div>' : '<p class="lp-care-empty">背包里还没有宠粮和水：点“宠粮铺 · 灵泉”买一些。</p>')+'</section>';
     }
     // 智慧课堂：照料状态——饱食和饮水都见底满一天会没精神，满三天回灵契休养（要调养才出来）
@@ -309,7 +310,17 @@
         return '<article class="pet-food-card pet-water-card pet-food-'+E(water.id)+'"><div class="pet-food-title"><span class="pet-food-icon">'+icon('leaf')+'</span><div><h3>'+E(water.name)+'</h3><span>背包 <strong>'+count+'</strong> 份</span></div><span class="pet-food-price">'+fmt(water.stones)+'<small> 灵石 / 份</small></span></div><p>'+E(water.description)+'</p><div class="pet-food-effects"><span>饮水 +'+num(water.hydration)+'</span>'+(num(water.purity)?'<span>净化 +'+num(water.purity)+'</span>':'')+'</div><div class="pet-food-buy"><label>数量<select data-pet-quantity="'+E(water.id)+'" aria-label="'+E(water.name)+'购买数量"'+disabled(busy||reading)+'>'+[1,3,5,10,20].map(n=>'<option value="'+n+'"'+(n===quantity?' selected':'')+'>'+n+' 份</option>').join('')+'</select></label>'+button('buy-water','购买 · '+fmt(price)+' 灵石','data-food="'+E(water.id)+'"'+disabled(busy||reading||short(price)),'pet-button-soft')+'</div>'+button('give-water',icon('heart')+(!pet?'先结缘一只灵宠':dormant?'先替它调养':drunk?'它喝足了，过一阵再喂':'喂给'+E(pet.name)),'data-food="'+E(water.id)+'"'+disabled(!pet||!count||drunk||dormant||busy||reading),'pet-feed-button')+'</article>';
       }).join('');
       return '<section class="pet-food-section" aria-label="宠粮铺"><div class="pet-section-heading pet-food-heading"><div><span class="pet-eyebrow">一口灵气，一点成长</span><h2>宠粮铺</h2></div><p>'+(ext()?.trial?'试玩身份：宠粮、水、调养和突破试炼都不扣灵石、丹药':'用灵石置办 · 先买再喂 · 每天来喂一喂')+'</p></div><div class="pet-food-grid">'+foodCards+'</div>'+
-        (waterCards?'<div class="pet-section-heading pet-food-heading pet-water-heading"><div><span class="pet-eyebrow">渴了要喝水</span><h2>灵泉与晨露</h2></div><p>饮水每半小时降一点；吃的喝的都见底太久，它会没精神</p></div><div class="pet-food-grid pet-water-grid">'+waterCards+'</div>':'')+'</section>';
+        (waterCards?'<div class="pet-section-heading pet-food-heading pet-water-heading"><div><span class="pet-eyebrow">渴了要喝水</span><h2>灵泉与晨露</h2></div><p>饮水每半小时降一点；吃的喝的都见底太久，它会没精神</p></div><div class="pet-food-grid pet-water-grid">'+waterCards+'</div>':'')+packMarkup()+'</section>';
+    }
+    // 智慧课堂（阶段 373，2026-12-09 老师：“灵宠中可以设置一个5000灵石可以购买道藏卡牌包”）：小铺最后一样。5000 灵石不少，点一下先问一句，再点才买；买到了由宿主打开道藏的启封画面
+    function packMarkup() {
+      const pack = ext()?.care?.pack; if (!pack || !num(pack.daily) || typeof engine.buyCardPack !== 'function') return '';
+      const left = num(pack.left), price = num(pack.stones), poor = short(price), art = typeof global.spiritCardPackArt === 'function' ? global.spiritCardPackArt() : icon('book');
+      const label = !pack.ready ? '本期卡牌暂未启用' : !left ? '今天的 '+num(pack.daily)+' 包买完了' : poor ? '灵石还差 '+fmt(price-stones()) : packAsk ? '确认：花 '+fmt(price)+' 灵石买一包' : '买一包，当场启封 · '+fmt(price)+' 灵石';
+      return '<div class="pet-section-heading pet-food-heading lp-pack-heading"><div><span class="pet-eyebrow">闯灵契要用道藏卡</span><h2>道藏卡牌包</h2></div><p>'+(ext()?.trial?'试玩身份不扣灵石':'每天最多买 '+num(pack.daily)+' 包，早上 6 点换新')+'</p></div>'+
+        '<article class="pet-food-card lp-pack-card"><span class="lp-pack-art" aria-hidden="true">'+art+'</span><div class="lp-pack-info"><div class="pet-food-title"><div><h3>道藏卡牌包</h3><span>每包 3 张 · 今天还能买 <strong>'+left+'</strong> 包</span></div><span class="pet-food-price">'+fmt(price)+'<small> 灵石 / 包</small></span></div>'+
+        '<p>和每天免费的三卷一样的卡、一样的概率，十卷一保底也一起算。买的不占每天免费的三卷，开出来直接收进卡册。</p>'+
+        '<div class="lp-pack-actions">'+button('buy-pack',label,disabled(busy||reading||!pack.ready||!left||poor),packAsk?'pet-button-primary':'pet-button-soft')+(packAsk?button('buy-pack-cancel','再想想','','pet-button-soft'):'')+'</div></div></article>';
     }
     function render(value = engine.getSnapshot(), force = false) {
       if (destroyed) return;
@@ -329,7 +340,7 @@
       if (isResting(pet)) { feedback = ''; feedbackUntil = 0; clearTimeout(feedbackTimer); }
       if (trialMode && pet?.trial?.question?.id !== trialQuestionId) { trialQuestionId=pet?.trial?.question?.id || '';trialSelected=''; }
       shell.classList.toggle('is-trial',trialMode);
-      const key = JSON.stringify([show3D,shopOpen,snapshot.profileId,snapshot.accountKey,selectedId,view().collection,view().inventory,view().activeId,view().starterClaimed,view().effectiveFocusMinutes,view().forage,snapshot.jade,snapshot.connection,busy,reading,feedback,renaming,quantities,mood(pet),trialMode,trialSelected,trialAcknowledged,stones(),ext()?.care?.pets,ext()?.care?.waters?.map(w=>w.owned),ext()?.ladder?.map(i=>i.status)]);
+      const key = JSON.stringify([show3D,shopOpen,packAsk,ext()?.care?.pack,snapshot.profileId,snapshot.accountKey,selectedId,view().collection,view().inventory,view().activeId,view().starterClaimed,view().effectiveFocusMinutes,view().forage,snapshot.jade,snapshot.connection,busy,reading,feedback,renaming,quantities,mood(pet),trialMode,trialSelected,trialAcknowledged,stones(),ext()?.care?.pets,ext()?.care?.waters?.map(w=>w.owned),ext()?.ladder?.map(i=>i.status)]);
       if (!force && renderKey === key) return;
       if(showroom?.getStatus?.().gestureActive&&!identityChanged&&!connectionError&&!trialMode){pendingShowroomRender=true;return;}
       renderKey = key;
@@ -371,7 +382,7 @@
     async function run(method,args,success,kind) {
       if (busy || reading || destroyed) return {ok:false};
       if (typeof engine[method] !== 'function') {say('灵宠服务版本尚未同步，请刷新游戏后重试。','error');return {ok:false};}
-      const intent = epoch; busy = true; error = ''; pendingAction = ({adoptPet:'正在结缘…',buyPetFood:'正在购买宠粮…',feedPet:'正在喂食…',evolvePet:'正在确认进化…',setPetCompanion:'正在安排陪伴…',interactPet:'正在与灵宠互动…',renamePet:'正在保存名字…',startPetTrial:'正在打开课程试炼…',answerPetTrial:'正在判定这道题…',buyPetWater:'正在置办…',givePetWater:'正在喂水…',revivePet:'正在调养…'})[method] || '正在记录…'; render();
+      const intent = epoch; busy = true; error = ''; pendingAction = ({adoptPet:'正在结缘…',buyPetFood:'正在购买宠粮…',feedPet:'正在喂食…',evolvePet:'正在确认进化…',setPetCompanion:'正在安排陪伴…',interactPet:'正在与灵宠互动…',renamePet:'正在保存名字…',startPetTrial:'正在打开课程试炼…',answerPetTrial:'正在判定这道题…',buyPetWater:'正在置办…',givePetWater:'正在喂水…',revivePet:'正在调养…',buyCardPack:'正在取一包道藏…'})[method] || '正在记录…'; render();
       try {
         if (method==='startPetTrial' || method==='answerPetTrial') {
           const current = engine.getSnapshot();
@@ -419,6 +430,15 @@
       if (action==='quest' || action==='adopt') {const selected=species(target.dataset.species||selectedId);options.onQuest?.(selected.speciesId||selected.id);return;}
       if (action==='buy-water') {const water=(ext()?.care?.waters||[]).find(item=>item.id===target.dataset.food);if(water)await run('buyPetWater',[water.id,quantities[water.id]||1],water.name+'已放入背包。');return;}
       if (action==='buy-food') {const food=C.foods.find(f=>f.id===target.dataset.food);if(food)await run('buyPetFood',[food.id,quantities[food.id]||1],food.name+'已放入宠粮背包。');return;}
+      if (action==='buy-pack-cancel') {packAsk=false;clearTimeout(packAskTimer);renderKey='';render();return;}
+      if (action==='buy-pack') {
+        if (packAsk && Date.now()-packAskAt<600) return;
+        if (!packAsk) {packAsk=true;packAskAt=Date.now();clearTimeout(packAskTimer);packAskTimer=setTimeout(()=>{packAsk=false;renderKey='';render();},8000);renderKey='';render();root.querySelector('[data-pet-action="buy-pack"]')?.focus({preventScroll:true});return;}
+        packAsk=false;clearTimeout(packAskTimer);
+        const bought=await run('buyCardPack',[],'');
+        if (bought?.ok && bought.result?.pack) options.onPack?.(bought.result.pack);
+        return;
+      }
       if (!pet) return;
       if (action==='trial-start') {
         trialMode=true;renaming=false;feedback='';trialSelected='';renderKey='';render();
@@ -487,7 +507,7 @@
     }
     function close() {
       if(!opened)return;
-      epoch++;opened=false;reading=false;pendingSelection='';renaming=false;show3D=false;shopOpen=false;feedback='';feedbackUntil=0;touchCount=0;trialMode=false;root.hidden=true;releaseShowroom();
+      epoch++;opened=false;reading=false;pendingSelection='';renaming=false;show3D=false;shopOpen=false;packAsk=false;clearTimeout(packAskTimer);feedback='';feedbackUntil=0;touchCount=0;trialMode=false;root.hidden=true;releaseShowroom();
       clearInterval(moodTimer);moodTimer=null;clearTimeout(feedbackTimer);document.body.classList.remove('spirit-pets-open');
       options.onClose?.();
       if(returnFocus?.isConnected&&!returnFocus.closest?.('[inert]'))returnFocus.focus({preventScroll:true});returnFocus=null;

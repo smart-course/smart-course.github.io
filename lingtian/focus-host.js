@@ -14,6 +14,7 @@
  * 7. 静修在线（2026-11-23）：打开、关上静修时发 lingtian:focus 事件，lingtian-bridge.js 马上补报一次在线（开着静修时报 'focus'）。
  * 8. 立愿输入框（2026-11-24）：套一层“笺”、四个常用立愿一点就填，见下面“立愿输入框”一段。
  * 9. 陪修（2026-11-24）：雅室里的真人只有自己一个时，这台设备的画面上多坐一位同修（画面上不写“陪修”），见 focus-companion.js。
+ * 10. 考试计划（阶段 374，2026-12-09）：底栏“考试计划”、首页的考试倒计时与今日复习，文件在 focus-exam/，静修打开以后才加载，见下面 addExam。
  */
 (function (global) {
   'use strict';
@@ -50,6 +51,27 @@
     const link = document.createElement('link');
     link.rel = 'stylesheet'; link.href = SKIN; link.dataset.fhSkin = '';
     document.head.appendChild(link);
+  }
+  // 考试计划（阶段 374）：规则和首页小条（focus-exam/exam-core.js、exam-home.js、exam.css）在静修打开以后加载，不拖慢灵田和静修；
+  // 大面板、识别程序再等点开才加载。加载不了就没有这个功能，静修照常
+  const EXAM = new URL('focus-exam/', (document.currentScript && document.currentScript.src) || global.location.href).href;
+  const EXAM_V = '?v=20261209';   // 改了 focus-exam/ 里的文件就换一个：本文件由加载器按内容摘要取最新的，带上它几个文件就不会新旧混着用
+  let examLoading = null;
+  function addExam(container, module) {
+    if (examLoading) return examLoading;
+    const add = (tag, props) => new Promise((resolve, reject) => {
+      const node = Object.assign(document.createElement(tag), props);
+      node.onload = resolve; node.onerror = () => { node.remove(); reject(new Error('focus-exam')); };
+      document.head.appendChild(node);
+    });
+    examLoading = (async () => {
+      const style = add('link', { rel: 'stylesheet', href: EXAM + 'exam.css' + EXAM_V });
+      await add('script', { src: EXAM + 'exam-core.js' + EXAM_V, async: false });
+      await Promise.all([style, add('script', { src: EXAM + 'exam-home.js' + EXAM_V, async: false })]);
+      const engine = host() && host().engine;
+      global.FocusExam.attach({ container, module, toast, assets: ASSETS, account: engine && engine.online && engine.accountKey ? String(engine.accountKey).slice(0, 16) : 'local' });
+    })().catch(() => { examLoading = null; });
+    return examLoading;
   }
   async function loadArt() {
     await loadAdapter();
@@ -182,6 +204,8 @@
     ['悟玉与衣装', '到时完成一段得悟玉：每满 5 分钟专注得 1（25 分钟得 5）；和道友同室专注，每满 25 分钟再加 1；在本宗主殿专注，每满 25 分钟再加 1。休息不算。每天最多得 21 悟玉，到了上限照常计时、照常记专注时长。悟玉在底栏“衣装坊”置办衣装，“衣橱”里换穿，灵田左上角的头像也跟着换；老师开放了灵宠的课程，悟玉还用来召唤灵宠、挑战后四章；灵石可以在“灵宠 → 灵石换悟玉”里换成悟玉（悟玉不能换回灵石）。'],
     // 阶段 362（2026-12-03 用户：“同修中显示宗门静修室，如果没建好的话显示未解锁状态。”）
     ['宗门静修处', '每个宗门有一间自己的静修处，就是本宗的主殿（千里修业阁、明辨藏经阁、会友讲学堂、精微观星阁），只有本宗弟子看得到、进得去。底栏“同修”的雅室列表里一直有本宗这一间：这学期主殿还没建成时，卡片标着“未解锁”，写着宗门共建到了哪一步；宗门共建把主殿建成以后就能进（标着“本宗 +1”）。'],
+    // 阶段 374（2026-12-09 老师：“在静修里面设置考试计划的功能，最好能一键上传考试时间以及安排表，然后生成考试复习计划等。”）
+    ['考试计划', '底栏“考试计划”：拍一张考试安排表，或者选一份 Excel、Word，课程、时间、地点就认出来了（也可以粘贴文字、手动添加）；再选每天复习多久，就排好每一天复习什么。首页会显示最近一场考试还有几天、今天要复习什么，点“▶”就用这门课的名字开始静修，学完自动打勾。考试信息只存在这台设备上。'],
     ['修行录', '底栏“修行录”看每天静修了多久：一天满 25 分钟算打卡，累计时长和连续打卡能解锁限定衣装。'],
     ['同修与道友', '同室的同学看到的是你的道号、化身和立愿。在底栏“同修”的“我的道友”里交换道友码就能结为道友；“凭帖相邀”里可以自己建一间静室，邀同学来一起修习。'],
   ];
@@ -498,6 +522,8 @@
       <span class="fh-desk-line"><em data-fh-desk-state></em><strong data-fh-desk-time></strong></span>
       <span class="fh-desk-bar"><i data-fh-desk-bar></i></span></span></li>`;
   }
+  // 这一段是从考试计划里开始的：完成时写一句“复习计划已打勾”（阶段 374）
+  const examNote = a => { try { const note = global.FocusExam && global.FocusExam.stageNote(a); return note ? ` · ${note}` : ''; } catch (_) { return ''; } };
   function paintStage() {
     const el = stage.el, engine = engineOf();
     if (!el || !engine) return;
@@ -516,7 +542,7 @@
     $s('[data-fh-stage-ring]').style.strokeDashoffset = String(339.29 * (1 - Math.min(1, Math.max(0, a ? (a.elapsedMs || 0) / total : 0))));
     const away = status === 'paused' && STAGE_AWAY.has(a.pauseReason);
     $s('[data-fh-stage-label]').textContent = !a ? '待进修' : status === 'completed' ? (kind === 'focus' ? '修习已成' : '小憩已毕') : status === 'paused' ? (away ? '切出暂停' : '已暂停') : kind === 'break' ? '小憩中' : '进修中';
-    $s('[data-fh-stage-sub]').textContent = !a ? '' : kind === 'break' ? `小憩 ${a.minutes} 分钟，不计入专注` : status === 'completed' ? `专注 ${a.minutes} 分钟` : `共 ${a.minutes} 分钟 · 已学 ${Math.floor((a.elapsedMs || 0) / 60000)} 分钟`;
+    $s('[data-fh-stage-sub]').textContent = !a ? '' : kind === 'break' ? `小憩 ${a.minutes} 分钟，不计入专注` : status === 'completed' ? `专注 ${a.minutes} 分钟${examNote(a)}` : `共 ${a.minutes} 分钟 · 已学 ${Math.floor((a.elapsedMs || 0) / 60000)} 分钟`;
     $s('[data-fh-stage-goal]').textContent = a && a.kind === 'focus' ? a.target : kind === 'break' ? '放松肩颈，看看远处' : '';
     const p = snap.pomodoro || {};
     $s('[data-fh-stage-mode]').textContent = a && a.mode === 'pomodoro' ? `番茄静修 · 第 ${a.cycle || p.cycle || 1} 组第 ${a.round || p.round || 1}/${a.roundsPerCycle || 4} 轮` : a ? '自由静修' : '';
@@ -695,6 +721,7 @@
       addHelpButton(container);
       enhanceGoal(container);
       watchStage(state.module);
+      void addExam(container, state.module);
       return state.module;
     })().finally(() => { state.creating = null; });
     return state.creating;

@@ -70,3 +70,43 @@ dialog.lt-layer::backdrop { background: transparent; }
 .lt-night-bar { position: fixed; z-index: 2147483000; left: 50%; top: 10px; transform: translateX(-50%); max-width: calc(100vw - 24px); box-sizing: border-box;
   padding: 8px 16px; border-radius: 999px; background: rgba(32, 38, 64, .92); color: #f3ecd8; font-size: 13.5px; line-height: 1.5; text-align: center;
   box-shadow: 0 6px 20px rgba(0, 0, 0, .25); pointer-events: none; }
+
+/* 老师请换道号的提醒（2026-12-09 阶段 373）：信笺的样子，不用警告的红框 */
+.lt-notice .lt-card { border-color: #e2d3ac; background: linear-gradient(165deg, #fffdf3, #fbf4e1); box-shadow: 0 22px 60px rgba(96, 78, 38, .22); }
+.lt-notice h2 { color: #4e6b4a; }
+.lt-notice .lt-notice-text { margin-bottom: 12px; padding: 12px 14px; border-left: 3px solid #d9b968; border-radius: 4px 12px 12px 4px; background: #fffaf0; color: #4b4a39; font-size: 15px; line-height: 1.85; }
+.lt-notice-alias { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; font-size: 13px; color: #77775f; }
+.lt-notice-alias b { font: 600 17px/1.5 "Noto Serif SC", "Songti SC", serif; color: #5b5233; overflow-wrap: anywhere; }
+.lt-report-name { margin: 0 4px; padding: 1px 8px; border-radius: 7px; background: #f3ead3; color: #6f5420; overflow-wrap: anywhere; }
+
+/* 宗门共建首成礼（彩蛋）：上面是本宗主殿的画，彩纸飘下来；中间一行大大的灵石数 */
+.lt-gift .lt-card { position: relative; overflow: hidden auto; padding-top: 0; border-color: #e3c983; background: linear-gradient(175deg, #fffaf0, #fff4d9); text-align: center; }
+.lt-gift-scene { position: relative; margin: 0 -26px 14px; overflow: hidden; }
+.lt-gift-scene .lt-gift-art { display: block; width: 100%; height: clamp(130px, 36vh, 300px); }
+.lt-gift-scene::after { content: ""; position: absolute; inset: auto 0 0; height: 38%; background: linear-gradient(180deg, transparent, #fff8e8); }
+.lt-gift-bits { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.lt-gift-bits i { position: absolute; top: -14px; width: 9px; height: 13px; border-radius: 3px 7px; background: var(--c); opacity: 0; animation: lt-gift-fall var(--t) cubic-bezier(.3, .2, .6, 1) var(--d) infinite; }
+@keyframes lt-gift-fall { 0% { opacity: 0; transform: translateY(0) rotate(var(--r)); } 12% { opacity: .95; } 80% { opacity: .9; } 100% { opacity: 0; transform: translateY(300px) translateX(18px) rotate(calc(var(--r) + 300deg)); } }
+.lt-gift h2 { color: #8a5a1c; }
+.lt-gift .lt-note { text-align: left; color: #645a3f; font-size: 14px; }
+.lt-gift .lt-note b { color: #8a5a1c; }
+.lt-gift-stones { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 0; padding: 8px 24px; border: 1px solid #ecd28c; border-radius: 999px; background: radial-gradient(circle at 50% 20%, #fffdf3, #fdeab4); color: #8a5a1c; box-shadow: 0 8px 22px rgba(214, 165, 63, .28); }
+.lt-gift-stones .icon { width: 30px; height: 30px; }
+.lt-gift-stones b { font: 700 30px/1.2 "Noto Serif SC", "Songti SC", serif; font-variant-numeric: tabular-nums; }
+.lt-gift-stones span { font-size: 14px; }
+.lt-gift .lt-actions { justify-content: center; }
+.lt-gift .lt-primary { min-width: 168px; min-height: 46px; border-color: #c08a2c; border-radius: 999px; background: linear-gradient(180deg, #e8b850, #c98f2f); font-size: 16px; font-weight: 600; letter-spacing: .2em; }
+.lt-gift .is-taken .lt-gift-stones { animation: lt-gift-pop .45s ease; }
+@keyframes lt-gift-pop { 40% { transform: scale(1.16); } 100% { transform: scale(1); opacity: .2; } }
+@media (max-width: 560px) { .lt-gift-scene { margin-inline: -18px; } }
+/* 手机横着：画在左、字在右 */
+@media (max-height: 480px) and (min-width: 560px) {
+  .lt-gift .lt-card { display: grid; grid-template-columns: 42% minmax(0, 1fr); width: min(100%, 700px); padding: 0; overflow: hidden; }
+  .lt-gift-scene { margin: 0; }
+  .lt-gift-scene .lt-gift-art { height: 100%; min-height: 240px; }
+  .lt-gift-scene::after { inset: 0 0 0 auto; width: 30%; height: 100%; background: linear-gradient(90deg, transparent, #fff8e8); }
+  .lt-gift-text { max-height: calc(100vh - 36px); overflow: auto; padding: 18px 22px 16px; }
+  .lt-gift .lt-note { font-size: 13px; line-height: 1.65; margin-bottom: 8px; }
+  .lt-gift .lt-actions { margin-top: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .lt-gift-bits { display: none; } .lt-gift .is-taken .lt-gift-stones { animation: none; } }

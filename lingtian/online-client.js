@@ -111,6 +111,8 @@
       const incoming = payload.sect.publicVisit;
       const visit = incoming?.sectId === target ? incoming : sect?.publicVisit?.sectId === target ? sect.publicVisit : null;
       sect = {...payload.sect,publicVisit:visit}; sectLoaded = true; sectError = ''; changed();
+      // 宗门共建首成礼（阶段 373，彩蛋）：本人有一份还没收下时弹惊喜提示
+      if (payload.sect.gift && api) global.LingtianBridge?.onSectGift?.(payload.sect.gift, api);
     }
     function hydrateCards(payload, expectedPath) {
       if (payload.revision < revision || !payload.cards || typeof payload.cards.available !== 'boolean') return;
@@ -403,6 +405,7 @@
       visitSect(sectId){return readSect(sectPage,sectId);},
       contributeSect(cropId,qty){return write('/api/sect',{action:'contributeSect',args:[cropId,qty]});},
       claimSectReward(stageId){return write('/api/sect',{action:'claimSectReward',args:[stageId]});},
+      claimSectGift(){return write('/api/sect',{action:'claimSectGift',args:[]});},   // 宗门共建首成礼（阶段 373）
       saveSectCourtyard(layout,expectedRevision){return write('/api/sect',{action:'saveSectCourtyard',args:[layout,expectedRevision]});},
       setSectInitiative(id){return write('/api/sect',{action:'setSectInitiative',args:[id]});},
       setSectGreeting(id){return write('/api/sect',{action:'setSectGreeting',args:[id]});},
