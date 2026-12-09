@@ -439,6 +439,7 @@
   };
   global.spiritHomesteadArt = function (id,options={}) {
     if(typeof id!=='string')return '';
+    const winter=global.SpiritWinterDecorArt?.art?.(id,options);if(winter)return winter;   // 阶段 380：冬日限定的小景（winter-decor-models.js，画法照这里）
     const item=global.SpiritHomestead?.getScenery(id)||global.SpiritHomestead?.getResidence(id);
     const modelId=item?.speciesId||id;
     if(!ids.has(modelId))return '';

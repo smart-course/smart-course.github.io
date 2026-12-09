@@ -668,6 +668,15 @@
     });
   }
 
+  // 自动退出（2026-12-09 老师：“……多少时间没有操作的话就自动退出登录，防止有的学生在公用电脑上登录后忘记了退出”）：
+  // 网站的 live-idle.js 30 分钟没有操作就退出登录；静修计时进行中学生本来就不碰设备，每分钟告诉它一声“有人在用”（idle-keepalive.js），
+  // 暂停、完成、结束就不再说。只看计时：开着静修但没在计时，照常按没有操作算
+  function watchIdle(module) {
+    const keep = snap => { try { if (global.LingtianIdleKeep) global.LingtianIdleKeep.set('focus', !!(snap && snap.active && snap.active.status === 'running')); } catch (_) { /* 说不了不影响静修 */ } };
+    module.subscribe(keep);
+    try { const engine = module.getEngine && module.getEngine(); if (engine && engine.getSnapshot) keep(engine.getSnapshot()); } catch (_) { /* 下一份快照再说 */ }
+  }
+
   // 静修在线：打开、关上静修时让 lingtian-bridge.js 马上补报一次（工作台“静修在线”不用等 30 秒）
   function focusSignal(open) {
     try { global.dispatchEvent(new CustomEvent('lingtian:focus', { detail: { open: !!open } })); } catch (_) { /* 补报不了就等下一次报到 */ }
@@ -721,6 +730,7 @@
       addHelpButton(container);
       enhanceGoal(container);
       watchStage(state.module);
+      watchIdle(state.module);
       void addExam(container, state.module);
       return state.module;
     })().finally(() => { state.creating = null; });

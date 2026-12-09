@@ -127,7 +127,9 @@
   // 匿名建议的提交时间（2026-11-24 用户：“学生递交的匿名建议也要显示具体时间”）：之后的建议记到几点几分（created_at），以前的只有日期
   const fbTime = (doc) => (doc && doc.created_at ? `${isoDay(millis(doc.created_at))} ${clock(millis(doc.created_at)).slice(0, 5)}` : String((doc && doc.created_on) || ''));
   const pct = (value, total) => (total ? Math.round(value / total * 100) : 0);
-  const joinLink = (code) => `${location.origin}/?join=${encodeURIComponent(code)}`;
+  // 2026-12-09 阶段 377：新班级没有课堂码——加入链接、二维码给“学生入口”（/?room=课堂编号，见 live-joincode.js）；老班级照旧
+  const joinLink = (code) => { const jc = window.ClassJoinCode && state.room && code === state.room.code && window.ClassJoinCode.entry(state.klass, state.room);
+    return jc ? jc.link : `${location.origin}/?join=${encodeURIComponent(code)}`; };
   $('[data-course-title]').textContent = mustPick ? '请选择课程' : course.title;
   document.title = mustPick ? '教师工作台' : `教师工作台 · ${course.title}`;
 
@@ -229,6 +231,7 @@
   $('[data-logout]').addEventListener('click', async () => {
     state.stops.forEach((stop) => stop());
     if (roomNotes) await roomNotes.leave().catch(() => {});   // 课堂备注（2026-12-09）：没存上的先存好，已存到云端的从这台电脑上清掉
+    if (window.ClassLiveMemo) await window.ClassLiveMemo.leave().catch(() => {});   // 云间笔记（2026-12-09 阶段 376）：同上
     try { await backend.signOut(); } catch (error) { /* 忽略 */ }
     location.reload();
   });
@@ -253,6 +256,8 @@
     $('[data-nav]').hidden = false;
     updateNav();
     if (window.ClassLivePlanner) window.ClassLivePlanner.ready(backend, DATA.courses);
+    // 云间笔记（2026-12-09 阶段 376）：登录后先把这台电脑上的笔记读进来、和云端对一次（live-memo.js）；顶栏“笔记”和“我的课堂”的卡片打开
+    if (window.ClassLiveMemo) window.ClassLiveMemo.ready(backend, { courses: DATA.courses });
     if (mustPick) { showPicker(); return; }
     await enterClass();
   }
@@ -498,6 +503,7 @@
           <span class="tw-pick-foot"><span class="tw-pick-live${open ? ' is-on' : ''}">${open ? `${open} 个课堂开放中` : '暂无开放中的课堂'}</span><span class="tw-pick-go">进入<b aria-hidden="true">→</b></span></span>
         </button>
         <button type="button" class="tw-trash" data-class-delete="${esc(klass.id)}" title="删除班级" aria-label="删除班级 ${esc(klass.name)}">${TRASH_ICON}</button>
+        ${window.ClassJoinCode ? window.ClassJoinCode.cardRow(klass) : ''}
       </div>`;
     }).join('') || '<p class="tw-empty">本课程还没有班级。先在下面新建一个班级，例如“2026秋 经济学一班”。</p>';
     // 班级功能上线前发布的课堂：归入某个班级后才在该班级里显示（记录不会丢失）
@@ -600,7 +606,7 @@
     $('[data-nav-class-item]').hidden = mustPick || level === 'course';
     $('[data-nav-class]').textContent = state.klass && level !== 'class' ? state.klass.name : '选择班级';
     $('[data-nav-room-item]').hidden = !(inApp && state.room);
-    $('[data-nav-room]').textContent = state.room ? `${state.room.name}（${state.room.code}）` : '';
+    $('[data-nav-room]').textContent = state.room ? (window.ClassJoinCode && window.ClassJoinCode.isNew(state.klass) ? state.room.name : `${state.room.name}（${state.room.code}）`) : '';
     // 右侧：切换班级（已进入某个班级时）、切换课程（不止一门课时）
     const links = $('[data-nav-links]');
     const classButton = links.querySelector('[data-nav-switch="class"]');
@@ -628,7 +634,8 @@
     const tone = pickOf(course).tone;
     const toneAttr = tone ? ` data-tone="${esc(tone)}"` : '';
     $('[data-app-context]').innerHTML = `<span class="tw-course-chip"${toneAttr}>${pickIcon(course, 18)}${esc(course.title)}</span>`
-      + `<span class="tw-course-chip is-class"${toneAttr}>${pickSvg('users', 18)}${esc(klass.name)}</span>`;
+      + `<span class="tw-course-chip is-class"${toneAttr}>${pickSvg('users', 18)}${esc(klass.name)}</span>`
+      + (window.ClassJoinCode ? window.ClassJoinCode.chip(klass) : '');   // 班级启用码（2026-12-09 阶段 377，live-joincode.js）
     $('[data-class-rooms]').textContent = state.rooms.length;
     $('[data-class-scope]').textContent = scopeText(klass);
     $('[data-class-schedule]').textContent = (window.ClassLivePlanner && window.ClassLivePlanner.summary(klass.schedule)) || '未填写';
@@ -688,7 +695,7 @@
           <span class="tw-room-card-state"><i aria-hidden="true"></i>${esc(ROOM_STATE[status.cls] || status.text)}</span>
           <strong>${esc(room.name)}</strong>
           <span class="tw-room-card-sub">${esc(sub)}</span>
-          <span class="tw-room-card-meta"><code>${esc(room.code)}</code>${day ? `<span>${esc(day)}</span>` : ''}</span>
+          <span class="tw-room-card-meta">${window.ClassJoinCode && window.ClassJoinCode.isNew(state.klass) ? '' : `<code>${esc(room.code)}</code>`}${day ? `<span>${esc(day)}</span>` : ''}</span>
         </button>${roomNotes ? roomNotes.button(room) : ''}<button type="button" class="tw-trash" data-room-delete="${esc(room.id)}" title="删除本堂课" aria-label="删除课堂 ${esc(room.name)}">${TRASH_ICON}</button></div>`;
     }).join('');
     renderPages();   // “课堂网页”卡片上的“上过／开放中／当前课堂”跟着课堂列表走
@@ -796,7 +803,8 @@
     // “修为境界”里的试用特效：打开本课堂的投屏页并展开试用面板（只在本机播放）
     $('[data-realm-demo]').href = chapter ? `/${chapter.file}?class=${encodeURIComponent(state.klass.id)}&demo=1` : demoHref();
     $('[data-room-code]').textContent = room.code;
-    $('[data-room-code-label]').textContent = room.is_current ? '课堂码（开放中）' : '历史课堂码（未开放：学生用它只能查看，不能递交、不计修为）';
+    // 2026-12-09 阶段 377：学生不用课堂码也能登录（学号＋姓名＋口令，在“我的课堂”里进入），课堂码用于加入链接、二维码直达和申请旁听
+    $('[data-room-code-label]').textContent = room.is_current ? '课堂码（开放中 · 学生不用课堂码也能登录，课堂码用于直达和申请旁听）' : '历史课堂码（未开放：学生用它只能查看，不能递交、不计修为）';
     // 课堂码右上角“学生可进入”（2026-10-28）：打开＝开放（可以同时开放几个课堂），关掉＝历史课堂
     const enter = $('[data-room-enter]');
     enter.checked = Boolean(room.is_current);
@@ -805,6 +813,7 @@
     $('[data-room-enter-text]').textContent = room.is_current ? '学生可进入' : '学生不可进入';
     $('[data-room-link]').value = joinLink(room.code);
     $('[data-rotate-code]').hidden = false;   // 历史课堂也能换码：换了以后学生就不能再用旧码进来查看
+    if (window.ClassJoinCode) window.ClassJoinCode.roomBlock(state.klass, room);   // 2026-12-09 阶段 377：新班级把课堂码那一块换成“学生入口”和班级启用码
     $('[data-toggle-open]').hidden = !room.is_current;
     $('[data-toggle-open]').textContent = room.submissions_open ? '结束提交' : '重新开放提交';
     loadRevealInfo();
@@ -976,7 +985,7 @@
     const link = joinLink(state.room.code);
     $('[data-qr-code]', qrDialog).innerHTML = qrSvg(link);
     $('[data-qr-room]', qrDialog).textContent = qrTitle();
-    $('[data-qr-room-code]', qrDialog).textContent = state.room.code;
+    $('[data-qr-room-code]', qrDialog).textContent = ((window.ClassJoinCode && window.ClassJoinCode.entry(state.klass, state.room)) || {}).code || state.room.code;
     $('[data-qr-link]', qrDialog).textContent = link;
     const warn = $('[data-qr-warn]', qrDialog);
     warn.hidden = Boolean(state.room.is_current);
@@ -1033,14 +1042,15 @@
       g.fillText(title, W / 2, 96);
       g.drawImage(img, (W - Q) / 2, 120, Q, Q);
       g.font = '700 34px "PingFang SC", "Microsoft YaHei", sans-serif';
-      g.fillText(`课堂码 ${state.room.code}`, W / 2, 730);
+      const jc = window.ClassJoinCode && window.ClassJoinCode.entry(state.klass, state.room);   // 新班级：写班级启用码
+      g.fillText(jc ? `${jc.label} ${jc.code}` : `课堂码 ${state.room.code}`, W / 2, 730);
       g.font = '18px "PingFang SC", "Microsoft YaHei", sans-serif';
       g.fillStyle = '#6d6259';
       g.fillText(link, W / 2, 776);
       g.fillText('用手机相机或微信扫一扫，填写姓名、学号登录', W / 2, 812);
       const a = document.createElement('a');
       a.href = canvas.toDataURL('image/png');
-      a.download = `课堂二维码_${state.room.code}.png`;
+      a.download = `课堂二维码_${jc ? `学生入口${state.room.id}` : state.room.code}.png`;
       a.click();
     };
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(link));
@@ -1130,7 +1140,9 @@
       publishForm.elements.keep.checked = false;
       publishForm.elements.deadline.value = '';
       await loadRooms(room && room.id);
-      actionStatus(publishExam ? `已发布期中考查作业：课堂码 ${room.code}（学生在首页用它登录进入）${dueNote}` : `已发布：课堂码 ${room.code}`);
+      actionStatus(window.ClassJoinCode && window.ClassJoinCode.isNew(state.klass)   // 新班级没有课堂码（2026-12-09 阶段 377）
+        ? (publishExam ? `已发布期中考查作业：学生登录后在“我的课堂”里进入${dueNote}` : '已发布：学生登录后在“我的课堂”里进入（学生入口链接、二维码在课堂卡片上）')
+        : publishExam ? `已发布期中考查作业：课堂码 ${room.code}（学生在首页用它登录进入）${dueNote}` : `已发布：课堂码 ${room.code}`);
     } catch (error) {
       console.error(error);
       $('[data-publish-error]').textContent = `发布失败：${error.message || error}`;
@@ -5010,6 +5022,7 @@
     const card = ({ href, cls = '', badge, label, status, title, sub }) => `<a class="tw-page${cls}"${toneAttr} href="${href}" target="_blank" rel="noopener">
       <span class="tw-page-no" aria-hidden="true">${badge}</span>
       <span class="tw-page-body"><small>${esc(label)}${status ? `<em class="tw-page-state"><i aria-hidden="true"></i>${esc(status.text)}</em>` : ''}</small><strong>${esc(title)}</strong><span>${sub}</span></span></a>`;
+    renderHub();   // “我的课堂”入口卡片（2026-12-09 阶段 376）跟着课堂列表一起画：“进入试玩”用当前选中的课堂
     $('[data-pages]').innerHTML = course.chapters.map((chapter) => {
       const status = stateOf(chapter);
       return card({ href: `/${chapter.file}${classQuery}`, cls: status ? ` ${status.cls}` : '', badge: esc(numberOf(chapter)), label: chapter.cn, status, title: chapter.title,
@@ -5023,6 +5036,51 @@
       // 复习资料（政经“理论知识点总结（前七章）”、习经“理论知识点总结”）：学生在每个案例页／章节页的“资料与延伸阅读”里也能打开
       + (course.notes ? card({ href: `/${course.notes.file}`, cls: ' is-notes', badge: pickSvg('book', 20), label: '复习资料', title: course.notes.title,
         sub: `学生在每个${CONCEPT ? '案例' : '章节'}页最后的“资料与延伸阅读”里都能打开，可导出 PDF。` }) : '');
+  }
+
+  // ---------------- “我的课堂”入口卡片（2026-12-09 阶段 376） ----------------
+  // 老师：“教师控制台的‘我的课堂’也增加知识图谱、理论知识点总结、云间灵田和云间笔记的入口卡片。”标题区下面单独一排（[data-hub]），画法同“课堂网页”的卡片（.tw-page），配色跟着课程走：
+  //   知识图谱、理论知识点总结：这门课有才显示，链接同“课堂网页”里那两张；云间灵田：按次上课的两门研究生课没有。“进入试玩”在新标签页以测试身份打开
+  //   /lingtian/index.html?room=当前选中的课堂（没选就用本班最新的课堂），“管理”跳到“云间灵田”标签；云间笔记：打开笔记（[data-memo-open] 由 live-memo.js 处理）。
+  //   卡片补充的样式写在 live-memo.js 里（.tw-hub）
+  const HUB_ICONS = {
+    lingtian: '<path d="M12 20.5v-7.6"/><path d="M12 12.9c-.4-3.6-2.9-5.8-6.9-5.9.1 3.9 2.6 6.2 6.9 5.9z"/><path d="M12 15.2c.4-3.9 3-6.3 7.3-6.4-.1 4.2-2.8 6.7-7.3 6.4z"/><path d="M7.5 20.5h9"/>',
+    memo: '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4"/><path d="M9 11.5h7M9 15h7M9 18.5h4"/>',
+  };
+  function renderHub() {
+    const host = $('[data-hub]');
+    if (!host) return;
+    const tone = pickOf(course).tone;
+    const toneAttr = tone ? ` data-tone="${esc(tone)}"` : '';
+    const icon = (body) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    const room = state.room || (state.rooms || [])[0] || null;   // state.rooms 按课堂编号从新到旧
+    const cards = [];
+    const linkCard = (item, label, sub, ico) => `<a class="tw-page tw-hub-card"${toneAttr} href="/${esc(item.file)}" target="_blank" rel="noopener" title="在新标签页打开">`
+      + `<span class="tw-page-no" aria-hidden="true">${ico}</span><span class="tw-page-body"><small>${esc(label)}</small><strong>${esc(item.title)}<em aria-hidden="true">↗</em></strong><span class="tw-hub-sub">${sub}</span></span></a>`;
+    if (course.graph) cards.push(linkCard(course.graph, '复习资料', `全书${CONCEPT ? '概念' : '知识点'}连成一张图（教师版）`, pickSvg('graph', 22)));
+    if (course.notes) cards.push(linkCard(course.notes, '复习资料', '各章核心知识点，可导出 PDF', pickSvg('book', 22)));
+    if (!PLAIN) {
+      const manage = !$('[data-room-area]').hidden;
+      cards.push(`<div class="tw-page tw-hub-card is-lt"${toneAttr}><span class="tw-page-no" aria-hidden="true">${icon(HUB_ICONS.lingtian)}</span>`
+        + '<span class="tw-page-body"><small>课程小游戏</small><strong>云间灵田</strong><span class="tw-hub-sub">以测试身份进去看看；开放、抽题和数据在“云间灵田”标签里</span>'
+        + `<span class="tw-hub-acts"><a class="tw-hub-btn" ${room ? `href="/lingtian/index.html?room=${encodeURIComponent(room.id)}" target="_blank" rel="noopener" title="在新标签页以测试身份打开（课堂：${esc(room.name)}）"` : 'aria-disabled="true" title="本班还没有课堂：先发布一个课堂"'}>进入试玩 ↗</a>`
+        + `<button type="button" class="tw-hub-btn" data-hub-lt${manage ? '' : ' aria-disabled="true" disabled title="本班还没有课堂：先发布一个课堂"'}>管理</button></span></span></div>`);
+    }
+    cards.push(`<button type="button" class="tw-page tw-hub-card is-memo"${toneAttr} data-memo-open title="打开云间笔记"><span class="tw-page-no" aria-hidden="true">${icon(HUB_ICONS.memo)}</span>`
+      + '<span class="tw-page-body"><small>教师工具</small><strong>云间笔记</strong><span class="tw-hub-sub">记 prompt、备忘和备课笔记，连着课表、日程和校历</span><span data-memo-summary></span></span></button>');
+    host.innerHTML = cards.join('');
+    host.hidden = false;
+    if (window.ClassLiveMemo) window.ClassLiveMemo.paintSummary();
+  }
+  if ($('[data-hub]')) {
+    $('[data-hub]').addEventListener('click', (event) => {
+      const lt = event.target.closest('[data-hub-lt]');
+      if (!lt || lt.disabled) return;
+      const tab = $('[data-tab="lingtian"]');
+      if (!tab || tab.hidden) return;
+      tab.click();
+      ($('[data-tabs-anchor]') || tab).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   // ---------------- 导出 ----------------
@@ -6075,8 +6133,10 @@
     view_past: '用历史课堂码进来查看', pin_forgot: '忘记口令，申请重设', pin_allow: '老师同意重设口令', pin_deny: '老师没有同意重设口令',
     // 2026-11-27 阶段 344：防 AI 代登
     bot: '自动控制的浏览器（不让登录）', device_hold: '新设备过多，等老师允许', device_allow: '老师允许新设备', device_deny: '老师拒绝新设备',
+    // 2026-12-09 阶段 377：免课堂码登录、班级启用码
+    bad_join: '班级启用码不对', activate: '班级启用（输对启用码或接入）', join_code: '老师设置班级启用码', logout: '学生退出登录（这台设备）', makeup: '请假补做',
   };
-  const SEC_BAD = new Set(['bad_sid', 'bad_name', 'bad_pin', 'locked', 'request', 'pin_forgot', 'bot', 'device_hold']);
+  const SEC_BAD = new Set(['bad_sid', 'bad_name', 'bad_pin', 'locked', 'request', 'pin_forgot', 'bot', 'device_hold', 'bad_join']);
   const sec = { requests: [], pinreqs: [], devreqs: [], devrep: null, pins: [], log: [], teacher: [], visits: [], visitProblem: '', codeFails: 0, problem: '', loaded: false };
   // 设备异常的标签（2026-11-27 阶段 344，用户：“在登陆安全里面，以后把有类似情况的账户可以标记为异常，一个人显然不可能有二十几台设备对吧。”）
   const DEV_FLAG = { many: '全学期设备 10 台以上', burst: '7 天内新设备 5 台以上', bot: '用过自动控制的浏览器', server: '用过服务器上的浏览器', held: '新设备等允许' };

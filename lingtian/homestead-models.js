@@ -4,6 +4,7 @@
 (function(global){
   'use strict';
   global.createSpiritHomesteadModel=function({THREE:T,material,mergeDetails,id,sceneryLOD,scenerySeed}){
+    const winter=global.SpiritWinterDecorArt?.model?.({THREE:T,material,mergeDetails,id});if(winter)return winter;   // 阶段 380：冬日限定的小景（winter-decor-models.js）
     const definition=global.SpiritHomestead?.getScenery(id)||global.SpiritHomestead?.getResidence(id);
     if(!T||!definition||typeof material!=='function')return null;
     const residential=!!global.SpiritHomestead.getResidence(id);

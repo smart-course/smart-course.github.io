@@ -101,6 +101,7 @@
     // 试玩身份（2026-12-03 用户：“教师试玩版的灵田，可以挑战所有的章节，然后解锁所有的灵宠”）：老师从学生版测试页进来的测试账号，后台在 ext.trial 里说明。
     // 真正放开的事（卡池不看授课范围、不扣费、阵图自动备齐、每关不限次数、宝箱开到四只都结缘）都在后台；这里只让按钮不因为“不够”点不了，并把说明换成试玩的说法
     const trial = () => !!(ext() && ext().trial);
+    const giftDeer = () => ladder().some(item => item.speciesId === 'deer' && item.gift);   // 冬日礼物以后（阶段 380）
     const triesText = n => trial() ? '试玩不限次数' : '今天还能试 ' + num(n) + ' 次';
     const collection = () => (snap && snap.pets && Array.isArray(snap.pets.collection) ? snap.pets.collection : []);
     const ownedPet = id => collection().find(pet => pet.speciesId === id || pet.id === id) || null;
@@ -347,6 +348,8 @@
       if (!item.poolReady && ['available', 'locked'].includes(item.status)) return chip('等老师讲到这一章再开放', 'pq-chip-wait');
       if (item.status === 'locked') return chip(icon('lock') + '要到' + E(item.realmName), 'pq-chip-lock');
       if (item.status === 'running') { const i = runningStage(item); return chip('挑战中 · 第' + (i + 1) + '关', 'pq-chip-run'); }
+      // 冬日礼物以后的鹿（阶段 380）：已经送了，这一章是入门故事
+      if (item.gift && item.status === 'available') return chip('已结缘 · 入门故事', 'pq-chip-go');
       if (item.status === 'available' && item.round >= 1) return chip(item.owned ? (trial() ? '已结缘 · 可再闯' : '已结缘 · 可再闯一轮') : '可开第二轮', 'pq-chip-go');
       return chip(E(STATUS[item.status] || item.status), 'pq-chip-' + E(item.status));
     }
@@ -361,7 +364,7 @@
       const list = ladder(), low = list.filter(i => !i.chest), top = list.filter(i => i.chest), chest = ext().chest || {};
       const done = (chest.progress || []).filter(p => p.cleared).length;
       return '<h2 class="pq-sr" data-pq-focus tabindex="-1">灵契阶梯</h2>' +
-        '<p class="pq-lead">七只灵宠从低到高排成一道阶梯。走完一章的四关，前三只用悟玉召唤；后四只要四章都完成，开宝箱得其中一只。</p>' +
+        '<p class="pq-lead">' + (giftDeer() ? '七只灵宠从低到高排成一道阶梯。瑶光鹿是冬日礼物，已经和你结缘，它那一章是入门故事；狐、虎走完一章的四关用悟玉召唤；后四只要四章都完成，开宝箱得其中一只。' : '七只灵宠从低到高排成一道阶梯。走完一章的四关，前三只用悟玉召唤；后四只要四章都完成，开宝箱得其中一只。') + '</p>' +
         trialNote() + '<ol class="pq-ladder">' + low.map(ladderCard).join('') + '</ol>' +
         '<section class="pq-chestgroup" aria-labelledby="' + uid + '-cg"><div class="pq-chestgroup-head"><div><h2 id="' + uid + '-cg">四章宝箱</h2><p>' + (trial() ? '四章都完成，开宝箱得其中一只；试玩身份可以接着开，开到四只都结缘。' : '四章都完成，开宝箱得其中一只。每人最多两只。') + '</p></div>' +
         btn('nav', icon('chest') + '<span>宝箱 ' + done + '/4</span>', { data: { view: 'chest' }, cls: chest.eligible ? 'pq-btn-gold pq-glow' : 'pq-btn-dark' }) + '</div>' +
@@ -373,7 +376,8 @@
         '<li><b>问心</b>：读故事，读到题目时作答。第一次答对得 2 点灵契值；答错会换一题再答，答对得 1 点。灵契值到满分的 ' + num((ext().questRules || {}).storyPassPct || 60) + '% 过关。</li>' +
         '<li><b>论道</b>：出阵图里的道藏卡，每出一张答一道这张卡的题。答对削去灵障（卡的品阶越高、参悟得越深，削得越多），答错掉一颗定力；灵障削空过关，定力用完或卡出完没过。每张卡最多出两次。</li>' +
         '<li><b>阵图</b>是随机抽给你的几张本章道藏卡，要收藏到手、参悟到要求的阶段才能上场，卡不会被用掉；每轮可以花灵石换两张。缺的卡可以去卡牌坊市找同学换。</li>' +
-        '<li><b>完成一章</b>：第一次完成给修为（3—10 点）。鹿、狐、虎完成后用悟玉召唤；后四只四章都完成后开宝箱，得其中一只，每人最多两只、最多开两轮。</li>' +
+        '<li><b>完成一章</b>：第一次完成给修为（3—10 点）。' + (giftDeer() ? '狐、虎完成后用悟玉召唤' : '鹿、狐、虎完成后用悟玉召唤') + '；后四只四章都完成后开宝箱，得其中一只，每人最多两只、最多开两轮。</li>' +
+        (giftDeer() ? '<li><b>冬日礼物</b>：从 12 月 11 日起，瑶光鹿送给每位同学，以前为它付出的都原样退回；《瑶林寻踪》成了入门故事，不用缴、不用召唤，第一次走完照样给修为。</li>' : '') +
         '<li><b>悟玉</b>靠静修得：每满 5 分钟专注得 1，每天最多 ' + num((ext().focusRules || {}).dailyCap || 21) + '；也可以用灵石换。</li>' +
         '<li><b>养</b>：结缘以后用灵石买宠粮和水来喂。一天没喂没精神，三天没喂回灵契休养（不会丢，花灵石调养回来）。成长够了做突破试炼：连续答对 5、10、15 题，答错一题重新连。</li></ul></details>';
     }
@@ -397,14 +401,16 @@
         '<div class="pq-hero-text"><p class="pq-kicker">第' + item.tier + '阶 · 要' + E(item.realmName) + ' · ' + statusLine(item) + '</p>' +
         '<h2 data-pq-focus tabindex="-1">《' + E(item.title) + '》</h2><p class="pq-hero-name">' + E(nameOf(id)) + (!isHidden(id) && sp && sp.element ? ' · ' + E(sp.element) : '') + '</p>' +
         '<p class="pq-intro">' + E(maskText(id, item.intro)) + '</p>' +
-        (trial() ? (item.owned ? '' : '<p class="pq-reward">' + icon('spark') + '完成这一章：' + (item.chest ? '留下一道印记（集齐四章开宝箱）' : '之后就能召唤') + '；试玩身份不计修为、不扣悟玉</p>') : !item.chest && item.owned ? '' : '<p class="pq-reward">' + icon('spark') + '完成这一章：' + (item.awarded ? '' : '修为 +' + fmt(item.qi) + '，') + (item.chest ? '留下一道印记（集齐四章开宝箱）' + (item.awarded ? '；修为只在第一次完成时给' : '') : '之后用 ' + jadeAmt(item.summonJade) + ' 召唤') + '</p>') + '</div></section>';
+        (item.gift && !trial() ? (item.status === 'owned' ? '' : '<p class="pq-reward">' + icon('spark') + '入门故事：不用缴、不用召唤' + (item.awarded ? '' : '，第一次走完修为 +' + fmt(item.qi)) + '</p>') :
+        trial() ? (item.owned ? '' : '<p class="pq-reward">' + icon('spark') + '完成这一章：' + (item.chest ? '留下一道印记（集齐四章开宝箱）' : '之后就能召唤') + '；试玩身份不计修为、不扣悟玉</p>') : !item.chest && item.owned ? '' : '<p class="pq-reward">' + icon('spark') + '完成这一章：' + (item.awarded ? '' : '修为 +' + fmt(item.qi) + '，') + (item.chest ? '留下一道印记（集齐四章开宝箱）' + (item.awarded ? '；修为只在第一次完成时给' : '') : '之后用 ' + jadeAmt(item.summonJade) + ' 召唤') + '</p>') + '</div></section>';
       html += growthSection(item);
       if (local.summoned && local.summoned.speciesId === id) html += renderSummoned(id);
-      if (item.owned && item.status !== 'owned') html += '<section class="pq-card pq-center"><p>' + (trial() ? '它已经与你结缘了。试玩身份可以再闯这一章，不影响已经结缘的灵宠。' : '它已经与你结缘了。第二轮宝箱要四章都再完成一遍，这一章也在其中。') + '</p>' + (typeof options.openPets === 'function' && !(local.summoned && local.summoned.speciesId === id) ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
+      if (item.gift && item.status !== 'owned') html += '<section class="pq-card pq-center pq-gift-note"><p>瑶光鹿是冬日礼物，已经和你结缘。这一章是入门故事：不用缴、不用召唤，' + (item.awarded ? '走一遍重温它的来历。' : '第一次走完照样给修为。') + '</p>' + (typeof options.openPets === 'function' ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
+      else if (item.owned && item.status !== 'owned') html += '<section class="pq-card pq-center"><p>' + (trial() ? '它已经与你结缘了。试玩身份可以再闯这一章，不影响已经结缘的灵宠。' : '它已经与你结缘了。第二轮宝箱要四章都再完成一遍，这一章也在其中。') + '</p>' + (typeof options.openPets === 'function' && !(local.summoned && local.summoned.speciesId === id) ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
       if (item.status === 'owned' && local.summoned && local.summoned.speciesId === id) {
         /* 刚召唤来：上面那张“来了”的卡片已经有“去看看它” */
       } else if (item.status === 'owned') {
-        html += '<section class="pq-card pq-center"><p>它已经与你结缘了。</p>' + (typeof options.openPets === 'function' ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-gold' }) : '') + '</section>';
+        html += '<section class="pq-card pq-center"><p>' + (item.gift ? '《' + E(item.title) + '》已经走完，瑶光鹿一直在你身边。' : '它已经与你结缘了。') + '</p>' + (typeof options.openPets === 'function' ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-gold' }) : '') + '</section>';
       } else if (item.status === 'closed') {
         html += '<section class="pq-card pq-center"><p>这一章不再开放：宝箱最多开两轮，后四只每人最多拥有两只。</p></section>';
       } else if (!q || q.status !== 'running') {
@@ -427,7 +433,9 @@
       if (!item.poolReady) return '<section class="pq-card pq-center"><p>这一章要用的道藏卡还不够，等老师讲到这一章再开放。</p></section>';
       if (item.status === 'locked') return '<section class="pq-card pq-center"><p>' + icon('lock') + '修为到' + E(item.realmName) + '才能挑战这一章。你现在是' + E(ext().realmName || '—') + '。</p></section>';
       const free = trial(), rows = feeRows(item.fee), short = free ? [] : rows.filter(r => r.have < r.need), spec = item.lineupSpec || {};
-      return '<section class="pq-card"><h3>开启这一章</h3><p class="pq-note">' + (free ? '同学开启这一章要缴下面这些；试玩身份不扣，直接开启：' : '要缴的东西（缴了不退；某一关没过可以再试，不再收费）：') + '</p>' + feeTable(rows, free) +
+      const intro = item.gift && !rows.length;   // 冬日礼物以后的鹿：入门故事，什么都不用缴（阶段 380）
+      return '<section class="pq-card"><h3>开启这一章</h3>' + (intro ? '<p class="pq-note">入门故事：不用缴灵石、草药和丹药，走完也不用召唤。某一关没过可以再试。</p>' :
+        '<p class="pq-note">' + (free ? '同学开启这一章要缴下面这些；试玩身份不扣，直接开启：' : '要缴的东西（缴了不退；某一关没过可以再试，不再收费）：') + '</p>' + feeTable(rows, free)) +
         '<p class="pq-note">阵图：随机给 ' + num(spec.high) + ' 张玄品以上、' + num(spec.low) + ' 张凡品灵品的道藏卡，斗法前要收藏到手，' + (spec.needHighName === spec.needLowName ? '都参悟到“' + E(spec.needHighName) + '”' : '玄品以上的参悟到“' + E(spec.needHighName) + '”、凡品灵品的参悟到“' + E(spec.needLowName) + '”') + '。' + (spec.requireSSR ? '其中至少一张地品以上。' : '') + '每位同学抽到的卡不一样，缺的卡可以去卡牌坊市找同学换。' + (free ? '试玩身份的阵图自动备齐。' : '') + '</p>' +
         '<div class="pq-actions">' + btn('start-quest', '开启这一章', { data: { species: item.speciesId }, cls: 'pq-btn-gold pq-btn-wide', disabled: short.length > 0 }) + '</div>' +
         (short.length ? '<p class="pq-warn">还差：' + short.map(r => E(r.label) + ' ' + fmt(r.need - r.have)).join('，') + '。</p>' : '') + '</section>';
@@ -604,7 +612,7 @@
       if (!r.cleared) return '';
       return '<div class="pq-cleared"><h3>' + icon('spark') + '《' + E(item.title) + '》完成</h3><p class="pq-story-text">' + E(s.finale || '') + '</p>' +
         (r.award && r.award.message ? '<p class="pq-note">' + E(r.award.message) + '</p>' : '') +
-        (item.chest ? '<p class="pq-note">已留下印记，集齐四章开宝箱。</p>' : '<p class="pq-note">回到本章就能召唤它（' + fmt(item.summonJade) + ' 悟玉）。</p>') + '</div>';
+        (item.chest ? '<p class="pq-note">已留下印记，集齐四章开宝箱。</p>' : item.gift ? '<p class="pq-note">瑶光鹿是冬日礼物，已经和你结缘，不用召唤。</p>' : '<p class="pq-note">回到本章就能召唤它（' + fmt(item.summonJade) + ' 悟玉）。</p>') + '</div>';
     }
 
     // ----- 斗法关（论道） -----
@@ -839,6 +847,7 @@
     }
     function feeBody(item) {
       const rows = feeRows(item.fee);
+      if (item.gift && !rows.length) return '<p>开启《' + E(item.title) + '》。这一章是入门故事，什么都不用缴。</p><p class="pq-note">某一关没过可以再试。</p>';
       if (trial()) return '<p>开启《' + E(item.title) + '》。试玩身份不扣，同学开启要缴：</p><ul class="pq-confirm-list">' + rows.map(r => '<li>' + E(r.label) + ' ' + fmt(r.need) + '</li>').join('') + '</ul><p class="pq-note">某一关没过可以再试，试玩身份不限次数。</p>';
       return '<p>开启《' + E(item.title) + '》要扣：</p><ul class="pq-confirm-list">' + rows.map(r => '<li>' + E(r.label) + ' ' + fmt(r.need) + '</li>').join('') + '</ul><p class="pq-note">扣了不退。某一关没过可以再试，不再收费。</p>';
     }

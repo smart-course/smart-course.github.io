@@ -391,6 +391,7 @@
         // The new broad wingbeat needs a little space above the original rest
         // silhouette, including its upward stroke and long trailing feathers.
         petPivot.add(model);petPivot.rotation.y=prepared.yaw;framePet(requestedStage,true);lastDeform=-Infinity;
+        global.SpiritPetHat?.dress?.(model,id,stage,T);   // 智慧课堂（阶段 380）：灵宠小屋的立体展示也戴冬日红绒帽（winter-hat.js）
         setStatus('ready','');schedule();
       }catch(error){
         if(!disposed&&token===generation){

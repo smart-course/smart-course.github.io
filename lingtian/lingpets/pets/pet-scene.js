@@ -876,6 +876,7 @@
         const prepared = preparedModel = prepareModel(model, { THREE: T, software: options.software, family, visualStage, desiredSize: fieldSize(), invalidate, groundHeightAt:contactSurface });
         modelHeight = prepared.height; modelYaw = prepared.yaw; modelHolder.rotation.y = modelYaw;
         modelHolder.add(model);contactHeight=group.position.y=groundHeight(group.position.x,group.position.z);shadow.setModel(model,prepared,family,homeScale);prepareAscensionFX();
+        global.SpiritPetHat?.dress?.(model,pet.speciesId||pet.id,pet.stage,T);   // 智慧课堂（阶段 380）：12 月里戴着冬日红绒帽的，头上挂一顶（winter-hat.js）
         poseElapsed = poseAdvance = poseDistance = 0; poseSignature = ''; group.userData.softwarePoseRevision++;
         status = 'ready'; lastTime = null; exhibitionStartedAt=exhibiting()?Date.now():0;
         nextWalkAt = Date.now() + (exhibiting()?650+random()*550:family==='dragon'?5000+random()*4000:1100);

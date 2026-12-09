@@ -172,6 +172,7 @@
       palette: { primary: '#526f84', accent: '#bd9d5e', soft: '#e7ebe5' }
     }
   ];
+  scenery.push(...((global.SpiritWinterDecor && global.SpiritWinterDecor.scenery) || []));   // 阶段 380：冬日限定的小景（winter-decor.js）
   const freeze = value => {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
       Object.values(value).forEach(freeze); Object.freeze(value);

@@ -1,0 +1,92 @@
+/* 云间灵田 · 冬日礼物对话框（winter-gift.js，阶段 380，2026-12-09）。
+ * 借用 pet-quest.css 里开宝箱的那一套（.pq-cine 启封台／揭晓台、.pq-orbit 金线、.pq-chest 摆放和开箱动作、.pq-btn 按钮），这里只补礼盒、鹿和退回清单。
+ * 字体变量同灵契（.pq-root），对话框不在 .pq-root 里，所以这里再定义一遍。 */
+.wg-gift { --pq-ink: #2c4a3c; --pq-muted: #4f6157; --pq-green: #1f3a2f; --pq-green2: #3f6658; --pq-gold: #e8c46a; --pq-gold-deep: #b98d2f; --pq-line: #e2d9bf;
+  --pq-font-title: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  --pq-font-label: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  --pq-font-body: "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  --pq-font-story: "LingtianPetStory", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  --pq-font-num: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  border: 0; padding: 0; margin: auto; background: transparent; color: var(--pq-ink); font-family: var(--pq-font-body); font-size: 16px; line-height: 1.65;
+  width: min(560px, calc(100vw - 20px)); max-width: none; max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain; -webkit-text-size-adjust: 100%; }
+.wg-gift::backdrop { background: rgba(14, 30, 26, .62); }
+.wg-gift *, .wg-gift *::before, .wg-gift *::after { box-sizing: border-box; }
+:where(.wg-gift) :where(h2, h3, p, ul) { margin: 0; padding: 0; }
+:where(.wg-gift) :where(ul) { list-style: none; }
+:where(.wg-gift) :where(button) { font: inherit; color: inherit; }
+.wg-gift :focus-visible { outline: 3px solid #e49d5b; outline-offset: 2px; }
+.wg-gift h2:focus { outline: none; }
+.wg-card { position: relative; }
+.wg-gift .pq-cine { min-height: 0; gap: 14px; padding: 24px 18px 22px; }
+
+/* 第一页：启封台上的礼盒（盒身、盒盖两层叠在一起，画布同宝箱图，摆法用 .pq-chest） */
+.wg-box-btn { width: min(300px, 74vw); padding: 0 0 8px; }
+.wg-box-btn .pq-chest { aspect-ratio: 1 / .9; }
+.wg-box .pq-chest-body, .wg-box .pq-chest-lid { position: absolute; left: 50%; top: 50%; width: 132%; height: auto; transform: translate(-50%, -52%); pointer-events: none; }
+.wg-stage-box .pq-chest-glow { opacity: .75; }
+button.wg-box-btn:hover .pq-chest, button.wg-box-btn:focus-visible .pq-chest { transform: translateY(-10px) scale(1.04); filter: brightness(1.06); }
+/* 礼盒按钮拿到焦点时不画方框（对话框一打开就把焦点放在它上面），改成盒子抬起、台子亮一圈 */
+.wg-gift .wg-box-btn:focus-visible { outline: none; }
+.wg-box-btn:focus-visible .pq-chest-plinth { box-shadow: 0 0 0 2px rgba(228, 157, 91, .85), 0 0 0 8px rgba(255, 238, 190, .6), 0 0 18px 6px rgba(232, 196, 106, .45); }
+@media (prefers-reduced-motion: no-preference) {
+  .wg-stage-box .wg-box { animation: wg-box-float 4.8s ease-in-out infinite; }
+  .wg-stage-box .wg-lid-shut { animation: wg-lid-peek 4.8s ease-in-out infinite; }
+  .wg-stage-box .pq-chest-mote { animation: pq-mote-twinkle 3.2s ease-in-out infinite; }
+  .wg-stage-box .pq-chest-mote.m2 { animation-delay: -.9s; } .wg-stage-box .pq-chest-mote.m3 { animation-delay: -1.7s; } .wg-stage-box .pq-chest-mote.m4 { animation-delay: -2.5s; }
+  @keyframes wg-box-float { 50% { transform: translateY(-8px); } }
+  @keyframes wg-lid-peek { 0%, 70%, 100% { transform: translate(-50%, -52%); } 78% { transform: translate(-50%, -52%) translateY(-1.6%) rotate(-1.5deg); } 86% { transform: translate(-50%, -52%) translateY(-.6%) rotate(1deg); } }
+}
+
+/* 第二页：墨绿的揭晓台。礼盒的动作照开宝箱（到台中央、晃一晃、盒盖抬起、金光升起），盒子淡出以后瑶光鹿出来 */
+.wg-reveal-stage { width: min(220px, 56vw); aspect-ratio: .95; }
+.wg-reveal-stage .pq-reveal-casket { width: 110%; margin-top: 10%; }
+.wg-reveal-stage .wg-box { aspect-ratio: 1 / .9; }
+.wg-reveal-deer { grid-area: 1 / 1; width: 100%; height: 100%; display: grid; place-items: end center; position: relative; }
+.wg-reveal-deer::before { content: ''; position: absolute; left: 6%; right: 6%; bottom: 2%; height: 16%; border-radius: 50%; background: radial-gradient(ellipse, rgba(246, 226, 160, .55) 0, rgba(246, 226, 160, .14) 55%, transparent 72%); }
+.wg-deer { position: relative; display: block; width: 88%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .35)); }
+.wg-deer-text { font: 700 30px/1 var(--pq-font-title); color: #fbeab6; align-self: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .wg-reveal-stage .pq-reveal-casket .pq-chest { animation: pq-chest-arrive .45s cubic-bezier(.2, .8, .3, 1) both, pq-chest-shake .5s ease-in-out .45s 1; }
+  .wg-reveal-stage .pq-reveal-casket .pq-chest-lid { animation: pq-lid-lift 1.05s cubic-bezier(.3, .7, .2, 1) .95s both; }
+  .wg-reveal-deer { animation: pq-card-show .05s linear 2.5s both; }
+  .wg-reveal-deer .wg-deer { animation: wg-deer-rise .7s cubic-bezier(.2, .8, .3, 1) 2.5s both; }
+  @keyframes wg-deer-rise { from { opacity: 0; transform: translateY(18px) scale(.86); } }
+  .wg-stage-open > .wg-refund { animation: pq-card-show .5s ease-out 2.8s both; }
+}
+@media (prefers-reduced-motion: reduce) { .wg-reveal-stage { aspect-ratio: auto; } }
+
+.wg-line { font-size: 17px; line-height: 1.85; }
+.wg-gift .pq-cine-reveal .pq-note { font-size: 15px; }
+
+/* 退回清单：一行一样，图标＋名字＋数目 */
+.wg-refund { width: min(100%, 400px); padding: 12px 14px 10px; border-radius: 16px; background: rgba(8, 28, 26, .38); border: 1px solid rgba(232, 196, 106, .5); text-align: left; }
+.wg-refund h3 { font: 700 17px/1.4 var(--pq-font-title); letter-spacing: .12em; color: #f6e3a6; text-align: center; margin-bottom: 6px; }
+.wg-refund-list { display: grid; gap: 4px; }
+@media (min-width: 520px) { .wg-refund { width: min(100%, 470px); } .wg-refund-list { grid-template-columns: 1fr 1fr; gap: 6px; } }
+.wg-refund-list li { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 10px; min-height: 44px; padding: 2px 6px; border-radius: 12px; background: rgba(255, 255, 255, .06); }
+.wg-refund-pic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: rgba(255, 248, 220, .92); overflow: hidden; }
+.wg-refund-pic svg { width: 34px; height: 34px; }
+.wg-refund-pic .wg-ic { width: 28px; height: 28px; }
+.wg-ic-text { font: 700 16px/1 var(--pq-font-title); color: #7a5514; }
+.wg-refund-name { font-size: 16px; font-weight: 600; color: #f4ecd2; }
+.wg-refund-list b { font: 800 20px/1 var(--pq-font-num); color: #fbe39a; font-variant-numeric: tabular-nums; }
+.wg-refund-note { font-size: 13.5px; color: #cfd8c9; text-align: center; margin-top: 6px; }
+.wg-trial { font-size: 14px; }
+
+@media (max-width: 640px) {
+  .wg-gift .pq-cine { padding: 20px 12px 18px; gap: 12px; }
+  .wg-line { font-size: 16px; }
+}
+/* 手机横着：打开以后左边是鹿、右边是说明和清单，一屏看得完 */
+@media (max-height: 520px) and (orientation: landscape) {
+  .wg-gift { width: min(780px, calc(100vw - 16px)); }
+  .wg-gift .pq-cine { gap: 8px; padding: 12px 16px 14px; }
+  .wg-gift .pq-cine-head h2 { font-size: 22px; flex-direction: row; gap: .5em; }
+  .wg-box-btn { width: min(200px, 30vw); }
+  .wg-stage-open { display: grid; grid-template-columns: minmax(150px, 30%) 1fr; column-gap: 18px; row-gap: 8px; align-items: start; justify-items: start; text-align: left; }
+  .wg-stage-open > .pq-cine-head { grid-column: 1 / -1; justify-self: center; }
+  .wg-stage-open > .wg-reveal-stage { grid-column: 1; grid-row: 2 / span 6; width: 100%; justify-self: center; }
+  .wg-stage-open > .pq-story-text, .wg-stage-open > .pq-note, .wg-stage-open > .wg-refund, .wg-stage-open > .pq-actions { grid-column: 2; }
+  .wg-stage-open > .pq-actions { justify-content: flex-start; }
+  .wg-line { font-size: 15px; line-height: 1.7; }
+}

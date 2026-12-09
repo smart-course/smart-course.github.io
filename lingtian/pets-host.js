@@ -36,6 +36,10 @@
     // 没开放时后台只回 {enabled:false}：补成完整的空快照，界面不用到处判断
     snapshot = data.snapshot.enabled === false ? freeze({ ...emptySnapshot(), enabled: false, observer: !!data.snapshot.observer }) : freeze({ connectionError: '', lockConflict: false, ...data.snapshot });
     emit(); syncEntry();
+    // 冬日礼物（阶段 380）：后台办好了、还没点“收下”的，进灵田后弹礼物对话框（winter-gift.js 自己挑时候，这一页只弹一次）
+    try { global.SpiritWinterGift?.offer?.(snapshot, engine); } catch (_) { /* 礼物弹不出来不影响灵宠 */ }
+    // 冬日红绒帽（阶段 380）：现在是不是 12 月、帽子有没有、哪几只摘下了——交给 winter-hat.js（四态图和三维模型上的帽子跟着变）
+    try { global.SpiritPetHat?.setState?.(snapshot); } catch (_) { /* 帽子画不出来不影响灵宠 */ }
   }
   async function call(body) {
     const out = await bridge().request('/api/pets', body);
@@ -83,6 +87,8 @@
     answerQuestStage: (speciesId, stage, optionId) => command('answerQuestStage', { speciesId, stage, optionId }), playQuestCard: (speciesId, stage, cardId) => command('playQuestCard', { speciesId, stage, cardId }),
     summonPet: speciesId => command('summonPet', { speciesId }), openChest: index => command('openChest', { index }), exchange: (side, jade) => command('exchange', { side, jade }),
     listJade: (jade, price) => command('listJade', { jade, price }), cancelJadeListing: listingId => command('cancelJadeListing', { listingId }), buyJade: (listingId, jade) => command('buyJade', { listingId, jade }),
+    ackDeerGift: () => command('ackDeerGift', {}),   // 冬日礼物对话框里点“收下”（阶段 380）
+    buyWinterHat: () => command('buyWinterHat', {}), wearWinterHat: (speciesId, on) => command('wearWinterHat', { speciesId, on: !!on }),   // 冬日红绒帽（阶段 380）
     // 答题前静修要停着：静修只在它自己的页面开着时计时，这里读一次最新状态；还在计时就请同学先去暂停
     async pause() {
       if (getSnapshot().active?.status !== 'running') return { ok: true };
@@ -170,19 +176,21 @@
     const content = petUI.element.querySelector('.pet-home-content');
     if (!content || petUI.element.querySelector('[data-lp-link]')) return;
     const box = doc.createElement('nav'); box.className = 'lp-panel-links'; box.setAttribute('aria-label', '灵契与灵宠居');
-    box.innerHTML = '<button type="button" class="pet-button pet-button-primary" data-lp-link="quest"><span class="lp-long">灵契 · 挑战与召唤</span><span class="lp-short">灵契挑战</span></button><button type="button" class="pet-button pet-button-soft" data-lp-link="exchange">灵石 ⇄ 悟玉</button><button type="button" class="pet-button pet-button-soft" data-lp-link="market" hidden>悟玉集市</button><button type="button" class="pet-button pet-button-soft" data-lp-link="homes">灵宠居</button>';
+    box.innerHTML = '<button type="button" class="pet-button pet-button-primary" data-lp-link="quest"><span class="lp-long">灵契 · 挑战与召唤</span><span class="lp-short">灵契挑战</span></button><button type="button" class="pet-button pet-button-soft" data-lp-link="exchange">灵石 ⇄ 悟玉</button><button type="button" class="pet-button pet-button-soft" data-lp-link="market" hidden>悟玉集市</button><button type="button" class="pet-button pet-button-soft" data-lp-link="homes">灵宠居</button><button type="button" class="pet-button pet-button-soft lp-hat-link" data-lp-link="hat" hidden>冬日红绒帽</button>';
     box.addEventListener('click', event => {
       const target = event.target.closest('[data-lp-link]'); if (!target) return;
       event.stopPropagation();
       if (target.dataset.lpLink === 'quest') openQuest('ladder');
       else if (target.dataset.lpLink === 'exchange') openQuest('exchange');
       else if (target.dataset.lpLink === 'market') openQuest('market');
+      else if (target.dataset.lpLink === 'hat') global.SpiritPetHat?.openPanel?.(engine);   // 冬日红绒帽（阶段 380，只在 12 月出现）
       else { petUI.close(); openHomes(); }
     });
     content.parentNode.insertBefore(box, content);
     // 老师没开放兑换（每日上限为 0）时不显示“灵石 ⇄ 悟玉”
     const syncLinks = value => { const x = value?.ext?.exchange, link = box.querySelector('[data-lp-link="exchange"]'); if (!link) return; link.hidden = !!x && !(x.dailyBuy > 0 || x.dailySell > 0); link.textContent = x && !(x.dailySell > 0) ? '灵石换悟玉' : '灵石 ⇄ 悟玉';
-      const m = value?.ext?.jadeMarket, shop = box.querySelector('[data-lp-link="market"]'); if (shop) shop.hidden = !(m && (m.enabled || (m.mine || []).length)); };
+      const m = value?.ext?.jadeMarket, shop = box.querySelector('[data-lp-link="market"]'); if (shop) shop.hidden = !(m && (m.enabled || (m.mine || []).length));
+      const hat = box.querySelector('[data-lp-link="hat"]'); if (hat) hat.hidden = !(value?.ext?.winter?.open && global.SpiritPetHat?.openPanel); };
     syncLinks(getSnapshot()); engine.subscribe(syncLinks);
   }
   async function openPets(speciesId) {

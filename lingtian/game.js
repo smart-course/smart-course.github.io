@@ -14,6 +14,11 @@
   // legacy generic decorations; new sect themes require this catalog to load.
   const sectCatalog = global.SpiritSects || null;
   const homesteadCatalog = global.SpiritHomestead || null;
+  // 阶段 380（2026-12-09）冬日限定：每年北京时间 12 月才卖、才摆得出来（winter-season.js）。时刻：云函数里用它给的“日历上的现在”（runtime.calendarNow，
+  // 测试时钟），网页上用按后台时间校准过的钟（online-client 的 clock），都不看学生设备上的时间
+  const winterNow = () => (typeof runtime.calendarNow === 'function' ? runtime.calendarNow() : runtime.Date && typeof runtime.Date.now === 'function' ? runtime.Date.now() : Date.now());
+  const winterInfo = () => (global.SpiritWinter ? global.SpiritWinter.info(winterNow()) : null);
+  const isWinterDecor = item => !!item && item.limited === 'winter';
   let localStorage;
   try { localStorage = runtime.localStorage; } catch (_) { /* Browser storage may be denied. */ }
   const VERSION = 6;
@@ -566,6 +571,12 @@
       if (!Object.values(SECT_DECORATIONS).includes(id) || !owned.includes(id) || !sectCatalog?.get(sectId)) bad();
     }
     journey.decorations = { owned, equipped, themes: Object.fromEntries(Object.entries(themes)), placements: placements.map(item => ({ id: item.id, x: item.x || 0, z: item.z || 0, rotation: item.rotation || 0 })) };
+    // 冬日限定（阶段 380）：不在 12 月时自动收起、来年 12 月要自动摆回的那几件；以前的存档没有这一项
+    const winterStash = input.decorations.winterStash;
+    if (winterStash !== undefined) {
+      if (!list(winterStash, DECORATIONS.filter(isWinterDecor).map(item => item.id)) || winterStash.some(id => !owned.includes(id) || equipped.includes(id))) bad();
+      if (winterStash.length) journey.decorations.winterStash = winterStash.slice();
+    }
     // Additive v6 extension. Old accounts receive an empty residence ledger,
     // never free ownership or a charge for previously decorative background art.
     const residence = input.residence === undefined ? { owned: [], equipped: null } : input.residence;
@@ -1155,11 +1166,12 @@
       return {
         maxEquipped: decorationLimitForRealm(state.realm), realmLimits, nextLimit: realmLimits[state.realm + 1] || null, equipped: equipped.slice(), themes, treeGroups,
         layout: equipped.map(id => Object.assign({}, placements.find(item => item.id === id))),
-        items: DECORATIONS.map(item => {
+        items: DECORATIONS.filter(item => !isWinterDecor(item) || winterInfo()?.open).map(item => {   // 冬日限定（阶段 380）：只在 12 月列出来
           const has = owned.includes(item.id), placed = equipped.includes(item.id);
           const theme = sectCatalog?.get(themes[item.id]), design = theme?.stages.find(stage => stage.rewardDecoration.id === item.id);
           const canBuy = item.repeatable ? item.copyIndex === 1 && treeGroups.some(group => group.id === item.speciesId && group.canBuy) : !has && item.cost > 0 && state.stones >= item.cost;
-          return Object.assign({}, item, design ? { name: design.rewardDecoration.name, description: design.description, themeSectId: theme.id, themeSectName: theme.name } : { themeSectId: null }, { owned: has, equipped: placed, canBuy,
+          const winter = isWinterDecor(item) ? { source: global.SpiritWinter.tag(winterNow()) + ' · 灵石置办', winter: winterInfo() } : null;
+          return Object.assign({}, item, design ? { name: design.rewardDecoration.name, description: design.description, themeSectId: theme.id, themeSectName: theme.name } : { themeSectId: null }, winter || {}, { owned: has, equipped: placed, canBuy,
             reason: has ? placed ? '已布置在洞天中' : '已拥有，可布置' : item.cost > 0 && state.stones < item.cost ? `还需 ${item.cost - state.stones} 灵石` : item.requirement });
         })
       };
@@ -1321,6 +1333,7 @@
         if (!decoration) return fail(`${requested.name}最多收藏 ${requested.maxCopies} 棵，已达上限。`, { code: 'decor_copy_limit' });
       } else if (owned.includes(id)) return fail('已经拥有这件装饰，无需重复购买。');
       if (!decoration.cost) return fail(decoration.requirement);
+      if (isWinterDecor(decoration) && !winterInfo()?.open) return fail('冬日限定的小景只在每年 12 月置办。', { code: 'decor_winter_closed' });
       if (state.stones < decoration.cost) return fail(`置办${decoration.name}需要 ${decoration.cost} 灵石。`);
       state.stones -= decoration.cost;
       owned.push(decoration.id);
@@ -1351,6 +1364,7 @@
         equipped.splice(index, 1);
         return complete(`已收起${decorationLabel(decoration)}，仍保留在庭院收藏中。`, { decorationId: id, equipped: false });
       }
+      if (isWinterDecor(decoration) && !winterInfo()?.open) return fail('冬日限定的小景只在每年 12 月摆出来，明年 12 月会自动摆回洞天。', { code: 'decor_winter_closed' });
       const limit = decorationLimitForRealm(state.realm);
       if (equipped.length >= limit) return fail(`${REALMS[state.realm].name}境界同时最多布置 ${limit} 件小景${state.realm < REALMS.length - 1 ? `，晋入${REALMS[state.realm + 1].name}后可布置 ${decorationLimitForRealm(state.realm + 1)} 件` : ''}；也可先收起一件。`, { code: 'decor_realm_limit' });
       const placements = state.journey.decorations.placements, remembered = placements.find(item => item.id === id);
@@ -1361,6 +1375,35 @@
       equipped.push(id);
       const repositioned = !!remembered && (remembered.x !== placement.x || remembered.z !== placement.z || remembered.rotation !== placement.rotation);
       return complete(`已在洞天中布置${decorationLabel(decoration)}。${repositioned ? '原位置已有装饰，已为它安排一处空位。' : ''}`, { decorationId: id, equipped: true, repositioned });
+    }
+    /** 冬日限定（阶段 380）：不在 12 月时把摆着的收进收藏（记在 winterStash，位置照旧记着）；到了 12 月把记着的按原位摆回去——
+     *  原位被占了就照买新小景的办法找空位，小景位满了、找不到空位的就留在收藏里（同学自己摆）。只在云函数里读本人存档时调；改了返回 true */
+    function syncWinterDecor() {
+      const info = winterInfo(), decorations = state.journey && state.journey.decorations;
+      if (!info || !decorations) return false;
+      const winterIds = DECORATIONS.filter(isWinterDecor).map(item => item.id);
+      const stash = Array.isArray(decorations.winterStash) ? decorations.winterStash : [];
+      if (!info.open) {
+        const out = decorations.equipped.filter(id => winterIds.includes(id));
+        if (!out.length) return false;
+        decorations.equipped = decorations.equipped.filter(id => !out.includes(id));
+        decorations.winterStash = [...stash, ...out.filter(id => !stash.includes(id))];
+        event('冬日限定的小景收进了收藏，明年 12 月会自动摆回洞天。', 'info');
+        return true;
+      }
+      if (!stash.length) return false;
+      const back = [];
+      for (const id of stash) {
+        if (!decorations.owned.includes(id) || decorations.equipped.includes(id) || decorations.equipped.length >= decorationLimitForRealm(state.realm)) continue;
+        const remembered = decorations.placements.find(item => item.id === id), placement = findDecorPlacement(id, getDecorInfo().layout, remembered);
+        if (!placement) continue;
+        const index = decorations.placements.findIndex(item => item.id === id);
+        if (index < 0) decorations.placements.push(placement); else decorations.placements[index] = placement;
+        decorations.equipped.push(id); back.push(id);
+      }
+      delete decorations.winterStash;
+      if (back.length) event('冬日限定的小景回到洞天了：' + back.map(id => DECORATION_MAP[id].name).join('、') + '。', 'success');
+      return true;
     }
     function saveDecorLayout(layout) {
       const decorations = state.journey.decorations;
@@ -1513,6 +1556,7 @@
       equipResidence,
       equipDecoration,
       saveDecorLayout,
+      syncWinterDecor,
       readStory,
       grantSectDecoration,
       getAlchemyInfo() {

@@ -81,9 +81,9 @@ body.lp-panel-open { overflow: hidden; }
    快乐体、漫黑只有一种字重，写成 100—900，免得浏览器自己加粗变糊；全圆体只写 400，题干一类要加粗的地方由浏览器加粗。
    快乐体的英文字母和数字是手绘变形的（选项的 A、B、C 认不清，“0”像“D”），用 unicode-range 只让它管汉字和中文标点，字母、数字落到全圆体。
    快乐体的汉字字面只有 0.83 个字宽（全圆体 0.89），同样字号看着小一号，用 size-adjust: 108% 补齐（不支持的旧浏览器照原样显示）。 */
-@font-face { font-family: "LingtianPetTitle"; src: url("fonts/pet-title.woff2?v=cf88838605") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; size-adjust: 108%; unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
-@font-face { font-family: "LingtianPetBody"; src: url("fonts/pet-body.woff2?v=28fa36fc1f") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: "LingtianPetStory"; src: url("fonts/pet-story.woff2?v=75c91a4bc8") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "LingtianPetTitle"; src: url("fonts/pet-title.woff2?v=f17dc282f3") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; size-adjust: 108%; unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
+@font-face { font-family: "LingtianPetBody"; src: url("fonts/pet-body.woff2?v=a498e7e3c2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "LingtianPetStory"; src: url("fonts/pet-story.woff2?v=793222c156") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 #lp-host .pet-home {
   --lp-font-title: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);   /* 页面标题、灵宠名字、各块标题、宠粮名 */
   --lp-font-label: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);   /* 按钮、小牌、标签 */

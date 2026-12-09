@@ -55,6 +55,18 @@
   /** 后四只：四章全部完成才开宝箱 */
   const CHEST_SPECIES = freeze(['moonhare', 'sproutdeer', 'dragon', 'rabbit']);
 
+  // ---------- 冬日礼物：瑶光鹿送给每位同学（阶段 380，2026-12-09） ----------
+  // 老师 12-09 的要求：瑶光鹿默认送给每位同学，以前为召唤鹿付出的灵石、悟玉等按原样退回，退回的东西用礼物形式的对话框弹给学生看；
+  // 鹿那一章从送鹿那一刻起不再收费、不用召唤，变成入门故事；学生看得到的文字里叫“冬日礼物”。
+  // 生效时刻原定 12 月 10 日 0:00，同日老师改为（原话）“鹿在12 月 11 日 上午6点以后送”。
+  // 从 DEER_GIFT_FROM（北京时间 2026-12-11 6:00）起，四件事同一刻生效（由云函数按服务器时间判定、办理，见 pets/pet-service.ts 的 giveDeerIfDue）：
+  //   ① 还没结缘的同学，下一次读灵宠时自动结缘（从幼年养起）；② 以前为鹿付过的——开这一章缴的灵石草药丹药、换阵图卡的灵石、召唤缴的悟玉——
+  //      按当时实际扣的原样退回（数目由云函数从操作记录里算，不按现在的价格表）；③ 办过的记在档案的 deerGift 里，每人只办一次，学生点“收下”记 seenAt；
+  //   ④ 鹿那一章不收费、不用召唤，成了一章入门故事（四关照旧），第一次完成照旧给修为、只给一次。其余六只的规则一点不变。
+  const DEER_GIFT_FROM = Date.UTC(2026, 11, 10, 22, 0, 0);   // 北京时间 2026-12-11 06:00
+  const deerGiftOpen = ms => Number.isFinite(ms) && ms >= DEER_GIFT_FROM;
+  const deerGifted = account => record(account) && record(account.deerGift);
+
   // ---------- 二、可在教师工作台调整的参数（config_json 里只写要改的项） ----------
   const DEFAULTS = freeze({
     // 比例：所有灵石费用、所有悟玉费用各乘一个系数（0.1—10），不用逐项改
@@ -80,6 +92,8 @@
     // 道藏卡牌包（2026-12-09 阶段 373，老师：“灵宠中可以设置一个5000灵石可以购买道藏卡牌包”）：一包多少灵石、每人每个学习日最多买几包（0＝不卖）。
     // 开出来和每天免费的三卷一样；价钱是老师定的整数，不跟着“灵石价格”那个比例变
     cardPack: { stones: 5000, daily: 3 },
+    // 冬日红绒帽（阶段 380）：一顶多少灵石。买一次，所有灵宠都能戴；只在每年 12 月出售和显示（时间窗口见 winter-season.js）
+    hat: { stones: 1800 },
     // 成长试炼（连续答对 5／10／15 题）开一次收的灵石和丹药
     trial: { 2: { stones: 5000, pills: { juqi: 1 } }, 3: { stones: 15000, pills: { peiyuan: 1 } }, 4: { stones: 30000, pills: { yusui: 2 } } }
   });
@@ -120,16 +134,18 @@
     merged.exchange.targetDaily = Math.max(0, Math.round(merged.exchange.targetDaily));
     merged.cardPack.stones = Math.min(1000000, Math.max(0, Math.round(merged.cardPack.stones / 10) * 10));
     merged.cardPack.daily = Math.min(20, Math.max(0, Math.round(merged.cardPack.daily)));
+    merged.hat.stones = Math.min(1000000, Math.max(0, Math.round(merged.hat.stones / 10) * 10));
     return merged;
   }
   const stonesOf = (value, cfg) => Math.max(0, Math.round(value * cfg.scale.stones / 10) * 10);
   const jadeOf = (value, cfg) => Math.max(0, Math.round(value * cfg.scale.jade));
-  /** 这只灵宠开一轮挑战要缴什么（已按比例换算） */
-  function feeOf(speciesId, cfg) {
+  /** 这只灵宠开一轮挑战要缴什么（已按比例换算）。account：给了就看冬日礼物——送过鹿以后鹿那一章不收费 */
+  function feeOf(speciesId, cfg, account) {
     const item = LADDER_MAP[speciesId];
+    if (speciesId === 'deer' && deerGifted(account)) return { stones: 0, herbs: {}, pills: {}, jade: 0 };
     return { stones: cfg.stones[speciesId], herbs: { ...item.fee.herbs }, pills: { ...item.fee.pills }, jade: CHEST_SPECIES.includes(speciesId) ? jadeOf(cfg.jade[speciesId], cfg) : 0 };
   }
-  const summonJadeOf = (speciesId, cfg) => (CHEST_SPECIES.includes(speciesId) ? 0 : jadeOf(cfg.jade[speciesId], cfg));
+  const summonJadeOf = (speciesId, cfg, account) => (CHEST_SPECIES.includes(speciesId) || (speciesId === 'deer' && deerGifted(account)) ? 0 : jadeOf(cfg.jade[speciesId], cfg));
 
   // ---------- 三、档案 ----------
   function emptyAccount(now) {
@@ -151,7 +167,21 @@
     }
     if (!(value.buffs.doubleQiDay === null || /^\d{4}-\d{2}-\d{2}$/.test(value.buffs.doubleQiDay))) return false;
     if (typeof value.exchange.day !== 'string' || !integer(value.exchange.bought, 0, 1e6) || !integer(value.exchange.sold, 0, 1e6)) return false;
+    if (value.deerGift !== undefined && !validDeerGift(value.deerGift)) return false;   // 冬日礼物（阶段 380）：以前的档案没有这一项，照常合法
+    if (value.hat !== undefined && !validHat(value.hat)) return false;   // 冬日红绒帽（阶段 380）：同上
     return true;
+  }
+  /** 冬日红绒帽：at 置办的时刻；off 摘下了的几只（不在里面的都戴着，买了以后新结缘的也戴着） */
+  const validHat = h => record(h) && integer(h.at) && Array.isArray(h.off) && h.off.length <= LADDER.length && new Set(h.off).size === h.off.length && h.off.every(id => own(LADDER_MAP, id));
+  /** 冬日礼物的记录：at 办理的时刻、granted 这次是不是新送了一只鹿（以前已经结缘的为 false）、refund 退回了什么（灵石、草药、丹药、悟玉）、
+   *  records 从几条记录里算出来的（开章、换卡、召唤各几次）、starter 第一次得到灵宠送的宠粮和水、seenAt 学生点“收下”的时刻（0＝还没看） */
+  const countMap = (map, max) => record(map) && Object.keys(map).length <= 20 && Object.entries(map).every(([key, n]) => /^[a-z0-9_]{1,40}$/i.test(key) && integer(n, 1, max));
+  function validDeerGift(g) {
+    if (!record(g) || !integer(g.at) || typeof g.granted !== 'boolean' || !integer(g.seenAt) || !record(g.refund)) return false;
+    const r = g.refund;
+    if (!integer(r.stones, 0, 1e9) || !integer(r.jade, 0, 1e8) || !countMap(r.herbs, 1e7) || !countMap(r.pills, 1e7)) return false;
+    if (g.records !== undefined && !(record(g.records) && Object.entries(g.records).every(([key, n]) => ['quest', 'reroll', 'summon', 'log'].includes(key) && integer(n, 0, 1000)))) return false;
+    return g.starter === undefined || countMap(g.starter, 9999);
   }
   function touch(account, now) { account.updatedAt = Math.max(account.updatedAt, Math.floor(now)); }
   const owns = (account, speciesId) => account.pets.collection.some(pet => pet.id === speciesId);
@@ -214,6 +244,8 @@
       return 'available';
     }
     if (!top) {   // 鹿、狐、虎：完成本章 → 用悟玉召唤 → 结缘，只走一遍
+      // 冬日礼物以后（阶段 380）：鹿已经送了，这一章是入门故事——没走完的随时可以闯（不收费、不用召唤），走完就到头
+      if (speciesId === 'deer' && deerGifted(account)) return q?.status === 'running' ? 'running' : q?.status === 'cleared' ? 'owned' : 'available';
       if (has) return 'owned';
       if (q?.status === 'running') return 'running';
       if (q?.status === 'cleared') return 'summonable';
@@ -231,7 +263,7 @@
     if (!own(LADDER_MAP, speciesId)) fail('pet_species_unknown', '请选择图鉴中的灵宠。');
     const trial = env.trial === true, item = LADDER_MAP[speciesId], status = ladderStatus(account, speciesId, env.realm, trial);
     if (status === 'locked') fail('pet_quest_realm', `修为到${REALM_NAMES[item.realm]}才能挑战这一章。`);
-    if (status !== 'available') fail('pet_quest_state', status === 'running' ? '这一章的挑战正在进行。' : status === 'owned' ? '这只灵宠已经与你结缘。' : status === 'cleared' ? '这一章这一轮已经完成，等另外几章完成就能开宝箱。' : status === 'summonable' ? '这一章已经完成，可以召唤了。' : '这一章现在不能再开启。');
+    if (status !== 'available') fail('pet_quest_state', status === 'running' ? '这一章的挑战正在进行。' : status === 'owned' ? (speciesId === 'deer' && deerGifted(account) ? '这一章入门故事已经走完了。' : '这只灵宠已经与你结缘。') :status === 'cleared' ? '这一章这一轮已经完成，等另外几章完成就能开宝箱。' : status === 'summonable' ? '这一章已经完成，可以召唤了。' : '这一章现在不能再开启。');
     if (!poolEnough(speciesId, env.pool)) fail('pet_quest_pool', '这一章对应的道藏卡牌还不够，等老师讲到这里再来。');
     // 试玩身份再闯不限轮数：轮次记到 2 为止（档案里轮次只认 1、2；试玩身份的宝箱不看轮次）
     const previous = account.quests[speciesId], round = previous ? (trial ? Math.min(2, previous.round + 1) : previous.round + 1) : 1;
@@ -241,7 +273,7 @@
       lineup: drawLineup(speciesId, env.pool, env.seed + ':lineup:0'), seen: [],
       stages: item.stages.map((type, index) => ({ type, status: index === 0 ? 'open' : 'locked', tries: { day: '', count: 0 }, play: null })) };
     account.quests[speciesId] = quest; touch(account, now);
-    return { ok: true, speciesId, round, runId, fee: feeOf(speciesId, env.config) };
+    return { ok: true, speciesId, round, runId, fee: feeOf(speciesId, env.config, account) };
   }
   /** 换掉阵图里的一张（同档里再抽一张不重复的）；费用由云函数扣灵石 */
   function rerollCard(account, speciesId, slot, env, now) {
@@ -450,7 +482,56 @@
     if (owns(account, speciesId)) fail('pet_already_owned', '这只灵宠已经与你结缘。');
     if (account.quests[speciesId]?.status !== 'cleared') fail('pet_summon_locked', '先完成这一章的挑战，才能召唤。');
     const granted = grantPet(account, speciesId, now);
-    return { ok: true, ...granted, jade: summonJadeOf(speciesId, env.config) };
+    return { ok: true, ...granted, jade: summonJadeOf(speciesId, env.config, account) };
+  }
+  /** 冬日礼物（阶段 380）：还没结缘的送一只瑶光鹿（从幼年养起；已经有灵宠跟着的，跟着的那只不换），记下这次退回了什么。
+   *  refund：{stones, herbs, pills, jade}，由云函数按操作记录算好，并在同一笔事务里加回灵田存档和静修账簿；records：从几条记录里算出来的。每人只办一次 */
+  function giveDeer(account, refund, records, now) {
+    if (deerGifted(account)) fail('pet_gift_done', '冬日礼物已经领过了。');
+    now = Math.floor(now);
+    const counts = map => Object.fromEntries(Object.entries(record(map) ? map : {}).filter(([, n]) => integer(n, 1, 1e7)).map(([id, n]) => [id, n]));
+    const clean = { stones: integer(refund?.stones, 0, 1e9) ? refund.stones : 0, herbs: counts(refund?.herbs), pills: counts(refund?.pills), jade: integer(refund?.jade, 0, 1e8) ? refund.jade : 0 };
+    const has = owns(account, 'deer'), following = account.pets.activeId;
+    let starter = null;
+    if (!has) {
+      const granted = grantPet(account, 'deer', now);
+      if (following) account.pets.activeId = following;   // 已经有灵宠跟着出来的，照旧是那一只
+      if (Object.keys(granted.gifts).length) starter = granted.gifts;
+    }
+    const kept = record(records) ? Object.fromEntries(['quest', 'reroll', 'summon', 'log'].filter(key => integer(records[key], 1, 1000)).map(key => [key, records[key]])) : {};
+    account.deerGift = { at: now, granted: !has, refund: clean, records: kept, seenAt: 0, ...(starter ? { starter } : {}) };
+    touch(account, now);
+    return { ok: true, granted: !has, refund: clone(clean), starter };
+  }
+  // ---------- 冬日红绒帽（阶段 380；老师 12-09 的要求：灵宠可以戴的帽子，每年只在 12 月出售和显示，其余月份不出售也不显示） ----------
+  // env.winter：云函数按服务器时间算的冬日限定窗口（winter-season.js 的 info）。买一次，所有灵宠都能戴；每只可以单独戴上、摘下（默认戴着）
+  function buyHat(account, env, now) {
+    if (!env.winter || !env.winter.open) fail('pet_winter_closed', '冬日红绒帽只在每年 12 月出售。');
+    if (record(account.hat)) fail('pet_hat_owned', '冬日红绒帽已经置办过了，每只灵宠都能戴。');
+    account.hat = { at: Math.floor(now), off: [] }; touch(account, now);
+    return { ok: true, hat: true, stones: env.config.hat.stones };
+  }
+  function wearHat(account, speciesId, on, env, now) {
+    if (!env.winter || !env.winter.open) fail('pet_winter_closed', '冬日红绒帽只在每年 12 月戴，明年 12 月会自动再戴上。');
+    if (!record(account.hat)) fail('pet_hat_missing', '先置办冬日红绒帽。');
+    if (!own(LADDER_MAP, speciesId) || !owns(account, speciesId)) fail('pet_not_owned', '请先与这只灵宠结缘。');
+    if (typeof on !== 'boolean') fail('pet_hat_invalid', '请选择戴上或摘下。');
+    const off = account.hat.off.filter(id => id !== speciesId);
+    account.hat.off = on ? off : [...off, speciesId]; touch(account, now);
+    return { ok: true, speciesId, on };
+  }
+  /** 学生在冬日礼物的对话框里点了“收下”：记下看过了（下次不再弹）。已经看过的原样返回 */
+  function ackDeerGift(account, now) {
+    if (!deerGifted(account)) fail('pet_gift_missing', '还没有冬日礼物可以收。');
+    if (account.deerGift.seenAt) return { ok: true, seen: true, already: true };
+    account.deerGift.seenAt = Math.max(1, Math.floor(now)); touch(account, now);
+    return { ok: true, seen: true };
+  }
+  /** 给界面的冬日礼物（不含任何别人的东西）：pending＝办好了、还没点“收下” */
+  function deerGiftView(account) {
+    if (!deerGifted(account)) return null;
+    const g = account.deerGift;
+    return { at: g.at, granted: g.granted, refund: clone(g.refund), starter: g.starter ? clone(g.starter) : null, seen: g.seenAt > 0, pending: !g.seenAt };
   }
   /** 宝箱现在能不能开、各自的概率（公示用）。trial：试玩身份——四章各完成过一次（已结缘的那一章算完成）就能接着开，开到四只都结缘 */
   function chestInfo(account, cfg, trial) {
@@ -628,11 +709,12 @@
   function view(account, env, now) {
     const Pets = global.SpiritPetCore, cfg = env.config, stories = global.SpiritPetStories?.species || {}, trial = env.trial === true;
     const ladder = LADDER.map(item => {
-      const quest = account.quests[item.speciesId], status = ladderStatus(account, item.speciesId, env.realm, trial), pool = env.pools?.[item.speciesId] || [], fee = feeOf(item.speciesId, cfg);
+      const quest = account.quests[item.speciesId], status = ladderStatus(account, item.speciesId, env.realm, trial), pool = env.pools?.[item.speciesId] || [], fee = feeOf(item.speciesId, cfg, account);
       const hidden = item.speciesId === 'rabbit' && !owns(account, 'rabbit');
       return { speciesId: item.speciesId, tier: item.tier, name: hidden ? '神秘灵契' : Pets.SPECIES_MAP[item.speciesId].name, hidden, owned: owns(account, item.speciesId), realm: item.realm, realmName: REALM_NAMES[item.realm], title: item.title,
         intro: stories[item.speciesId]?.intro || '', status, poolReady: poolEnough(item.speciesId, pool), chest: CHEST_SPECIES.includes(item.speciesId),
-        fee, summonJade: summonJadeOf(item.speciesId, cfg), qi: item.qi, lineupSpec: { ...item.lineup, needHighName: STUDY_STAGES[item.lineup.needHigh], needLowName: STUDY_STAGES[item.lineup.needLow] },
+        gift: item.speciesId === 'deer' && deerGifted(account),   // 冬日礼物以后的鹿那一章：入门故事，不收费、不用召唤（阶段 380）
+        fee, summonJade: summonJadeOf(item.speciesId, cfg, account), qi: item.qi, lineupSpec: { ...item.lineup, needHighName: STUDY_STAGES[item.lineup.needHigh], needLowName: STUDY_STAGES[item.lineup.needLow] },
         stageTypes: item.stages.slice(), round: quest?.round || 0, awarded: quest?.awarded === true,
         quest: quest ? { runId: quest.runId, round: quest.round, status: quest.status, courseName: global.SpiritCards?.getCourse(quest.courseId)?.name || '', elsewhere: !!env.courseId && quest.courseId !== env.courseId, rerolls: quest.rerolls, rerollCosts: cfg.quest.rerolls.map(n => stonesOf(n, cfg)),
           lineup: lineupView(quest, env.holdings || {}), stages: quest.stages.map((stage, index) => publicStage(stage, index, item.speciesId, cfg, env.day, trial)), clearedAt: quest.clearedAt } : null };
@@ -649,10 +731,14 @@
       jadeMarket: { enabled: !!cfg.jadeMarket.enabled, feePct: cfg.jadeMarket.feePct, minPrice: cfg.jadeMarket.minPrice, maxPrice: cfg.jadeMarket.maxPrice, maxOpen: cfg.jadeMarket.maxOpen, maxPerListing: cfg.jadeMarket.maxPerListing,
         listings: env.market ? env.market.listings : [], mine: env.market ? env.market.mine : [], recent: env.market ? env.market.recent : [] },
       questRules: { triesPerDay: cfg.quest.triesPerDay, storyPassPct: cfg.quest.storyPassPct, duelHearts: cfg.quest.duelHearts, duelBarrierPct: cfg.quest.duelBarrierPct, rerolls: cfg.quest.rerolls.length },
-      buffs: { doubleQi: account.buffs.doubleQiDay === env.day }, focusRules: { ...cfg.focus } };
+      buffs: { doubleQi: account.buffs.doubleQiDay === env.day }, focusRules: { ...cfg.focus },
+      deerGift: deerGiftView(account), deerGiftFrom: DEER_GIFT_FROM,
+      winter: env.winter ? { open: !!env.winter.open, daysLeft: env.winter.daysLeft || 0, endsAt: env.winter.endsAt || 0,
+        hat: { stones: cfg.hat.stones, owned: record(account.hat), off: record(account.hat) ? account.hat.off.slice() : [] } } : null };   // 冬日礼物（阶段 380）：办好以后才有；pending 时进灵田弹礼物对话框
   }
 
   global.SpiritPetRules = Object.freeze({ VERSION, LADDER, LADDER_MAP, CHEST_SPECIES, DEFAULTS, WATERS, WATER_MAP, REALM_NAMES, STUDY_STAGES, POWER,
+    DEER_GIFT_FROM, deerGiftOpen, deerGifted, giveDeer, ackDeerGift, deerGiftView, buyHat, wearHat,
     config, feeOf, summonJadeOf, emptyAccount, validAccount, owns, chapterPool, poolEnough, drawLineup, lineupView, ladderStatus, startQuest, rerollCard,
     mendLineup, hasStray, beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,
     hydrationAt, condition, buyFood, buyWater, packInfo, buyPack, feed, giveWater, revive, trialFee, focusBase, focusBonus, listingCheck, marketFee, view, seeded });

@@ -1,0 +1,44 @@
+/* 云间灵田 · 冬日限定（阶段 380，2026-12-09）：洞天小景卡片上的“冬日限定”小签、灵宠头像上的红绒帽、灵宠小屋里置办和戴帽子的小窗。
+ * 新文件（不改原来的样式表），关键的定位都在这里。 */
+
+/* 红绒帽叠在四态图上（winter-hat.js 的 overlay）：位置、大小由脚本按每张图量好的头顶写在行内 */
+.wh-hat { position: absolute; z-index: 2; display: block; aspect-ratio: 1 / 1; pointer-events: none; transform-origin: 50% 80%; filter: drop-shadow(0 2px 2px rgba(60, 20, 10, .25)); }
+.wh-hat-svg { display: block; width: 100%; height: 100%; }
+.wh-hat-icon { display: inline-block; width: 1.6em; height: 1.6em; vertical-align: -.35em; }
+.wh-hat-icon .wh-hat-svg { width: 100%; height: 100%; }
+.pq-portrait .wh-hat, .pet-portrait .wh-hat, .lp-art-frame .wh-hat { z-index: 3; }
+
+/* 洞天小景：冬日限定的那几张卡片，图上角一条小签（字由引擎在“来源”一行里写了还剩几天） */
+/* 只认这五件（另有一面老的“雪夜丹心旗” winterBanner，不是限定的） */
+.journey-decor-card[data-scenery-card="winterSpruce"] .journey-decor-picture, .journey-decor-card[data-scenery-card="winterGifts"] .journey-decor-picture, .journey-decor-card[data-scenery-card="winterSnowman"] .journey-decor-picture, .journey-decor-card[data-scenery-card="winterArch"] .journey-decor-picture, .journey-decor-card[data-scenery-card="winterCottage"] .journey-decor-picture { position: relative; }
+.journey-decor-card[data-scenery-card="winterSpruce"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterGifts"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterSnowman"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterArch"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterCottage"] .journey-decor-picture::after { content: "冬日限定"; position: absolute; left: 8px; top: 8px; padding: 2px 9px; border-radius: 999px;
+  background: linear-gradient(180deg, #d0583f, #a83a28); color: #fff7ea; font-size: 12px; font-weight: 700; letter-spacing: .12em; box-shadow: 0 1px 4px rgba(120, 30, 20, .35); border: 1px solid rgba(255, 236, 200, .6); }
+.journey-decor-card[data-scenery-card="winterSpruce"] .journey-decor-copy small, .journey-decor-card[data-scenery-card="winterGifts"] .journey-decor-copy small, .journey-decor-card[data-scenery-card="winterSnowman"] .journey-decor-copy small, .journey-decor-card[data-scenery-card="winterArch"] .journey-decor-copy small, .journey-decor-card[data-scenery-card="winterCottage"] .journey-decor-copy small { color: #a83a28; font-weight: 700; }
+
+/* 灵宠小屋里的“冬日红绒帽”小窗（winter-hat.js 的 openPanel）：颜色和按钮借灵契那一套（.pq-btn） */
+.wh-panel { --pq-ink: #2c4a3c; --pq-green: #1f3a2f; --pq-green2: #3f6658; --pq-line: #e2d9bf;
+  --pq-font-title: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  --pq-font-label: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  border: 0; padding: 0; margin: auto; width: min(460px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); overflow: auto; border-radius: 22px; background: transparent; color: var(--pq-ink);
+  font-family: "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif); font-size: 16px; line-height: 1.65; }
+.wh-panel::backdrop { background: rgba(14, 30, 26, .55); }
+.wh-panel *, .wh-panel *::before, .wh-panel *::after { box-sizing: border-box; }
+:where(.wh-panel) :where(h2, p, ul) { margin: 0; padding: 0; list-style: none; }
+.wh-card { position: relative; display: grid; gap: 12px; padding: 20px 18px 18px; border-radius: 22px; border: 1px solid #e6dcbc;
+  background: radial-gradient(ellipse 70% 40% at 50% 18%, rgba(225, 204, 141, .38), transparent 70%), linear-gradient(180deg, #fdfaec, #f4f0dd); box-shadow: 0 10px 30px rgba(20, 40, 30, .25), inset 0 0 0 5px rgba(255, 255, 255, .5); }
+.wh-close { position: absolute; right: 10px; top: 10px; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #d9cfae; background: #fffaf0; font-size: 22px; line-height: 1; cursor: pointer; color: #5b4a24; }
+.wh-head { text-align: center; display: grid; gap: 2px; }
+.wh-eyebrow { font-size: 13px; font-weight: 700; letter-spacing: .2em; color: #a83a28; }
+.wh-head h2 { font: 600 26px/1.3 var(--pq-font-title); letter-spacing: .16em; color: #7d5f22; }
+.wh-hero { display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: center; }
+.wh-hero-hat { width: 84px; height: 84px; filter: drop-shadow(0 4px 6px rgba(120, 30, 20, .25)); }
+.wh-hero p, .wh-note, .wh-foot { font-size: 15px; color: #4f6157; }
+.wh-foot { font-size: 13.5px; text-align: center; }
+.wh-buy { display: grid; justify-items: center; gap: 6px; }
+.wh-pets { display: grid; gap: 6px; }
+.wh-pets li { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 14px; background: #fffdf5; border: 1px solid #ebe2c6; }
+.wh-pic { position: relative; display: block; width: 64px; height: 64px; border-radius: 12px; background: radial-gradient(circle at 50% 40%, #fff8dc, #efe3c0); overflow: hidden; }
+.wh-pic img { position: absolute; inset: 4px 6px 0; width: calc(100% - 12px); height: calc(100% - 4px); object-fit: contain; object-position: 50% 100%; }
+.wh-name { display: grid; }
+.wh-name b { font: 600 17px/1.3 var(--pq-font-title); color: var(--pq-green); }
+.wh-name small { font-size: 13px; color: #7a6a44; }
