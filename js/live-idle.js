@@ -1,6 +1,8 @@
 /* 公用电脑自动退出登录（2026-12-09 阶段 377）。老师：“你帮学生再设置一个自动退出的机制，比如多少时间没有操作的话就自动退出登录，
  *   防止有的学生在公用电脑上登录后忘记了退出。”
  * 登录时勾“这是我自己的手机或电脑，保持登录”的设备（手机、平板默认勾，电脑默认不勾；记在本机 classlive-keep）什么都不做。
+ * 这次改动以前就登录着的设备没有 classlive-keep 记号：按设备默认算（电脑不保持），第一次打开要退出一次，但只退出、不清本机内容
+ *   （2026-12-10 补：上线后发现这样会把旧设备上的“我的备注”、本机作答清掉，学生从没见过“保持登录”和“退出会清备注”的说明）。
  * 没勾的（公用模式）：
  *   · 没有操作（鼠标、键盘、触摸、滚动）满 IDLE_MS 自动退出；到点前 WARN_MS 弹提示（继续使用／现在退出）。同一个浏览器里开着的几个本站页面合起来算：
  *     共用 localStorage 里的“最近操作时刻”（写入节流），到点时一起退。
@@ -8,6 +10,8 @@
  *   · 打开页面时发现已经超时：先退出、再画页面——首页由 live-join.js 接着做（ClassIdle.expired），别的页面先把整页藏起来再跳首页。
  * 退出：跳到首页 /?idle=1（在同源的框里跳最外层窗口），由首页做和“退出登录”一样的事（后台 ck_logout、清本机身份和章节钥匙、发 classlive:signout），
  *   回到登录表单并提示“长时间没有操作，已自动退出登录”；别的本站标签页收到通知也跳首页。
+ * 退出时清本机学生内容（下面的 CONTENT）：只在新登录页上明确没勾“保持登录”登录的（classlive-keep 记着 '0'，登录页上写明了退出会清）才清，
+ *   而且只清这次登录以后新写的——登录那一刻本机已有的这些键名记在 classlive-idle-base，退出时不清它们；sessionStorage 的灵田凭证照旧全清。
  * 首页 <head> 里那一行小脚本看 classlive-idle-until（这里写：保持登录写 keep，公用模式写最晚的期限），过期就不给页面根加“已登录”的类名，
  *   所以超时以后打开首页，顶栏也看不出上一位同学登录过。
  * 只管计时、提示、跳首页，不用 ClassLive、不用云开发 SDK：云间灵田页（含 landscape.html 套的框里那一页）也能单独加载。
@@ -21,7 +25,7 @@
   let WARN_MS = 60 * 1000;          // 到点前多久弹提示
   let CLOSED_MS = 3 * 60 * 1000;    // 本站页面全关了这么久以后再打开，当作上一次登录已经结束
   let ALIVE_MS = 20 * 1000;         // 开着的页面隔多久写一次“还开着”
-  const K = { keep: 'classlive-keep', act: 'classlive-idle-act', alive: 'classlive-idle-alive', until: 'classlive-idle-until', out: 'classlive-idle-out', test: 'classlive-idle-test' };
+  const K = { keep: 'classlive-keep', act: 'classlive-idle-act', alive: 'classlive-idle-alive', until: 'classlive-idle-until', out: 'classlive-idle-out', test: 'classlive-idle-test', base: 'classlive-idle-base' };
   const store = (() => { try { return window.localStorage; } catch (error) { return null; } })();
   const get = (key) => { try { return store ? store.getItem(key) : null; } catch (error) { return null; } };
   const put = (key, value) => { try { if (store) store.setItem(key, String(value)); } catch (error) { /* 无痕模式等：不记 */ } };
@@ -64,7 +68,8 @@
     expired: false,
     deviceKeep,
     touch,
-    setKeep(on) { put(K.keep, on ? '1' : '0'); api.keep = Boolean(on); },
+    // 没勾“保持登录”登录时，记下这一刻本机已经有的学生内容的键名（以前留下的），退出时不清它们，只清这次登录以后新写的
+    setKeep(on) { put(K.keep, on ? '1' : '0'); api.keep = Boolean(on); if (on) drop(K.base); else put(K.base, JSON.stringify(contentKeys())); },
     start,
     stop,
   };
@@ -135,7 +140,7 @@
   // 退出登录以后（首页的退出、章节页的注销都会发 classlive:signout）：不再计时，清掉这几个记号
   function stop() {
     stopTimers();
-    [K.act, K.alive, K.until, K.keep, K.out].forEach(drop);
+    [K.act, K.alive, K.until, K.keep, K.out, K.base].forEach(drop);
     api.keep = keepNow();
   }
   // 到点（或点“现在退出”）：先告诉别的标签页，再跳首页由首页退出；首页 <head> 那一行看到期限已过，不会再给页面根加“已登录”的类名
@@ -195,8 +200,10 @@
   }
 
   // ---------- 公用模式退出登录时：清掉这台浏览器里按页面存的学生内容 ----------
-  // 老师 2026-12-09 定：没勾“保持登录”的设备退出时（自动退出、点“退出登录”“注销登录”都算），清掉章节页的“我的备注”、“已递交”记号、题目上的本机状态、
-  // 没递交的草稿等——公用电脑上下一位同学打开同一章，不该看到上一位的备注，也不该被上一位的“已递交”记号挡住。勾了“保持登录”的不清。
+  // 老师 2026-12-09 定：在新登录页上明确没勾“保持登录”登录的设备退出时（自动退出、点“退出登录”“注销登录”都算），清掉章节页的“我的备注”、“已递交”记号、
+  // 题目上的本机状态、没递交的草稿等——公用电脑上下一位同学打开同一章，不该看到上一位的备注，也不该被上一位的“已递交”记号挡住。勾了“保持登录”的不清。
+  // 2026-12-10 补：只清这次登录以后新写的（登录那一刻已有的键名记在 classlive-idle-base，不清）；没有 classlive-keep 记号的旧登录
+  // （这次改动以前就登录着，学生没见过这个选项和说明）只退出、不清。
   // 只清本站自己的这些键；字号、更新说明看没看过、面板折叠、弹幕颜色这类和人无关的偏好不清；云间灵田自己的进度缓存不动（只清入场凭证）。
   const CONTENT = [
     /^classlive-note:/,                                   // 章节页“我的备注”
@@ -211,17 +218,24 @@
     /^lingtian-alias-reminded:/,
   ];
   const SESSION_CONTENT = [/^lingtian-ticket:/];          // 云间灵田的入场凭证（只在这个标签页里）
+  // 本机 localStorage 里现有的学生内容的键名（登录时记进 classlive-idle-base）
+  function contentKeys() { try { return Object.keys(store || {}).filter((key) => CONTENT.some((re) => re.test(key))); } catch (error) { return []; } }
   function clearContent() {
-    const wipe = (area, list) => {
-      try { Object.keys(area).filter((key) => list.some((re) => re.test(key))).forEach((key) => area.removeItem(key)); } catch (error) { /* 忽略 */ }
+    const wipe = (area, list, keepKeys) => {
+      try { Object.keys(area).filter((key) => list.some((re) => re.test(key)) && !keepKeys.has(key)).forEach((key) => area.removeItem(key)); } catch (error) { /* 忽略 */ }
     };
-    if (store) wipe(store, CONTENT);
-    try { wipe(window.sessionStorage, SESSION_CONTENT); } catch (error) { /* 忽略 */ }
+    let base = [];
+    try { base = JSON.parse(get(K.base) || '[]'); } catch (error) { base = []; }   // 读不出当空（全清）
+    if (!Array.isArray(base)) base = [];
+    if (store) wipe(store, CONTENT, new Set(base.map(String)));   // 登录前就有的不清，只清这次登录以后新写的
+    try { wipe(window.sessionStorage, SESSION_CONTENT, new Set()); } catch (error) { /* 忽略 */ }   // 灵田凭证照旧全清
   }
   api.clearContent = clearContent;
 
   // ---------- 打开页面时 ----------
-  window.addEventListener('classlive:signout', () => { if (!keepNow()) clearContent(); stop(); });
+  // 只有在新登录页上明确没勾“保持登录”登录的（classlive-keep 记着 '0'）才清；没有记号的旧登录只退出、不清（先清，再 stop 收走记号）
+  const explicitPublic = () => get(K.keep) === '0';
+  window.addEventListener('classlive:signout', () => { if (explicitPublic()) clearContent(); stop(); });
   if (/[?&]preview=/.test(location.search)) return;   // 老师的学生测试版：不管
   if (HOME && /[?&]idle=1(&|$)/.test(location.search)) { api.expired = true; return; }   // 别的页面到点跳过来的：首页（live-join.js）接着退出
   if (!signedIn()) return;   // 没有学生登录的记号：什么都不做、不挂监听
