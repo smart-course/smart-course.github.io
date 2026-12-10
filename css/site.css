@@ -68,6 +68,12 @@ main.wrap { padding: 40px 0 56px; }
 
 .site-footer { border-top: 1px solid var(--line); background: var(--paper-deep); }
 .site-footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; padding: 18px 0; color: var(--muted); font-size: 14px; }
+/* 备案号一行（2026-12-11 阶段 393）：居中，手机上自动换行 */
+.site-footer .site-beian { justify-content: center; gap: 6px 24px; padding: 0 0 16px; font-size: 13px; }
+.site-beian a { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; }
+.site-beian a:hover, .site-beian a:focus-visible { color: var(--ink, #201c18); text-decoration: underline; }
+.site-beian img { width: 18px; height: 20px; }
+.site-footer .site-beian[hidden] { display: none; }
 
 @media (max-width: 640px) {
   body { font-size: 16px; }
