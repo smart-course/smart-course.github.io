@@ -1,7 +1,8 @@
 /* Earned courtyard ornaments and a cached, shared-rule placement preview. */
 (function (global) {
   'use strict';
-  global.createSpiritDecorations = function ({THREE:T,parent,material,mergeDetails}) {
+  // 阶段 379：浮岛各用一层小景，rules／validate／defaults 换成那座岛的（可摆半径、核对规则、默认位置）；不传时照旧是主岛的
+  global.createSpiritDecorations = function ({THREE:T,parent,material,mergeDetails,rules:customRules,validate:customValidate,defaults:customDefaults}) {
     const layer = new T.Group(); layer.name='spirit-courtyard-decorations'; parent.add(layer);
     const cache = new Map();
     const footprints = new Map(), heights = new Map();
@@ -15,9 +16,10 @@
     const sectIds=['fengxia','xuanyue','lingxi','xinglan'];
     const bannerColors = {springBanner:0xa0ba86,summerBanner:0x6da79b,autumnBanner:0xd0a05e,winterBanner:0xa5b9cf};
     let signature = '';
-    const rules=()=>global.SpiritGame?.DECOR_LAYOUT_RULES||{};
+    const rules=()=>(typeof customRules==='function'?customRules():null)||global.SpiritGame?.DECOR_LAYOUT_RULES||{};
     const groundY=()=>rules().groundY??.24;
     function defaults(ids){
+      if(typeof customDefaults==='function')return customDefaults(ids);
       if(global.SpiritGame?.getDefaultDecorLayout)return global.SpiritGame.getDefaultDecorLayout(ids);
       const places=[[3.5,-8.25,0],[-3.5,8.25,0],[8.25,-1.75,315],[-8.25,0,90],[2,8.5,90],[8.5,-3,0]];
       return ids.map((id,i)=>{const spot=global.SpiritHomestead?.getScenery(id)?.preferredSpot||{},place=places[i%places.length];return{id,x:spot.x??place[0],z:spot.z??place[1],rotation:spot.rotation??place[2]};});
@@ -198,7 +200,7 @@
     }
     function updateAreas(){
       const active=currentLayout.find(entry=>entry.id===editState?.selectedId);
-      const validator=global.SpiritGame?.validateDecorLayout;
+      const validator=typeof customValidate==='function'?customValidate:global.SpiritGame?.validateDecorLayout;
       if(!active||typeof validator!=='function'||editState?.showAreas===false){if(guideMesh)guideMesh.visible=false;return;}
       const key=JSON.stringify([active.id,active.rotation,currentLayout.filter(entry=>entry.id!==active.id)]);
       if(key===guideSignature&&guideMesh){guideMesh.visible=true;return;}
@@ -207,6 +209,7 @@
       // Half-unit guide marks are one merged draw call; moving the selected
       // object reuses them because its neighbours and orientation are unchanged.
       for(let x=-Math.floor(r*2)/2;x<=r;x+=.5)for(let z=-Math.floor(r*2)/2;z<=r;z+=.5){
+        if(x*x+z*z>r*r)continue;   // 阶段 379：圆外的格点不用逐个核对（草地加大以后格点多了）
         const proposal=currentLayout.map(entry=>entry.id===active.id?{...entry,x,z}:entry);
         if(!validator(proposal,currentIds).ok)continue;
         const d=.065,y=groundY()+.016;

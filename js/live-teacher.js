@@ -2435,7 +2435,7 @@
   // 一块田种一茬：种子多少钱、收几份、每份药铺收多少、要多久、什么境界能种（与游戏 game.js 的 CROPS 一致，只用来写分析里的说明）
   const LT_CROP_INFO = { huangjing: { seed: 18, sell: 12, units: 5, minutes: 40, realm: 0 }, zihou: { seed: 36, sell: 28, units: 4, minutes: 80, realm: 1 },
     tianling: { seed: 64, sell: 52, units: 4, minutes: 120, realm: 2 }, yueyang: { seed: 100, sell: 90, units: 5, minutes: 160, realm: 3 }, jiuqu: { seed: 240, sell: 210, units: 6, minutes: 240, realm: 4 } };
-  const LT_INCOME = [['shop', '卖灵植给药铺'], ['commission', '宗门委托奖励'], ['quest', '修行任务奖励'], ['market', '坊市卖出'], ['cards', '卡牌坊市卖出'], ['guard', '守田赔付'], ['jade', '悟玉换灵石']];   // jade：2026-12-02 灵宠，用悟玉换来的灵石
+  const LT_INCOME = [['shop', '卖灵植给药铺'], ['commission', '宗门委托奖励'], ['quest', '修行任务奖励'], ['market', '坊市卖出'], ['cards', '卡牌坊市卖出'], ['guard', '守田赔付'], ['jade', '灵宠（悟玉换灵石、送鹿退回）']];   // jade：2026-12-02 灵宠，用悟玉换来的灵石（另含卖悟玉给同学所得）；阶段 380 起还有冬日礼物退回为鹿付的灵石（lt_behavior 取操作结果里 pet.stones 的正数，一并记在这里）
   const LT_SPEND = [['seed', '买种子'], ['unlock', '开垦灵田'], ['tool', '升级农具'], ['decor', '置办小景'], ['residence', '置办宅邸'], ['brew', '炼丹炉费'], ['market', '坊市买入'], ['cards', '买卡牌'], ['penalty', '偷菜赔付'], ['pet', '灵宠']];   // pet：2026-12-02 灵宠上花的灵石（入场、换卡、宠粮和水、调养、试炼、换悟玉）
   const LT_ASSETS = ['unlock', 'tool', 'decor', 'residence'];   // 花出去换成家当的（其余是经营花费：种子、炉费、买入、赔付）
   const LT_ASSET_NAME = { unlock: '开垦灵田', tool: '升级农具', decor: '置办小景', residence: '置办宅邸', hoe: '锄头', wateringCan: '浇水壶' };
@@ -2644,7 +2644,8 @@
       two2.appendChild(wAsset);
       const decorName = (id) => { const tree = { verdantPine: '苍翠松', banyanTree: '青冠榕', weepingWillow: '垂丝柳' }; const base = String(id || '').replace(/\d+$/, '');
         return ({ bambooFence: '青竹篱', stoneLantern: '暖玉石灯', spiritPond: '照影灵池', lotusPond: '听荷莲池', moonArch: '照月景门', jadePavilion: '栖云亭', blossomTree: '绯桃花树',
-          bambooResidence: '听雨竹舍', mapleCourtyard: '枫庭雅院', moonResidence: '望月水榭', starResidence: '星河云邸', hoe: '锄头', wateringCan: '浇水壶' })[id] || tree[base] || String(id || ''); };
+          bambooResidence: '听雨竹舍', mapleCourtyard: '枫庭雅院', moonResidence: '望月水榭', starResidence: '星河云邸', hoe: '锄头', wateringCan: '浇水壶',
+          verdantIsle: '浮岛·翠微小屿', rosyIsle: '浮岛·栖霞浮屿', moonIsle: '浮岛·揽月仙洲', winterSpruce: '冬日限定·彩灯雪松', winterGifts: '冬日限定·礼物堆', winterSnowman: '冬日限定·雪人', winterArch: '冬日限定·彩灯拱门', winterCottage: '冬日限定·姜饼小屋' })[id] || tree[base] || String(id || ''); };   // 浮岛（阶段 379）：置办记进“置办宅邸”，退还是负数冲减；冬日限定的小景（阶段 380）记进“置办小景”
       hAsset.innerHTML = p.assetsLog.length ? `<ul class="tw-lt-beh-log">${p.assetsLog.map((a) => `<li><time>${esc(ltDayText(a.day))}</time><span>${esc(a.kind === 'unlock' ? `开垦 ${ltNum(a.n)} 块灵田` : `${LT_ASSET_NAME[a.kind] || a.kind}：${decorName(a.what)}${ltNum(a.n) > 1 ? ` ×${ltNum(a.n)}` : ''}`)}</span><b>${ltFmt(a.amount)}</b></li>`).join('')}</ul>`
         : '<p class="ins-empty">还没有置办过家当。</p>';
       // 每天：操作次数、挣到的灵石（两张图，单位不同不混在一个轴上）
@@ -3221,7 +3222,7 @@
   const LT_PET_NAMES = { deer: '瑶光鹿', cloudfox: '青岚狐', tiger: '紫霄虎', moonhare: '丹霞鸾', sproutdeer: '玄岳麟', dragon: '沧澜蛟', rabbit: '桂影兔' };
   const LT_PET_SHORT = { deer: '鹿', cloudfox: '狐', tiger: '虎', moonhare: '凤', sproutdeer: '麟', dragon: '龙', rabbit: '兔' };
   const LT_PET_STAGES = ['', '初生', '觉醒', '蜕变', '化境'];
-  const ltPet = { data: null, loading: false, dirty: false, ready: false };
+  const ltPet = { data: null, loading: false, dirty: false, ready: false, touched: new Set() };   // touched：面板上动过哪几项（阶段 384：保存时只改这些）
   // 悟玉数（2026-12-02 夜 用户：“在控制台可以调整召唤需要的悟玉数量”）：原定的数，和按本学期剩下的时间折算的建议值
   //（悟玉每天最多 21：建议值后四章入场合计 378，是 18 个满额天；原定合计 1,260，要 60 个满额天，本学期够不着）
   const LT_PET_JADE = { deer: 147, cloudfox: 168, tiger: 189, moonhare: 294, sproutdeer: 308, dragon: 322, rabbit: 336 };
@@ -3256,6 +3257,111 @@
     select.value = v;
   }
   const ltPetPct = (list) => list.map((v) => [String(v / 100), v === 100 ? '原价（100%）' : `${v}%`]);
+  // ---------- 灵宠技能（2026-12-10 阶段 384，老师：“学习技能的费用为10000和20000灵石”） ----------
+  // 浇水、偷采的参数存在 config.skills 里（lt_pet_admin_set 原样收，不用改 SQL）。名称、默认值、范围照游戏 pet-rules.js 第十一节和 config() 的取整；面板上六项：
+  //   学浇水、学偷采的灵石 0—1000 万（按 10 取整）；浇水每轮隔 10—1440 分钟、偷采每趟隔 30—1440 分钟；每轮最多浇几块按跟着的那只的成长阶段
+  //  （初生、觉醒、蜕变、化境）各 1—25、后一档不少于前一档（25＝全部）；每个学习日最多 0—10 趟（0＝不去偷采）。
+  //   规则里还有一项“每趟收成是手动偷采的百分之几”（skills.steal.yieldPct）面板没放：手动偷采一次只得 1 株，灵宠一趟总是 1 株，调它没有效果；
+  //   以后手动偷采的株数变了再放出来。config 里有这一项的照旧原样保留，保存、“恢复默认”都不碰它。
+  //   不合规的当场标红、写明哪一项，“保存灵宠设置”整份不存；“恢复默认”只填回这六项，也要点“保存灵宠设置”才生效。读到的值按游戏的取整显示（和学生那边算的一样）。
+  const LT_PET_SKILLS = { water: { stones: 10000, cooldownMinutes: 120, plots: [3, 6, 10, 25] }, steal: { stones: 20000, cooldownMinutes: 240, dailyTrips: 3, yieldPct: 50 } };
+  const LT_PET_TIERS = ['初生', '觉醒', '蜕变', '化境'];
+  // [输入框的 data-lt-pet-k（skills 下的路径）, 提示里的名称, 最小, 最大, 只收整数, 范围的说法]
+  const LT_PET_SKILL_FIELDS = [
+    ['water.stones', '学浇水的灵石', 0, 10000000, false, '0 到 1000 万'],
+    ['steal.stones', '学偷采的灵石', 0, 10000000, false, '0 到 1000 万'],
+    ['water.cooldownMinutes', '浇水间隔', 10, 1440, true, '10 到 1440 分钟'],
+    ...LT_PET_TIERS.map((tier, i) => [`water.plots.${i}`, `${tier}每轮浇的块数`, 1, 25, true, '1 到 25 块']),
+    ['steal.cooldownMinutes', '偷采间隔', 30, 1440, true, '30 到 1440 分钟'],
+    ['steal.dailyTrips', '每天最多几趟', 0, 10, true, '0 到 10 趟'],
+  ];
+  const ltPetObj = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+  const ltPetPath = (object, key) => key.split('.').reduce((at, k) => (at === null || at === undefined ? undefined : at[k]), object);
+  /** 后台存的 config.skills → 游戏实际用的值（同 pet-rules.js 的 mergeNumbers＋config()：不是数、超出 0—1000 万的按默认，再按各项范围取整；yieldPct 面板不显示，照算） */
+  function ltPetSkillsOf(cfg) {
+    const raw = ltPetObj(cfg) && ltPetObj(cfg.skills) ? cfg.skills : {};
+    const w = ltPetObj(raw.water) ? raw.water : {}, s = ltPetObj(raw.steal) ? raw.steal : {}, D = LT_PET_SKILLS;
+    const num = (v, d) => (Number.isFinite(v) && v >= 0 && v <= 1e7 ? v : d);
+    const clamp = (v, low, high) => Math.min(high, Math.max(low, Math.round(v)));
+    const stones = (v, d) => Math.min(10000000, Math.max(0, Math.round(num(v, d) / 10) * 10));
+    const plots = Array.isArray(w.plots) && w.plots.length === D.water.plots.length && w.plots.every((n) => Number.isFinite(n) && n >= 0 && n <= 1e7)
+      ? w.plots.map((n) => clamp(n, 1, 25)) : D.water.plots.slice();
+    for (let i = 1; i < plots.length; i += 1) plots[i] = Math.max(plots[i], plots[i - 1]);
+    return {
+      water: { stones: stones(w.stones, D.water.stones), cooldownMinutes: clamp(num(w.cooldownMinutes, D.water.cooldownMinutes), 10, 1440), plots },
+      steal: { stones: stones(s.stones, D.steal.stones), cooldownMinutes: clamp(num(s.cooldownMinutes, D.steal.cooldownMinutes), 30, 1440),
+        dailyTrips: clamp(num(s.dailyTrips, D.steal.dailyTrips), 0, 10), yieldPct: clamp(num(s.yieldPct, D.steal.yieldPct), 1, 100) },
+    };
+  }
+  const ltPetSkillInput = (key) => $(`[data-lt-pet-k="${key}"]`);
+  function ltPetSkillsFill(skills) {
+    LT_PET_SKILL_FIELDS.forEach(([key]) => {
+      const input = ltPetSkillInput(key);
+      if (input) input.value = String(ltPetPath(skills, key));
+    });
+    ltPetSkillsCheck();
+  }
+  /** 读面板上的六项：{ skills（灵石已按 10 取整）, bad（每一处不合规的说明） }；不合规的输入框标红（aria-invalid），悬停看原因 */
+  function ltPetSkillsRead() {
+    const bad = [], skills = { water: { plots: [] }, steal: {} }, wrong = new Map();
+    LT_PET_SKILL_FIELDS.forEach(([key, name, low, high, whole, range]) => {
+      const input = ltPetSkillInput(key);
+      if (!input) return;
+      const text = String(input.value).trim(), v = Number(text);
+      const why = text === '' ? `${name}没填` : !Number.isFinite(v) ? `${name}要填数字` : whole && !Number.isInteger(v) ? `${name}要填整数`
+        : v < low || v > high ? `${name}要在 ${range}之间` : '';
+      if (why) { bad.push(why); wrong.set(key, why); }
+      const [skill, field, i] = key.split('.');
+      if (field === 'plots') skills.water.plots[Number(i)] = v;
+      else skills[skill][field] = field === 'stones' ? Math.round(v / 10) * 10 : v;
+    });
+    // 每轮块数：后一档不少于前一档（这四个都合规时才比）
+    const plots = skills.water.plots;
+    for (let i = 1; i < LT_PET_TIERS.length; i += 1) {
+      const key = `water.plots.${i}`, prev = `water.plots.${i - 1}`;
+      if (!wrong.has(key) && !wrong.has(prev) && ltPetSkillInput(key) && plots[i] < plots[i - 1]) {
+        const why = `每轮最多浇几块：${LT_PET_TIERS[i]}（${plots[i]}）不能少于${LT_PET_TIERS[i - 1]}（${plots[i - 1]}）`;
+        bad.push(why);
+        wrong.set(key, why);
+      }
+    }
+    LT_PET_SKILL_FIELDS.forEach(([key]) => {
+      const input = ltPetSkillInput(key);
+      if (!input) return;
+      if (wrong.has(key)) { input.setAttribute('aria-invalid', 'true'); input.title = wrong.get(key); } else { input.removeAttribute('aria-invalid'); input.title = ''; }
+    });
+    return { skills, bad };
+  }
+  /** 核对六项，把结果写在“恢复默认”旁边（不合规的变红）；返回不合规的说明 */
+  function ltPetSkillsCheck() {
+    if (!$('[data-lt-pet-skill-box]')) return [];
+    const { bad } = ltPetSkillsRead(), note = $('[data-lt-pet-skill-note]');
+    if (note) {
+      if (note.dataset.tip === undefined) note.dataset.tip = note.textContent;
+      note.classList.toggle('is-bad', bad.length > 0);
+      note.textContent = bad.length ? `${bad.join('；')}。改好才能保存。` : note.dataset.tip;
+    }
+    return bad;
+  }
+  // 灵宠统计（lt_pet_stats 的 events：大事记 pet_log 按 kind 计的次数）里灵宠技能的三种大事配上中文名，不显示英文代号：
+  //   skill_learn 学灵宠技能（学一门记一次）；skill_water 灵宠浇水（每条是一次结算，里面可能有好几轮）；skill_steal 灵宠偷采（每条一趟，被守田阵法挡回的也算）
+  const LT_PET_EVENTS = { skill_learn: '学灵宠技能', skill_water: '灵宠浇水', skill_steal: '灵宠偷采' };
+  const ltPetSkillText = (events) => {
+    const parts = Object.keys(LT_PET_EVENTS).filter((kind) => Number(events[kind]) > 0).map((kind) => `${LT_PET_EVENTS[kind]} ${Number(events[kind]).toLocaleString('zh-CN')} 次`);
+    return parts.length ? `灵宠技能（本课程累计）：${parts.join('、')}。` : '';
+  };
+  /** 把后台的灵宠设置填进面板：打开、刷新时（没有改了没保存的）；保存以后照后台存下的再填一遍（回显） */
+  function ltPetFill(set) {
+    const cfg = (set && set.config) || {};
+    $('[data-lt-pet-enabled]').checked = !!(set && set.enabled);
+    ltPetSelect('[data-lt-pet-stones]', ltPetPct([10, 20, 30, 50, 70, 100, 150, 200]), (cfg.scale && cfg.scale.stones) ?? 1);
+    ltPetJadeFill(cfg.jade);
+    ltPetStonesFill(cfg.stones);
+    if ($('[data-lt-pet-market]')) $('[data-lt-pet-market]').checked = !(cfg.jadeMarket && Number(cfg.jadeMarket.enabled) === 0);   // 默认开
+    ltPetSelect('[data-lt-pet-daily]', [[0, '不开放兑换'], [5, '5 枚'], [10, '10 枚'], [20, '20 枚'], [50, '50 枚']].map(([v, text]) => [String(v), text]), (cfg.exchange && cfg.exchange.dailyBuy) ?? 10);
+    if ($('[data-lt-pet-skill-box]')) ltPetSkillsFill(ltPetSkillsOf(cfg));
+    ltPetNote();
+  }
   function ltPetNote() {
     const note = $('[data-lt-pet-note]'), box = $('[data-lt-pet-enabled]');
     if (note && box) note.textContent = box.checked ? '已开放：本课程学生的云间灵田里有“灵宠”入口' : '未开放：学生的云间灵田里看不到“灵宠”';
@@ -3269,16 +3375,8 @@
       const data = await backend.rpc('lt_pet_stats', { p_course: course.slug });
       const row = (Array.isArray(data) ? data[0] : data) || {};
       ltPet.data = row;
-      const set = row.settings || {}, cfg = set.config || {};
-      if (!ltPet.dirty) {   // 改了还没保存的不覆盖
-        $('[data-lt-pet-enabled]').checked = !!set.enabled;
-        ltPetSelect('[data-lt-pet-stones]', ltPetPct([10, 20, 30, 50, 70, 100, 150, 200]), (cfg.scale && cfg.scale.stones) ?? 1);
-        ltPetJadeFill(cfg.jade);
-        ltPetStonesFill(cfg.stones);
-        if ($('[data-lt-pet-market]')) $('[data-lt-pet-market]').checked = !(cfg.jadeMarket && Number(cfg.jadeMarket.enabled) === 0);   // 默认开
-        ltPetSelect('[data-lt-pet-daily]', [[0, '不开放兑换'], [5, '5 枚'], [10, '10 枚'], [20, '20 枚'], [50, '50 枚']].map(([v, text]) => [String(v), text]), (cfg.exchange && cfg.exchange.dailyBuy) ?? 10);
-        ltPetNote();
-      }
+      const set = row.settings || {};
+      if (!ltPet.dirty) ltPetFill(set);   // 改了还没保存的不覆盖（阶段 384：填面板的几行挪进 ltPetFill，保存以后回显也用它）
       ltPet.ready = true;
       $('[data-lt-pet-enabled]').disabled = false;
       if ($('[data-lt-pet-market]')) $('[data-lt-pet-market]').disabled = false;
@@ -3312,22 +3410,58 @@
     const summary = $('[data-lt-pet-summary]');
     if (summary) summary.textContent = `${state.klass ? '本班' : '全部班级'}进过灵田 ${rows.length} 人，其中 ${started.length} 人碰过灵宠；已结缘 ${total} 只${total ? `（${LT_PET_ORDER.filter((id) => owned[id]).map((id) => `${LT_PET_SHORT[id]} ${owned[id]}`).join('、')}）` : ''}。`
       + `${rates.length ? `最近牌价：1 悟玉合 ${n(rates[0].rate)} 灵石（${rates[0].day}，全部课程共用一个牌价）。` : '还没有人兑换过，牌价从 1 悟玉合 10,000 灵石起。'}`
-      + `悟玉集市成交 ${Number((ltPet.data.events || {}).jade_trade) || 0} 笔、挂单 ${Number((ltPet.data.events || {}).jade_list) || 0} 次。`;
+      + `悟玉集市成交 ${Number((ltPet.data.events || {}).jade_trade) || 0} 笔、挂单 ${Number((ltPet.data.events || {}).jade_list) || 0} 次。`
+      + ltPetSkillText(ltPet.data.events || {});   // 灵宠技能的三种大事（阶段 384）
     const rateBox = $('[data-lt-pet-rates]');
     if (rateBox) rateBox.innerHTML = rates.map((d) => `<tr><td>${esc(d.day)}</td><td>${n(d.rate)}</td><td>${n(d.bought)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">还没有兑换记录。</td></tr>';
   }
+  // 保存（2026-12-10 阶段 384 改）：原来每次只写面板上的五项（灵石比例、悟玉数、入场灵石、悟玉集市开关、每天换入），云端的 config 整份换成这五项，
+  //   面板不管的项（道藏卡牌包 cardPack、红绒帽 hat、灵宠技能 skills……）就被冲回默认。现在先读一次后台现在的整份 config（别的设备刚改过的也带上；
+  //   读不到就用打开时读到的），原样带上，只改面板上动过的项（ltPet.touched）；灵宠技能有不合规的，整份不存。
+  //   返回 'invalid'（有不合规的，没存）、true（存好了）、false（保存失败）。
   async function ltPetSave() {
     const status = $('[data-lt-pet-status]'), box = $('[data-lt-pet-enabled]');
-    const daily = Math.max(0, Math.round(Number($('[data-lt-pet-daily]').value) || 0));
-    // 兑换是单向的：只能用灵石换悟玉（dailySell 固定 0）
-    const config = { scale: { stones: Number($('[data-lt-pet-stones]').value) || 1, jade: 1 }, jade: ltPetJadeRead(), stones: ltPetStonesRead(), jadeMarket: { enabled: $('[data-lt-pet-market]') && !$('[data-lt-pet-market]').checked ? 0 : 1 }, exchange: { dailyBuy: daily, dailySell: 0 } };
+    const { skills, bad } = $('[data-lt-pet-skill-box]') ? ltPetSkillsRead() : { skills: null, bad: [] };
+    if (bad.length) {
+      ltPetSkillsCheck();
+      status.textContent = `没有保存：灵宠技能里${bad.length > 1 ? `有 ${bad.length} 处` : ''}不合规（${bad[0]}）。改好再点“保存灵宠设置”。`;
+      return 'invalid';
+    }
     status.textContent = '正在保存……';
     try {
-      await backend.rpc('lt_pet_admin_set', { p_course: course.slug, p_enabled: box.checked, p_config: config });
+      let base = ltPet.data && ltPet.data.settings ? ltPet.data.settings.config : null;
+      try {
+        const fresh = await backend.rpc('lt_pet_admin', { p_course: course.slug });
+        const row = Array.isArray(fresh) ? fresh[0] : fresh;
+        if (row && ltPetObj(row.config)) base = row.config;
+      } catch (error) { /* 读不到：用打开时读到的 */ }
+      const config = ltPetObj(base) ? JSON.parse(JSON.stringify(base)) : {};
+      const put = (key, value) => {
+        const keys = key.split('.');
+        let at = config;
+        keys.slice(0, -1).forEach((k) => { if (!ltPetObj(at[k])) at[k] = {}; at = at[k]; });
+        at[keys[keys.length - 1]] = value;
+      };
+      const jade = ltPetJadeRead(), stones = ltPetStonesRead();
+      ltPet.touched.forEach((key) => {
+        if (key === 'scale.stones') put(key, Number($('[data-lt-pet-stones]').value) || 1);
+        else if (key === 'exchange.dailyBuy') put(key, Math.max(0, Math.round(Number($('[data-lt-pet-daily]').value) || 0)));
+        else if (key === 'jadeMarket.enabled') put(key, $('[data-lt-pet-market]') && !$('[data-lt-pet-market]').checked ? 0 : 1);
+        else if (key.startsWith('jade.')) put(key, jade[key.slice(5)]);
+        else if (key.startsWith('stones.')) put(key, stones[key.slice(7)]);
+        else if (key.startsWith('skills.') && skills) put(key, ltPetPath(skills, key.slice(7)));
+      });
+      put('exchange.dailySell', 0);   // 兑换是单向的：只能用灵石换悟玉（dailySell 固定 0，同原来）
+      const saved = await backend.rpc('lt_pet_admin_set', { p_course: course.slug, p_enabled: box.checked, p_config: config });
+      const row = (Array.isArray(saved) ? saved[0] : saved) || {};
+      const set = ltPetObj(row.config) ? row : { enabled: box.checked, config };
       ltPet.dirty = false;
-      status.textContent = `已保存（${clock(Date.now())}）：${box.checked ? '本课程已开放灵宠' : '本课程不开放灵宠'}。学生约 20 秒内生效。`;
-      if (ltPet.data && ltPet.data.settings) { ltPet.data.settings.enabled = box.checked; ltPet.data.settings.config = config; }
-    } catch (error) { status.textContent = `保存失败：${(error && error.message) || error}`; }
+      ltPet.touched.clear();
+      if (ltPet.data) ltPet.data.settings = { ...(ltPet.data.settings || {}), ...set };
+      ltPetFill(set);   // 回显：照后台存下的再填一遍（灵石是按 10 取整以后的数）
+      status.textContent = `已保存（${clock(Date.now())}）：${set.enabled ? '本课程已开放灵宠' : '本课程不开放灵宠'}。学生约 20 秒内生效。`;
+      return true;
+    } catch (error) { status.textContent = `保存失败：${(error && error.message) || error}`; return false; }
   }
   async function ltPetRateSet() {
     const status = $('[data-lt-pet-status]'), input = $('[data-lt-pet-rate]'), rate = Math.round(Number(input.value) || 0);
@@ -3385,12 +3519,38 @@
       if ($('[data-lt-pet-market]')) $('[data-lt-pet-market]').addEventListener('change', () => { ltPet.dirty = true; $('[data-lt-pet-status]').textContent = '悟玉集市的开关改了，点“保存灵宠设置”才生效。'; });
       $('[data-lt-pet-jade-term]').addEventListener('click', () => { ltPetJadeFill(LT_PET_JADE_TERM); ltPetStonesFill(LT_PET_STONES_TERM); ltPet.dirty = true; $('[data-lt-pet-status]').textContent = '已填入本学期建议值，点“保存灵宠设置”才生效。'; });
       $('[data-lt-pet-jade-default]').addEventListener('click', () => { ltPetJadeFill(LT_PET_JADE); ltPetStonesFill(LT_PET_STONES); ltPet.dirty = true; $('[data-lt-pet-status]').textContent = '已恢复原定的数，点“保存灵宠设置”才生效。'; });
+      // 阶段 384：记下面板上动过哪几项（保存时只改这些，config 里面板不管的项和没动过的原样带上）
+      const ltPetTouch = (...keys) => { ltPet.dirty = true; keys.forEach((key) => ltPet.touched.add(key)); };
+      [['[data-lt-pet-stones]', 'scale.stones'], ['[data-lt-pet-daily]', 'exchange.dailyBuy'], ['[data-lt-pet-market]', 'jadeMarket.enabled']]
+        .forEach(([sel, key]) => { const input = $(sel); if (input) input.addEventListener('change', () => ltPetTouch(key)); });
+      $$('[data-lt-pet-j]').forEach((input) => ['input', 'change'].forEach((type) => input.addEventListener(type, () => ltPetTouch(`jade.${input.dataset.ltPetJ}`))));
+      $$('[data-lt-pet-s]').forEach((input) => ['input', 'change'].forEach((type) => input.addEventListener(type, () => ltPetTouch(`stones.${input.dataset.ltPetS}`))));
+      ['[data-lt-pet-jade-term]', '[data-lt-pet-jade-default]'].forEach((sel) => $(sel).addEventListener('click', () => ltPetTouch(...LT_PET_ORDER.map((id) => `jade.${id}`), ...LT_PET_ORDER.map((id) => `stones.${id}`))));
+      // 灵宠技能（阶段 384）：一改就核对、不合规的当场标红；每轮块数四档算一项（游戏要四个一起存）；“恢复默认”只填回面板上的六项（yieldPct 不碰）
+      if ($('[data-lt-pet-skill-box]')) {
+        $$('[data-lt-pet-k]').forEach((input) => ['input', 'change'].forEach((type) => input.addEventListener(type, () => {
+          ltPetTouch(`skills.${input.dataset.ltPetK.replace(/\.\d+$/, '')}`);
+          ltPetSkillsCheck();
+        })));
+        $('[data-lt-pet-skill-default]').addEventListener('click', () => {
+          ltPetSkillsFill(LT_PET_SKILLS);
+          ltPetTouch(...LT_PET_SKILL_FIELDS.map(([key]) => `skills.${key.replace(/\.\d+$/, '')}`));
+          $('[data-lt-pet-status]').textContent = '灵宠技能已恢复默认值，点“保存灵宠设置”才生效。';
+        });
+      }
       $('[data-lt-pet-rate-set]').addEventListener('click', ltPetRateSet);
       $('[data-lt-pet-enabled]').addEventListener('change', () => {
         const box = $('[data-lt-pet-enabled]');
         if (!box.checked && !window.confirm('关闭灵宠？关闭后学生的云间灵田里看不到“灵宠”，约 20 秒后生效；已经结缘的灵宠、缴过的东西和进度都保留，之后可以再打开。')) { box.checked = true; return; }
         ltPetNote();
-        ltPetSave();
+        // 阶段 384：灵宠技能里有不合规的项时整份不存——开关拨回原样，免得看着开了（关了）其实没存
+        ltPetSave().then((done) => {
+          if (done !== 'invalid') return;
+          box.checked = !box.checked;
+          ltPetNote();
+          const note = $('[data-lt-pet-note]');
+          if (note) note.textContent = '开关没有改：下面“灵宠技能”里有标红的项，改好再拨。';
+        });
       });
       $('[data-lt-pet-save]').addEventListener('click', ltPetSave);
       $('[data-lt-pet-reload]').addEventListener('click', ltPetLoad);

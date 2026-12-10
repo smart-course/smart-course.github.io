@@ -22,6 +22,7 @@
     const { scene, engine } = options;
     const card = options.container?.matches?.('.garden-card') ? options.container : options.container?.closest?.('.garden-card') || document.querySelector('.garden-card');
     let active = false, disposed = false, busy = false, unconfirmed = false, pendingLayout = null, selectedId = '', draft = [], baseline = [], equipped = [], history = [], gestureBefore = null;
+    let area = null, areaSignature = '';   // 阶段 379：正在布置的是主岛（null）还是哪座浮岛（编号）
     let root = null, placeholder = null, originalParent = null, returnFocus = null, inertStates = [], showAreas = true, validation = { ok: true, message: '' }, feedback = '';
     let choicesSignature = '', buttonSignature = '', lastAnnounced = '', resizeFrame = 0;
     const toast = (message, type = 'info') => options.toast?.(message, type);
@@ -29,20 +30,26 @@
     const canEdit = () => active && !busy && !unconfirmed;
     const refs = {};
     const getRules = () => global.SpiritGame;
+    // 阶段 379（2026-12-09 老师：“旁边的漂浮小岛……然后在上面能布置场景”）：布置时可以在“主岛／各座浮岛”之间切换；
+    // 浮岛的小景、核对规则、保存都换成那座岛的（game.js 同一份规则），镜头随之移过去（scene.setDecorationEdit 的 area）
+    const islandInfo = () => engine.getIslandInfo?.() || { owned: [], layouts: {}, items: [] };
+    const areaLayout = target => target ? clone(islandInfo().layouts?.[target] || []) : clone(engine.getDecorInfo().layout || []);
+    const areaEquipped = target => target ? (islandInfo().layouts?.[target] || []).map(entry => entry.id) : [...(engine.getDecorInfo().equipped || [])];
+    const MAIN_TIP = '电脑可直接拖动装饰；手机先选装饰，再点草地或用箭头微调。双指或滚轮可调整视角。除了灵田和水渠，草地上都能摆，小景之间可以挨着；压住原有的松树、灵石时，它们会自动收起，挪开又回来。';
+    const ISLE_TIP = '浮岛上没有灵田，岛面草地上都能摆（岸边白石以内），小景之间可以挨着；灵宠小屋只放主岛。电脑可直接拖动装饰；手机先选装饰，再点草地或用箭头微调。';
     function remember(previous) {
       if (same(previous, draft)) return;
       history.push(clone(previous)); if (history.length > 30) history.shift();
     }
     function validate() {
-      validation = typeof getRules()?.validateDecorLayout === 'function'
-        ? getRules().validateDecorLayout(draft, equipped)
-        : { ok: false, message: '布置规则尚未加载，请关闭后重试。' };
+      const rules = getRules(), check = area ? rules?.validateIslandLayout && (() => rules.validateIslandLayout(area, draft, equipped)) : rules?.validateDecorLayout && (() => rules.validateDecorLayout(draft, equipped));
+      validation = check ? check() : { ok: false, message: '布置规则尚未加载，请关闭后重试。' };
       return validation;
     }
     function draw() {
       if (!active) return;
       validate();
-      scene.setDecorationEdit({ layout: draft, selectedId, valid: validation.ok, showAreas,
+      scene.setDecorationEdit({ area, layout: draft, selectedId, valid: validation.ok, showAreas,
         onSelect: select, onMove: moveFromScene, onGestureStart: beginGesture, onGestureEnd: endGesture });
       update();
     }
@@ -77,19 +84,41 @@
       draft = history.pop(); feedback = ''; draw();
     }
     function reset() {
-      if (!canEdit() || !getRules()?.getDefaultDecorLayout) return;
-      edit(() => clone(getRules().getDefaultDecorLayout(equipped)));
+      const rules = getRules(), fresh = area ? rules?.getDefaultIslandLayout && (() => rules.getDefaultIslandLayout(area, equipped)) : rules?.getDefaultDecorLayout && (() => rules.getDefaultDecorLayout(equipped));
+      if (!canEdit() || !fresh) return;
+      edit(() => clone(fresh()));
+    }
+    // 换到主岛或另一座浮岛：这里没保存的改动要先保存或撤销；那一处没有小景时不换
+    function switchArea(next) {
+      const target = next && next !== 'main' ? next : null;
+      if (!canEdit() || target === area || (target && !islandInfo().owned?.includes(target))) return;
+      if (!same(draft, baseline)) { feedback = '这里还有没保存的改动，先保存或撤销，再换到别处布置。'; update(); return; }
+      const ids = areaEquipped(target);
+      if (!ids.length) { feedback = target ? '这座浮岛上还没有小景：先在「洞天 → 浮岛」里往岛上放一件。' : '主岛上还没有布置小景。'; update(); return; }
+      area = target; equipped = ids; draft = areaLayout(target); baseline = clone(draft); selectedId = equipped[0]; history = []; feedback = '';
+      choicesSignature = ''; buttonSignature = ''; lastAnnounced = '';
+      draw();
     }
     function update() {
       if (!active || !root) return;
       const info = engine.getDecorInfo(), items = info.items || [], selected = items.find(item => item.id === selectedId);
       if (unconfirmed && !busy && !engine.pending && !engine.busy) {
-        const confirmed = pendingLayout && same(clone(info.layout), pendingLayout);
+        const confirmed = pendingLayout && same(areaLayout(area), pendingLayout);
         unconfirmed = false; pendingLayout = null;
         if (confirmed) { finish('saved', { ok: true, recovered: true }); return; }
         feedback = '云端已完成核对，这份布局尚未保存，可以重新调整后保存。';
       }
-      const inventoryChanged = !same(info.equipped || [], equipped);
+      const inventoryChanged = !same(areaEquipped(area), equipped);
+      const isles = islandInfo(), owned = isles.owned || [], areaKey = JSON.stringify([area, owned]);
+      if (areaKey !== areaSignature) {
+        areaSignature = areaKey;
+        const names = Object.fromEntries((isles.items || []).map(item => [item.id, item.name]));
+        refs.places.hidden = !owned.length;
+        refs.places.innerHTML = [['main', '主岛'], ...owned.map(id => [id, names[id] || '浮岛'])].map(([id, label]) => `<button type="button" data-decor-area="${escape(id)}" aria-pressed="${String((id === 'main' ? null : id) === area)}">${escape(label)}</button>`).join('');
+        refs.title.textContent = area ? `布置${names[area] || '浮岛'}` : '布置洞天';
+        refs.tip.textContent = area ? ISLE_TIP : MAIN_TIP;
+      }
+      for (const button of refs.places.querySelectorAll('button')) button.disabled = busy || unconfirmed;
       const signature = JSON.stringify([equipped, items.filter(item => equipped.includes(item.id)).map(item => [item.id, decorationName(item)])]);
       if (signature !== choicesSignature) {
         choicesSignature = signature;
@@ -156,7 +185,7 @@
       if (same(draft, baseline)) return;
       const submitted = clone(draft); busy = true; feedback = ''; update();
       try {
-        const result = await engine.saveDecorLayout(submitted);
+        const result = await (area ? engine.saveIslandLayout(area, submitted) : engine.saveDecorLayout(submitted));
         if (disposed || !active) return;
         if (result?.ok === false || result?.pending) {
           unconfirmed = !!result.pending;
@@ -171,6 +200,8 @@
     function onClick(event) {
       const selected = event.target.closest('[data-decor-select]');
       if (selected) { event.stopPropagation(); select(selected.dataset.decorSelect); return; }
+      const areaButton = event.target.closest('[data-decor-area]');
+      if (areaButton) { event.stopPropagation(); if (!areaButton.disabled) switchArea(areaButton.dataset.decorArea); return; }
       const button = event.target.closest('[data-decor-action]');
       if (!button || button.disabled) return;
       event.preventDefault(); event.stopPropagation();
@@ -201,27 +232,28 @@
       else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(); }
       else if (!event.ctrlKey && !event.metaKey && ['q', 'e'].includes(event.key.toLowerCase())) { event.preventDefault(); rotate(event.key.toLowerCase() === 'q' ? -45 : 45); }
     }
-    function open(id) {
+    function open(id, targetArea) {
       if (disposed) return false;
-      if (active) { if (id) select(id); return true; }
+      if (active) { if (targetArea !== undefined && (targetArea || null) !== area) switchArea(targetArea || 'main'); if (id) select(id); return true; }
       if (!card || !scene?.supported || !scene.setDecorationEdit || typeof engine.saveDecorLayout !== 'function') { toast('当前设备暂时无法打开立体布置，请重新加载页面后再试。'); return false; }
-      const info = engine.getDecorInfo();
-      equipped = [...(info.equipped || [])];
-      if (!equipped.length) { toast('先在洞天收藏中布置一件装饰，再来挑选它的位置。'); return false; }
-      draft = clone(info.layout || getRules()?.getDefaultDecorLayout?.(equipped)); baseline = clone(draft);
+      area = targetArea && islandInfo().owned?.includes(targetArea) ? targetArea : null; areaSignature = '';
+      equipped = areaEquipped(area);
+      if (!equipped.length) { toast(area ? '这座浮岛上还没有小景：先在「洞天 → 浮岛」里往岛上放一件。' : '先在洞天收藏中布置一件装饰，再来挑选它的位置。'); return false; }
+      draft = area ? areaLayout(area) : clone(engine.getDecorInfo().layout || getRules()?.getDefaultDecorLayout?.(equipped)); baseline = clone(draft);
       selectedId = equipped.includes(id) ? id : equipped[0]; history = []; busy = false; unconfirmed = false; pendingLayout = null; feedback = ''; showAreas = true;
       choicesSignature = ''; buttonSignature = ''; lastAnnounced = ''; returnFocus = document.activeElement;
       root = document.createElement('section'); root.className = 'spirit-decor-workspace'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-labelledby', 'decor-editor-title');
-      root.innerHTML = `<header class="decor-editor-header"><span class="decor-editor-emblem" aria-hidden="true">${icon('leaf')}</span><div><span class="decor-editor-overline">一景一物 · 随心安放</span><h2 id="decor-editor-title">布置洞天</h2></div><span class="decor-editor-state" data-editor-state></span><button type="button" class="decor-editor-close" data-decor-action="close" aria-label="取消布置并返回">${icon('close')}</button></header>
+      root.innerHTML = `<header class="decor-editor-header"><span class="decor-editor-emblem" aria-hidden="true">${icon('leaf')}</span><div><span class="decor-editor-overline">一景一物 · 随心安放</span><h2 id="decor-editor-title" data-editor-title>布置洞天</h2></div><span class="decor-editor-state" data-editor-state></span><button type="button" class="decor-editor-close" data-decor-action="close" aria-label="取消布置并返回">${icon('close')}</button></header>
         <div class="decor-editor-stage"><div class="decor-editor-stage-note"><span>选择装饰，点草地摆放</span><button type="button" data-decor-action="frame">回到全景</button></div></div>
-        <aside class="decor-editor-panel" aria-label="装饰位置工具"><div class="decor-editor-choices" role="group" aria-label="选择要摆放的装饰"></div>
+        <aside class="decor-editor-panel" aria-label="装饰位置工具"><div class="decor-editor-areas" role="group" aria-label="布置哪里" hidden></div><div class="decor-editor-choices" role="group" aria-label="选择要摆放的装饰"></div>
           <div class="decor-editor-selection"><strong data-editor-name></strong><span data-editor-orientation></span></div>
           <div class="decor-editor-adjust"><div class="decor-editor-pad" role="group" aria-label="小步调整位置"><button type="button" data-decor-action="up" aria-label="向画面上方挪动一小步">${icon('up')}</button><button type="button" data-decor-action="left" aria-label="向画面左方挪动一小步">${icon('left')}</button><span aria-hidden="true">微调</span><button type="button" data-decor-action="right" aria-label="向画面右方挪动一小步">${icon('right')}</button><button type="button" data-decor-action="down" aria-label="向画面下方挪动一小步">${icon('down')}</button></div><div class="decor-editor-rotations"><button type="button" data-decor-action="rotate-left" aria-label="逆时针旋转装饰45度">${icon('rotateLeft')}<span>左转 45°</span></button><button type="button" data-decor-action="rotate-right" aria-label="顺时针旋转装饰45度">${icon('rotateRight')}<span>右转 45°</span></button></div></div>
           <div class="decor-editor-tools"><button type="button" data-decor-action="undo">${icon('undo')}撤销</button><button type="button" data-decor-action="reset">${icon('reset')}初始景位</button><button type="button" data-decor-action="areas" aria-pressed="true">${icon('grid')}可放位置</button></div>
-          <p class="decor-editor-tip">电脑可直接拖动装饰；手机先选装饰，再点草地或用箭头微调。双指或滚轮可调整视角。除了灵田和水渠，草地上都能摆，小景之间可以挨着；压住原有的松树、灵石时，它们会自动收起，挪开又回来。</p>
+          <p class="decor-editor-tip" data-editor-tip></p>
           <footer class="decor-editor-footer"><div class="decor-editor-status" role="status" aria-live="polite"><span data-editor-status-icon></span><p data-editor-status-text></p></div><button type="button" data-decor-action="cancel">取消</button><button type="button" data-decor-action="save">保存布局</button><small>布置免费 · 保存后生效</small></footer></aside>`;
       refs.choices = root.querySelector('.decor-editor-choices'); refs.name = root.querySelector('[data-editor-name]'); refs.orientation = root.querySelector('[data-editor-orientation]');
       refs.state = root.querySelector('[data-editor-state]'); refs.status = root.querySelector('.decor-editor-status'); refs.statusText = root.querySelector('[data-editor-status-text]'); refs.statusIcon = root.querySelector('[data-editor-status-icon]');
+      refs.places = root.querySelector('.decor-editor-areas'); refs.title = root.querySelector('[data-editor-title]'); refs.tip = root.querySelector('[data-editor-tip]');
       refs.save = root.querySelector('[data-decor-action="save"]'); refs.cancel = root.querySelector('[data-decor-action="cancel"]'); refs.close = root.querySelector('[data-decor-action="close"]'); refs.areas = root.querySelector('[data-decor-action="areas"]');
       originalParent = card.parentNode; placeholder = document.createComment('decor-editor-garden-location'); originalParent.insertBefore(placeholder, card);
       document.body.appendChild(root); root.querySelector('.decor-editor-stage').prepend(card);

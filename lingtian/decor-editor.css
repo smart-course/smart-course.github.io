@@ -160,3 +160,11 @@ body.spirit-decor-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .spirit-decor-workspace *, .spirit-decor-workspace *::before, .spirit-decor-workspace *::after { animation: none !important; transition: none !important; }
 }
+
+/* 阶段 379：布置时选“主岛／某座浮岛”（和下面的小景选择用同一种圆角按钮） */
+.decor-editor-areas { display: flex; flex-wrap: wrap; gap: 5px; flex-shrink: 0; }
+.decor-editor-areas[hidden] { display: none; }
+.spirit-decor-workspace .decor-editor-areas button { flex: 1 1 auto; min-width: 0; min-height: 34px; padding: 5px 10px; font-size: 12px; font-weight: 600; border-radius: 999px; }
+.spirit-decor-workspace .decor-editor-areas button[aria-pressed="true"] { color: #fffdf3; border-color: #4f7d5f; background: linear-gradient(180deg, #5d8a68, #3f6b52); }
+@media (max-width: 760px) and (min-height: 521px) { .spirit-decor-workspace .decor-editor-areas button { min-height: 30px; padding: 3px 8px; font-size: 11px; } }
+@media (max-height: 520px) { .spirit-decor-workspace .decor-editor-areas button { min-height: 28px; padding: 2px 8px; font-size: 11px; } }

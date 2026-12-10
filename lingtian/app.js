@@ -287,11 +287,171 @@
   // 2026-11-30 学生反映：“收成或者偷完菜之后不是会显示一句话吗，这个地方总是会遮挡叉号”——提示和田块信息都在右上角，提示把田块信息右上角的“×”盖住了
   //（提示本来就不挡点击，只是看不见“×”）。田块信息开着时把提示挪开：先放到它左边；左边放不下就放到它下面、再不行放到上面；都不行时至少让开“×”。
   // 每次出提示、提示消失、对话框开关（都会调 liftToastLayer）、田块信息换了、窗口大小变了、页面滚动时重新摆一次；田块信息关着就回到原来的位置。
+  //
+  // 阶段 382（2026-12-09 老师：“把灵田任务完成和成就达成的那个弹窗移到左侧上方或者右侧上方去。每次都会把菜地里弹出来的题目遮住，
+  //   弹出来之后消失的动画时间还有好几秒，完全挡住题干，你想办法优化一下。”）：
+  //   ① 任务完成（每日功课、修行任务、宗门委托的领奖）、成就达成（山中成就）改成右上角灵石下面的一条小提示（#notice-stack，这里建）：
+  //      图标＋“任务完成：「……」”＋奖励；进场 0.2 秒、停 2.5 秒、退场 0.25 秒（退场时不再占位置），点一下就收起；
+  //      最多叠 3 条（下面地方不够时少叠几条），再来的并进最后一条（“……等 4 项”，灵石加总）。左边让开今日修行等卡片，下面让开田块信息、窗口的“×”、收获按钮。
+  //   ② 题目开着时（修炼场答题框、守田问道），两摞提示都不压题目：卡片旁边放得下就挪过去（窄一点也行），放不下就先收起、计时暂停，
+  //      题目关掉以后接着显示剩下的时间（剩不到 0.9 秒的不再出）。答题框自己会写的话（“先答对一道修炼场的题”“答对了！……”“答错了……”
+  //      “守田阵法已触发”等）题目开着时不另弹，收起时也直接去掉。
+  //   ③ 新来一条提示不再让已经在的几条重放进场动画（以前每来一条都把整摞收起再弹出，前面几条跟着闪一下）。
+  const NOTICE = {enter:200, stay:2500, leave:250, quick:120, rows:3};
+  const QUIZ_ECHO = /修炼场的题|^答对了！|^答错了，正确答案|^已放弃作答|^这道题已经作答过|^守田阵法已触发|^已放弃破阵|^答案不正确，本次偷采失败|^作答时间已结束，本次偷采失败/;
+  const toastLive = new Map();   // 提示节点 → {left 还要停的毫秒, started, timer, paused, leaving, echo, entries}
+  let noticeStackNode = null, noticeRows = NOTICE.rows, holdWatch = 0, liftSignature = '';
+  const boxOf = el => { if (!el || el.hidden || !el.isConnected) return null; const r = el.getBoundingClientRect(); return r.width && r.height ? r : null; };
+  const overlaps = (a, b, pad = 4) => !!a && !!b && a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
+  const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const STACK_KEYS = ['left','right','top','bottom','width','max-width','transform'];
+  const setStyles = (stack, style) => { STACK_KEYS.forEach(key => stack.style.removeProperty(key)); Object.entries(style || {}).forEach(([key, value]) => stack.style.setProperty(key, value)); };
+  // 开着的题目：修炼场答题框（接入层 lingtian-bridge.js 的 dialog.lt-layer，起道号、老师提醒等卡片也一样不压）、守田问道（游戏对话框里有题的时候）
+  // release-1211：灵契的对话画面（阶段 381 的舞台）开着时也照题目的规矩办——说话的气泡就是题目；顶栏、关名小牌、答题面板、人物（灵宠的脸）也要让开。
+  // 电脑上放得下照旧出在右上角；手机上放不到不挡这些的地方就先收起、暂停计时，灵契关掉以后接着出（pet-quest-stage.js 开关舞台时发 lingtian:layer）
+  const stageRoot = () => { const root = document.querySelector('.pq-root.pq-st-active'); return root && !root.hidden && root.isConnected ? root : null; };
+  const stageAvoid = () => { const root = stageRoot(); return root ? ['.pq-head', '.pq-st-hud', '.pq-st-say', '.pq-st-panel', '.pq-actor'].flatMap(sel => Array.from(root.querySelectorAll(sel), boxOf)).filter(Boolean) : []; };
+  function questionRect() {
+    const card = boxOf(document.querySelector('dialog.lt-layer[open] .lt-card'));
+    if (card) return card;
+    const dialog = $('game-dialog');
+    if (dialog?.open && dialog.querySelector('.guard-question')) return boxOf(dialog);
+    const stage = stageRoot();
+    return stage ? boxOf(stage.querySelector('.pq-st-say')) || boxOf(stage.querySelector('.pq-st-panel')) || boxOf(stage) : null;
+  }
+  function noticeStack() {
+    if (noticeStackNode) return noticeStackNode;
+    const node = document.createElement('div');
+    node.id = 'notice-stack'; node.className = 'notice-stack';
+    [['popover','manual'],['role','status'],['aria-live','polite'],['aria-relevant','additions'],['aria-atomic','false']].forEach(([name, value]) => node.setAttribute(name, value));
+    node.addEventListener('click', event => { const item = event.target.closest?.('.notice'); if (item) dropToast(item, true); });   // 点一下就收起
+    document.body.appendChild(node);
+    return noticeStackNode = node;
+  }
+  // 停留计时：出来就开始算；收起（题目开着）时暂停，放出来接着算
+  function armToast(node) {
+    const it = toastLive.get(node);
+    if (!it || it.leaving || it.paused) return;
+    clearTimeout(it.timer); it.started = performance.now();
+    it.timer = setTimeout(() => dropToast(node), Math.max(0, it.left));
+  }
+  function restartEnter(node) {
+    node.classList.remove('is-entering'); void node.offsetWidth; node.classList.add('is-entering');
+    setTimeout(() => node.classList.remove('is-entering'), 600);   // 减少动态效果时没有 animationend
+  }
+  function holdStack(stack, on) {
+    if (!stack || stack.classList.contains('is-held') === on) return;
+    stack.classList.toggle('is-held', on);
+    for (const node of Array.from(stack.children)) {
+      const it = toastLive.get(node);
+      if (!it || it.leaving) continue;
+      if (on) {
+        if (!it.paused) { clearTimeout(it.timer); it.left -= performance.now() - it.started; it.paused = true; }
+        if (it.echo || it.left < 900) { toastLive.delete(node); node.remove(); }
+      } else if (it.paused) { it.paused = false; it.left = Math.max(it.left, 1200); restartEnter(node); armToast(node); }
+    }
+    if (on && !stack.childElementCount) queueMicrotask(() => liftToastLayer());
+    if (on && !holdWatch) holdWatch = setInterval(() => {   // 题目关掉（或守田问道换成结果页）就放出来
+      if (![$('toast-stack'), noticeStackNode].some(s => s?.classList.contains('is-held'))) { clearInterval(holdWatch); holdWatch = 0; return; }
+      if (!questionRect()) liftToastLayer(true);
+    }, 400);
+  }
+  // 题目开着：原位置碰到题目卡片就挪到卡片右边、左边、上面或下面（宽度可以收窄到 minWidth），都放不下就先收起
+  function placeBesideQuestion(stack, q, minWidth, base, avoid = []) {
+    const W = window.innerWidth, H = window.innerHeight, gap = 10, edge = 8;
+    setStyles(stack, base);
+    const s0 = stack.getBoundingClientRect(), top = Math.max(edge, Math.round(s0.top));
+    const ok = () => { const s = stack.getBoundingClientRect(); return s.width > 0 && s.top >= edge - 1 && s.bottom <= H - edge + 1 && s.left >= edge - 1 && s.right <= W - edge + 1 && !overlaps(s, q, 2) && !avoid.some(a => overlaps(s, a, 2)); };
+    const candidates = [base];
+    avoid.forEach(a => candidates.push({...base, top:`${Math.round(a.bottom + gap)}px`, bottom:'auto'}));
+    const rightRoom = Math.floor(W - edge - q.right - gap), leftRoom = Math.floor(q.left - gap - edge);
+    if (rightRoom >= minWidth) {
+      const side = {left:'auto', right:`${edge}px`, bottom:'auto', width:`${Math.min(Math.ceil(s0.width), rightRoom)}px`, 'max-width':`${rightRoom}px`, transform:'none'};
+      [top, edge, ...avoid.map(a => Math.round(a.bottom + gap))].forEach(y => candidates.push({...side, top:`${y}px`}));
+    }
+    if (leftRoom >= minWidth) {
+      const side = {left:`${edge}px`, right:'auto', bottom:'auto', width:`${Math.min(Math.ceil(s0.width), leftRoom)}px`, 'max-width':`${leftRoom}px`, transform:'none'};
+      [top, edge, ...avoid.map(a => Math.round(a.bottom + gap))].forEach(y => candidates.push({...side, top:`${y}px`}));
+    }
+    candidates.push({...base, top:`${Math.round(q.top - gap - s0.height)}px`, bottom:'auto'}, {...base, top:`${Math.round(q.bottom + gap)}px`, bottom:'auto'});
+    for (const style of candidates) { setStyles(stack, style); if (ok()) { holdStack(stack, false); return true; } }
+    setStyles(stack, base);
+    holdStack(stack, true);
+    return false;
+  }
+  // 小提示的位置：右上角灵石、按钮那一摞的正下方，右边对齐；左边最多到今日修行、道号卡、天时卡这些卡片的右边
+  function placeNotices() {
+    const stack = noticeStackNode;
+    if (!stack) return;
+    setStyles(stack, null);
+    if (!stack.childElementCount || $('fullscreen-orientation')?.open) { holdStack(stack, false); return; }
+    const W = window.innerWidth, H = window.innerHeight, gap = 8, edge = 8, minWidth = 140;
+    const cluster = ['.game-wallet','.game-system-controls'].map(sel => boxOf(document.querySelector(sel))).filter(Boolean);
+    const base = {};
+    let leftBound = edge, right = W - edge, top = 0;
+    if (cluster.length) {
+      right = Math.round(Math.max(...cluster.map(r => r.right)));
+      top = Math.round(Math.max(...cluster.map(r => r.bottom)) + gap);
+      const band = [top, top + 3 * 40];
+      const cards = ['.game-profile','#game-quest-peek','#environment-open','.garden-topline .location-chip','#field-quickbar','#game-guard-resume']
+        .map(sel => boxOf(document.querySelector(sel))).filter(r => r && r.top < band[1] && r.bottom > band[0] && r.right < right - minWidth);
+      leftBound = Math.max(edge, ...cards.map(r => Math.round(r.right + gap)));
+      Object.assign(base, {top:`${top}px`, right:`${Math.max(edge, W - right)}px`, left:'auto', bottom:'auto', 'max-width':`min(var(--notice-max), ${Math.max(minWidth, right - leftBound)}px)`});
+    }
+    setStyles(stack, base);
+    stack.querySelectorAll('.notice.is-tight').forEach(node => node.classList.remove('is-tight'));
+    const question = questionRect();
+    if (question) { placeBesideQuestion(stack, question, Math.max(minWidth, noticeEssential(stack)), base, stageAvoid()); fitNotices(stack); return; }
+    holdStack(stack, false);
+    // 下面让开：田块信息、对话框和窗口的“×”、视角面板、同步提示、收获按钮；提示条在它上面时（手机竖着）也让开提示条
+    const dialogOpen = $('game-dialog')?.open;
+    const toasts = $('toast-stack');
+    const toastBox = toasts?.childElementCount && !toasts.classList.contains('is-held') ? boxOf(toasts) : null;
+    const blocks = [dialogOpen ? null : $('plot-detail'), dialogOpen ? $('dialog-close') : null,
+      ...document.querySelectorAll('.game-window-close, .fullscreen-panel-close, #cards-host:not([hidden]) [data-cards-close]'),   // 长卷等窗口、面板、道藏的“×”
+      document.querySelector('.game-app[data-fullscreen-panel="camera"] .camera-controls'), document.querySelector('.game-app .workspace > .session-banner:not([hidden])'),
+      document.querySelector('.game-app .garden-toolbar .garden-actions')].map(boxOf).filter(Boolean);
+    if (toastBox && cluster.length && toastBox.top < top - 1) blocks.push(toastBox);
+    const ok = () => { const s = stack.getBoundingClientRect(); return s.top >= edge - 1 && s.bottom <= H - edge + 1 && s.left >= edge - 1 && !blocks.some(b => overlaps(s, b)); };
+    if (!ok()) {
+      const s = stack.getBoundingClientRect();
+      const options = [];
+      blocks.filter(b => overlaps(s, b)).forEach(b => {
+        options.push({...base, top:`${Math.round(b.bottom + gap)}px`});
+        const room = Math.floor(b.left - gap - leftBound);
+        if (room >= minWidth) options.push({...base, right:`${Math.round(W - b.left + gap)}px`, 'max-width':`${room}px`});
+      });
+      options.sort((a, b) => (parseFloat(a.top) - top) + (parseFloat(a.right) || 0) - ((parseFloat(b.top) - top) + (parseFloat(b.right) || 0)));
+      if (!options.some(style => { setStyles(stack, style); return ok(); })) setStyles(stack, base);
+    }
+    fitNotices(stack);
+    // 下面还放得下几条：碰到收获按钮、田块信息、底栏前为止（横着的手机通常两条）
+    const s = stack.getBoundingClientRect(), row = (stack.firstElementChild?.getBoundingClientRect().height || 32) + 6;
+    const span = {left:s.right - 260, right:s.right};
+    const below = [...blocks, boxOf($('game-dock'))].filter(b => b && b.top > s.top + 4 && b.left < span.right && b.right > span.left).map(b => b.top);
+    const floor = Math.min(H - edge, ...below);
+    noticeRows = Math.max(1, Math.min(NOTICE.rows, Math.floor((floor - gap - s.top + 6) / row)));
+  }
+  // 原来的提示条：田块信息、对话框“×”照旧让开（2026-11-30、12-02）；题目开着时让开题目；和右上角的小提示错开（放到它下面）
   function placeToasts() {
+    if (questionRect()) { placeNotices(); placeToastStack(); return; }
+    placeToastStack(); placeNotices();
+    const stack = $('toast-stack'), notices = noticeStackNode;
+    const n = notices?.childElementCount && !notices.classList.contains('is-held') ? boxOf(notices) : null, s = stack?.childElementCount ? boxOf(stack) : null;
+    if (n && s && overlaps(s, n, 2) && n.top <= s.top + 1 && n.bottom + 8 + s.height <= window.innerHeight - 8) { stack.style.setProperty('top', `${Math.round(n.bottom + 8)}px`); stack.style.setProperty('bottom', 'auto'); }
+  }
+  function placeToastStack() {
     const stack = $('toast-stack'), detail = $('plot-detail');
     if (!stack) return;
-    ['left','right','top','bottom','width','transform'].forEach(key => stack.style.removeProperty(key));
-    if (!stack.childElementCount || $('fullscreen-orientation')?.open) return;
+    setStyles(stack, null);
+    if (!stack.childElementCount || $('fullscreen-orientation')?.open) { holdStack(stack, false); return; }
+    const question = questionRect();
+    if (question) {
+      const n = noticeStackNode?.childElementCount && !noticeStackNode.classList.contains('is-held') ? boxOf(noticeStackNode) : null;
+      placeBesideQuestion(stack, question, 200, {}, [...(n ? [n] : []), ...stageAvoid()]);
+      return;
+    }
+    holdStack(stack, false);
     const gap = 10, edge = 8, readable = 240, W = window.innerWidth, H = window.innerHeight;
     const hits = (a, b) => a.left < b.right + 4 && a.right > b.left - 4 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
     const put = (style) => Object.entries(style).forEach(([key, value]) => stack.style.setProperty(key, value));
@@ -318,36 +478,142 @@
     if (hits(s, x) && beside >= readable) put({left:'auto',right:`${Math.round(W - x.left + gap)}px`,width:`${Math.round(Math.min(s.width, beside))}px`,transform:'none'});
   }
   let toastFrame = 0;
-  const placeToastsSoon = () => { if (toastFrame || !$('toast-stack')?.childElementCount) return; toastFrame = requestAnimationFrame(() => { toastFrame = 0; placeToasts(); }); };
+  const placeToastsSoon = () => { if (toastFrame || (!$('toast-stack')?.childElementCount && !noticeStackNode?.childElementCount)) return; toastFrame = requestAnimationFrame(() => { toastFrame = 0; placeToasts(); }); };
   window.addEventListener('resize', placeToastsSoon);
   window.addEventListener('scroll', placeToastsSoon, {passive:true, capture:true});
-  function liftToastLayer() {
-    const stack = $('toast-stack'), dialog = $('game-dialog'), rotate = $('fullscreen-orientation');
-    if (!stack) return;
+  // 阶段 382：修炼场答题框开、关（lingtian-bridge.js 发 lingtian:layer）时马上重新摆：提示抬到答题框上面、让开或收起，关了再放出来
+  window.addEventListener('lingtian:layer', () => liftToastLayer(true));
+  const dialogIds = new WeakMap(); let dialogSeq = 0;
+  function liftToastLayer(force = false) {
+    const stacks = [$('toast-stack'), noticeStackNode].filter(Boolean), dialog = $('game-dialog'), rotate = $('fullscreen-orientation');
+    if (!stacks.length) return;
     queueMicrotask(placeToasts);   // 2026-11-30 摆好位置再显示：别盖住田块信息的“×”
     // A modal makes its outside siblings inert, including live regions. Keep
     // announcements inside the active dialog, then lift their manual popover
     // after that dialog so existing notices also remain above its backdrop.
     const host = rotate?.open ? rotate : dialog?.open ? dialog : document.body;
-    const supportsPopover = typeof stack.showPopover === 'function' && typeof stack.hidePopover === 'function';
+    // 阶段 382：浏览器顶层（打开的对话框、全屏）变了才把提示重新抬到最上面；只是多了一条提示就不再整摞收起再弹出（那样前面几条会重放进场动画）
+    const signature = [...document.querySelectorAll('dialog[open]'), document.fullscreenElement].filter(Boolean)
+      .map(node => { if (!dialogIds.has(node)) dialogIds.set(node, ++dialogSeq); return dialogIds.get(node); }).join(',');
+    const supportsPopover = stacks.every(stack => typeof stack.showPopover === 'function' && typeof stack.hidePopover === 'function');
     if (supportsPopover) {
       try {
-        if (stack.matches(':popover-open')) stack.hidePopover();
-        if (stack.parentElement !== host) host.appendChild(stack);
-        if (stack.childElementCount) stack.showPopover();
+        for (const stack of stacks) {
+          const shown = stack.matches(':popover-open'), moved = stack.parentElement !== host;
+          if (!stack.childElementCount) { if (shown) stack.hidePopover(); if (moved) host.appendChild(stack); continue; }
+          if (shown && !moved && !force && signature === liftSignature) continue;
+          if (shown) stack.hidePopover();
+          if (moved) host.appendChild(stack);
+          stack.showPopover();
+        }
+        liftSignature = signature;
         document.documentElement.classList.remove('toast-dialog-fallback');
         return;
       } catch (_) { /* Older or partial implementations use the modal's layer. */ }
     }
-    stack.removeAttribute('popover');
-    if (stack.parentElement !== host) host.appendChild(stack);
-    document.documentElement.classList.toggle('toast-dialog-fallback', !!dialog?.open && !!stack.childElementCount);
+    stacks.forEach(stack => { stack.removeAttribute('popover'); if (stack.parentElement !== host) host.appendChild(stack); });
+    document.documentElement.classList.toggle('toast-dialog-fallback', !!dialog?.open && stacks.some(stack => stack.childElementCount));
+  }
+  // 提示离场：退场的这条改成绝对定位留在原处淡出（不再占位置），其余几条从原位置滑到新位置
+  function dropToast(node, quick = false) {
+    const it = toastLive.get(node), stack = node.parentElement;
+    if (!stack || !node.isConnected) { toastLive.delete(node); return; }
+    if (it?.leaving && !quick) return;
+    if (it) { clearTimeout(it.timer); it.leaving = true; }
+    const out = quick ? NOTICE.quick : node.classList.contains('notice') ? NOTICE.leave : 250;
+    const others = Array.from(stack.children).filter(item => item !== node && !toastLive.get(item)?.leaving);
+    const before = new Map(others.map(item => [item, item.getBoundingClientRect().top]));
+    // 按右边定位、宽度定死：小提示那一摞宽度随内容（右边对齐），退场的这条一脱离排版那一摞就变窄（只剩它一条时宽度为 0），
+    // 按左边定位会往右跳，max-width: 100% 还会把它压成一条细边
+    const box = node.getBoundingClientRect(), frame = stack.getBoundingClientRect();   // 用带小数的宽度：取整变窄一点，名称就会多出省略号
+    Object.assign(node.style, {position:'absolute', top:`${node.offsetTop}px`, left:'auto', right:`${Math.max(0, frame.right - box.right)}px`, width:`${Math.ceil(box.width * 100) / 100 + 0.5}px`, maxWidth:'none', margin:'0'});
+    node.style.setProperty('--leave-ms', `${out}ms`);
+    node.classList.remove('is-entering');
+    node.classList.add('leave');
+    if (!reducedMotion()) others.forEach(item => { const dy = before.get(item) - item.getBoundingClientRect().top; if (Math.abs(dy) > 1) item.animate?.([{transform:`translateY(${dy}px)`},{transform:'none'}], {duration:180, easing:'ease-out'}); });
+    setTimeout(() => { toastLive.delete(node); node.remove(); if (!stack.childElementCount) liftToastLayer(); else placeToastsSoon(); }, out + 10);
+  }
+  // 任务完成、成就达成：认出领奖那几句话（游戏自己和云函数说的同一套），拆成名称和奖励；别的提示照原来的样子
+  function rewardParts(text) {
+    let stones = 0; const others = [];
+    for (const part of String(text).split(/\s*[·、]\s*/).map(item => item.trim()).filter(Boolean)) {
+      const m = /^(\d+)\s*灵石$/.exec(part);
+      if (m) stones += Number(m[1]); else others.push(part.replace(/\s+/g, ''));
+    }
+    return {stones, others};
+  }
+  function noticeOf(message) {
+    let m;
+    if ((m = /^完成每日功课「(.+?)」，得\s*(\d+)\s*灵石/.exec(message))) return {kind:'task', name:m[1], stones:Number(m[2]), others:[]};
+    if ((m = /^每日功课六项全勤，再得\s*(\d+)\s*灵石/.exec(message))) return {kind:'task', name:'每日功课全勤', plain:true, stones:Number(m[1]), others:[]};
+    if ((m = /^一次领了\s*(.+?)，共得\s*(\d+)\s*灵石/.exec(message))) return {kind:'task', name:`一键领取${m[1].replace(/\s+/g, '')}`, plain:true, stones:Number(m[2]), others:[]};
+    if ((m = /^完成「(.+?)」，(?:交付[^，]*，)?获得\s*(.+?)。/.exec(message))) return {kind:'task', name:m[1], ...rewardParts(m[2])};
+    if ((m = /^达成「(.+?)」，获得\s*(.+?)。/.exec(message))) return {kind:'achieve', name:m[1], ...rewardParts(m[2])};
+    return null;
+  }
+  function renderNotice(node, entries, message) {
+    const achieve = entries.every(entry => entry.kind === 'achieve'), mixed = !achieve && entries.some(entry => entry.kind === 'achieve');
+    const stones = entries.reduce((sum, entry) => sum + (entry.stones || 0), 0), others = entries.flatMap(entry => entry.others || []);
+    const list = [stones ? `+${stones}灵石` : '', ...others.map(item => /^\d/.test(item) ? `+${item}` : item)].filter(Boolean);
+    const reward = list.length > 2 || list.slice(0, 2).join(' ').length > 12 ? `${list[0]}等` : list.join(' ');
+    const first = entries[0];
+    node.classList.toggle('is-achieve', achieve);
+    node.classList.toggle('is-task', !achieve);
+    node.innerHTML = `<span class="notice-emblem" aria-hidden="true">${icon(achieve ? 'spark' : 'check')}</span>`
+      + `<b class="notice-label" aria-hidden="true">${mixed ? '任务、成就' : achieve ? '成就达成' : '任务完成'}</b>`
+      + `<span class="notice-name" aria-hidden="true">：${first.plain ? esc(first.name) : `「${esc(first.name)}」`}</span>`
+      + (entries.length > 1 ? `<span class="notice-more" aria-hidden="true">等${entries.length}项</span>` : '')
+      + (reward ? `<em class="notice-reward" aria-hidden="true">${esc(reward)}</em>` : '')
+      + `<span class="game-sr-only">${esc(message)}</span>`;
+    node.title = '点一下收起';
+  }
+  // 地方窄、名称只露出一两个字时干脆不显示名称（“任务完成 +50灵石”），免得半个字；题目旁边至少要放得下“任务完成”和奖励
+  function fitNotices(stack) {
+    for (const node of stack.querySelectorAll('.notice')) {
+      node.classList.remove('is-tight');
+      const name = node.querySelector('.notice-name');
+      if (name && name.scrollWidth > name.clientWidth + 1 && name.clientWidth < Math.min(name.scrollWidth, 56)) node.classList.add('is-tight');
+    }
+  }
+  // 一条提示除了名称以外要多宽（图标、“任务完成”、“等几项”、奖励、内边距）：题目旁边的空地至少要这么宽才放过去
+  const noticeEssential = stack => Math.max(0, ...Array.from(stack.querySelectorAll('.notice:not(.leave)')).map(node => {
+    const name = node.querySelector('.notice-name');
+    return Math.ceil(node.getBoundingClientRect().width - (name && !node.classList.contains('is-tight') ? name.getBoundingClientRect().width : 0)) + 2;
+  }));
+  function showNotice(entry, message) {
+    const stack = noticeStack();
+    const rows = Array.from(stack.children).filter(item => !toastLive.get(item)?.leaving);
+    if (rows.length >= Math.max(1, noticeRows)) {   // 叠满了：并进最后一条，重新计时
+      const last = rows[rows.length - 1], it = toastLive.get(last);
+      it.entries.push(entry);
+      renderNotice(last, it.entries, message);
+      it.left = NOTICE.stay;
+      if (!it.paused) armToast(last);
+      if (!reducedMotion()) last.animate?.([{transform:'scale(1.04)'},{transform:'none'}], {duration:220, easing:'ease-out'});
+      liftToastLayer();
+      return;
+    }
+    const node = document.createElement('div');
+    node.className = `notice is-${entry.kind} is-entering`;
+    renderNotice(node, [entry], message);
+    node.addEventListener('animationend', () => node.classList.remove('is-entering'), {once:true});
+    setTimeout(() => node.classList.remove('is-entering'), 600);
+    stack.appendChild(node);
+    toastLive.set(node, {left:NOTICE.enter + NOTICE.stay, entries:[entry], echo:false, paused:stack.classList.contains('is-held'), timer:0, started:0});
+    armToast(node);
+    liftToastLayer();
   }
   function toast(message, type = 'success') {
     const stack = $('toast-stack');
     if (!stack) return;
+    message = String(message ?? '');
+    if (message.includes('无法自动保存')) settingsWarning = true;
+    const echo = QUIZ_ECHO.test(message);
+    if (echo && questionRect()) { playSound(type); return; }   // 阶段 382：题目开着时，答题框自己会写这句
+    const notice = type === 'success' ? noticeOf(message) : null;
+    if (notice) { showNotice(notice, message); playSound(type); return; }
     const node = document.createElement('div');
-    node.className = `toast ${type}`;
+    node.className = `toast ${type} is-entering`;
     let title = type === 'error' ? '暂时无法操作' : type === 'info' ? '灵田小记' : '仙途有获';
     let symbol = type === 'error' ? 'help' : type === 'info' ? 'leaf' : 'check';
     if (type === 'success') {
@@ -359,12 +625,14 @@
       else if (message.includes('升至')) { title = '农具焕新'; symbol = 'workshop'; }
     }
     node.innerHTML = `<span class="toast-emblem">${icon(symbol)}</span><span class="toast-copy"><strong>${title}</strong><span>${esc(message)}</span></span>`;
+    node.addEventListener('animationend', () => node.classList.remove('is-entering'), {once:true});
+    setTimeout(() => node.classList.remove('is-entering'), 600);
     stack.appendChild(node);
-    while (stack.children.length > 3) stack.firstElementChild.remove();
+    toastLive.set(node, {left:type === 'error' ? 4300 : 3500, echo, paused:stack.classList.contains('is-held'), timer:0, started:0});
+    armToast(node);
+    while (stack.children.length > 3) { const first = stack.firstElementChild; clearTimeout(toastLive.get(first)?.timer); toastLive.delete(first); first.remove(); }
     liftToastLayer();
     playSound(type);
-    if (message.includes('无法自动保存')) settingsWarning = true;
-    setTimeout(() => { node.classList.add('leave'); setTimeout(() => { node.remove(); if (!stack.childElementCount) liftToastLayer(); }, 260); }, type === 'error' ? 4300 : 3500);
   }
   function queueRender() {
     if (renderQueued || !engine || !booted) return;
@@ -738,7 +1006,7 @@
       $('harvest-all').disabled = engine.online ? !!engine.busy || (!pendingAnswer && (batchLocked || !n.plots.some(p=>canSteal(p) && engine.state.stones>=stealPenalty(p)) || !engine.getAlchemyInfo().stealAttemptsLeft)) : batchLocked || !count || !engine.getAlchemyInfo().stealAttemptsLeft;
     }
     $('scene-bottom-hint').innerHTML = mobileLayout() ? (fullscreenUI?.isActive() ? '单指环看 · 双指缩放 · 轻点照料' : '上下滑动浏览 · 双指缩放 · 轻点田块') : atHome ? '锄草 · 播种 · 分段浇水<span>·</span>滚轮缩放' : visitStudyDecor()?.displayCards.length ? '点击成熟灵草偷采<span>·</span>点书案卡框可赏鉴' : '点击成熟灵草偷采<span>·</span>每田每轮一次';
-    if (scene?.supported) scene.update(engine.state, {kind:atHome ? 'home' : 'neighbor', plots:currentPlots(), neighborId:atHome ? undefined : neighborId, selectedPlot, farmBusy:atHome && farmActionsBlocked(), farmActivity:atHome && farmOperation ? {...farmActionState(farmOperation.indices[0]),indices:farmOperation.indices} : null, decorations:atHome ? engine.getDecorInfo?.().equipped || [] : n?.decorations || [], decorationLayout:atHome ? engine.getDecorInfo?.().layout || [] : n?.decorationLayout || [], decorationThemes:atHome ? engine.getDecorInfo?.().themes || {} : n?.decorationThemes || {}, residenceId:atHome ? engine.getResidenceInfo?.().equipped || null : n?.residenceId || null});
+    if (scene?.supported) scene.update(engine.state, {kind:atHome ? 'home' : 'neighbor', plots:currentPlots(), neighborId:atHome ? undefined : neighborId, selectedPlot, farmBusy:atHome && farmActionsBlocked(), farmActivity:atHome && farmOperation ? {...farmActionState(farmOperation.indices[0]),indices:farmOperation.indices} : null, decorations:atHome ? engine.getDecorInfo?.().equipped || [] : n?.decorations || [], decorationLayout:atHome ? engine.getDecorInfo?.().layout || [] : n?.decorationLayout || [], decorationThemes:atHome ? engine.getDecorInfo?.().themes || {} : n?.decorationThemes || {}, residenceId:atHome ? engine.getResidenceInfo?.().equipped || null : n?.residenceId || null, islands:atHome ? homeIslands() : n?.islands || null});
     else renderFallback();
     renderPlotDetail();
   }
@@ -1232,9 +1500,18 @@
     $('dialog-content').innerHTML = workshopMarkup();
     if (focusKind) $('dialog-content').querySelector(`[data-upgrade-tool="${focusKind}"]:not(:disabled)`)?.focus({preventScroll:true});
   }
-  async function openDecorEditor(id) {
+  // 阶段 379：自己的浮岛（置办了哪几座、岛上摆了什么），交给三维场景画
+  function homeIslands() {
+    const info = engine.getIslandInfo?.();
+    return info ? {owned:info.owned, layouts:info.layouts, themes:info.themes} : null;
+  }
+  async function openDecorEditor(id, area) {
     if (decorEditor?.isOpen()) return;
-    if (!engine.getDecorInfo?.().equipped.length) return toast('先在「洞天」收藏并布置一件装饰，再选择喜欢的位置。','info');
+    // 阶段 379：area＝浮岛编号时布置那座岛（岛上要先放一件小景）；主岛照旧
+    const isle = area ? engine.getIslandInfo?.().layouts?.[area] : null;
+    if (area && !isle) return toast('还没有置办这座浮岛。','info');
+    if (area && !isle.length) return toast('先在「浮岛」里往这座岛上放一件小景，再来调整位置。','info');
+    if (!area && !engine.getDecorInfo?.().equipped.length) return toast('先在「洞天」收藏并布置一件装饰，再选择喜欢的位置。','info');
     if (!scene?.supported || !decorEditor) return toast('当前设备未能开启立体布置，请在支持立体场景的浏览器中调整位置。','info');
     decorReturnWindow = activePage === 'journey' && activeJourneyTab === 'decor' ? {
       scrollTop:$('journey-page').querySelector('.game-window-body')?.scrollTop || 0,
@@ -1242,7 +1519,7 @@
     } : null;
     dismissDialog();
     await setView('home');
-    if (decorEditor.open(id) === false) returnFromDecorEditor();
+    if (decorEditor.open(id, area || null) === false) returnFromDecorEditor();
   }
   function returnFromDecorEditor() {
     const saved = decorReturnWindow;
