@@ -30,6 +30,7 @@
  *   退出登录（首页“退出登录”、章节页“注销登录”都发 classlive:signout）：没同步上去的先尽量推一次，推不上去的留着（下次同一位同学登录再补传），
  *   已同步的从这台设备上清掉。
  * 不拖慢页面：页面显示以后（空闲时）再初始化；没有笔记时只挂几个事件。
+ *   2026-12-10：“页面显示以后”不再只等 load（加密页自动解密时不发 load，笔记一直不启动），见文件末尾。
  * 接口：window.ClassLiveSnotes = { open(选项), leave(), list(课程), state() }。
  */
 (function () {
@@ -1946,6 +1947,11 @@
       clearTimeout(mutTimer);
       mutTimer = setTimeout(() => { recheck(); if (heads.some((h) => !h.el.isConnected)) collectHeads(); }, 700);
     }).observe(ROOT, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
+    // 比 load 早开始时（加密页自动解密不发 load，见文件末尾）：图片、字体晚到让版面变了，上面的监听不一定都碰得到（比如正文挪了位置、页面总高没变）——
+    //   load 来了（如果来）、开始后 2 秒、6 秒各重摆一次“＋笔记”、批注记号和色块
+    window.addEventListener('load', () => relayout(), { once: true });
+    setTimeout(() => relayout(), 2000);
+    setTimeout(() => relayout(), 6000);
     paintEntry();
   }
 
@@ -1994,6 +2000,23 @@
   };
 
   if (HOME) { initHome(); readyDone(true); return; }
-  const start = () => idle(() => { initPage().then(() => readyDone(true), (error) => { console.warn('[我的笔记] 没有启用：', error); readyDone(false); }); }, 2500);
-  if (document.readyState === 'complete') start(); else window.addEventListener('load', start, { once: true });
+  // 什么时候开始（2026-12-10 修）：原来只等 window 的 load。老师在政经案例08 的学生测试版里发现面板里没有“我的笔记”、选中文字也不出小条——
+  //   章节页是 StatiCrypt 加密的，自动解密打开时（地址里带解密值：学生测试版 ?preview=…&staticrypt_pwd=…、首页“我的课堂”点进来的 #staticrypt_pwd=…；
+  //   或者勾过“30 天内记住”），外壳页在自己的 onload 里用 document.write 写出正文，Chrome 之后不再发 load，start 就永远不执行
+  //   （手动输密码解密时 load 会再发一次，所以那条路是好的；本机测试版不加密，测不出来）。DOMContentLoaded 自动解密时照样会发（live-core.js 靠它启动）。
+  //   现在三条路谁先到谁开始，只开始一次：load；DOMContentLoaded 之后再等 1.5 秒（让版面先排好）；脚本执行后 6 秒兜底。
+  //   开始以后照旧空闲时再初始化；比 load 早开始时图片、字体还可能让版面再变，initPage 末尾补了几次重摆。
+  let started = false;
+  const start = () => {
+    if (started) return;
+    started = true;
+    idle(() => { initPage().then(() => readyDone(true), (error) => { console.warn('[我的笔记] 没有启用：', error); readyDone(false); }); }, 2500);
+  };
+  if (document.readyState === 'complete') start();
+  else {
+    window.addEventListener('load', start, { once: true });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 1500), { once: true });
+    else setTimeout(start, 1500);   // 已经过了 DOMContentLoaded（interactive）
+    setTimeout(start, 6000);
+  }
 })();
