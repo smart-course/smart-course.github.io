@@ -2825,6 +2825,117 @@
           write('memos', rows);
           return { status: 'ok', memo: json(row, false), ...(replaced ? { replaced } : {}) };
         }
+        // 经营游戏 · 向新之城（2026-12-10 阶段 386，规则同 tools/cloudbase-pg-20261210-向新之城.sql 的 ck_city_open／ck_city_submit／ck_city_stats）：
+        //   本机表 cityresults（每完成一局一行）；scope 用本机随机数 citysecret 算（形如 r课堂编号-24位摘要）；核对同后台 ck_city_check；教师账号＝学生测试版（只核对不入库）
+        if (name === 'ck_city_open' || name === 'ck_city_submit' || name === 'ck_city_stats') {
+          const teacher = Boolean(localStorage.getItem(prefix + 'teacher'));
+          const uid = teacher ? 'teacher' : localStorage.getItem(prefix + 'uid');
+          const room = read('classrooms').find((r) => String(r.id) === String(params.p_classroom));
+          const roomOk = (r) => r.course === 'xjp-economy' && r.chapter === 'ch08' && (!r.case_no || Number(r.case_no) === 20);
+          const roomOpen = (r) => Boolean(r && r.is_current && r.submissions_open);
+          let secret = localStorage.getItem(prefix + 'citysecret');
+          if (!secret) { secret = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem(prefix + 'citysecret', secret); }
+          const scopeOf = async (sid) => `r${room.id}-${(await sha256(`${secret}|${room.course}|${room.id}|${sidKey(sid)}`)).slice(0, 24)}`;
+          const rows = read('cityresults');
+          const mineRows = (sid) => rows.filter((r) => String(r.classroom) === String(room.id) && r.sid === sidKey(sid));
+          const best = (sid, city) => {
+            const list = mineRows(sid).filter((r) => r.city === city && r.graded);
+            const top = list.slice().sort((a, b) => b.total - a.total || a.created_at.localeCompare(b.created_at) || a.id - b.id)[0];
+            const last = list.slice().sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0];
+            return { count: list.length, best: top ? top.total : null, best_ops: top ? top.operations : null, best_know: top ? top.knowledge : null, best_at: top ? top.created_at : null,
+              best_record: top ? top.record_id : null, best_parts: top ? top.parts : null, last: last ? last.total : null, last_at: last ? last.created_at : null };
+          };
+          const mine = (sid) => ({ tutorial: mineRows(sid).some((r) => r.mode === 'tutorial'), demand: best(sid, 'demand'), service: best(sid, 'service') });
+          const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+          const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+          const cityCheck = (r, scope) => {
+            if (!isObj(r)) return 'shape';
+            if (r.schema_version !== 1 || r.game_id !== 'xiangxin-city-ch08-six') return 'game';
+            if (!['industrial', 'demand', 'service'].includes(r.city_id)) return 'city';
+            if (!((r.mode === 'challenge' && ['demand', 'service'].includes(r.city_id) && r.graded === true) || (r.mode === 'tutorial' && r.city_id === 'industrial' && r.graded === false))) return 'mode';
+            if (r.status !== 'completed' || r.quarters_completed !== 6 || r.questions_answered !== 4) return 'incomplete';
+            if (typeof r.attempt_id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(r.attempt_id)) return 'attempt';
+            if (r.record_id !== `xiangxin-city-ch08-six:${r.mode}:${r.city_id}:${r.attempt_id}`) return 'record_id';
+            if (!scope || r.scope !== scope) return 'scope';
+            const ev = r.evidence;
+            if (!isObj(ev) || ev.seed !== 8 || !Array.isArray(ev.plans) || !Array.isArray(ev.answers) || ev.plans.length !== 6 || ev.answers.length !== 4) return 'evidence';
+            if (ev.plans.some((p) => !isObj(p) || typeof p.policy !== 'string' || !Array.isArray(p.actions) || p.actions.length > 2)) return 'plans';
+            const qs = new Set();
+            for (const a of ev.answers) {
+              if (!isObj(a) || typeof a.question_id !== 'string' || typeof a.option_id !== 'string' || !isNum(a.answered_at_quarter) || ![1, 2, 3, 4, 5, 6].includes(a.answered_at_quarter) || qs.has(a.question_id)) return 'answers';
+              qs.add(a.question_id);
+            }
+            const s = r.score;
+            if (r.mode === 'tutorial') return s === null && isObj(r.practice) && [0, 1, 2, 3, 4].includes(r.practice.correct_count) ? '' : 'score';
+            if (!isObj(s) || !isNum(s.total) || !isNum(s.operations) || !isNum(s.knowledge) || !isNum(s.correct_count) || !Array.isArray(s.components)) return 'score';
+            if (s.total < 0 || s.total > 100 || s.operations < 0 || s.operations > 60 || ![0, 10, 20, 30, 40].includes(s.knowledge)
+              || Math.abs(s.total - s.operations - s.knowledge) > 0.011 || s.correct_count !== s.knowledge / 10) return 'score';
+            if (s.components.length !== 5) return 'components';
+            const ids = new Set();
+            let sum = 0;
+            let max = 0;
+            for (const c of s.components) {
+              if (!isObj(c) || typeof c.id !== 'string' || !isNum(c.points) || !isNum(c.max) || c.points < 0 || c.points > c.max || ids.has(c.id)) return 'components';
+              ids.add(c.id); sum += c.points; max += c.max;
+            }
+            if (!['needs', 'service', 'jobs', 'fiscal', 'environment'].every((k) => ids.has(k)) || max !== 60 || Math.abs(sum - s.operations) > 0.011) return 'components';
+            return '';
+          };
+          const canon = (x) => JSON.stringify(x, (k, v) => (isObj(v) ? Object.keys(v).sort().reduce((o, key) => { o[key] = v[key]; return o; }, {}) : v));
+          if (name === 'ck_city_stats') {
+            teacherOnly();
+            if (!room) return { status: 'none' };
+            const klass = read('classes').find((c) => String(c.id) === String(room.class_id));
+            const seen = new Set();
+            const ros = (klass && Array.isArray(klass.roster) ? klass.roster : []).map((p, i) => ({ sid: sidKey(p && p.sid), name: (p && p.name) || '', klass: (p && p.class) || '', no: i + 1 }))
+              .filter((p) => p.sid && !seen.has(p.sid) && seen.add(p.sid));
+            const res = rows.filter((r) => String(r.classroom) === String(room.id));
+            const extra = Array.from(new Set(res.map((r) => r.sid).filter((sid) => !seen.has(sid)))).sort().map((sid) => ({ sid, name: res.find((r) => r.sid === sid).name, klass: '', no: null, listed: false }));
+            const people = ros.map((p) => ({ ...p, listed: true })).concat(extra).map((p) => ({ sid: p.sid, name: p.name, class: p.klass, no: p.no, listed: p.listed,
+              tutorial: res.some((r) => r.sid === p.sid && r.mode === 'tutorial'), demand: best(p.sid, 'demand'), service: best(p.sid, 'service') }));
+            const median = (xs) => { const v = xs.slice().sort((a, b) => a - b); if (!v.length) return null; const m = Math.floor(v.length / 2); return Math.round((v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2) * 100) / 100; };
+            const cityOf = (city) => { const xs = people.filter((p) => p.listed && p[city].best != null).map((p) => p[city].best);
+              return { done: xs.length, avg: xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 100) / 100 : null, median: median(xs), max: xs.length ? Math.max(...xs) : null }; };
+            return { status: 'ok', classroom: Number(room.id), unit: room.chapter, case_no: room.case_no || null, open: roomOpen(room), students: people,
+              records: res.slice().sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id).map((r) => ({ id: r.id, sid: r.sid, name: r.name, record_id: r.record_id, city: r.city, mode: r.mode,
+                graded: r.graded, total: r.total, operations: r.operations, knowledge: r.knowledge, correct: r.correct, parts: r.parts, at: r.created_at, record: r.record })),
+              summary: { roster: ros.length, tutorial_done: people.filter((p) => p.listed && p.tutorial).length,
+                both_done: people.filter((p) => p.listed && p.demand.best != null && p.service.best != null).length, demand: cityOf('demand'), service: cityOf('service') } };
+          }
+          const no = (reason, more) => (name === 'ck_city_open' ? { status: reason } : { accepted: false, reason, ...(more || {}) });
+          if (!uid) return no('login');
+          if (!room) return no('none');
+          if (!roomOk(room)) return no('unit');
+          if (studentsClosed(room.course)) return no('closed');
+          const record = params.p_record;
+          if (name === 'ck_city_submit' && (record == null || new TextEncoder().encode(JSON.stringify(record)).length > 65536)) return no('too_large');
+          const rid = name === 'ck_city_submit' ? String((record && record.record_id) || '').slice(0, 160) : '';
+          if (teacher) {
+            const scope = await scopeOf('WBF0001');
+            if (name === 'ck_city_open') return { status: 'ok', preview: true, scope, open: roomOpen(room), mine: mine('WBF0001') };
+            const why = cityCheck(record, scope);
+            return why ? { accepted: false, reason: 'invalid', detail: why, record_id: rid, preview: true } : { accepted: true, record_id: rid, duplicate: false, preview: true };
+          }
+          const me = myCheckin(uid, room.id);
+          if (!me) return no(myCheckin(uid, room.id, true) ? 'audit' : 'login');
+          const sid = sidKey(me.sid);
+          const scope = await scopeOf(sid);
+          if (name === 'ck_city_open') return { status: 'ok', preview: false, scope, open: roomOpen(room), mine: mine(sid) };
+          if (!roomOpen(room)) return no('room_closed', { record_id: rid });
+          const why = cityCheck(record, scope);
+          if (why) return no(why === 'scope' ? 'scope' : 'invalid', { detail: why, record_id: rid });
+          const old = mineRows(sid).find((r) => r.record_id === rid);
+          if (old) return canon(old.record) === canon(record) ? { accepted: true, record_id: rid, duplicate: true, mine: mine(sid) } : no('conflict', { record_id: rid });
+          if (mineRows(sid).length >= 300) return no('full', { record_id: rid });
+          const s = record.score;
+          const parts = s ? Object.fromEntries(s.components.map((c) => [c.id, c.points])) : { needs: null, service: null, jobs: null, fiscal: null, environment: null };
+          rows.push({ id: Math.max(0, ...rows.map((r) => Number(r.id) || 0)) + 1, course: room.course, class_id: room.class_id, classroom: room.id, sid, name: String(me.name || '').slice(0, 20), owner: uid,
+            record_id: rid, attempt_id: record.attempt_id, city: record.city_id, mode: record.mode, graded: record.mode === 'challenge',
+            total: s ? s.total : null, operations: s ? s.operations : null, knowledge: s ? s.knowledge : null, parts, correct: s ? s.correct_count : record.practice.correct_count,
+            record, created_at: new Date().toISOString() });
+          write('cityresults', rows);
+          return { accepted: true, record_id: rid, duplicate: false, mine: mine(sid) };
+        }
         // 老师在投屏页每道题下面记的备注（2026-12-04 阶段 371，规则同阶段 371 增量 SQL 的 ck_tnote_save／ck_tnote_list）：
         //   本机表 tnotes；改动时刻比已有的早时不覆盖（stale）；只有老师能读写
         if (name === 'ck_tnote_save' || name === 'ck_tnote_list') {
@@ -4795,6 +4906,9 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 阶段 386（2026-12-10 第四批上线）：习经第八章经营游戏 · 向新之城（只有习经的同学看得到这一条）
+        ...(config.course === 'xjp-economy' ? [['第八章 · 经营游戏 · 向新之城', '第八章辩论赛前面新加了一个城市经营游戏：先做制造城教学案例，再挑战商贸城、河湾城（各 100 分）。'
+          + '点“开始游戏”才下载（约 19 MB，建议连 Wi-Fi，下载一次以后不用再下）；完成一局，成绩自动记到这堂课，可以反复挑战。', '2026-12-10']] : []),
         // 阶段 385b（2026-12-10 第三批上线）：首页“我的课堂”重新排版
         ['我的课堂 · 重新排了版', '登录后首页的“我的课堂”，课堂排在最前面，往期课堂接在开放中的课堂下面（点那条线展开）；'
           + '知识图谱、理论知识点总结、云间灵田和我的笔记收进下面一条“复习与拓展”，手机上一张一行。', '2026-12-10'],

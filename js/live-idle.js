@@ -148,6 +148,7 @@
   function expire() {
     if (leaving) return;
     leaving = true;
+    notifyBefore('expire');   // 2026-12-10 阶段 386
     stopTimers();
     put(K.until, '0');
     put(K.out, now());
@@ -161,6 +162,7 @@
     const seconds = Math.max(1, Math.ceil(left / 1000));
     if (!box) {
       if (!document.body) return;
+      notifyBefore('warn');   // 2026-12-10 阶段 386：快到点了，先叫一声
       const style = document.createElement('style');
       style.textContent = `
       .cl-idle { position: fixed; inset: 0; z-index: 2147483600; display: grid; place-items: center; padding: 16px; background: rgba(32,28,24,.5);
@@ -216,11 +218,13 @@
     /^fim-(locked|draft):/,                               // 两门研究生课：已递交记号、没递交的草稿
     /^classlive-(liked|feedback|xl-award|roster-no|realm|sect-gate|ascend):/, /^classlive-offline-student$/,   // 这位同学的点赞、建议条数、修为缓存等
     /^lingtian-alias-reminded:/,
+    /^city-grade-v1:/, /^chapter8-city-operations-v15-six/,   // 经营游戏 · 向新之城（2026-12-10 阶段 386）：按 scope 分开的完成记录和待上报（city-grade-v1:…）、经营进度（chapter8-…:scope:…）
   ];
   const SESSION_CONTENT = [/^lingtian-ticket:/];          // 云间灵田的入场凭证（只在这个标签页里）
   // 本机 localStorage 里现有的学生内容的键名（登录时记进 classlive-idle-base）
   function contentKeys() { try { return Object.keys(store || {}).filter((key) => CONTENT.some((re) => re.test(key))); } catch (error) { return []; } }
   function clearContent() {
+    notifyBefore('clear');   // 2026-12-10 阶段 386：清之前先叫一声（见下面 beforeClear）
     const wipe = (area, list, keepKeys) => {
       try { Object.keys(area).filter((key) => list.some((re) => re.test(key)) && !keepKeys.has(key)).forEach((key) => area.removeItem(key)); } catch (error) { /* 忽略 */ }
     };
@@ -231,6 +235,11 @@
     try { wipe(window.sessionStorage, SESSION_CONTENT, new Set()); } catch (error) { /* 忽略 */ }   // 灵田凭证照旧全清
   }
   api.clearContent = clearContent;
+  // 要清了先通知（2026-12-10 阶段 386）：清本机内容以前、到点前弹提示时、到点退出那一刻，先叫一声登记过的模块——
+  //   经营游戏（live-city.js）趁机把这台设备上还没上报成功的成绩补报一次。只叫、不等：退出和清理照常进行。时机 'warn' | 'expire' | 'clear'；ClassIdle.beforeClear(fn) 登记
+  const beforeList = [];
+  function notifyBefore(when) { beforeList.forEach((fn) => { try { fn(when); } catch (error) { /* 忽略 */ } }); }
+  api.beforeClear = (fn) => { if (typeof fn === 'function') beforeList.push(fn); };
 
   // ---------- 打开页面时 ----------
   // 只有在新登录页上明确没勾“保持登录”登录的（classlive-keep 记着 '0'）才清；没有记号的旧登录只退出、不清（先清，再 stop 收走记号）

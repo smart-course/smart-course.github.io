@@ -831,6 +831,8 @@
     anon.checked = Boolean(room.danmaku_anon);
     anon.disabled = !room.is_current;
     renderDanmaku();
+    // 经营游戏 · 向新之城（2026-12-10 阶段 386，live-city.js）：只在有这个游戏的章节（习经第八章）的课堂显示“向新之城”标签，点开读这堂课的全班成绩
+    if (window.ClassLiveCity) window.ClassLiveCity.teacherRoom({ backend, course, klass: state.klass, room, office: window.ClassLive.office });
   }
 
   const actionStatus = (text) => { $('[data-room-action-status]').textContent = text || ''; };

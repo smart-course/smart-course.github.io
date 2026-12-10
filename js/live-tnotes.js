@@ -14,7 +14,7 @@
  *     本课程＝这台电脑上记过的各页和云端的合在一起。
  *   · 学生页不加载本脚本，学生页和学生版的源码里都没有教师备注。
  * 2026-12-10（阶段 383）老师：“大屏游戏的卡片下面也要有‘教师备注’。”——游戏卡片（PK 对决、辩论赛、随机抢答、限时闯关、机制图闯关、
- *   经营沙盘、分组讨论、情境猜谜、猜词游戏）最下面也有一个“教师备注 · 玩法名”，题号“案例号:game.玩法”（见下面的 gameItems）；
+ *   经营沙盘、分组讨论、情境猜谜、猜词游戏；12-10 阶段 386 加经营游戏 · 向新之城）最下面也有一个“教师备注 · 玩法名”，题号“案例号:game.玩法”（见下面的 gameItems）；
  *   大屏打开以后，右下角一枚半透明的“备注”小钮，点开只读地看这张卡片的备注（见下面“大屏开着时”）。
  */
 (function () {
@@ -116,7 +116,7 @@
   //   哪些卡片（两门课课堂完整版上实际有的）：PK 对决（擂台抢答、时间轴排排站、因果链拼图、数据猜猜猜）、辩论赛、随机抢答（材料归纳）、
   //   限时闯关（小资料分析）、机制图闯关、经营沙盘、分组讨论、情境猜谜、猜词游戏。弹幕小问题不算（不是大屏游戏）。
   //   题号：两门课都写“案例号:game.玩法”——NN:game.pk-arena／pk-timeline／pk-chain／pk-numbers、NN:game.debate、NN:game.rush、NN:game.quest、
-  //   NN:game.mech、NN:game.biz、NN:game.disc、NN:game.puzzle、NN:game.words；同一案例同一种玩法有第二块时加 -2。只看案例号和玩法：
+  //   NN:game.mech、NN:game.biz、NN:game.disc、NN:game.puzzle、NN:game.words、NN:game.city（经营游戏 · 向新之城，2026-12-10 阶段 386）；同一案例同一种玩法有第二块时加 -2。只看案例号和玩法：
   //   页面重新生成、卡片挪了位置都不变；和题目的题号（NN:q1、k1.check、debate.pre……）不会重名；符合后台 ck_tnote_save 原有的题号格式（不用改 SQL）。
   //   放在卡片自己的边框里、最后面：抢答、闯关开局前题目是遮着的（live-acts.js 的 .act-veil），卡片的备注在遮着的部分外面，开局前也看得到。
   function gameItems() {
@@ -155,6 +155,7 @@
       add(el, caseNo(board, ['data-case']), 'mech', '机制图闯关', headOf(el.matches('[data-mq-root]') ? el : board.closest('[data-mechanism]')));
     });
     $$('[data-biz][data-practice]').forEach((el) => add(el, caseNo(el, ['data-practice']), 'biz', '经营沙盘', headOf(el)));
+    $$('[data-city][data-practice]').forEach((el) => add(el, caseNo(el, ['data-practice']), 'city', '经营游戏', headOf(el)));   // 经营游戏 · 向新之城（2026-12-10 阶段 386）
     $$('[data-discuss][data-practice]').forEach((el) => add(el, caseNo(el, ['data-practice']), 'disc', '分组讨论', headOf(el)));
     $$('section.ix-puzzle, .cl-pz').forEach((el) => add(el, caseNo(el, ['data-practice']), 'puzzle', '情境猜谜', headOf(el, el.closest('section.page'))));
     $$('[data-wgx]').forEach((el) => add(el, caseNo(el, ['data-wgx']), 'words', '猜词游戏', headOf(el, el.closest('section.page'))));
