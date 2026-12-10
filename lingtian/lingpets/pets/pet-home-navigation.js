@@ -30,7 +30,8 @@
     const groundY = finite(rules.groundY) ? rules.groundY + .01 : .25;
     // The generated island's smallest rim is 0.98 × terrainRadius. Leave a
     // larger margin than the pet's collision disk; never route onto the cliff.
-    const radius = Math.max(7.5, Math.min(12.1, (finite(rules.terrainRadius) ? rules.terrainRadius : 13.2) * .98 - .65));
+    // 智慧课堂（阶段 379）：草地半径 13.2 → 16.2，灵宠认路的圆跟着放大（原来封顶 12.1，现 15.2；按草地半径算仍是 ×.98−.65）
+    const radius = Math.max(7.5, Math.min(15.2, (finite(rules.terrainRadius) ? rules.terrainRadius : 13.2) * .98 - .65));
     const footprints = rules.footprints || {};
     const layout = (Array.isArray(options.layout) ? options.layout : []).slice(0, 80).filter(v => point(v) && typeof v.id === 'string' && finite(v.rotation) && own(footprints, v.id));
     const occupied = [];

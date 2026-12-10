@@ -182,8 +182,12 @@
   // 直接覆盖掉”）：可摆到草地边上（radius 11.5 → 12.6，仙山草地最窄处约 12.86）；原有的松树、灵石不再挡位置，被小景压住的自动收起
   // （coveredDecorObstacles，渲染层据此隐藏）；小景之间可以挨着、略有交叠，只要各自中间的六成（overlapCore）不相叠；灵田和水渠照旧不能占。
   // 新买、重新摆出的小景自动找空位时，仍先按原来的规矩（tidy：半径 11.5、留 0.12 的缝、避开松树灵石）找，找不到才用放宽后的规则。
+  // 2026-12-09 阶段 379 再加大（老师：“可布置洞天的面积再加大一些”）：草地半径 13.2 → 16.2，可摆范围 12.6 → 15.6（除去灵田和水渠，
+  // 能摆的面积由约 311 增到约 577，多八成多）。只是放宽：旧存档里每一处位置在新规则下照样合法、原位不动；松树、灵石还在原处。
+  // 自动找空位依次试：原来记住的位置 → 整齐的空位（tidy，同前）→ 原来的范围（legacyRadius 12.6，同前）→ 加大后的整片草地；
+  // 所以在原来的范围里放得下时，自动摆出的位置和以前逐一相同，原来放不下的才往外圈新草地上找。
   const DECOR_LAYOUT_RULES = Object.freeze({
-    grid: .25, rotationStep: 45, groundY: .24, radius: 12.6, terrainRadius: 13.2, clearance: 0, overlapCore: .6,
+    grid: .25, rotationStep: 45, groundY: .24, radius: 15.6, terrainRadius: 16.2, legacyRadius: 12.6, clearance: 0, overlapCore: .6,
     tidy: Object.freeze({ radius: 11.5, clearance: .12 }),
     fieldBounds: Object.freeze({ minX: -6.85, maxX: 6.85, minZ: -6.85, maxZ: 6.85 }),
     footprints: Object.freeze(Object.fromEntries([
@@ -287,15 +291,29 @@
       const entry = byId.get(id); return { id, x: entry.x || 0, z: entry.z || 0, rotation: entry.rotation || 0 };
     }) };
   }
+  // 四角是不是都在某个半径以内（自动找空位时“原来的范围”那一轮用）
+  const decorWithin = (entry, radius) => decorBox(entry, DECOR_LAYOUT_RULES.footprints[entry.id]).corners.every(point => point.x * point.x + point.z * point.z <= radius ** 2 + 1e-8);
   function findDecorPlacement(id, current, preferred) {
     const ids = [...current.map(item => item.id), id];
-    const fits = entry => validateDecorLayout([...current, entry], ids).ok;
-    // 以前亲手摆过的位置只要现在还合规就原样放回；其余先找整齐的空位，实在没有再按放宽后的规则找
+    // 先用几项必要条件（边缘、灵田水渠、和已摆的中间部分不相叠）挑掉明显不行的格点，剩下的再整份核对——结果和只整份核对一样，
+    // 只是草地加大后外圈格点多了，省得每个格点都把整份布置重算一遍
+    const cores = current.filter(item => DECOR_LAYOUT_RULES.footprints[item?.id] && ['x', 'z', 'rotation'].every(key => finite(item[key]))).map(decorCoreBox);
+    const quick = entry => {
+      const box = decorBox(entry, DECOR_LAYOUT_RULES.footprints[entry.id]);
+      if (box.corners.some(point => point.x * point.x + point.z * point.z > DECOR_LAYOUT_RULES.radius ** 2 + 1e-8) || decorBoxesOverlap(box, DECOR_FIELD_BOX)) return false;
+      const core = decorCoreBox(entry);
+      return !cores.some(other => decorBoxesOverlap(core, other));
+    };
+    const fits = entry => quick(entry) && validateDecorLayout([...current, entry], ids).ok;
+    const legacy = DECOR_LAYOUT_RULES.legacyRadius;
+    // 以前亲手摆过的位置只要现在还合规就原样放回；其余先找整齐的空位，再按放宽后的规则在原来的范围里找（这两轮和阶段 379 以前一样），
+    // 原来的范围里实在放不下，才到加大后的外圈草地上找
     if (preferred && validDecorPlacement(preferred)) { const existing = { ...preferred, id }; if (fits(existing)) return existing; }
-    return searchDecorPlacement(id, current, entry => decorSpotIsTidy(entry, current) && fits(entry) ? entry : null)
-      || searchDecorPlacement(id, current, entry => fits(entry) ? entry : null);
+    return searchDecorPlacement(id, current, entry => decorSpotIsTidy(entry, current) && fits(entry) ? entry : null, legacy)
+      || searchDecorPlacement(id, current, entry => decorWithin(entry, legacy) && fits(entry) ? entry : null, legacy)
+      || searchDecorPlacement(id, current, entry => fits(entry) ? entry : null, DECOR_LAYOUT_RULES.radius);
   }
-  function searchDecorPlacement(id, current, tryPlacement) {
+  function searchDecorPlacement(id, current, tryPlacement, limit = DECOR_LAYOUT_RULES.radius) {
     const shopSpot = homesteadCatalog?.getScenery(id)?.preferredSpot;
     if (shopSpot) {
       for (let turn = 0; turn < 360; turn += DECOR_LAYOUT_RULES.rotationStep) {
@@ -314,11 +332,11 @@
     // Ornaments can fill the old fixed slots while leaving usable ground
     // between them. Search only legal grid points, never move saved items or
     // weaken field/obstacle checks to make a new purchase fit.
-    const span = Math.floor(DECOR_LAYOUT_RULES.radius / DECOR_LAYOUT_RULES.grid);
+    const span = Math.floor(limit / DECOR_LAYOUT_RULES.grid);
     const candidates = [];
     for (let gx = -span; gx <= span; gx++) for (let gz = -span; gz <= span; gz++) {
       const x = gx * DECOR_LAYOUT_RULES.grid, z = gz * DECOR_LAYOUT_RULES.grid;
-      if ((Math.abs(x) < 7 && Math.abs(z) < 7) || x * x + z * z > DECOR_LAYOUT_RULES.radius ** 2) continue;
+      if ((Math.abs(x) < 7 && Math.abs(z) < 7) || x * x + z * z > limit ** 2) continue;
       candidates.push({ x, z });
     }
     const anchor = shopSpot || slots[current.length % slots.length];
@@ -333,6 +351,72 @@
     if (!validDecorIds(ids)) return [];
     const layout = [];
     for (const id of ids) { const entry = findDecorPlacement(id, layout); if (!entry) return []; layout.push(entry); }
+    return layout;
+  }
+  // ---------- 浮岛（阶段 379） ----------
+  // 置办以后可以像主岛一样摆小景。岛上小景的坐标以岛心为原点（岛心在主岛坐标里的位置见目录 site），格点、转角、小景之间“中间六成不相叠”都和主岛一样；
+  // 岛上没有灵田水渠和原有景物，四角都在岛的可摆半径以内就行。名额按岛算（capacity），和主岛按境界的名额分开。
+  // 同一件小景同时只能在一处：主岛（decorations.equipped）或某一座浮岛（islands.layouts）。灵宠小屋只放主岛（灵宠回小屋走的是主岛的路）。
+  const ISLANDS = Object.freeze((homesteadCatalog?.islands || []).slice());
+  const ISLAND_MAP = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(ISLANDS.map(item => [item.id, item]))));
+  const ISLAND_REFUND_RATE = Number.isFinite(homesteadCatalog?.islandRefundRate) ? homesteadCatalog.islandRefundRate : .5;
+  const islandRefund = island => Math.floor((island?.cost || 0) * ISLAND_REFUND_RATE);
+  const islandAllows = id => !!DECORATION_MAP[id] && DECORATION_MAP[id].category !== 'petHouse';
+  function validIslandPlacement(island, entry) {
+    return isRecord(entry) && Object.keys(entry).length === 4 && ['id', 'x', 'z', 'rotation'].every(key => Object.hasOwn(entry, key))
+      && typeof entry.id === 'string' && !!DECORATION_MAP[entry.id]
+      && ['x', 'z'].every(key => finite(entry[key]) && Math.abs(entry[key]) <= island.radius && Number.isInteger(entry[key] / DECOR_LAYOUT_RULES.grid))
+      && Number.isInteger(entry.rotation) && entry.rotation >= 0 && entry.rotation < 360 && entry.rotation % DECOR_LAYOUT_RULES.rotationStep === 0;
+  }
+  function validateIslandLayout(islandId, layout, ids) {
+    const reject = (code, message) => ({ ok: false, code, message });
+    const island = typeof islandId === 'string' && ISLAND_MAP[islandId];
+    if (!island) return reject('island_unknown', '请选择一座有效的浮岛。');
+    if (!validDecorIds(ids) || !Array.isArray(layout) || layout.length !== ids.length || layout.length > island.capacity)
+      return reject('island_layout_changed', '岛上的小景有变化，请重新打开布置。');
+    if (!Array.from(layout).every(entry => validIslandPlacement(island, entry)) || new Set(layout.map(item => item.id)).size !== layout.length)
+      return reject('decor_layout_invalid', '摆放资料无效，请使用格点移动和旋转按钮调整装饰。');
+    if (layout.some(item => !ids.includes(item.id))) return reject('island_layout_changed', '只能调整这座岛上已经摆着的小景，请重新打开布置。');
+    const petHouse = layout.find(item => !islandAllows(item.id));
+    if (petHouse) return reject('island_pet_house', `「${decorationLabel(DECORATION_MAP[petHouse.id])}」是灵宠小屋，要放在主岛上（灵宠回小屋走的是主岛的路）。`);
+    const boxes = [];
+    for (const entry of layout) {
+      const name = decorationLabel(DECORATION_MAP[entry.id]), box = decorBox(entry, DECOR_LAYOUT_RULES.footprints[entry.id]);
+      if (box.corners.some(point => point.x * point.x + point.z * point.z > island.radius ** 2 + 1e-8))
+        return reject('decor_layout_edge', `「${name}」太靠近浮岛边缘，请往岛心移一点。`);
+      const core = decorCoreBox(entry), occupied = boxes.find(item => decorBoxesOverlap(core, item.box));
+      if (occupied) return reject('decor_layout_overlap', `「${name}」与「${decorationLabel(DECORATION_MAP[occupied.id])}」叠在一处了，请稍微拉开一点（可以挨着）。`);
+      boxes.push({ id: entry.id, box: core });
+    }
+    const byId = new Map(layout.map(item => [item.id, item]));
+    return { ok: true, message: '这处布置可以保存。', layout: ids.map(id => { const entry = byId.get(id); return { id, x: entry.x, z: entry.z, rotation: entry.rotation }; }) };
+  }
+  // 岛上自动找空位：先找和别的小景留一点缝的位置，再找“中间不相叠”就行的位置；第一件放岛心附近，之后按黄金角绕岛心一圈圈分开放
+  function findIslandPlacement(islandId, id, current) {
+    const island = ISLAND_MAP[islandId];
+    if (!island || !islandAllows(id)) return null;
+    const ids = [...current.map(item => item.id), id], grid = DECOR_LAYOUT_RULES.grid, span = Math.floor(island.radius / grid);
+    const n = current.length, angle = n * 2.39996, reach = n ? island.radius * .52 : 0;
+    const anchor = { x: Math.cos(angle) * reach, z: Math.sin(angle) * reach };
+    const candidates = [];
+    for (let gx = -span; gx <= span; gx++) for (let gz = -span; gz <= span; gz++) {
+      const x = gx * grid, z = gz * grid;
+      if (x * x + z * z <= island.radius ** 2) candidates.push({ x, z });
+    }
+    candidates.sort((a, b) => (a.x - anchor.x) ** 2 + (a.z - anchor.z) ** 2 - (b.x - anchor.x) ** 2 - (b.z - anchor.z) ** 2 || a.x - b.x || a.z - b.z);
+    const fits = entry => validateIslandLayout(islandId, [...current, entry], ids).ok;
+    const spaced = entry => { const box = decorBox(entry, DECOR_LAYOUT_RULES.footprints[id]); return !current.some(item => decorBoxesOverlap(box, decorBox(item, DECOR_LAYOUT_RULES.footprints[item.id]), .12)); };
+    for (const test of [entry => spaced(entry) && fits(entry), fits])
+      for (const point of candidates) for (let rotation = 0; rotation < 180; rotation += DECOR_LAYOUT_RULES.rotationStep) {
+        const candidate = { id, x: point.x, z: point.z, rotation };
+        if (test(candidate)) return candidate;
+      }
+    return null;
+  }
+  function getDefaultIslandLayout(islandId, ids) {
+    if (!ISLAND_MAP[islandId] || !validDecorIds(ids) || ids.length > ISLAND_MAP[islandId].capacity) return [];
+    const layout = [];
+    for (const id of ids) { const entry = findIslandPlacement(islandId, id, layout); if (!entry) return []; layout.push(entry); }
     return layout;
   }
   const SECT_DECORATIONS = Object.freeze(Object.assign(Object.create(null), { gate: 'sectGate', spring: 'sectSpring', library: 'sectLibrary' }));
@@ -388,7 +472,7 @@
       daily: newJourneyPeriod('daily', now, realm, origin), weekly: newJourneyPeriod('weekly', now, realm, origin), seasonal: newJourneyPeriod('seasonal', now, realm, origin),
       achievements: Object.fromEntries(ACHIEVEMENTS.map(item => [item.id, false])),
       decorations: { owned: [], equipped: [], placements: [], themes: {} },
-      residence: { owned: [], equipped: null }, titles: [], activeTitle: '', stories: [],
+      residence: { owned: [], equipped: null }, islands: { owned: [], layouts: {} }, titles: [], activeTitle: '', stories: [],
       seasonRecords: Object.fromEntries(JOURNEY_SEASONS.map(season => [season.id, 0])),
       sectRewards: { gate: false, spring: false, library: false }
     };
@@ -584,6 +668,35 @@
       || !list(residence.owned, RESIDENCES.map(item => item.id))
       || (residence.equipped !== null && (typeof residence.equipped !== 'string' || !residence.owned.includes(residence.equipped)))) bad();
     journey.residence = { owned: residence.owned.slice(), equipped: residence.equipped };
+    // 浮岛（阶段 379，可选的新一项）：以前的存档没有这一项＝一座也没置办，原有的一切照旧读出。
+    // 置办了哪几座（owned）、每座岛上摆的小景（layouts，键只能是已置办的岛）；岛上的小景必须已收藏、不在主岛、不在别的岛，位置按岛的规则合法
+    const isles = input.islands === undefined ? { owned: [], layouts: {} } : input.islands;
+    if (!isRecord(isles) || Object.keys(isles).length !== 2 || !Object.hasOwn(isles, 'owned') || !Object.hasOwn(isles, 'layouts')
+      || !list(isles.owned, ISLANDS.map(item => item.id)) || !isRecord(isles.layouts)) bad();
+    const placedOnIsles = new Set();
+    for (const [islandId, entries] of Object.entries(isles.layouts)) {
+      if (!isles.owned.includes(islandId) || !Array.isArray(entries)) bad();
+      const ids = entries.map(item => isRecord(item) ? item.id : null);
+      if (!validateIslandLayout(islandId, entries, ids).ok) bad();
+      for (const id of ids) { if (!owned.includes(id) || equipped.includes(id) || placedOnIsles.has(id)) bad(); placedOnIsles.add(id); }
+    }
+    journey.islands = { owned: isles.owned.slice(), layouts: Object.fromEntries(isles.owned.map(islandId => [islandId,
+      (Object.hasOwn(isles.layouts, islandId) ? isles.layouts[islandId] : []).map(item => ({ id: item.id, x: item.x, z: item.z, rotation: item.rotation }))])) };
+    // 冬日限定 × 浮岛（2026-12-10 合并阶段 379、380）：同一件小景同时只在一处——主岛、某座浮岛、收起待来年摆回（winterStash）三处只占一处。
+    // 收起前摆在浮岛上的那几件另记 winterIslands（可选，以前的存档没有）：{ 小景编号: { island 哪座岛, x, z, rotation 岛上的位置（岛心为原点） } }，
+    // 来年 12 月按原位摆回那座岛。键必须在 winterStash 里；岛必须仍是自己的（退还浮岛时就从这里和 winterStash 里去掉，见 returnIsland）；位置按那座岛的规则合法
+    const stashed = journey.decorations.winterStash || [];
+    if (stashed.some(id => placedOnIsles.has(id))) bad();
+    const winterIslands = input.decorations.winterIslands;
+    if (winterIslands !== undefined) {
+      if (!isRecord(winterIslands)) bad();
+      for (const [id, spot] of Object.entries(winterIslands)) {
+        if (!stashed.includes(id) || !isRecord(spot) || Object.keys(spot).length !== 4 || !['island', 'x', 'z', 'rotation'].every(key => Object.hasOwn(spot, key))
+          || typeof spot.island !== 'string' || !journey.islands.owned.includes(spot.island)
+          || !validateIslandLayout(spot.island, [{ id, x: spot.x, z: spot.z, rotation: spot.rotation }], [id]).ok) bad();
+      }
+      if (Object.keys(winterIslands).length) journey.decorations.winterIslands = Object.fromEntries(Object.entries(winterIslands).map(([id, spot]) => [id, { island: spot.island, x: spot.x, z: spot.z, rotation: spot.rotation }]));
+    }
     if (!list(input.titles, JOURNEY_TITLES) || typeof input.activeTitle !== 'string' || (input.activeTitle !== '' && !input.titles.includes(input.activeTitle))) bad();
     if (!list(input.stories, STORY_CHAPTERS.filter(item => item.realm <= state.realm).map(item => item.id))) bad();
     journey.titles = input.titles.slice(); journey.activeTitle = input.activeTitle; journey.stories = input.stories.slice();
@@ -630,6 +743,24 @@
     let saved = left - Math.ceil(left * TONIC.factor);
     for (let stage = p.stage + 1; stage < WATERINGS_REQUIRED; stage++) saved += crop.waterIntervals[stage - 1] - waitMs(crop, stage, true);
     return saved;
+  }
+  // 灵宠浇水（阶段 384，2026-12-10）：灵宠替主人浇一块田，效果和主人自己浇一次相同——推进一个生长阶段，从浇的那一刻起算下一段等待
+  // （小绿瓶减半、浇到成熟去掉减半，和下面 water() 一样），但不记统计、不记历练和委托进度、不记每日功课、不看浇水壶一次能浇几块：
+  // 这些只给主人自己动手的那一下。只由云函数调用（pets/pet-skills.ts）；at 可以是过去的某一刻（离线补算时灵宠原定干活的时刻）。
+  // waterDueAt：这块田从什么时候起等着浇水（空田、待开垦、枯了、已经成熟的不用浇，返回 null）；灵种还没浇过第一遍，从种下的那一刻算
+  function waterDueAt(p) {
+    if (!p || !p.unlocked || !CROP_MAP[p.cropId] || p.withered === true || !Number.isInteger(p.stage) || p.stage < 0 || p.stage >= WATERINGS_REQUIRED) return null;
+    return p.stage === 0 ? (finite(p.plantedAt) ? Math.max(0, p.plantedAt) : 0) : (finite(p.nextWaterAt) ? Math.max(0, p.nextWaterAt) : 0);
+  }
+  function waterPlotAt(p, at) {
+    const due = waterDueAt(p);
+    if (due === null || !finite(at) || at < due) return false;
+    const crop = CROP_MAP[p.cropId];
+    p.stage++;
+    p.watered = true;
+    p.nextWaterAt = p.stage < WATERINGS_REQUIRED ? at + waitMs(crop, p.stage, p.boost === true) : 0;
+    if (p.stage === WATERINGS_REQUIRED) delete p.boost;
+    return true;
   }
   function getGrowthInfo(p, now = Date.now()) {
     const info = { stage: 0, stageName: p && p.unlocked === false ? '待开垦' : '空田', waterings: 0, wateringsNeeded: WATERINGS_REQUIRED, withered: false, witheredReason: null, frostAt: null, ready: false, mature: false, canWater: false, remainingMs: 0, nextWaterAt: 0, progress: 0 };
@@ -1149,6 +1280,11 @@
         pills: PILLS.map(pill => Object.assign({ id: pill.id, name: pill.name, qi: pill.qi, brewTime: pill.brewTime, minRealm: pill.minRealm, unlocked: state.realm >= pill.minRealm }, journey.pills[pill.id], { mastery: masteryInfo(journey.pills[pill.id].brews, 'pill') }))
       };
     }
+    // 哪件小景摆在哪座浮岛上（阶段 379）
+    function islandOfDecoration(id) {
+      const layouts = state.journey.islands?.layouts || {};
+      return Object.keys(layouts).find(islandId => layouts[islandId].some(item => item.id === id)) || null;
+    }
     function getDecorInfo() {
       const { owned, equipped, placements } = state.journey.decorations;
       const realmLimits = REALMS.map((realm, index) => ({ realm: index, name: realm.name, limit: decorationLimitForRealm(index) }));
@@ -1167,12 +1303,14 @@
         maxEquipped: decorationLimitForRealm(state.realm), realmLimits, nextLimit: realmLimits[state.realm + 1] || null, equipped: equipped.slice(), themes, treeGroups,
         layout: equipped.map(id => Object.assign({}, placements.find(item => item.id === id))),
         items: DECORATIONS.filter(item => !isWinterDecor(item) || winterInfo()?.open).map(item => {   // 冬日限定（阶段 380）：只在 12 月列出来
-          const has = owned.includes(item.id), placed = equipped.includes(item.id);
+          const has = owned.includes(item.id), placed = equipped.includes(item.id), islandId = has && !placed ? islandOfDecoration(item.id) : null;
           const theme = sectCatalog?.get(themes[item.id]), design = theme?.stages.find(stage => stage.rewardDecoration.id === item.id);
           const canBuy = item.repeatable ? item.copyIndex === 1 && treeGroups.some(group => group.id === item.speciesId && group.canBuy) : !has && item.cost > 0 && state.stones >= item.cost;
           const winter = isWinterDecor(item) ? { source: global.SpiritWinter.tag(winterNow()) + ' · 灵石置办', winter: winterInfo() } : null;
+          // islandId／islandName：摆在哪座浮岛上（阶段 379；主岛上的、没摆的都是 null）。冬日小景摆在浮岛上时两样都有：卡片图上角“冬日限定”、右上角“在某某岛”
           return Object.assign({}, item, design ? { name: design.rewardDecoration.name, description: design.description, themeSectId: theme.id, themeSectName: theme.name } : { themeSectId: null }, winter || {}, { owned: has, equipped: placed, canBuy,
-            reason: has ? placed ? '已布置在洞天中' : '已拥有，可布置' : item.cost > 0 && state.stones < item.cost ? `还需 ${item.cost - state.stones} 灵石` : item.requirement });
+            islandId, islandName: islandId ? ISLAND_MAP[islandId].name : null,
+            reason: has ? placed ? '已布置在洞天中' : islandId ? `已摆在「${ISLAND_MAP[islandId].name}」上` : '已拥有，可布置' : item.cost > 0 && state.stones < item.cost ? `还需 ${item.cost - state.stones} 灵石` : item.requirement });
         })
       };
     }
@@ -1192,6 +1330,97 @@
             reason: has ? placed ? '已安放在右上方宅地' : '已置办，可免费入住' : state.stones < item.cost ? `还需 ${item.cost - state.stones} 灵石` : '置办后可安放在右上方宅地' });
         })
       };
+    }
+    // 浮岛（阶段 379）：三座各自的价钱、退还能收回多少、置办没有、岛上摆了什么；available＝已收藏、没摆在任何地方、可以上岛的小景
+    // 冬日限定（合并 379、380）：不在 12 月时冬日小景不列进 available（和“庭院小景”里不列一样）；winterKept＝收起前摆在这座岛上、等来年 12 月摆回的冬日小景（名字），退还前提醒一句
+    function getIslandInfo() {
+      const isles = state.journey.islands, { owned, equipped } = state.journey.decorations;
+      const placed = Object.fromEntries(Object.entries(isles.layouts).flatMap(([islandId, layout]) => layout.map(item => [item.id, islandId])));
+      const themes = state.journey.decorations.themes || {}, winterOpen = !!winterInfo()?.open, kept = state.journey.decorations.winterIslands || {};
+      return {
+        owned: isles.owned.slice(), refundRate: ISLAND_REFUND_RATE, placed,
+        layouts: Object.fromEntries(Object.entries(isles.layouts).map(([islandId, layout]) => [islandId, layout.map(item => ({ ...item }))])),
+        themes: Object.fromEntries(Object.keys(placed).filter(id => Object.values(SECT_DECORATIONS).includes(id) && sectCatalog?.get(themes[id])).map(id => [id, themes[id]])),
+        available: owned.filter(id => !equipped.includes(id) && !placed[id] && islandAllows(id) && (winterOpen || !isWinterDecor(DECORATION_MAP[id]))),
+        items: ISLANDS.map(island => {
+          const has = isles.owned.includes(island.id), layout = has ? isles.layouts[island.id] || [] : [];
+          const winterKept = has ? Object.keys(kept).filter(id => kept[id].island === island.id && DECORATION_MAP[id]).map(id => DECORATION_MAP[id].name) : [];
+          return Object.assign({}, island, { owned: has, canBuy: !has && state.stones >= island.cost, refund: islandRefund(island),
+            count: layout.length, full: layout.length >= island.capacity, canReturn: has && !layout.length, winterKept,
+            reason: has ? layout.length ? `岛上摆着 ${layout.length} 件小景` : '已置办，可以摆放小景' : state.stones < island.cost ? `还需 ${island.cost - state.stones} 灵石` : '置办后可以在岛上摆放小景' });
+        })
+      };
+    }
+    function buyIsland(id) {
+      const island = typeof id === 'string' && ISLAND_MAP[id], isles = state.journey.islands;
+      if (!island) return fail('请选择一座有效的浮岛。', { code: 'island_unknown' });
+      if (isles.owned.includes(id)) return fail('这座浮岛已经置办了，不用再买。', { code: 'island_owned' });
+      if (state.stones < island.cost) return fail(`置办${island.name}需要 ${island.cost} 灵石。`, { code: 'island_stones' });
+      state.stones -= island.cost;
+      isles.owned.push(id); isles.layouts[id] = [];
+      // residenceId：工作台“种田行为分析”按结果里的键归类，带上它，这笔花费记进“置办宅邸”一类（不用改后台语句，收支账照样对得上）
+      return complete(`已置办${island.name}，可以在岛上摆放小景了。浮岛只改变外观。`, { islandId: id, residenceId: id, cost: island.cost });
+    }
+    // 退还给系统（不是卖给同学）：收回原价的一半；岛上还摆着小景时要先收起
+    function returnIsland(id) {
+      const island = typeof id === 'string' && ISLAND_MAP[id], isles = state.journey.islands;
+      if (!island || !isles.owned.includes(id)) return fail('还没有置办这座浮岛。', { code: 'island_not_owned' });
+      const layout = isles.layouts[id] || [];
+      if (layout.length) return fail(`「${island.name}」上还摆着 ${layout.length} 件小景，先把它们收起，再退还浮岛。`, { code: 'island_not_empty' });
+      const refund = islandRefund(island);
+      if (state.stones + refund > MAX_VALUE) return fail('灵石已接近存放上限，请先使用一部分。', { code: 'wallet_capacity' });
+      state.stones += refund;
+      isles.owned.splice(isles.owned.indexOf(id), 1); delete isles.layouts[id];
+      // 冬日限定（合并 379、380）：不在 12 月时岛上的冬日小景已自动收起（不算“岛上还摆着”，所以能退）；退还以后来年回不了这座岛，
+      // 就从“来年摆回”的记录里去掉，留在收藏里（12 月里同学自己摆）。没有这一类时什么都不动
+      const decorations = state.journey.decorations, spots = decorations.winterIslands || {};
+      const kept = Object.keys(spots).filter(key => spots[key].island === id);
+      for (const key of kept) delete spots[key];
+      if (kept.length) {
+        decorations.winterStash = (decorations.winterStash || []).filter(key => !kept.includes(key));
+        if (!decorations.winterStash.length) delete decorations.winterStash;
+        if (!Object.keys(spots).length) delete decorations.winterIslands;
+      }
+      const keptNote = kept.length ? `岛上收起的冬日小景（${kept.map(key => DECORATION_MAP[key].name).join('、')}）留在收藏里，明年 12 月不再自动摆回，可以自己摆出来。` : '';
+      // cost 记成负数：在“种田行为分析”里冲减当初那笔置办花费（净花费＝原价的一半）
+      return complete(`已把${island.name}退还，收回 ${refund} 灵石（原价的一半）。${keptNote}`, { islandId: id, residenceId: id, cost: -refund, refund });
+    }
+    function placeOnIsland(islandId, id) {
+      const island = typeof islandId === 'string' && ISLAND_MAP[islandId], isles = state.journey.islands, decorations = state.journey.decorations;
+      if (!island || !isles.owned.includes(islandId)) return fail('请先置办这座浮岛。', { code: 'island_not_owned' });
+      const decoration = typeof id === 'string' && DECORATION_MAP[id];
+      if (!decoration || !decorations.owned.includes(id)) return fail('请先获得这件庭院装饰。', { code: 'decor_not_owned' });
+      const label = decorationLabel(decoration);
+      if (!islandAllows(id)) return fail(`「${label}」是灵宠小屋，要放在主岛上（灵宠回小屋走的是主岛的路）。`, { code: 'island_pet_house' });
+      // 冬日限定（合并 379、380）：和布置到主岛一样，只在 12 月摆得出来
+      if (isWinterDecor(decoration) && !winterInfo()?.open) return fail('冬日限定的小景只在每年 12 月摆出来，明年 12 月会自动摆回洞天。', { code: 'decor_winter_closed' });
+      if (decorations.equipped.includes(id)) return fail(`「${label}」正布置在主岛上，先在主岛收起，再放到浮岛。`, { code: 'decor_on_main' });
+      const where = islandOfDecoration(id);
+      if (where === islandId) return fail(`「${label}」已经在${island.name}上了。`, { code: 'decor_on_island' });
+      if (where) return fail(`「${label}」摆在「${ISLAND_MAP[where].name}」上，先从那座岛收起。`, { code: 'decor_on_island' });
+      const layout = isles.layouts[islandId];
+      if (layout.length >= island.capacity) return fail(`${island.name}最多摆 ${island.capacity} 件小景，先收起一件。`, { code: 'island_full' });
+      const placement = findIslandPlacement(islandId, id, layout);
+      if (!placement) return fail(`${island.name}上暂时没有合适的空位，请先调整岛上小景的位置。`, { code: 'island_no_space' });
+      layout.push(placement);
+      return complete(`已把${label}放到${island.name}上，可以在“布置”里调整位置。`, { islandId, decorationId: id, placed: true });
+    }
+    function stowFromIsland(id) {
+      const islandId = typeof id === 'string' ? islandOfDecoration(id) : null;
+      if (!islandId) return fail('这件小景不在浮岛上。', { code: 'decor_not_on_island' });
+      const isles = state.journey.islands, label = decorationLabel(DECORATION_MAP[id]);
+      isles.layouts[islandId] = isles.layouts[islandId].filter(item => item.id !== id);
+      return complete(`已从${ISLAND_MAP[islandId].name}收起${label}，仍保留在庭院收藏中。`, { islandId, decorationId: id, placed: false });
+    }
+    function saveIslandLayout(islandId, layout) {
+      const island = typeof islandId === 'string' && ISLAND_MAP[islandId], isles = state.journey.islands;
+      if (!island || !isles.owned.includes(islandId)) return fail('请先置办这座浮岛。', { code: 'island_not_owned' });
+      const current = isles.layouts[islandId] || [];
+      const result = validateIslandLayout(islandId, layout, current.map(item => item.id));
+      if (!result.ok) return fail(result.message, { code: result.code });
+      if (JSON.stringify(result.layout) === JSON.stringify(current)) return { ok: true, alreadySaved: true, message: '这座岛上小景的位置已经保存。', layout: result.layout };
+      isles.layouts[islandId] = result.layout.map(item => ({ ...item }));
+      return complete(`已保存${island.name}上小景的位置与朝向。`, { islandId, layout: result.layout });
     }
     // ---------- 每日功课（阶段 366） ----------
     // 今天的功课记录（只读）：存的还是以前哪天的，就当今天还没开始；钟往回拨了（存的比今天新）照旧用存的，不会多出一天
@@ -1365,6 +1594,8 @@
         return complete(`已收起${decorationLabel(decoration)}，仍保留在庭院收藏中。`, { decorationId: id, equipped: false });
       }
       if (isWinterDecor(decoration) && !winterInfo()?.open) return fail('冬日限定的小景只在每年 12 月摆出来，明年 12 月会自动摆回洞天。', { code: 'decor_winter_closed' });
+      const onIsland = islandOfDecoration(id);   // 阶段 379：摆在浮岛上的，先从浮岛收起才能布置到主岛
+      if (onIsland) return fail(`「${decorationLabel(decoration)}」摆在「${ISLAND_MAP[onIsland].name}」上，先从浮岛收起，再布置到主岛。`, { code: 'decor_on_island' });
       const limit = decorationLimitForRealm(state.realm);
       if (equipped.length >= limit) return fail(`${REALMS[state.realm].name}境界同时最多布置 ${limit} 件小景${state.realm < REALMS.length - 1 ? `，晋入${REALMS[state.realm + 1].name}后可布置 ${decorationLimitForRealm(state.realm + 1)} 件` : ''}；也可先收起一件。`, { code: 'decor_realm_limit' });
       const placements = state.journey.decorations.placements, remembered = placements.find(item => item.id === id);
@@ -1377,32 +1608,50 @@
       return complete(`已在洞天中布置${decorationLabel(decoration)}。${repositioned ? '原位置已有装饰，已为它安排一处空位。' : ''}`, { decorationId: id, equipped: true, repositioned });
     }
     /** 冬日限定（阶段 380）：不在 12 月时把摆着的收进收藏（记在 winterStash，位置照旧记着）；到了 12 月把记着的按原位摆回去——
-     *  原位被占了就照买新小景的办法找空位，小景位满了、找不到空位的就留在收藏里（同学自己摆）。只在云函数里读本人存档时调；改了返回 true */
+     *  原位被占了就照买新小景的办法找空位，小景位满了、找不到空位的就留在收藏里（同学自己摆）。只在云函数里读本人存档时调；改了返回 true
+     *  浮岛（2026-12-10 合并阶段 379、380）：摆在浮岛上的冬日小景同样收起，另记在 winterIslands（哪座岛、岛上什么位置）；来年 12 月只按原位
+     *  摆回那座岛——岛已经退还了（退还时记录就去掉了）、原位被占了、岛上名额满了，都留在收藏里让同学自己摆，不挪到别处 */
     function syncWinterDecor() {
       const info = winterInfo(), decorations = state.journey && state.journey.decorations;
       if (!info || !decorations) return false;
+      const isles = state.journey.islands || { owned: [], layouts: {} };
       const winterIds = DECORATIONS.filter(isWinterDecor).map(item => item.id);
       const stash = Array.isArray(decorations.winterStash) ? decorations.winterStash : [];
+      const spots = isRecord(decorations.winterIslands) ? decorations.winterIslands : {};
       if (!info.open) {
         const out = decorations.equipped.filter(id => winterIds.includes(id));
-        if (!out.length) return false;
+        const fromIsles = Object.entries(isles.layouts).flatMap(([island, layout]) => layout.filter(entry => winterIds.includes(entry.id)).map(entry => ({ island, entry })));
+        if (!out.length && !fromIsles.length) return false;
         decorations.equipped = decorations.equipped.filter(id => !out.includes(id));
-        decorations.winterStash = [...stash, ...out.filter(id => !stash.includes(id))];
+        for (const { island, entry } of fromIsles) isles.layouts[island] = isles.layouts[island].filter(item => item.id !== entry.id);
+        const ids = [...out, ...fromIsles.map(item => item.entry.id)];
+        decorations.winterStash = [...stash, ...ids.filter(id => !stash.includes(id))];
+        if (fromIsles.length) decorations.winterIslands = Object.assign({}, spots, Object.fromEntries(fromIsles.map(({ island, entry }) => [entry.id, { island, x: entry.x, z: entry.z, rotation: entry.rotation }])));
         event('冬日限定的小景收进了收藏，明年 12 月会自动摆回洞天。', 'info');
         return true;
       }
-      if (!stash.length) return false;
+      if (!stash.length) { if (!decorations.winterIslands) return false; delete decorations.winterIslands; return true; }
       const back = [];
       for (const id of stash) {
-        if (!decorations.owned.includes(id) || decorations.equipped.includes(id) || decorations.equipped.length >= decorationLimitForRealm(state.realm)) continue;
+        if (!decorations.owned.includes(id) || decorations.equipped.includes(id) || islandOfDecoration(id)) continue;
+        const spot = Object.hasOwn(spots, id) ? spots[id] : null;
+        if (spot) {
+          const island = ISLAND_MAP[spot.island], layout = isles.owned.includes(spot.island) ? isles.layouts[spot.island] : null;
+          if (!island || !layout || layout.length >= island.capacity) continue;
+          const entry = { id, x: spot.x, z: spot.z, rotation: spot.rotation };
+          if (!validateIslandLayout(spot.island, [...layout, entry], [...layout.map(item => item.id), id]).ok) continue;
+          layout.push(entry); back.push(`${DECORATION_MAP[id].name}（${island.name}）`);
+          continue;
+        }
+        if (decorations.equipped.length >= decorationLimitForRealm(state.realm)) continue;
         const remembered = decorations.placements.find(item => item.id === id), placement = findDecorPlacement(id, getDecorInfo().layout, remembered);
         if (!placement) continue;
         const index = decorations.placements.findIndex(item => item.id === id);
         if (index < 0) decorations.placements.push(placement); else decorations.placements[index] = placement;
-        decorations.equipped.push(id); back.push(id);
+        decorations.equipped.push(id); back.push(DECORATION_MAP[id].name);
       }
-      delete decorations.winterStash;
-      if (back.length) event('冬日限定的小景回到洞天了：' + back.map(id => DECORATION_MAP[id].name).join('、') + '。', 'success');
+      delete decorations.winterStash; delete decorations.winterIslands;
+      if (back.length) event('冬日限定的小景回到洞天了：' + back.join('、') + '。', 'success');
       return true;
     }
     function saveDecorLayout(layout) {
@@ -1543,6 +1792,7 @@
       getCodexInfo,
       getDecorInfo,
       getResidenceInfo,
+      getIslandInfo,
       getStoryInfo,
       claimCommission,
       getLessonsInfo,
@@ -1557,6 +1807,11 @@
       equipDecoration,
       saveDecorLayout,
       syncWinterDecor,
+      buyIsland,
+      returnIsland,
+      placeOnIsland,
+      stowFromIsland,
+      saveIslandLayout,
       readStory,
       grantSectDecoration,
       getAlchemyInfo() {
@@ -1874,7 +2129,7 @@
     if (loadNotice) notify(loadNotice, 'info');
     return api;
   }
-  return Object.freeze({ create, CROPS, REALMS, NEIGHBORS: NEIGHBOR_DEFS, STORAGE_KEY, DEW_MAX, DEW_INTERVAL, NEIGHBOR_INTERVAL, isMature, getGrowthInfo, canUproot, canTonic, TONIC, VERSION, GROWTH_RULES_VERSION, SUPPORTED_VERSIONS, PLOT_COUNT, STARTER_PLOTS, PLOT_UNLOCK_COSTS, WATERINGS_REQUIRED, GROWTH_STAGES, TOOL_CAPACITIES, TOOL_DEFS, PILLS, PILL_MAP, DAILY_LIMITS, BATCH_STEAL_MIN_REALM, dayKey, COMMISSION_PERIODS, JOURNEY_LIMITS, JOURNEY_SEASONS, DECORATIONS, DECOR_REALM_LIMITS, decorationLimitForRealm, RESIDENCES, DECOR_LAYOUT_RULES, getDefaultDecorLayout, validateDecorLayout, coveredDecorObstacles, ACHIEVEMENTS, STORY_CHAPTERS, LESSON_REWARD, LESSON_BONUS, LESSON_IDS, LESSON_SLOTS, LESSON_COUNT });
+  return Object.freeze({ create, CROPS, REALMS, NEIGHBORS: NEIGHBOR_DEFS, STORAGE_KEY, DEW_MAX, DEW_INTERVAL, NEIGHBOR_INTERVAL, isMature, getGrowthInfo, canUproot, canTonic, TONIC, waterDueAt, waterPlotAt, VERSION, GROWTH_RULES_VERSION, SUPPORTED_VERSIONS, PLOT_COUNT, STARTER_PLOTS, PLOT_UNLOCK_COSTS, WATERINGS_REQUIRED, GROWTH_STAGES, TOOL_CAPACITIES, TOOL_DEFS, PILLS, PILL_MAP, DAILY_LIMITS, BATCH_STEAL_MIN_REALM, dayKey, COMMISSION_PERIODS, JOURNEY_LIMITS, JOURNEY_SEASONS, DECORATIONS, DECOR_REALM_LIMITS, decorationLimitForRealm, RESIDENCES, DECOR_LAYOUT_RULES, getDefaultDecorLayout, validateDecorLayout, coveredDecorObstacles, ISLANDS, validateIslandLayout, getDefaultIslandLayout, islandRefund, ACHIEVEMENTS, STORY_CHAPTERS, LESSON_REWARD, LESSON_BONUS, LESSON_IDS, LESSON_SLOTS, LESSON_COUNT });
   }
   global.createSpiritGameRuntime = createSpiritGameRuntime;
   if (typeof window !== 'undefined' && global === window) global.SpiritGame = createSpiritGameRuntime(window);

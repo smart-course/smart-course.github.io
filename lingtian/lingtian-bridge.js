@@ -166,9 +166,12 @@
     layer.addEventListener('cancel', (event) => event.preventDefault());
     document.body.appendChild(layer);
     try { layer.showModal(); } catch (error) { layer.setAttribute('open', ''); }
+    announceLayer(true, className);
     return layer;
   }
-  function closeLayer() { if (layer) { try { layer.close(); } catch (error) { /* 已关 */ } layer.remove(); layer = null; } }
+  function closeLayer() { if (layer) { try { layer.close(); } catch (error) { /* 已关 */ } layer.remove(); layer = null; announceLayer(false, ''); } }
+  // 阶段 382：弹窗开、关时告诉游戏（app.js 收到后让右上角的提示让开答题卡片，放不下就先收起，关了再放出来）
+  function announceLayer(open, kind) { try { global.dispatchEvent(new CustomEvent('lingtian:layer', { detail: { open, kind: kind || '' } })); } catch (error) { /* 忽略 */ } }
   function toastOf(engine) { return (text, type) => { try { global.SpiritToast ? global.SpiritToast(text, type) : null; } catch (error) { /* 忽略 */ } }; }
 
   // 文明取名的提醒（云函数 /api/profile 也给同样的话；2026-11-15 用户：“填写道号的时候也要提醒学生文明取名，否则会被销号”）

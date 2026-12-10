@@ -1106,3 +1106,15 @@
 @media (max-width: 420px) {
   .journey-donation-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* 阶段 379：浮岛卡片（沿用山居宅邸卡片的版式）——岛上的小景清单、往岛上放小景、提示 */
+.journey-isle-card .journey-button + .journey-button { margin-top: 8px; }
+.journey-isle-items { display: grid; gap: 6px; margin: 14px 0 0; padding: 10px 12px; list-style: none; border: 1px solid #dfe3cf; border-radius: 12px; background: #f7f6ec; }
+.journey-isle-items li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; font-size: 13px; color: #4f6250; }
+.journey-isle-items li > span { min-width: 0; overflow-wrap: anywhere; }
+.journey-root .journey-isle-items .journey-button { flex: 0 0 auto; min-height: 30px; padding: 3px 12px; font-size: 12px; }
+.journey-isle-add { margin-top: 12px; }
+.journey-isle-choices { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 2px; }
+.journey-root .journey-isle-choices .journey-button { flex: 1 1 calc(50% - 6px); min-width: 0; min-height: 34px; padding: 4px 8px; font-size: 12px; }
+.journey-isle-note { margin: 12px 0 0; color: #7a826b; font-size: 12px; line-height: 1.8; }
+@media (max-width: 640px) { .journey-root .journey-isle-choices .journey-button { flex-basis: 100%; } }

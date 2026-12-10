@@ -81,9 +81,9 @@ body.lp-panel-open { overflow: hidden; }
    快乐体、漫黑只有一种字重，写成 100—900，免得浏览器自己加粗变糊；全圆体只写 400，题干一类要加粗的地方由浏览器加粗。
    快乐体的英文字母和数字是手绘变形的（选项的 A、B、C 认不清，“0”像“D”），用 unicode-range 只让它管汉字和中文标点，字母、数字落到全圆体。
    快乐体的汉字字面只有 0.83 个字宽（全圆体 0.89），同样字号看着小一号，用 size-adjust: 108% 补齐（不支持的旧浏览器照原样显示）。 */
-@font-face { font-family: "LingtianPetTitle"; src: url("fonts/pet-title.woff2?v=f17dc282f3") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; size-adjust: 108%; unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
-@font-face { font-family: "LingtianPetBody"; src: url("fonts/pet-body.woff2?v=a498e7e3c2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: "LingtianPetStory"; src: url("fonts/pet-story.woff2?v=793222c156") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "LingtianPetTitle"; src: url("fonts/pet-title.woff2?v=b8e0c14eb2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; size-adjust: 108%; unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
+@font-face { font-family: "LingtianPetBody"; src: url("fonts/pet-body.woff2?v=8dc0eb0f36") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "LingtianPetStory"; src: url("fonts/pet-story.woff2?v=1c1b8b5293") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 #lp-host .pet-home {
   --lp-font-title: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);   /* 页面标题、灵宠名字、各块标题、宠粮名 */
   --lp-font-label: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);   /* 按钮、小牌、标签 */
@@ -346,3 +346,78 @@ body.lp-panel-open { overflow: hidden; }
 #lp-host .pet-home .lp-pack-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 #lp-host .pet-home .lp-pack-actions .pet-button { min-height: 44px; }
 @media (max-width: 600px) { #lp-host .pet-home .lp-pack-card { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: start; } #lp-host .pet-home .lp-pack-card .pet-food-title { flex-direction: column; align-items: flex-start; gap: 2px; } #lp-host .pet-home .lp-pack-actions .pet-button { flex: 1 1 100%; } }
+
+/* 灵宠技能（阶段 384，2026-12-10）：照料下面一块“技能”，两张卡（浇水、偷采）；学之前弹确认框。画法沿用照料、成长四态那两块（米白底、细金边、Q 版字体） */
+#lp-host .pet-home .lp-skills { margin-top: 18px; padding: 16px 18px; border-radius: 20px; background: rgba(255, 253, 247, .92); border: 1px solid #e6dcc0; box-shadow: 0 6px 18px rgba(60, 50, 30, .06); }
+#lp-host .pet-home .lp-skills-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 12px; }
+#lp-host .pet-home .lp-skills-head h3 { margin: 0; font: 700 20px/1.3 var(--lp-font-title, inherit); color: #2f4a37; }
+#lp-host .pet-home .lp-skills-head span { font-size: 14px; color: #6b5c45; }
+#lp-host .pet-home .lp-skill-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+#lp-host .pet-home .lp-skill-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border-radius: 16px; border: 1px solid #e6dcc0; background: linear-gradient(180deg, #fffdf6, #f6efdc); }
+#lp-host .pet-home .lp-skill-card.is-water { background: linear-gradient(180deg, #fbfefd, #eaf5f1); border-color: #cfe3da; }
+#lp-host .pet-home .lp-skill-card.is-steal { background: linear-gradient(180deg, #fffdf6, #f5ecd6); }
+#lp-host .pet-home .lp-skill-card.is-learned { box-shadow: inset 0 0 0 1px rgba(201, 165, 74, .35); }
+#lp-host .pet-home .lp-skill-top { display: flex; align-items: center; gap: 10px; }
+#lp-host .pet-home .lp-skill-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 14px; background: #fff; border: 1px solid #e0d3ad; color: #6b5020; box-shadow: 0 3px 8px rgba(60, 50, 30, .08); }
+#lp-host .pet-home .lp-skill-card.is-water .lp-skill-icon { color: #2f7f86; border-color: #bcdfe4; }
+#lp-host .pet-home .lp-skill-icon .pet-icon { width: 26px; height: 26px; }
+#lp-host .pet-home .lp-skill-name { min-width: 0; flex: 1 1 auto; }
+#lp-host .pet-home .lp-skill-name h4 { margin: 0; font: 700 20px/1.25 var(--lp-font-title, inherit); color: #34492f; }
+#lp-host .pet-home .lp-skill-name small { display: block; font-size: 13px; color: #6b5c45; }
+#lp-host .pet-home .lp-skill-top .pet-button { flex: none; min-height: 40px; padding-inline: 14px; }
+#lp-host .pet-home .lp-skill-badge { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 999px; background: #eef5e4; border: 1px solid #c7d9b0; color: #3d5a2c; font: 700 15px/1.2 var(--lp-font-label, inherit); }
+#lp-host .pet-home .lp-skill-badge .pet-icon { width: 16px; height: 16px; }
+#lp-host .pet-home .lp-skill-desc { margin: 0; font-size: 15px; line-height: 1.65; color: #4f4636; }
+#lp-host .pet-home .lp-skill-detail { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+#lp-host .pet-home .lp-skill-detail span { padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .8); border: 1px solid #e3d8b9; font: 700 13px/1.4 var(--lp-font-label, inherit); color: #5a4a2c; }
+#lp-host .pet-home .lp-skill-detail span.is-now { background: #fdf3cf; border-color: #c9a54a; color: #5a4214; }
+#lp-host .pet-home .lp-skill-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 8px 10px; border-radius: 12px; font-size: 15px; line-height: 1.5; }
+#lp-host .pet-home .lp-skill-status.is-ok { background: #eef6ea; color: #34502b; }
+#lp-host .pet-home .lp-skill-status.is-warn { background: #fdf0e2; color: #7a4a17; }
+#lp-host .pet-home .lp-skill-status.is-muted { background: #f3efe4; color: #5f5440; }
+#lp-host .pet-home .lp-skill-status time { font: 800 15px/1.2 var(--lp-font-num, inherit); }
+#lp-host .pet-home .lp-skill-status .lp-skill-care { min-height: 34px; padding: 4px 12px; margin-left: auto; }
+#lp-host .pet-home .lp-skill-today { margin: 0; font-size: 14px; color: #5f5440; }
+#lp-host .pet-home .lp-skill-today b { font: 800 17px/1 var(--lp-font-num, inherit); color: #6b5020; }
+#lp-host .pet-home .lp-skill-log { padding-top: 6px; border-top: 1px dashed #e0d3ad; }
+#lp-host .pet-home .lp-skill-log > b { display: block; margin-bottom: 4px; font: 700 14px/1.3 var(--lp-font-label, inherit); color: #6b5c45; }
+#lp-host .pet-home .lp-skill-log ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+#lp-host .pet-home .lp-skill-log li { display: flex; gap: 8px; font-size: 14px; line-height: 1.45; color: #4f4636; min-width: 0; }
+#lp-host .pet-home .lp-skill-log li time { flex: none; font: 700 13px/1.45 var(--lp-font-num, inherit); color: #8a6a2a; }
+#lp-host .pet-home .lp-skill-log li span { min-width: 0; overflow-wrap: anywhere; }
+#lp-host .pet-home .lp-skill-log p { margin: 0; font-size: 14px; color: #7a6d55; }
+#lp-host .pet-home .lp-skill-note { margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: #6b5c45; }
+#lp-host .pet-home .lp-skills + .pet-food-section { margin-top: 12px; }
+/* 学技能的确认框：盖在面板上面（面板本身这时不能点） */
+#lp-host .pet-home .lp-skill-layer { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(36, 42, 30, .38); backdrop-filter: blur(2px); }
+#lp-host .pet-home .lp-skill-layer[hidden] { display: none; }
+#lp-host .pet-home .lp-skill-confirm { width: min(440px, 100%); max-height: calc(100% - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: 20px; background: #fffdf6; border: 1px solid #e0cf9d; box-shadow: 0 25px 80px rgba(20, 30, 20, .35); }
+#lp-host .pet-home .lp-skill-confirm-top { display: flex; align-items: center; gap: 10px; }
+#lp-host .pet-home .lp-skill-confirm h2 { margin: 0; font: 700 22px/1.3 var(--lp-font-title, inherit); color: #2f4a37; }
+#lp-host .pet-home .lp-skill-confirm-body { display: flex; flex-direction: column; gap: 8px; font-size: 15px; line-height: 1.65; color: #4f4636; overflow-wrap: anywhere; }
+#lp-host .pet-home .lp-skill-confirm-body p { margin: 0; }
+#lp-host .pet-home .lp-skill-price b, #lp-host .pet-home .lp-skill-lack b { font: 800 18px/1 var(--lp-font-num, inherit); color: #6b5020; }
+#lp-host .pet-home .lp-skill-confirm-body ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+#lp-host .pet-home .lp-skill-confirm-body li { padding: 8px 10px; border-radius: 12px; background: #f7f1e1; }
+#lp-host .pet-home .lp-skill-confirm-body li b { display: block; font: 700 14px/1.4 var(--lp-font-label, inherit); color: #6b5020; }
+#lp-host .pet-home .lp-skill-lack { padding: 8px 10px; border-radius: 12px; background: #fdecea; color: #8a3324; }
+#lp-host .pet-home .lp-skill-lack b { color: #8a3324; }
+#lp-host .pet-home .lp-skill-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+#lp-host .pet-home .lp-skill-confirm-actions .pet-button { min-width: 110px; min-height: 44px; }
+@media (max-width: 700px) {
+  #lp-host .pet-home .lp-skills { margin-top: 12px; padding: 12px; }
+  #lp-host .pet-home .lp-skill-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  #lp-host .pet-home .lp-skill-card { padding: 12px; }
+  #lp-host .pet-home .lp-skill-top { flex-wrap: wrap; }
+  #lp-host .pet-home .lp-skill-top .pet-button, #lp-host .pet-home .lp-skill-top .lp-skill-badge { margin-left: auto; }
+  #lp-host .pet-home .lp-skill-confirm { padding: 14px; }
+  #lp-host .pet-home .lp-skill-confirm-actions .pet-button { flex: 1 1 40%; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #lp-host .pet-home .lp-skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #lp-host .pet-home .lp-skill-desc, #lp-host .pet-home .lp-skill-status { font-size: 14px; }
+  #lp-host .pet-home .lp-skill-layer { padding: 8px; align-items: stretch; }
+  #lp-host .pet-home .lp-skill-confirm { width: min(620px, 100%); max-height: 100%; gap: 6px; padding: 12px 14px; }
+  #lp-host .pet-home .lp-skill-confirm-body ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #lp-host .pet-home .lp-skill-confirm-body li { font-size: 13px; line-height: 1.5; }
+}

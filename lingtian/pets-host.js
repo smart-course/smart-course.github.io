@@ -5,6 +5,7 @@
  *   2. 入口：灵田右下角“田块照料”旁边的圆钮“灵宠”（老师在工作台开放了本课程的灵宠才出现）；
  *   3. 按需加载灵宠包（51 个脚本和模型只在点开灵宠、或已经有灵宠跟着时才下载），打开包内的灵宠面板；
  *   4. 把正在陪伴的那只灵宠挂进灵田的三维场景（scene.js 的 attachPetLayer），小屋的床位、门口从洞天小景那一层取。
+ *   5. 灵宠技能（阶段 384）：云函数结算的浇水、偷采出小提示，在线时田里那只走到田边浇水（见第六节）。
  * 结缘走“灵契”（挑战、召唤、宝箱）和兑换：界面在 pet-quest-ui.js，这里只负责打开它。
  * 灵宠居（四款小屋）并入洞天小景：买、安放、摆位都是原来的那一套，这里只给一个去洞天的入口。 */
 (function (global) {
@@ -40,6 +41,7 @@
     try { global.SpiritWinterGift?.offer?.(snapshot, engine); } catch (_) { /* 礼物弹不出来不影响灵宠 */ }
     // 冬日红绒帽（阶段 380）：现在是不是 12 月、帽子有没有、哪几只摘下了——交给 winter-hat.js（四态图和三维模型上的帽子跟着变）
     try { global.SpiritPetHat?.setState?.(snapshot); } catch (_) { /* 帽子画不出来不影响灵宠 */ }
+    if (data.petSkills) noteSkills(data.petSkills, 'pets');   // 灵宠技能（阶段 384）：这一笔里顺带结算的浇水、偷采
   }
   async function call(body) {
     const out = await bridge().request('/api/pets', body);
@@ -89,6 +91,7 @@
     listJade: (jade, price) => command('listJade', { jade, price }), cancelJadeListing: listingId => command('cancelJadeListing', { listingId }), buyJade: (listingId, jade) => command('buyJade', { listingId, jade }),
     ackDeerGift: () => command('ackDeerGift', {}),   // 冬日礼物对话框里点“收下”（阶段 380）
     buyWinterHat: () => command('buyWinterHat', {}), wearWinterHat: (speciesId, on) => command('wearWinterHat', { speciesId, on: !!on }),   // 冬日红绒帽（阶段 380）
+    learnPetSkill: skill => command('learnPetSkill', { skill }),   // 灵宠技能：浇水、偷采（阶段 384）
     // 答题前静修要停着：静修只在它自己的页面开着时计时，这里读一次最新状态；还在计时就请同学先去暂停
     async pause() {
       if (getSnapshot().active?.status !== 'running') return { ok: true };
@@ -155,6 +158,9 @@
     panelOpen = Math.max(0, panelOpen + (open ? 1 : -1));
     doc.body.classList.toggle('lp-panel-open', panelOpen > 0);
     try { if (panelOpen > 0) host()?.scene?.setModalPaused?.(true); else host()?.syncRendering?.(); } catch (_) { /* 忽略 */ }
+    // 灵宠技能（阶段 384）：面板开着时到点浇的那一轮，关了以后再走过去浇给你看
+    if (panelOpen === 0 && laterToasts.length) { const list = laterToasts.splice(0); list.forEach((text, i) => setTimeout(() => skillToast(text), 500 + i * 700)); }
+    if (panelOpen === 0 && pendingWalk) { const job = pendingWalk; pendingWalk = null; clearTimeout(walkTimer); walkTimer = setTimeout(() => walkToWater(job.plots, job.name), 700); }
   }
   function ensureModule() {
     if (module) return Promise.resolve(module);
@@ -253,15 +259,23 @@
     if (!module || layer || !scene?.attachPetLayer || !global.SpiritPetScene?.create) return;
     try {
       layer = scene.attachPetLayer(seams => {
-        // 灵宠认路用的规则：原圆岛（半径 13.2、地面高 .24）；洞天小景的占地都算障碍
-        const rules = { terrainRadius: 13.2, groundY: .24, obstacles: [], footprints: Object.fromEntries((global.SpiritHomestead?.scenery || []).filter(item => item.footprint).map(item => [item.id, { width: item.footprint.width, depth: item.footprint.depth }])) };
+        layerSeams = seams;   // 灵宠技能（阶段 384）：浇水时走到哪块田边（seams.getPlotPoint）
+        // 灵宠认路用的规则：主岛草地（地面高 .24）；洞天小景的占地都算障碍。
+        // 草地半径跟着 game.js 的 DECOR_LAYOUT_RULES（2026-12-10 合并阶段 379、380：阶段 379 把草地从 13.2 加大到 16.2、小景可摆到 15.6，
+        // 这里原来写死 13.2，灵宠只认得半径 12.3 以内的路，摆在外圈的灵宠小屋回不去；跟着改以后认路半径 15.2，和 pet-home-navigation.js 的上限一致）
+        const rules = { terrainRadius: global.SpiritGame?.DECOR_LAYOUT_RULES?.terrainRadius || 13.2, groundY: .24, obstacles: [], footprints: Object.fromEntries((global.SpiritHomestead?.scenery || []).filter(item => item.footprint).map(item => [item.id, { width: item.footprint.width, depth: item.footprint.depth }])) };
         const companion = global.SpiritPetScene.create({ THREE: seams.THREE, parent: seams.parent, camera: seams.camera, container: seams.container, software: seams.software, reducedMotion: seams.reducedMotion,
           assetBase: module.loaded.assetBase, layoutRules: rules, invalidate: seams.invalidate,
           onInteract: (id, kind) => { void engine.interactPet(id, kind).then(result => { if (!result.ok && result.message) toast(result.message, 'info'); }); },
           onOpen: id => { void openPets(id); } });
         // 回灵契休养的灵宠不出来：给场景的档案里把它当作没有放出
         const visiblePets = value => { const pets = value.pets, care = value.ext?.care?.pets || {}; return pets && pets.activeId && care[pets.activeId]?.state === 'dormant' ? { ...pets, activeId: null } : pets; };
-        const obstacles = () => { try { companion.setObstacles(seams.getDecorationLayout(), seams.getPetHomes()); } catch (error) { console.error('灵宠认路更新出错', error); } };
+        // 场景自带的松树、灵石也算认路的障碍（被小景压住、收起来的不算），和自由活动、去田边浇水（pet-scene.js 的 roamBlocks）一样。
+        // release-1211：草地加大、认路半径到 15.2 以后，回小屋、出小屋的路走得到这几棵松树、两块灵石那一圈（半径约 12.5），不算障碍就会从树干里穿过去
+        const sceneObstacles = layout => { const list = global.SpiritGame?.DECOR_LAYOUT_RULES?.obstacles || []; let covered = [];
+          try { covered = global.SpiritGame?.coveredDecorObstacles?.(layout) || []; } catch (_) { covered = []; }
+          return list.filter((item, i) => !covered[i]).map(item => ({ x: item.x, z: item.z, rotation: item.rotation || 0, width: item.width, depth: item.depth })); };
+        const obstacles = () => { try { const layout = seams.getDecorationLayout(); rules.obstacles = sceneObstacles(layout); companion.setObstacles(layout, seams.getPetHomes()); } catch (error) { console.error('灵宠认路更新出错', error); } };
         companionRef = companion;
         companion.set(visiblePets(getSnapshot())); obstacles();
         const stop = engine.subscribe(value => { companion.set(visiblePets(value)); companion.setFocus(false); seams.invalidate(); });
@@ -274,8 +288,60 @@
     } catch (error) { console.error('灵宠没能挂进灵田', error); layer = null; }
   }
 
+  // ---------- 六、灵宠技能（阶段 384，2026-12-10）：干了活出一条不挡操作的小提示，在线时田里那只走到田边浇水 ----------
+  // 结算都在云函数里（pets/pet-skills.ts）：读灵田存档（进灵田一次、在线时每 30 秒）、读灵宠、灵宠操作的回复里带 petSkills（这一次干了什么），这里只播样子、出提示——
+  //   刚刚这一轮浇水：田里那只走到第一块要浇的田边（pet-scene.js 的 visit），到了在这几块田上放浇水的样子（scene.js 的 playActionBatch，和主人浇水同一套），
+  //   再出“阿鹿浇了 3 块田”；减少动态效果时不走动、只出提示；灵宠不在田里（回屋睡了、没放出来、在拜访道友）时只放浇水的样子和提示；
+  //   灵宠面板或灵契开着（盖住了灵田）时等关了再播。你不在的时候干的合成一条“你不在的时候，阿鹿浇了 2 轮、共 6 块田”。偷采每趟一条。
+  const seenNews = new Set(), earlyNews = [], laterToasts = [];
+  let pendingWalk = null, walkTimer = 0, layerSeams = null;
+  /** 灵宠面板、灵契开着时不在面板上面弹（技能卡上的“最近三条”已经写着了），等关了再出 */
+  function skillToast(text) { if (panelOpen > 0) { if (laterToasts.length < 4) laterToasts.push(text); return; } toast(text, 'info'); }
+  const reduceMotion = () => { try { return !!global.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch (_) { return false; } };
+  function noteSkills(news, from) {
+    if (!news || typeof news !== 'object' || !Array.isArray(news.water) || !Array.isArray(news.steal)) return;
+    // 进灵田的第一次读档比灵田界面搭好还早（那时还没有地方出提示）：先记下，界面好了再出（start 里）
+    if (!host()?.toast) { if (earlyNews.length < 5) earlyNews.push([news, from]); return; }
+    const key = [news.at, news.water.map(round => round.at + ':' + (round.plots || []).join('.')).join(','), news.steal.map(trip => trip.slot).join(',')].join('|');
+    if (seenNews.has(key)) return;
+    if (seenNews.size > 60) seenNews.clear();
+    seenNews.add(key);
+    const name = String(news.petName || '灵宠'), count = list => list.reduce((n, round) => n + (round.plots || []).length, 0);
+    const away = news.water.filter(round => round.late), live = news.water.filter(round => !round.late);
+    if (away.length) skillToast(`你不在的时候，${name}浇了 ${away.length} 轮、共 ${count(away)} 块田`);
+    for (const trip of news.steal) skillToast((trip.late ? '你不在的时候，' : '') + name + '去了「' + trip.alias + '」的灵田，' + (trip.result === 'ok' ? `带回 ${trip.qty} 株${trip.cropName}` : '被守田阵法挡了回来'));
+    if (live.length) walkToWater([...new Set(live.flatMap(round => round.plots || []))], name);
+    if (from === 'game' && panelOpen > 0) void refreshPets();   // 灵宠面板开着：技能卡上的冷却、记录跟着变
+  }
+  let walkJob = null;   // 正在走过去浇的这一趟：plots 要浇的田、walked 有没有在走、arrivedAt 走到了、doneAt 浇完出了提示
+  function walkToWater(plots, name) {
+    if (!plots.length) return;
+    if (panelOpen > 0) { pendingWalk = { plots: [...new Set([...(pendingWalk?.plots || []), ...plots])], name }; return; }   // 面板盖着灵田：关了再播
+    if (walkJob && !walkJob.doneAt) { for (const index of plots) walkJob.plots.add(index); return; }   // 正在走过去：这几块到了一起浇
+    const job = walkJob = { plots: new Set(plots), name, startedAt: Date.now(), walked: false, arrivedAt: 0, doneAt: 0 };
+    const scene = host()?.scene;
+    const finish = () => {
+      if (job.doneAt) return;
+      job.doneAt = Date.now();
+      const list = [...job.plots];
+      if (!reduceMotion()) { try { scene?.playActionBatch?.('water', list.slice(0, 5)); } catch (_) { /* 播不出来不影响灵田 */ } }
+      skillToast(`${name}浇了 ${list.length} 块田`);
+    };
+    if (reduceMotion() || !scene) { finish(); return; }   // 减少动态效果：不走动、只出结果
+    let status = null;
+    try { status = companionRef?.getStatus?.() || null; } catch (_) { status = null; }
+    // 走到要浇的几块里离它最近的那一块的田边（灵田中间是水渠和木桥，绕远了要走很久）
+    const here = status?.position, point = plots.map(index => layerSeams?.getPlotPoint?.(index)).filter(Boolean)
+      .sort((a, b) => (here ? Math.hypot(a.x - here.x, a.z - here.z) - Math.hypot(b.x - here.x, b.z - here.z) : 0))[0] || null;
+    if (!companionRef?.visit || !status || status.visible === false || status.status !== 'ready' || !point) { finish(); return; }   // 灵宠不在田里：只放浇水的样子
+    job.walked = companionRef.visit(point, ok => { if (ok) job.arrivedAt = Date.now(); finish(); });
+    if (!job.walked) finish();
+  }
+  global.addEventListener?.('lingtian:pet-skills', event => { noteSkills(event?.detail, 'game'); });
+
   // ---------- 五、启动：灵田进得去以后读一次；已经有灵宠跟着就在后台把包加载好 ----------
   async function start() {
+    if (earlyNews.length) setTimeout(() => { for (const [news, from] of earlyNews.splice(0)) noteSkills(news, from); }, 1200);   // 灵宠技能（阶段 384）：进灵田时结算的那一份
     if (!bridge() || !global.SpiritPetCore) return;
     const first = await refreshPets();
     if (!first.ok) return;   // 读不到（比如还没起道号、后台还没更新）：不显示入口，不打扰种田
@@ -295,5 +361,9 @@
   doc.addEventListener('visibilitychange', () => { if (!doc.hidden && snapshot?.enabled && panelOpen === 0) void refreshPets(); });
 
   // status()：田里那只灵宠现在的状态（模型加载、位置、动作），排查和自动测试用
-  global.LingtianPets = Object.freeze({ engine, openPets, openQuest, openHomes, icon, get snapshot() { return getSnapshot(); }, status() { try { return companionRef?.getStatus?.() || null; } catch (_) { return null; } } });
+  // showSkillNews：把一份 petSkills 当作刚收到的播一遍（只播样子、出提示，不碰存档），自测和出图用
+  global.LingtianPets = Object.freeze({ engine, openPets, openQuest, openHomes, icon, get snapshot() { return getSnapshot(); }, status() { try { return companionRef?.getStatus?.() || null; } catch (_) { return null; } },
+    showSkillNews(news) { seenNews.clear(); noteSkills(news, 'test'); },
+    plotPoint(index) { try { return layerSeams?.getPlotPoint?.(index) || null; } catch (_) { return null; } },
+    get skillWalk() { return walkJob ? { plots: [...walkJob.plots], startedAt: walkJob.startedAt, walked: walkJob.walked, arrivedAt: walkJob.arrivedAt, doneAt: walkJob.doneAt } : null; } });
 })(typeof window !== 'undefined' ? window : globalThis);

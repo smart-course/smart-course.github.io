@@ -278,7 +278,7 @@
     const doc = container.ownerDocument || global.document;
     // Optional presentation-only placement is used by the seven-pet garden
     // preview. Account snapshots never supply coordinates or movement rules.
-    const validPoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.z) && Math.hypot(point.x,point.z) <= 12.1;
+    const validPoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.z) && Math.hypot(point.x,point.z) <= 15.2;   // 智慧课堂（阶段 379）：草地加大，12.1 → 15.2
     const spawn = validPoint(options.spawnPosition) ? {x:options.spawnPosition.x,y:finite(options.spawnPosition.y,.18),z:options.spawnPosition.z} : {x:7.3,y:.18,z:6.85};
     const hasSpawnYaw = Number.isFinite(options.spawnYaw), spawnYaw = finite(options.spawnYaw);
     const exhibition = options.exhibition === true || options.exhibition?.enabled === true;
@@ -916,7 +916,8 @@
     //      伸懒腰、甩头、刨蹄、吼叫、理羽、展翅……按物种和阶段，初生的动作少），偶尔小跑一段（有“短跑”“轻跳”习性的就用它），龙歇脚时还会抬首张望。
     // 困了照原来的规则回小屋睡、喂食摸摸哄玩的反应、到点的习性动作都照旧（走到一半到点了，停下来做完再接着走）。只改表现，不碰存档和规则数值。
     const roamField=()=>!exhibition&&!customRoute&&!!navigation&&typeof navigation.isWalkable==='function';
-    const ROAM_STEP=.5,ROAM_LIMIT=11.6,ROAM_DIRS=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]];
+    const ROAM_STEP=.5,ROAM_LIMIT=14.7,   // 智慧课堂（阶段 379）：自由活动的范围随草地加大，11.6 → 14.7
+      ROAM_DIRS=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]];
     let roamTrip=null,roamPauseUntil=0,roamAction=null,roamLastAction='',roamSerial=0,roamLooked=false,roamLayout=[],roamMap=null,roamDesk,roamDeskBox=null;
     const roamVisits=[],roamSectors=[0,0,0,0,0,0,0,0,0],roamStats={trips:0,runs:0,actions:0,looks:0,replans:0,failed:0,planMs:0,planMaxMs:0};
     const roamSmooth=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v);};
@@ -1091,8 +1092,37 @@
       return {pause:!a.run,run:!!a.run,habit:a.id,habitProgress:p,habitWeight:roamSmooth(p/.20)*(1-roamSmooth((p-.72)/.28)),habitMood:a.mood,habitLabel:a.label,
         eventId:roamAction.id,eventStartAt:roamAction.startAt,eventEndAt:roamAction.endAt,nextChangeAt:roamAction.endAt,idleTempo:personality?.idleTempo||1};
     }
+    // ---------- 智慧课堂（阶段 384，2026-12-10）灵宠技能：到点浇水时，田里这只走到田边 ----------
+    // goal：要浇的那块田的中心（灵田那一层的坐标）。在它附近找最近的宽敞处（灵田本身不能走，最近的宽敞处就在田边），照自由活动的走法（A* 找路、拉直）走过去；
+    // 到了回调 done(true)，宿主再在那几块田上放浇水的样子。走不过去、正在小屋里睡、展示和预览、减少动态效果、被别的事打断、45 秒还没到，都回调 done(false)
+    let skillVisit=null,skillVisitLast=null;
+    function skillVisitEnd(ok,why){const visit=skillVisit;skillVisit=null;if(visit){skillVisitLast={ok,why:why||'',at:Date.now(),goal:visit.goal};if(typeof visit.done==='function'){try{visit.done(ok);}catch(_){/* 宿主的回调出错不影响走路 */}}}}
+    function visit(goal,done){
+      if(skillVisit)skillVisitEnd(false,'replaced');
+      const fail=()=>{if(typeof done==='function'){try{done(false);}catch(_){/* 忽略 */}}return false;};
+      if(!roamField()||status!=='ready'||homePhase!=='awake'||restRequested||options.reducedMotion||!goal||!Number.isFinite(goal.x)||!Number.isFinite(goal.z))return fail();
+      const map=roamGrid(),here={x:group.position.x,z:group.position.z},gx=Math.round(goal.x/ROAM_STEP),gz=Math.round(goal.z/ROAM_STEP);
+      let best=null;
+      // 田边留一格余地：这一格和四周八格都宽敞的才算（紧贴着田埂走，转身时容易被判成走不通）
+      const roomy=(ix,iz)=>ROAM_DIRS.every(([ox,oz])=>roamCell(map,ix+ox,iz+oz))&&roamCell(map,ix,iz);
+      for(let ring=0;ring<=10&&!best;ring++)for(let dx=-ring;dx<=ring;dx++)for(let dz=-ring;dz<=ring;dz++){
+        if(Math.max(Math.abs(dx),Math.abs(dz))!==ring||!roomy(gx+dx,gz+dz))continue;
+        const p={x:(gx+dx)*ROAM_STEP,z:(gz+dz)*ROAM_STEP},d=Math.hypot(p.x-goal.x,p.z-goal.z);
+        if(!best||d<best.d)best={p,d};
+      }
+      const now=Date.now();
+      if(best&&Math.hypot(best.p.x-here.x,best.p.z-here.z)<.3){if(habitEvent)finishHabit(now);roamTrip=null;roamAction=null;skillVisit={done,until:now+45000,goal:best.p};roamArrive(now);return true;}   // 已经在田边
+      const route=best&&roamRoute(map,here,best.p);
+      if(!route||route.points.length<2)return fail();
+      if(habitEvent)finishHabit(now);
+      dragonWatch=null;roamAction=null;roamPauseUntil=0;
+      roamTrip={points:route.points,seg:0,goal:best.p,length:route.length,run:false,habit:'',startedAt:now,blocked:0,skill:true};
+      skillVisit={done,until:now+45000,goal:best.p};roamStats.trips++;
+      invalidate();return true;
+    }
     function roamArrive(now){
       const trip=roamTrip;roamTrip=null;steeringSpeed=0;turnVelocity=0;steeringGait='Walk';
+      if(skillVisit&&(trip?.skill||!trip))skillVisitEnd(true,'arrived');   // 智慧课堂（阶段 384）：走到田边了
       roamVisits.push({x:group.position.x,z:group.position.z});if(roamVisits.length>6)roamVisits.shift();
       roamSectors[roamSectorOf(group.position)]++;
       if(habitEvent&&trip?.habit===habitEvent.id&&habitEvent.phase==='travel')habitEvent.phase='settled';
@@ -1156,7 +1186,7 @@
       if(blocked(x,z)){
         // 前面忽然走不通（刚摆了小景等）：停下，过一会儿重新找路
         steeringSpeed=0;turnVelocity=0;
-        if(++trip.blocked>2){roamTrip=null;roamStats.replans++;roamPauseUntil=now+600+random()*600;}
+        if(++trip.blocked>(trip.skill?6:2)){roamTrip=null;roamStats.replans++;roamPauseUntil=now+600+random()*600;}   // 智慧课堂（阶段 384）：去田边浇水的这一程多试几次
         return;
       }
       group.position.x=x;group.position.z=z;walked+=step;roamMoving=true;
@@ -1168,6 +1198,7 @@
       movementMotion=gait?{...gait,mode:gait===run?'Run':'Walk',speed:actual,rate:actual/Math.max(.0001,gait.baseSpeed||gait.speed/Math.max(.0001,gait.rate))}:null;
     }
     function roamAdvance(now,dt,state){
+      if(skillVisit&&(now>skillVisit.until||!roamTrip?.skill))skillVisitEnd(false,now>skillVisit.until?'timeout':'interrupted');   // 智慧课堂（阶段 384）：去田边的这一程被打断、太久没到
       if(status!=='ready'||homePhase!=='awake'||restRequested||state.sleeping||options.reducedMotion){
         if(homePhase!=='awake'||restRequested||state.sleeping){roamTrip=null;roamAction=null;}
         return;
@@ -1374,6 +1405,7 @@
     function pick(raycaster) { return Number.isFinite(hitDistance(raycaster)) ? pet.id : null; }
     return {
       set, setPet, setVisible, setObstacles, setFocus, setPoseInterval, update, refreshView, refreshLabels, pick, hitDistance, feedback, interact,
+      visit,   // 智慧课堂（阶段 384）：走到田边（灵宠技能·浇水）
       setRenderPriority(value) { group.userData.petSelected = !!value; },
       // 智慧课堂（阶段 363）：身子中间那一点按回屋时缩小的比例算；getStatus 多给名字、身形（frame：高、宽、长、是否飞着）和自由活动的情况（roam），给灵田双击特写和自测用
       getAnchor() { return pet ? group.position.clone().add(new T.Vector3(0, modelHeight * homeScale * .5, 0)) : null; },
@@ -1382,7 +1414,7 @@
         pokes:{...pokeStats,pending:!!pokeOut,coolLeft:Math.max(0,pokeCoolUntil-Date.now())},   // 智慧课堂（阶段 363）：摸摸发了几次请求、几次只在本地（自测用）
         roam:roamField()?{phase:roamTrip?(roamTrip.run?'running':'walking'):dragonWatch?'looking':roamAction&&Date.now()<roamAction.endAt?'acting':'resting',
           goal:roamTrip?{x:+roamTrip.goal.x.toFixed(2),z:+roamTrip.goal.z.toFixed(2)}:null,points:roamTrip?.points.length||0,length:roamTrip?+roamTrip.length.toFixed(2):0,
-          pauseUntil:roamPauseUntil,action:roamAction?roamAction.action.id:null,radius:roamMap?.radius||null,...roamStats}:null,
+          pauseUntil:roamPauseUntil,action:roamAction?roamAction.action.id:null,radius:roamMap?.radius||null,...roamStats,skill:{active:!!skillVisit,last:skillVisitLast}}:null,   // 智慧课堂（阶段 384）：去田边浇水的这一程（自测用）
         motion:preparedModel?.motion?.getStatus()||null,groundContact:shadow.getStatus(),ascension:ascensionFx?.getStatus()||null,timing:{...timing},poseBudget:{interval:poseInterval,pending:poseElapsed,samples:poseSamples},
         attention:family==='dragon'?{phase:dragonWatch?'looking':target||roamTrip?'travelling':'resting',decisions:dragonDecisions,angle:dragonLastAngle,nextAt:nextWalkAt}:null,
         personality:personality?{speciesId:personality.speciesId,label:personality.label,sleepMinutes:personality.sleepMinutes,habit:currentHabit,habitKey:activity?.habit||'',habitMood:activity?.habitMood||null,habitProgress:activity?.habitProgress||0,habitWeight:activity?.habitWeight||0,

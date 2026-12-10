@@ -300,3 +300,42 @@
 .game-dialog .bag-items strong b { font-variant-numeric: tabular-nums; color: #4f7d4f; }
 .game-dialog .bag-items p { margin: 2px 0 0; font-size: 11px; line-height: 1.6; color: #687961; }
 .game-dialog .bag-items small { display: block; margin-top: 6px; font-size: 11px; color: #7c8a74; }
+
+/* 阶段 382（2026-12-09）：任务完成、成就达成的小提示（app.js showNotice）。右上角灵石和按钮正下方、右边对齐，具体位置由 app.js placeNotices 按现成部件算；
+   一条一行：图标＋“任务完成：「……」”＋奖励，配色照提示条（成就用金色）；进场 0.2 秒、退场 0.25 秒（退场时绝对定位、不占位置），点一下就收起。
+   题目开着时放不下的那一摞加 is-held 先藏起来（计时暂停），见 app.js holdStack。 */
+#notice-stack { --notice-max: 320px; position: fixed; inset: calc(var(--hud-top, 18px) + 56px) var(--hud-right, 20px) auto auto; margin: 0; padding: 0; border: 0; width: max-content; max-width: min(var(--notice-max), calc(100vw - 24px)); max-height: none; overflow: visible; background: transparent; color: inherit; z-index: 2147483647; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+#notice-stack::backdrop { background: transparent; pointer-events: none; }
+#notice-stack:empty, #notice-stack[popover]:not(:popover-open) { display: none; }
+#toast-stack.is-held, #notice-stack.is-held, #notice-stack.is-held .notice { visibility: hidden; }
+#toast-stack .toast:not(.is-entering) { animation: none; }
+.notice { position: relative; display: flex; align-items: center; max-width: 100%; min-height: 32px; padding: 4px 12px 4px 5px; border: 1px solid #bfceb6; border-left: 3px solid #6c9274; border-radius: 12px; background: linear-gradient(120deg, #fffef5fa, #f3f7e9fa); box-shadow: 0 6px 20px #274d3a24, inset 0 1px 0 #fff; color: #526d50; font-size: 12px; line-height: 1.45; white-space: nowrap; pointer-events: auto; cursor: pointer; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+.notice-emblem { flex: 0 0 22px; height: 22px; margin-right: 7px; display: grid; place-items: center; border-radius: 7px; border: 1px solid #c3d3b5; background: #e4edd7; color: #62815c; }
+.notice-emblem .icon { width: 13px; height: 13px; }
+.notice-label { flex: none; font: 600 13px/1.45 var(--serif); letter-spacing: .5px; color: #3d6149; }
+.notice-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #45603f; }
+.notice-more { flex: none; margin-left: 1px; color: #6d7c64; }
+.notice-reward { flex: none; margin-left: 7px; font-style: normal; font-weight: 600; color: #8a6a2c; font-variant-numeric: tabular-nums; }
+.notice.is-tight .notice-name { display: none; }
+.notice.is-tight .notice-more { margin-left: 6px; }
+.notice.is-achieve { border-color: #e2cf9f; border-left-color: #c9a55a; background: linear-gradient(120deg, #fffdf3fa, #faf2dcfa); }
+.notice.is-achieve .notice-emblem { border-color: #e6d6aa; background: #f6ecd2; color: #a07a32; }
+.notice.is-achieve .notice-label { color: #7d5d24; }
+.notice.is-entering { animation: lt-notice-in .2s ease-out both; }
+.notice.leave { opacity: 0; transform: translateX(8px); transition: opacity var(--leave-ms, .25s) ease, transform var(--leave-ms, .25s) ease; pointer-events: none; }
+@keyframes lt-notice-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+@keyframes lt-notice-fade { from { opacity: 0; } to { opacity: 1; } }
+/* 横着拿的手机、竖着的手机：小一号，一条约 28px 高 */
+@media (max-height: 520px) and (orientation: landscape), (max-width: 600px) and (orientation: portrait) {
+  #notice-stack { --notice-max: 280px; gap: 5px; }
+  .notice { min-height: 28px; padding: 3px 10px 3px 4px; border-radius: 10px; font-size: 11px; }
+  .notice-emblem { flex-basis: 20px; height: 20px; margin-right: 6px; border-radius: 6px; }
+  .notice-emblem .icon { width: 12px; height: 12px; }
+  .notice-label { font-size: 12px; letter-spacing: 0; }
+  .notice-reward { margin-left: 6px; }
+}
+/* 减少动态效果：只淡入淡出，不滑动（style.css 在这种设置下把所有动画、过渡都关了（* { … !important }），这里只给小提示留下透明度的淡入淡出） */
+@media (prefers-reduced-motion: reduce) {
+  .notice.is-entering { animation: lt-notice-fade .2s ease-out both !important; }
+  .notice.leave { transform: none; transition: opacity var(--leave-ms, .25s) ease !important; }
+}

@@ -2,8 +2,8 @@
 (function (global) {
   'use strict';
   const PENDING_KEY = 'yunjian-cloud-pending-action-v1';
-  const READ_METHODS = ['getUnlockInfo','getToolInfo','getToolTargets','getGrowthInfo','getQuests','getStats','getAlchemyInfo','isMature','getJourneyInfo','getCodexInfo','getDecorInfo','getResidenceInfo','getStoryInfo','getItemsInfo','getLessonsInfo'];
-  const WRITE_METHODS = ['plant','water','clear','uproot','useTonic','harvest','harvestAll','sell','sellAll','breakthrough','unlock','claimQuest','upgradeTool','startBrew','claimBrew','consumePill','claimCommission','claimAchievement','buyDecoration','equipDecoration','buyResidence','equipResidence','saveDecorLayout','readStory'];
+  const READ_METHODS = ['getUnlockInfo','getToolInfo','getToolTargets','getGrowthInfo','getQuests','getStats','getAlchemyInfo','isMature','getJourneyInfo','getCodexInfo','getDecorInfo','getResidenceInfo','getIslandInfo','getStoryInfo','getItemsInfo','getLessonsInfo'];
+  const WRITE_METHODS = ['plant','water','clear','uproot','useTonic','harvest','harvestAll','sell','sellAll','breakthrough','unlock','claimQuest','upgradeTool','startBrew','claimBrew','consumePill','claimCommission','claimAchievement','buyDecoration','equipDecoration','buyResidence','equipResidence','saveDecorLayout','buyIsland','returnIsland','placeOnIsland','stowFromIsland','saveIslandLayout','readStory'];
   async function create(options = {}) {
     let view, account = null, accountKey = null, accountChanged = false, authRequired = false, revision = -1, connected = true, busy = false, polling = null;
     let serverAnchor = 0, monotonicAnchor = performance.now(), lastPoll = 0, pending = null;
@@ -82,6 +82,8 @@
       view = SG.create(); connected = true;
       global.SpiritGame = SG; global.SpiritClock = clock;
       changed();
+      // 灵宠技能（阶段 384）：读存档时云函数顺带结算的浇水、偷采（petSkills），交给灵宠那一层（pets-host.js）播样子、出提示
+      if (payload.petSkills && typeof global.dispatchEvent === 'function') { try { global.dispatchEvent(new CustomEvent('lingtian:pet-skills', { detail: payload.petSkills })); } catch (_) { /* 播不出来不影响灵田 */ } }
       return true;
     }
     function hydrateFarms(payload, replaceDirectory = false) {

@@ -3,6 +3,349 @@
  * garden landmarks but are created only after the equipped view requests them. */
 (function(global){
   'use strict';
+  // ---------- 阶段 379b（2026-12-10）树木画具（第二版） ----------
+  // 老师看过上一版（叶团是起伏的椭球）后：“树还是不够精细和美观，你用fable5.2再重新设计一下，看看能不能参照网上的一些做法，然后要符合我们这个游戏的风格。”
+  // 这一版照风格化树木的通行做法来：叶子是很多朝外的小叶簇，法线取所在叶团的球面法线，整团像一朵云那样受光；枝干沿曲线渐细、分叉；
+  // 柳丝是一串串细叶垂下；松针是一层层扁平的云片；花树的花一朵朵铺在花团上；顶亮底暗并带一点冷暖变化；叶梢很轻地随风摆。
+  // 不用透明贴图（软件渲染那一路画不了，缩小以后贴图也会糊成方块），叶簇都是实体小面：一簇＝中心一点＋一圈叶尖和凹口，像一把浅浅撑开的小伞。
+  // 每棵树的面合成几份几何（干、叶、花或柳丝、树脚，三四次绘制），顶点色只管明暗和一点色相，季节色仍由材料颜色调（setEnvironment 那一套不变）。
+  // 四种树的造型都在 tree(kind,…) 里：洞天里置办的树（下面的 refinedTree）和场景自带的松树、岸边灌木（scene.js）都从这里取。宗门山景的远近树林仍用原来的省面做法（sceneryLOD）。
+  const kits=new WeakMap();
+  function treeKit(T){
+    if(kits.has(T))return kits.get(T);
+    const TAU=Math.PI*2;
+    const rng=seed=>{let s=(seed>>>0)||1;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};};
+    const hash=(a,b)=>{const v=Math.sin(a*127.1+b*311.7)*43758.5453;return v-Math.floor(v);};
+    const unit=v=>{const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l];};
+    const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    const mix=(a,b,t)=>a+(b-a)*t;
+    const ease=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+    const rgb=hex=>{const c=new T.Color(hex);return[c.r,c.g,c.b];};
+    // 一份几何：位置、法线（自己给，不靠面去算）、顶点色、摆动权重（只有 WebGL 那一路用得上）、三角形
+    class Batch{
+      constructor(){this.pos=[];this.nor=[];this.col=[];this.sway=[];this.idx=[];this.moves=false;}
+      get count(){return this.pos.length/3;}
+      get triangles(){return this.idx.length/3;}
+      v(p,n,c,w=0){this.pos.push(p[0],p[1],p[2]);this.nor.push(n[0],n[1],n[2]);this.col.push(c[0],c[1],c[2]);this.sway.push(w);if(w)this.moves=true;return this.pos.length/3-1;}
+      geometry(){
+        const g=new T.BufferGeometry();
+        g.setAttribute('position',new T.Float32BufferAttribute(this.pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(this.nor,3));g.setAttribute('color',new T.Float32BufferAttribute(this.col,3));
+        if(this.moves)g.setAttribute('sway',new T.Float32BufferAttribute(this.sway,1));
+        g.setIndex(this.idx);return g;
+      }
+    }
+    // 细分的二十面体（单位球）：0 级 20 面、1 级 80 面、2 级 320 面
+    const spheres=new Map();
+    function icosphere(level){
+      if(spheres.has(level))return spheres.get(level);
+      const t=(1+Math.sqrt(5))/2,verts=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]].map(unit);
+      let faces=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+      for(let l=0;l<level;l++){
+        const cache=new Map(),next=[];
+        const mid=(a,b)=>{const key=a<b?a+':'+b:b+':'+a;if(cache.has(key))return cache.get(key);verts.push(unit([verts[a][0]+verts[b][0],verts[a][1]+verts[b][1],verts[a][2]+verts[b][2]]));cache.set(key,verts.length-1);return verts.length-1;};
+        for(const [a,b,c]of faces){const ab=mid(a,b),bc=mid(b,c),ca=mid(c,a);next.push([a,ab,ca],[b,bc,ab],[c,ca,bc],[ab,bc,ca]);}
+        faces=next;
+      }
+      const out={verts,faces};spheres.set(level,out);return out;
+    }
+    // 叶团里一点的颜色：pal.light／pal.dark 是顶、底两组乘数（带一点冷暖变化），f 0—1 是这点有多“朝上、靠上”
+    const tone=(pal,f,k=1,tint)=>{const t=tint||pal.tint||[1,1,1];return[mix(pal.dark[0],pal.light[0],f)*t[0]*k,mix(pal.dark[1],pal.light[1],f)*t[1]*k,mix(pal.dark[2],pal.light[2],f)*t[2]*k];};
+    const facing=(ny,h)=>ease(.05,.95,.5+.5*(.58*ny+.42*(2*h-1)));
+    // 光滑的多瓣团块（叶团的芯、山石、灌木）：c 中心、s 三轴半径；o.level 细分；o.lobes 瓣数、o.lobeAmp、o.lobeWidth、o.lobeBand 瓣落在哪一圈；
+    // o.flat 底面压平（越小越平）；o.round 法线里球面法线的比重（1＝整团像一个球那样受光）；o.pal 配色；o.k 明暗；o.shade(p) 额外明暗；o.sway 摆动权重
+    function puff(batch,c,s,o={}){
+      const tpl=icosphere(o.level??1),R=rng((o.seed||1)*7919+17),turn=o.turn||0,ct=Math.cos(turn),st=Math.sin(turn),band=o.lobeBand||[-.25,.95],lobes=[];
+      for(let k=0;k<(o.lobes||0);k++){const y=mix(band[0],band[1],R()),a=o.lobeBand?(k+R()*.6)*TAU/o.lobes:R()*TAU,h=Math.sqrt(Math.max(0,1-y*y));lobes.push({d:[h*Math.cos(a),y,h*Math.sin(a)],amp:(o.lobeAmp??.2)*mix(.6,1.05,R()),w:(o.lobeWidth??.16)*mix(.8,1.25,R())});}
+      const rough=o.rough??.05,seed=(o.seed||0)*1.37,flat=o.flat,base=batch.count,P=[],local=[];
+      for(const u of tpl.verts){
+        let d=1;for(const L of lobes)d+=L.amp*Math.exp(-(1-dot(u,L.d))/L.w);
+        d+=rough*(Math.sin(u[0]*4.1+seed)+Math.sin(u[1]*5.3+seed*1.7)+Math.sin(u[2]*4.7+seed*2.3))/3;
+        const x=u[0]*d,y=flat===undefined?u[1]*d:Math.max(u[1]*d,-flat),z=u[2]*d,px=x*s[0],pz=z*s[2];
+        local.push(y);P.push([c[0]+px*ct-pz*st,c[1]+y*s[1],c[2]+px*st+pz*ct]);
+      }
+      const N=P.map(()=>[0,0,0]);
+      for(const [a,b,d]of tpl.faces){const n=cross([P[b][0]-P[a][0],P[b][1]-P[a][1],P[b][2]-P[a][2]],[P[d][0]-P[a][0],P[d][1]-P[a][1],P[d][2]-P[a][2]]);for(const i of [a,b,d]){N[i][0]+=n[0];N[i][1]+=n[1];N[i][2]+=n[2];}}
+      const round=o.round??.5,pal=o.pal||{light:[1.1,1.1,1],dark:[.6,.6,.6]},lift=o.lift??.25,k=o.k??1,sway=o.sway||0;
+      P.forEach((p,i)=>{
+        const nm=unit(N[i]),sp=unit([p[0]-c[0],p[1]-c[1]+lift*s[1],p[2]-c[2]]),n=unit([mix(nm[0],sp[0],round),mix(nm[1],sp[1],round),mix(nm[2],sp[2],round)]);
+        batch.v(p,n,tone(pal,facing(n[1],Math.max(0,Math.min(1,(local[i]+1)/2))),k*(o.shade?o.shade(p):1)*(1+(R()-.5)*.03),o.tint),sway);
+      });
+      for(const [a,b,d]of tpl.faces)batch.idx.push(base+a,base+b,base+d);
+    }
+    // 一簇叶（实体小面）：中心 p、朝向 n、半径 r。o.shape 'star'（一圈叶尖和凹口，松针、阔叶）| 'petal'（一瓣瓣分开，花）；o.count 叶数；o.inner 凹口（瓣肩）半径比；
+    // o.droop 叶尖下垂；o.rise 中心鼓起；o.along 长轴方向、o.stretch 两个方向的倍数（椭圆的一片，松的云片用）；o.sphere 所在叶团的球面法线、o.blend 它的比重（整团受光连贯，簇自己只留一点起伏）；
+    // o.hub/o.mid/o.tip 三处颜色；o.sway 摆动权重（叶尖多一点）
+    function rosette(batch,p,n,r,o={}){
+      const N=o.count||6,ref=o.along||(Math.abs(n[1])>.9?[1,0,0]:[0,1,0]),t=o.along?unit([ref[0]-n[0]*dot(ref,n),ref[1]-n[1]*dot(ref,n),ref[2]-n[2]*dot(ref,n)]):unit(cross(ref,n)),b=cross(n,t),turn=o.turn||0,inner=o.inner??.5,droop=o.droop??.3,rise=o.rise??.1,jit=o.jitter??.18;
+      const kt=o.stretch?o.stretch[0]:1,kb=o.stretch?o.stretch[1]:1;
+      const sp=o.sphere||n,k=o.blend??.6,nb=unit([mix(n[0],sp[0],k),mix(n[1],sp[1],k),mix(n[2],sp[2],k)]),hub=o.hub||[.9,.9,.9],mid=o.mid||[.8,.8,.8],tip=o.tip||[1.1,1.1,1.1],sway=o.sway||0,tipSway=sway+(o.flutter??.35);
+      let seed=(o.seed||1)*12.9898+.137;const rnd=()=>{seed=Math.sin(seed)*43758.5453;seed-=Math.floor(seed);return seed;};
+      const ring=(a,rr,down)=>{const ca=Math.cos(a)*kt,sa=Math.sin(a)*kb;return[p[0]+(t[0]*ca+b[0]*sa)*rr-n[0]*down,p[1]+(t[1]*ca+b[1]*sa)*rr-n[1]*down,p[2]+(t[2]*ca+b[2]*sa)*rr-n[2]*down];};
+      const lean=(a,m)=>{const ca=Math.cos(a),sa=Math.sin(a);return unit([nb[0]+(t[0]*ca+b[0]*sa)*m,nb[1]+(t[1]*ca+b[1]*sa)*m,nb[2]+(t[2]*ca+b[2]*sa)*m]);};
+      const base=batch.v([p[0]+n[0]*r*rise,p[1]+n[1]*r*rise,p[2]+n[2]*r*rise],nb,hub,sway);
+      if(o.shape==='petal'){
+        const half=(o.width??.84)*Math.PI/N;
+        for(let i=0;i<N;i++){
+          const a=turn+(i+(rnd()-.5)*jit*2)*TAU/N,len=r*mix(.88,1.1,rnd());
+          const l=batch.v(ring(a-half,len*inner,r*droop*.5),lean(a-half,.3),mid,sway),m=batch.v(ring(a,len,r*droop),lean(a,.5),tip,tipSway),q=batch.v(ring(a+half,len*inner,r*droop*.5),lean(a+half,.3),mid,sway);
+          batch.idx.push(base,l,m,base,m,q);
+        }
+        return;
+      }
+      for(let i=0;i<N;i++){
+        const a=turn+(i+(rnd()-.5)*jit*2)*TAU/N,len=r*mix(.82,1.12,rnd());
+        batch.v(ring(a,len,r*droop),lean(a,.5),tip,tipSway);batch.v(ring(a+Math.PI/N,r*inner,r*droop*.45),nb,mid,sway);
+      }
+      for(let i=0;i<N;i++){const at=base+1+i*2,notch=at+1,before=base+2+((i+N-1)%N)*2;batch.idx.push(base,before,at,base,at,notch);}
+    }
+    // 在叶团朝外的一面铺叶簇：按黄金角一圈圈排，落在别的叶团里面的不画（o.others）。pad＝{c,s,turn}；o.from/o.to 极角范围（从正上方量起）；
+    // o.size 簇的半径；o.up 簇的朝向往上偏多少；o.out 离团心多远（1＝贴着面）；o.pal 配色；o.hubTone/midTone/tipTone 簇心、凹口、叶尖的明暗；返回铺了几簇
+    function shell(batch,pad,o={}){
+      const R=rng((o.seed||9)*7907+3),n=o.count||12,c=pad.c,s=pad.s,ct=Math.cos(pad.turn||0),st=Math.sin(pad.turn||0),c0=Math.cos(o.from??0),c1=Math.cos(o.to??2),lift=o.lift??.25,pal=o.pal;let placed=0;
+      for(let i=0;i<n;i++){
+        const cy=mix(c0,c1,(i+.5)/n),sn=Math.sqrt(Math.max(0,1-cy*cy)),a=i*2.39996+(o.phase||0)+R()*.5,u=[sn*Math.cos(a),cy,sn*Math.sin(a)],k=o.out??1.02,j1=R(),j2=R(),j3=R();
+        const lx=u[0]*s[0]*k,lz=u[2]*s[2]*k,p=[c[0]+lx*ct-lz*st,c[1]+u[1]*s[1]*k,c[2]+lx*st+lz*ct];
+        if(o.others&&o.others.some(q=>q!==pad&&((p[0]-q.c[0])/q.s[0])**2+((p[1]-q.c[1])/q.s[1])**2+((p[2]-q.c[2])/q.s[2])**2<(o.inside??.7)))continue;
+        const nl=unit([u[0]/s[0],u[1]/s[1],u[2]/s[2]]),nn=unit([nl[0]*ct-nl[2]*st,nl[1]+(o.up??.3),nl[0]*st+nl[2]*ct]);
+        const sp=unit([p[0]-c[0],p[1]-c[1]+lift*s[1],p[2]-c[2]]),f=facing(sp[1],(u[1]+1)/2),extra=(o.k??1)*(o.shade?o.shade(p):1)*mix(.93,1.07,j1);
+        rosette(batch,p,nn,(o.size??.12)*mix(.86,1.14,j2),{shape:o.shape,count:o.leaves||6,inner:o.inner,droop:o.droop,rise:o.rise,width:o.width,jitter:o.jitter,turn:j3*TAU,sphere:sp,blend:o.blend,seed:i+1+(o.seed||0)*13,sway:o.sway,flutter:o.flutter,
+          hub:tone(pal,f,extra*(o.hubTone??.84),o.hubTint||o.tint),mid:tone(pal,f,extra*(o.midTone??.92),o.tint),tip:tone(pal,f,extra*(o.tipTone??1.12),o.tipTint||o.tint)});
+        placed++;
+      }
+      return placed;
+    }
+    // 渐细的枝干：沿曲线的管，法线取径向。r0 → r1；o.sides 棱数；o.flare 根部外扩；o.knot 疙瘩；o.g0/o.g1 底、顶明暗；o.band 一圈圈树皮纹；o.ridge 竖纹
+    function limb(batch,points,r0,r1,o={}){
+      const curve=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(p[0],p[1],p[2])),false,'centripetal');
+      const segs=o.segs||Math.max(2,Math.min(16,Math.round(curve.getLength()/(o.step||.17)))),sides=o.sides||6,frames=curve.computeFrenetFrames(segs,false),col=o.color||[.3,.2,.14],base=batch.count,p=new T.Vector3(),seed=o.seed||0;
+      const radius=t=>(r0+(r1-r0)*Math.pow(t,o.ease??1))*(1+(o.flare||0)*Math.pow(1-t,6));
+      for(let i=0;i<=segs;i++){
+        const t=i/segs;curve.getPointAt(t,p);
+        const r=radius(t)*(o.knot&&i>0&&i<segs?1+o.knot*Math.sin(i*2.3+seed*1.9):1),n=frames.normals[i],b=frames.binormals[i],g=mix(o.g0??1,o.g1??.86,t)*(i%2?1:1-(o.band??.05));
+        for(let k=0;k<sides;k++){
+          const a=k*TAU/sides+i*(o.twist??.25),ca=Math.cos(a),sa=Math.sin(a),dir=[ca*n.x+sa*b.x,ca*n.y+sa*b.y,ca*n.z+sa*b.z],ridge=(o.ridge??.06)*(k%2?1:-1),rr=r*(1+ridge),sh=g*(1+ridge*.5);
+          batch.v([p.x+dir[0]*rr,p.y+dir[1]*rr,p.z+dir[2]*rr],dir,[col[0]*sh,col[1]*sh,col[2]*sh]);
+        }
+      }
+      for(let i=0;i<segs;i++)for(let k=0;k<sides;k++){const a=base+i*sides+k,b=base+i*sides+(k+1)%sides,c=a+sides,d=b+sides;batch.idx.push(a,b,c,b,d,c);}   // 面朝外（上一版这里绕反了，看到的其实是管子的内壁）
+      curve.getPointAt(1,p);const tangent=frames.tangents[segs],g1=o.g1??.86,tip=batch.v([p.x+tangent.x*r1*.8,p.y+tangent.y*r1*.8,p.z+tangent.z*r1*.8],[tangent.x,tangent.y,tangent.z],[col[0]*g1,col[1]*g1,col[2]*g1]);
+      for(let k=0;k<sides;k++)batch.idx.push(base+segs*sides+k,base+segs*sides+(k+1)%sides,tip);
+      return {curve,radius,at(t){const q=curve.getPointAt(Math.max(0,Math.min(1,t)));return[q.x,q.y,q.z];}};
+    }
+    // 一串细叶（柳丝、披在枝上的叶）：path(t) 给出这一串从头到尾的位置，dir 是它朝外的水平方向；一片片细长的小叶左右交替着排下去。
+    // 正反两面都画，法线朝外偏上（整挂受光均匀）。o.leaves 叶数；o.width 叶宽；o.reach 一片叶跨过几个间隔（越大叶越长、叠得越多）；o.spread 叶尖往两边撇多少；o.droop 叶尖下垂；o.from/o.to 从头到尾的明暗；o.swayFrom/o.sway 头、尾的摆动权重
+    function strand(batch,path,dir,o={}){
+      const n=o.leaves||8,w=o.width||.05,pal=o.pal,side=[-dir[2],0,dir[0]],normal=unit([dir[0]*.75,.66,dir[2]*.75]),R=rng((o.seed||1)*977+5),k=o.k??1,s0=o.swayFrom||0,s1=o.sway??1,spread=o.spread??.9,droop=o.droop||0,f0=o.from??.25,f1=o.to??.95;
+      for(let j=0;j<n;j++){
+        const t0=j/n,t1=Math.min(1.1,(j+(o.reach??1.75))/n),a=path(t0),b=path(t1),lr=j%2?1:-1,ww=w*mix(1.05,.7,t0)*mix(.85,1.15,R()),push=lr*ww*spread,f=mix(f0,f1,t0)*mix(.9,1.1,R());
+        const c0=tone(pal,Math.min(1,f),k*.82,o.tint),c1=tone(pal,Math.min(1,f),k*1.1,o.tint),w0=mix(s0,s1,t0*t0),w1=mix(s0,s1,t1*t1);
+        const i0=batch.v([a[0]-side[0]*ww*.5,a[1],a[2]-side[2]*ww*.5],normal,c0,w0),i1=batch.v([a[0]+side[0]*ww*.5,a[1],a[2]+side[2]*ww*.5],normal,c0,w0),i2=batch.v([b[0]+side[0]*push+dir[0]*ww*.5,b[1]-droop*ww*2,b[2]+side[2]*push+dir[2]*ww*.5],normal,c1,w1);
+        batch.idx.push(i0,i1,i2,i0,i2,i1);
+      }
+    }
+    // 一丛草叶（三角叶片，扇形张开）
+    function tuft(batch,c,h,o={}){
+      const blades=o.blades||5,tint=o.tint||[1,1,1],seed=o.seed||0;
+      for(let k=0;k<blades;k++){
+        const a=seed+k*2.4,lean=.35+hash(k,seed)*.4,w=h*.09,dx=Math.cos(a),dz=Math.sin(a),hh=h*(.7+hash(seed,k)*.5),n=unit([dx*.35,1,dz*.35]),low=[.62*tint[0],.66*tint[1],.55*tint[2]];
+        const i0=batch.v([c[0]-dz*w,c[1],c[2]+dx*w],n,low),i1=batch.v([c[0]+dz*w,c[1],c[2]-dx*w],n,low),i2=batch.v([c[0]+dx*hh*lean,c[1]+hh,c[2]+dz*hh*lean],n,[1.08*tint[0],1.12*tint[1],.9*tint[2]]);
+        batch.idx.push(i0,i1,i2,i0,i2,i1);
+      }
+    }
+    // 落在地上的花瓣、叶片：平放的小三角
+    function petal(batch,x,z,w,turn,color,y=.014){
+      const i0=batch.v([x,y,z],[0,1,0],color),i1=batch.v([x+Math.cos(turn)*w,y,z+Math.sin(turn)*w],[0,1,0],color),i2=batch.v([x+Math.cos(turn+1.9)*w*.8,y,z+Math.sin(turn+1.9)*w*.8],[0,1,0],[color[0]*1.05,color[1]*1.05,color[2]*1.05]);
+      batch.idx.push(i0,i2,i1);
+    }
+    // 雪：盖在叶团顶上的一片薄雪（中心一点、两圈，下沿高高低低），贴着叶簇，不悬空
+    function snowCap(batch,c,s,turn,o={}){
+      const seg=o.seg||8,ct=Math.cos(turn||0),st=Math.sin(turn||0),R=rng((o.seed||1)*331+7),top=o.top??1.08,reach=o.reach??.8,at=(a,rho,y)=>{const lx=Math.cos(a)*s[0]*rho,lz=Math.sin(a)*s[2]*rho;return[c[0]+lx*ct-lz*st,c[1]+s[1]*y,c[2]+lx*st+lz*ct];};
+      const base=batch.v(at(0,0,top),[0,1,0],[1,1,1]);
+      for(let k=0;k<seg;k++){const a=k*TAU/seg+.2,rr=reach*mix(.86,1.08,R()),dir=unit([Math.cos(a)*ct-Math.sin(a)*st,0,Math.cos(a)*st+Math.sin(a)*ct]);
+        batch.v(at(a,rr*.55,top*mix(.9,.96,R())),unit([dir[0]*.3,1,dir[2]*.3]),[1,1,1]);batch.v(at(a+TAU/seg/2,rr,o.edge??.42),unit([dir[0]*.8,.7,dir[2]*.8]),[.9,.93,.97]);}
+      for(let k=0;k<seg;k++){const a=base+1+k*2,b=a+1,a2=base+1+((k+1)%seg)*2;batch.idx.push(base,a2,a,a,a2,b);const b0=base+2+((k+seg-1)%seg)*2;batch.idx.push(a,b,b0);}
+    }
+    // 很轻的随风摆动：只有 WebGL 那一路（软件渲染不走着色器）；系统开了“减少动态效果”就不装。时间取自 performance.now()，由材料在每次绘制前更新，画面停了（页面不在前台）它也停。
+    const wind={value:0},still=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function sway(mat,strength=1){
+      if(still||!mat||mat.userData.spiritTreeSway)return mat;
+      mat.userData.spiritTreeSway=strength;
+      const previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+      mat.onBeforeCompile=function(shader,renderer){
+        previous.call(this,shader,renderer);
+        shader.uniforms.uSpiritTreeTime=wind;
+        shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute float sway;\nuniform float uSpiritTreeTime;')
+          .replace('#include <begin_vertex>',`#include <begin_vertex>
+{
+  vec3 spiritTreeAt = ( modelMatrix * vec4( position, 1.0 ) ).xyz;
+  float spiritTreePhase = dot( spiritTreeAt.xz, vec2( 0.61, 0.43 ) );
+  float spiritTreeWave = sin( uSpiritTreeTime * 1.15 + spiritTreePhase ) + 0.4 * sin( uSpiritTreeTime * 2.7 + spiritTreePhase * 2.3 + position.y * 3.0 );
+  transformed.x += spiritTreeWave * sway * ${(.03*strength).toFixed(4)};
+  transformed.z += spiritTreeWave * sway * ${(.019*strength).toFixed(4)};
+}`);
+      };
+      mat.customProgramCacheKey=()=>key+'|spirit-tree-sway-'+strength;
+      mat.onBeforeRender=()=>{wind.value=(performance.now()*.001)%3600;};
+      return mat;
+    }
+    // 岸边、树脚的一丛灌木：两三团小叶，叶簇朝上铺开，可以点几朵小花（flowers 是另一份几何）
+    function shrub(leaves,flowers,x,y,z,s,o={}){
+      const R=rng((o.seed||1)*613+11),pal=o.pal||{light:[1.2,1.18,.86],dark:[.52,.68,.62]},n=o.lite?1:2,pads=[];
+      for(let k=0;k<n;k++){const a=R()*TAU,r=k?(.12+R()*.1)*s:0,size=(k?.15+R()*.05:.2+R()*.05)*s;pads.push({c:[x+Math.cos(a)*r,y+size*.62,z+Math.sin(a)*r],s:[size,size*.72,size*.94],turn:R()*TAU});}
+      pads.forEach((pad,k)=>{
+        puff(leaves,pad.c,[pad.s[0]*.82,pad.s[1]*.82,pad.s[2]*.82],{level:0,round:.7,flat:.7,seed:k+1+(o.seed||0),turn:pad.turn,pal,k:.84});
+        shell(leaves,pad,{count:o.lite?4:6,from:0,to:1.75,size:pad.s[0]*.55,leaves:5,inner:.55,droop:.34,rise:.12,up:.5,blend:.6,others:pads,pal,seed:k+3+(o.seed||0),phase:k*1.9,hubTone:.8,midTone:.88,tipTone:1.14});
+      });
+      if(flowers&&!o.lite)for(let k=0;k<(o.blooms??3);k++){const pad=pads[k%pads.length],a=R()*TAU,cy=.45+R()*.5,sn=Math.sqrt(1-cy*cy),u=[sn*Math.cos(a),cy,sn*Math.sin(a)];
+        rosette(flowers,[pad.c[0]+u[0]*pad.s[0]*1.08,pad.c[1]+u[1]*pad.s[1]*1.08,pad.c[2]+u[2]*pad.s[2]*1.08],unit([u[0],u[1]+.6,u[2]]),(.045+R()*.015)*s,{shape:'petal',count:5,inner:.6,droop:.05,rise:.3,turn:R()*TAU,seed:k+1,hub:[1.05,.86,.5],mid:o.bloom||[1.04,.98,.94],tip:[1.1,1.08,1.04]});}
+    }
+    // ---------- 四种树的造型 ----------
+    // 返回五份几何 {bark 干, leaves 叶, extra 柳丝或落花, ground 树脚的石和草, snow 冬天的雪}、配色（leafColor/leafStyle、extraColor/extraStyle，季节色照原来的三种 seasonStyle）和 details（数目，自测用）。
+    // o.random 随机数（每棵树自己的种子：同一种的几棵左右对调或转个四分之一圈，细处也略有不同）；o.lite 少画一些（软件渲染里场景自带的松、浮岛上的野松）
+    function tree(kind,o={}){
+      const R=o.random||rng(o.seed||7),lite=!!o.lite,between=(a,b)=>a+R()*(b-a);
+      const art={bark:new Batch(),leaves:new Batch(),extra:new Batch(),ground:new Batch(),snow:new Batch(),leafColor:0x4f8a55,leafStyle:'green',extraColor:null,extraStyle:'green',details:{branches:0,leafClumps:0,leafSprays:0,strands:0,flowers:0}};
+      const mirror=R()<.5?-1:1,quarter=Math.floor(R()*4)%4;
+      const branch=(points,r0,r1,opts)=>{art.details.branches++;return limb(art.bark,points,r0,r1,opts);};
+      const swayOf=y=>.3*ease(.7,3.1,y);
+      // 树脚：几条短根贴着地面散开（粗而短，梢上颜色浅一点、融进草地），旁边两三块小石、几丛草（都在占地以内）
+      const footing=(count,reach,r,color)=>{
+        for(let n=0;n<count;n++){const a=n*TAU/count+.4+between(-.25,.25),rr=reach*between(.85,1.1);branch([[Math.cos(a)*.03,.2,Math.sin(a)*.03],[Math.cos(a)*rr*.62,.085,Math.sin(a)*rr*.62],[Math.cos(a)*rr,.0,Math.sin(a)*rr]],r,r*.5,{sides:lite?4:5,segs:3,color,g0:1,g1:1.3,band:0,ridge:.03});}
+        if(lite)return;
+        for(let n=0;n<3;n++){const a=n*2.1+between(0,1),rr=reach*between(1.35,1.8);puff(art.ground,[Math.cos(a)*rr,.018,Math.sin(a)*rr],[between(.05,.08),between(.03,.045),between(.045,.07)],{level:0,round:.35,flat:.45,seed:n+3,turn:between(0,6),pal:{light:[1.06,1.06,1.02],dark:[.72,.74,.72]},tint:rgb(n%2?0xa3a68f:0x98a08b)});}
+        for(let n=0;n<3;n++){const a=n*2.3+1,rr=reach*between(1.4,1.9);tuft(art.ground,[Math.cos(a)*rr,.01,Math.sin(a)*rr],between(.12,.18),{blades:5,seed:n*1.7,tint:rgb(0x87a564)});}
+      };
+      const tints=[[1,1,1],[.95,1.03,.96],[1.05,1.01,.95],[.98,.99,1.03]];
+      if(kind==='verdantPine'){
+        // 苍翠松：主干弯成一个舒缓的 S，枝一层层绕着主干错开；每层是一片扁平的“云片”——底下一片深色的衬，沿边一圈朝外斜的针簇，里面一圈高一点，正中再盖一簇最亮的。
+        // 最低的一枝伸得最远（像迎客的手臂），越往上越小越靠近主干，顶上一片略大的冠。
+        art.leafColor=0x367659;art.leafStyle='evergreen';
+        const bark=[.37,.21,.125],pal={light:[1.26,1.2,.84],dark:[.5,.66,.78]},shade=p=>mix(.86,1.06,ease(.9,2.7,p[1]));
+        const trunk=branch([[0,0,0],[.1,.4,.02],[.05,.85,.05],[-.09,1.28,.02],[-.11,1.72,-.04],[-.01,2.12,-.04],[.08,2.42,-.01],[.1,2.56,0]],.115,.03,{sides:lite?6:8,color:bark,flare:.3,knot:.06,g0:1.08,g1:.8,seed:2});
+        const trunkAt=y=>{let best=null,gap=9;for(let i=0;i<=48;i++){const q=trunk.at(i/48),d=Math.abs(q[1]-y);if(d<gap){gap=d;best=q;}}return best;};
+        footing(lite?3:5,.2,.07,bark);
+        // [枝从主干哪个高度出, 云片中心, 半径, 是不是小片, 是不是顶]
+        const pads=[[.86,[.5,1.08,.06],[.44,.12,.36]],[1.22,[-.4,1.46,.26],[.38,.11,.32]],[1.58,[-.02,1.84,-.45],[.35,.105,.3]],[1.94,[.36,2.14,.24],[.32,.1,.27]],[2.46,[.09,2.6,0],[.4,.14,.34],0,1],
+          [1.06,[.16,1.3,-.3],[.23,.08,.2],1],[1.4,[-.32,1.7,-.16],[.22,.075,.19],1],[1.76,[.26,1.98,-.2],[.2,.07,.17],1],[2.16,[-.24,2.36,.12],[.22,.075,.19],1],[2.2,[.02,2.32,-.26],[.19,.07,.16],1],[1.3,[.04,1.5,.36],[.2,.07,.17],1],
+          [.98,[.3,1.2,.34],[.2,.07,.17],1],[1.5,[-.14,1.72,.4],[.19,.07,.16],1],[1.86,[-.3,2.06,-.3],[.2,.07,.17],1]];
+        (lite?pads.filter((pad,i)=>i<5||i===6||i===8):pads).forEach(([y,c,s,minor,top],i)=>{
+          const from=trunkAt(y),turn=top?.4:Math.atan2(c[2]-from[2],c[0]-from[0]),ct=Math.cos(turn),st=Math.sin(turn),tint=tints[i%4],w=swayOf(c[1]),sh=shade(c);
+          if(!top)branch([from,[mix(from[0],c[0],.5),mix(from[1],c[1],.3)-.03,mix(from[2],c[2],.5)],[c[0],c[1]-s[1]*.5,c[2]]],minor?.028:.05-i*.004,.013,{sides:minor?4:5,segs:minor?3:4,color:bark,g0:.95,g1:.78});
+          // 底下一片深色的衬（云片的阴面），上面叠三层带齿的扁片：一层比一层小、一层比一层亮，齿就是松针
+          puff(art.leaves,[c[0],c[1]-s[1]*.3,c[2]],[s[0]*.78,s[1]*.5,s[2]*.78],{level:0,flat:.3,round:.5,seed:i+1,turn,pal,k:.66,tint,shade,sway:w});
+          const layer=(h,scale,count,f,k,droop)=>{
+            rosette(art.leaves,[c[0]+between(-.03,.03)*scale,c[1]+s[1]*h,c[2]+between(-.03,.03)*scale],unit([between(-.07,.07),1,between(-.07,.07)]),s[0]*scale,{along:[ct,0,st],stretch:[1,s[2]/s[0]],count:lite?Math.round(count*.7):count,inner:.76,droop,rise:.1,jitter:.34,turn:between(0,6),seed:art.details.leafSprays+1,blend:0,sway:w,flutter:.3,
+              hub:tone(pal,f,k*.86*sh,tint),mid:tone(pal,f,k*.7*sh,tint),tip:tone(pal,Math.min(1,f+.22),k*1.04*sh,tint)});art.details.leafSprays++;
+          };
+          if(minor){layer(0,1,16,.4,.92,.2);layer(1.25,.56,10,.82,1.02,.16);}
+          else{layer(0,1,top?26:24,.34,.88,.2);layer(1.05,.7,17,.6,.96,.18);layer(2.2,.4,11,.88,1.04,.16);}
+          snowCap(art.snow,[c[0],c[1]+s[1]*.5,c[2]],[s[0]*.8,s[1],s[2]*.8],turn,{seed:i+1,top:1.0,reach:.8,edge:.1,seg:minor?6:8});
+          art.details.leafClumps++;
+        });
+      }else if(kind==='banyanTree'){
+        // 青冠榕：粗短的主干分三股大枝托起一顶宽宽的圆冠，冠由十来团叶挤成、每团铺满六叶一簇的小叶；几条气根从枝上垂到地面。
+        art.leafColor=0x418a48;
+        const bark=rgb(0xa48e6c),aerial=rgb(0xb5a37e),pal={light:[1.32,1.24,.78],dark:[.42,.6,.62]},shade=p=>mix(.7,1.08,ease(1.45,2.55,p[1]))*mix(.86,1,ease(.15,.75,Math.hypot(p[0],p[2])));
+        branch([[0,0,0],[.05,.4,.02],[-.02,.78,0],[0,.98,0]],.2,.14,{sides:lite?7:9,color:bark,flare:.36,knot:.07,ridge:.12,g0:1.05,g1:.86,seed:5});
+        footing(lite?4:6,.28,.1,bark);
+        const pads=[];
+        for(let m=0;m<3;m++){
+          const a=.5+m*TAU/3+between(-.15,.15),dx=Math.cos(a),dz=Math.sin(a),mid=[dx*.3,1.38,dz*.3],end=[dx*.54,1.7,dz*.54];
+          const arm=branch([[0,.9,0],mid,end],.11,.045,{sides:6,color:bark,knot:.06,seed:m,g0:.95,g1:.8});
+          for(const turn of [-.7,.75]){const b=a+turn,ex=Math.cos(b),ez=Math.sin(b);branch([mid,[mid[0]+ex*.18,mid[1]+.26,mid[2]+ez*.18],[ex*between(.5,.62),between(1.82,1.94),ez*between(.5,.62)]],.05,.018,{sides:4,segs:3,color:bark,g0:.88,g1:.76});}
+          // 气根：从大枝垂到地面，细而略弯
+          for(const t of lite?[.8]:[.5,.9]){const q=arm.at(t),wob=between(-.03,.03);branch([q,[q[0]*1.03+wob,q[1]*.55,q[2]*1.03-wob],[q[0]*1.06,.02,q[2]*1.06]],.017,.012,{sides:3,segs:3,color:aerial,ridge:0,band:0,g0:.92,g1:1.04});}
+        }
+        for(let n=0;n<7;n++){const a=n*TAU/7+between(-.12,.12),r=between(.58,.63),s=between(.33,.36);pads.push({c:[Math.cos(a)*r,between(1.74,1.86),Math.sin(a)*r],s:[s,s*.72,s*.94],turn:a});}
+        for(let n=0;n<4;n++){const a=n*TAU/4+.5+between(-.2,.2),r=between(.26,.32),s=between(.34,.37);pads.push({c:[Math.cos(a)*r,between(2.06,2.16),Math.sin(a)*r],s:[s,s*.72,s*.94],turn:a});}
+        pads.push({c:[.03,2.34,-.02],s:[.36,.25,.34],turn:.6});
+        pads.forEach((pad,i)=>{
+          const w=swayOf(pad.c[1]),tint=tints[i%4];
+          puff(art.leaves,pad.c,[pad.s[0]*.84,pad.s[1]*.84,pad.s[2]*.84],{level:lite||i>=7?0:1,round:.6,seed:i+1,turn:pad.turn,pal,k:.72,tint,shade,sway:w});
+          art.details.leafSprays+=shell(art.leaves,pad,{shape:'petal',width:.86,count:lite?8:13,from:0,to:1.95,size:.13,leaves:6,inner:.6,droop:.3,rise:.12,up:.45,blend:.55,others:pads,pal,tint,shade,seed:i+1,phase:i*1.7,hubTone:.76,midTone:.92,tipTone:1.08,sway:w,flutter:.3});
+          if(pad.c[1]>2||i%2===0)snowCap(art.snow,[pad.c[0],pad.c[1]+pad.s[1]*.1,pad.c[2]],[pad.s[0]*.86,pad.s[1],pad.s[2]*.86],pad.turn,{seed:i+1,top:1.02,reach:.8,edge:.42});
+          art.details.leafClumps++;
+        });
+      }else if(kind==='weepingWillow'){
+        // 垂丝柳：细长的主干略略歪着，到高处分出一圈长枝短枝，先往上往外、再像伞骨一样弯下来；枝上披着成串的细叶，柳丝一挂挂垂到离地不远。整棵树没有“叶团”，全是一串串叶。
+        art.leafColor=0x8fbb58;art.extraColor=0x9bc55e;
+        const bark=[.3,.27,.17],twig=[1.12,.66,1.25],pal={light:[1.16,1.15,.84],dark:[.62,.78,.6]};   // twig：嫩枝画在“叶”那份几何里（不接影子，免得被自己的叶子遮黑），颜色是相对叶色的乘数，出来是黄褐色
+        const shoot=(points,r0,r1,opts)=>{art.details.branches++;return limb(art.leaves,points,r0,r1,opts);};
+        const trunk=branch([[0,0,0],[.12,.55,.03],[.07,1.1,-.02],[-.06,1.6,0],[-.04,1.98,.02]],.12,.065,{sides:lite?6:8,color:bark,flare:.34,knot:.06,g0:1.06,g1:.84,seed:7});
+        footing(4,.19,.07,bark);
+        const top=trunk.at(1),hangs=[],arches=[],crown=[top[0]+.02,2.56,top[2]-.01];
+        branch([top,[top[0]+.03,2.3,top[2]],crown],.06,.02,{sides:5,segs:3,color:bark,g0:.84,g1:.74});
+        puff(art.leaves,[top[0],2.44,top[2]],[.25,.11,.25],{level:lite?0:1,round:.7,seed:3,pal,k:.68,sway:.2});art.details.leafClumps++;
+        const arms=lite?5:6,lifted=(curve,from)=>t=>{const q=curve.at(Math.min(1,from+(1-from)*t));return[q[0],q[1]+.035-Math.max(0,t-1)*.5,q[2]];};
+        for(let m=0;m<arms;m++){
+          const a=m*TAU/arms+between(-.18,.18),dx=Math.cos(a),dz=Math.sin(a),from=trunk.at(.86+(m%3)*.06),reach=between(.7,.78);
+          const arm=shoot([from,[from[0]+dx*.16,2.3+(m%2)*.08,from[2]+dz*.16],[dx*.5,2.54,dz*.5],[dx*reach,2.32,dz*reach]],.04,.009,{sides:lite?4:5,segs:6,color:twig,g0:.62,g1:1.05,band:0,ridge:0});
+          arches.push({path:lifted(arm,.18),a,leaves:11,snow:m%2?null:[dx*.46,2.55,dz*.46]});
+          for(const t of [.55,.76,.92,1])hangs.push({p:arm.at(t),a:a+between(-.12,.12),long:t});
+          for(const side of [-1,1]){const c=a+side*between(.17,.24),r=between(.56,.7);hangs.push({p:[Math.cos(c)*r,between(2.36,2.46),Math.sin(c)*r],a:c,long:.9});}
+          const b=a+TAU/arms/2+between(-.1,.1),ex=Math.cos(b),ez=Math.sin(b),far=between(.5,.6);
+          const spur=shoot([[crown[0],2.4,crown[2]],[ex*.2,2.57,ez*.2],[ex*.36,2.53,ez*.36],[ex*far,2.38,ez*far]],.02,.007,{sides:3,segs:4,color:twig,g0:.7,g1:1.05,band:0,ridge:0});
+          arches.push({path:lifted(spur,.12),a:b,leaves:9});
+          for(const t of [.72,1])hangs.push({p:spur.at(t),a:b+between(-.12,.12),long:.75});
+        }
+        // 冠顶：从梢头往四周披下来的几挂短叶
+        for(let n=0;n<(lite?7:14);n++){const a=n*TAU/14+.4,dx=Math.cos(a),dz=Math.sin(a),far=n%2?.4:.26;arches.push({path:t=>[crown[0]+dx*(.02+far*t),crown[1]+.05+.1*Math.sin(t*Math.PI)-.22*t*t,crown[2]+dz*(.02+far*t)],a,leaves:n%2?8:6,wide:1.3});}
+        arches.forEach((arch,i)=>{
+          strand(art.leaves,arch.path,[Math.cos(arch.a),0,Math.sin(arch.a)],{leaves:arch.leaves,width:.085*(arch.wide||1),spread:.75,droop:.35,reach:2.3,from:.72,to:1,pal,tint:tints[i%4],seed:i+1,swayFrom:.25,sway:.5});art.details.leafSprays++;
+          if(arch.snow)snowCap(art.snow,arch.snow,[.17,.04,.1],arch.a,{seed:i+1,top:1,reach:.9,edge:.1,seg:6});
+        });
+        snowCap(art.snow,[crown[0],crown[1]+.01,crown[2]],[.22,.07,.22],0,{seed:9,top:1,reach:.9,edge:.15,seg:8});
+        for(let n=0;n<5;n++){const a=n*TAU/5+.3,r=between(.14,.26);hangs.push({p:[Math.cos(a)*r,between(2.3,2.42),Math.sin(a)*r],a,long:.7});}
+        hangs.forEach((hang,i)=>{
+          if(lite&&i%2)return;
+          const end=between(.32,.62)+(1-hang.long)*.5,len=hang.p[1]-.04-end,out=between(.06,.14),dir=[Math.cos(hang.a),0,Math.sin(hang.a)],p=hang.p;
+          strand(art.extra,t=>{const swing=Math.sin(Math.min(1,t)*Math.PI*.62)*out-t*t*out*.35;return[p[0]+dir[0]*swing,p[1]-.03-len*t,p[2]+dir[2]*swing];},dir,{leaves:Math.max(6,Math.round(len/.17)),width:.062,spread:.7,pal,tint:tints[i%4],seed:i+1,sway:1.1});
+          art.details.strands++;
+        });
+      }else{
+        // 绯桃花树：矮矮的主干早早分成三股，枝桠曲折着往外往上伸，梢头从花团里探出来；花一朵朵（五瓣）铺在一团团花云上，大小相间、有疏有密；树下落着花瓣。
+        // 两份材料：花（浅粉）一份、花底下的花云（深一点的绯色）一份。顶点色只管明暗、不带色相，这样夏天转绿、秋天转橙时颜色都干净
+        art.leafColor=0xf7c3ce;art.leafStyle='blossom';art.extraColor=0xe08fa8;art.extraStyle='blossom';
+        const bark=[.2,.125,.1],pal={light:[1.1,1.1,1.1],dark:[.74,.7,.72]},shade=p=>mix(.84,1.06,ease(1.3,2.8,p[1])),pads=[];
+        branch([[0,0,0],[.07,.3,.02],[-.03,.6,.05],[-.02,.84,.03]],.17,.115,{sides:lite?7:8,color:bark,flare:.34,knot:.08,g0:1.15,g1:.92,seed:3});
+        footing(5,.25,.09,bark);
+        const pad=(c,r,turn=0)=>pads.push({c,s:[r,r*.58,r*.9],turn});
+        [[.3,1,.86],[2.42,.95,.74],[4.4,.98,.8]].forEach(([a,reach,up],m)=>{
+          const dx=Math.cos(a),dz=Math.sin(a),knee=[dx*.36,1.2,dz*.36],mid=[dx*.66+dz*.1,1.42,dz*.66-dx*.1],end=[dx*reach,1.3+up*.6,dz*reach];
+          branch([[-.02,.78,.03],knee,mid,end],.095,.026,{sides:6,color:bark,knot:.08,seed:m+4,g1:.82});
+          branch([end,[end[0]+dx*.16,end[1]+.2,end[2]+dz*.16],[end[0]+dx*.3,end[1]+.26,end[2]+dz*.3]],.02,.008,{sides:3,segs:2,color:bark,g0:.8,g1:.8});   // 探出花团的梢头
+          pad([end[0],end[1]+.1,end[2]],between(.38,.43),a);pad([mid[0]+dx*.1,mid[1]+.3,mid[2]+dz*.1],.29,a+.4);
+          for(const [turn,len,rise] of [[-.9,.6,.5],[.85,.56,.72]]){
+            const b=a+turn,ex=Math.cos(b),ez=Math.sin(b),tip=[knee[0]+ex*len,1.2+rise,knee[2]+ez*len];
+            branch([knee,[knee[0]+ex*len*.5,1.2+rise*.4,knee[2]+ez*len*.5],tip],.046,.014,{sides:5,segs:4,color:bark,g1:.82});
+            pad([tip[0],tip[1]+.1,tip[2]],between(.32,.38),b);
+          }
+        });
+        branch([[-.02,.8,.03],[.05,1.4,.02],[-.04,1.95,0],[.02,2.32,.02]],.075,.018,{sides:5,color:bark,g1:.8});
+        pad([.02,2.48,.02],.4,.3);pad([.34,2.24,-.3],.3,1);pad([-.36,2.2,.3],.31,2);pad([-.26,2.52,-.22],.24,3);
+        pads.forEach((p,i)=>{
+          const w=swayOf(p.c[1]),tint=[[1,1,1],[1.03,1.02,1.02],[.98,.94,.96],[1.02,1,.99]][i%4];
+          puff(art.extra,p.c,[p.s[0]*.84,p.s[1]*.84,p.s[2]*.84],{level:lite||p.s[0]<.36?0:1,round:.6,seed:i+1,turn:p.turn,pal,k:.92,tint,shade,sway:w});
+          const count=shell(art.leaves,p,{shape:'petal',count:Math.round((lite?26:44)*p.s[0]),from:0,to:2,size:.118,leaves:5,inner:.76,width:.98,droop:.08,rise:.26,up:.3,blend:.55,others:pads,pal,tint,shade,seed:i+1,phase:i*1.7,hubTone:.78,hubTint:[tint[0],tint[1]*.84,tint[2]*.9],midTone:1,tipTone:1.12,sway:w,flutter:.3});
+          art.details.leafSprays+=count;art.details.flowers+=count;
+          snowCap(art.snow,[p.c[0],p.c[1]+p.s[1]*.1,p.c[2]],[p.s[0]*.86,p.s[1],p.s[2]*.86],p.turn,{seed:i+1,top:1.02,reach:.8,edge:.42,seg:p.s[0]<.3?6:8});
+          art.details.leafClumps++;
+        });
+        if(!lite)for(let n=0;n<26;n++){const a=between(0,TAU),r=mix(.3,1.4,Math.sqrt(R()));petal(art.leaves,Math.cos(a)*r,Math.sin(a)*r*.94,between(.032,.048),between(0,TAU),n%3?[.96,.94,.95]:[1.04,1.02,1.02]);}   // 落花和枝上的花同一份材料
+      }
+      // 这一棵的朝向：左右对调、转四分之一圈的倍数
+      const qc=[1,0,-1,0][quarter],qs=[0,1,0,-1][quarter];
+      for(const batch of [art.bark,art.leaves,art.extra,art.ground,art.snow]){
+        for(const list of [batch.pos,batch.nor])for(let i=0;i<list.length;i+=3){const x=list[i]*mirror,z=list[i+2];list[i]=x*qc-z*qs;list[i+2]=x*qs+z*qc;}
+        if(mirror<0)for(let i=0;i<batch.idx.length;i+=3){const swap=batch.idx[i+1];batch.idx[i+1]=batch.idx[i+2];batch.idx[i+2]=swap;}
+      }
+      return art;
+    }
+    const kit={Batch,rng,hash,puff,rosette,shell,limb,strand,tuft,petal,snowCap,sway,wind,tree,shrub};   // wind：摆动用的时钟（自测时看它走不走）
+    kits.set(T,kit);return kit;
+  }
+  global.SpiritTreeKit={get:treeKit};
   global.createSpiritHomesteadModel=function({THREE:T,material,mergeDetails,id,sceneryLOD,scenerySeed}){
     const winter=global.SpiritWinterDecorArt?.model?.({THREE:T,material,mergeDetails,id});if(winter)return winter;   // 阶段 380：冬日限定的小景（winter-decor-models.js）
     const definition=global.SpiritHomestead?.getScenery(id)||global.SpiritHomestead?.getResidence(id);
@@ -112,23 +455,6 @@
     cylinder(0.09,0.13,0.33,0xa9b49c,pavilion,0,0.44,0,7);
     cylinder(.075,.065,.10,0xe7e3c8,pavilion,.09,.79,.02,10);
     cylinder(.045,.04,.055,0xe7e3c8,pavilion,-.15,.76,.07,10);
-    }
-    function blossomModel(blossom){
-    branch(blossom,[0,0,0],[0.1,1.6,0],0.14,0x8c8272);
-    branch(blossom,[0.06,0.9,0],[-0.85,2.05,0.1],0.09,0x8c8272);
-    branch(blossom,[0.08,1.2,0],[0.98,2.22,-0.15],0.09,0x8c8272);
-    branch(blossom,[0.1,1.5,0],[-0.2,2.4,-0.55],0.07,0x8c8272);
-    const blossomColors=[0xf1d0b8,0xebb3b0,0xf8ddbc,0xe9b5a8];
-    const blossomSnow=weatherSnow(blossom);
-    for(const p of [[-.85,2.15,.15,.82],[.9,2.3,-.1,.82],[-.1,2.6,-.4,.94],[0,2.27,.5,.8],[-.9,2.6,-.4,.62],[.65,2.75,-.45,.65]]) {
-      const c=mesh(new T.IcosahedronGeometry(p[3],2),foliageMaterial(blossomColors[Math.floor(random()*4)]),blossom,p[0],p[1],p[2]); c.scale.y=.72;
-      const cap=mesh(snowCapGeometry,snowMaterial,blossomSnow,p[0],p[1]+p[3]*.60,p[2]);cap.scale.set(p[3]*.8,.11,p[3]*.78);cap.castShadow=false;
-    }
-    for(let i=0;i<15;i++) {
-      const petal=mesh(new T.PlaneGeometry(.09,.07),material(0xe9b5a8,{side:T.DoubleSide}),blossom,rand(-1.16,1.16),.014,rand(-1.12,1.12));
-      petal.rotation.x=-Math.PI/2;petal.rotation.z=rand(0,6);
-    }
-
     }
     // Small garden trees use real forked trunks and separate, irregular leaf
     // sprays. Shared leaf geometry is baked into one foliage batch per tree;
@@ -249,6 +575,25 @@
         }
         const pendantGeometry=new T.BufferGeometry();pendantGeometry.setAttribute('position',new T.Float32BufferAttribute(leaves,3));pendantGeometry.setAttribute('color',new T.Float32BufferAttribute(leafColors,3));pendantGeometry.computeVertexNormals();leaf.side=T.DoubleSide;mesh(pendantGeometry,leaf,g);
       }
+    }
+    // ---------- 阶段 379b：洞天里置办的四种树 ----------
+    // 造型都在上面画具的 tree(kind) 里（同一份代码也给场景自带的松树用），这里只把几份几何配上材料：干一份；叶（花树是花和落花）一份（季节色、雪、夜色仍由 setEnvironment 管，
+    // 材料和以前同一套，另装上很轻的摆动）；柳丝或花云一份；树脚的石和草一份；雪一份（只在冬天显示）。
+    // 冠幅可以比占地略大一点（TREE_OVERHANG），像真树一样探出去；占地（摆放规则）不变。宗门山景的远近树林不走这里（sceneryLOD）。
+    function refinedTree(kind){
+      // 每棵树自己的种子：按目录编号算（同一种树的第 2、3…棵编号只差末尾一位，这里逐字符做 32 位整数散列，保证各不相同）
+      let treeSeed=2166136261;for(const ch of id)treeSeed=Math.imul(treeSeed^ch.charCodeAt(0),16777619);
+      const K=treeKit(T),art=K.tree(kind,{seed:(treeSeed>>>0)||1});
+      root.userData.treeDetails=art.details;
+      mesh(art.bark.geometry(),material(0xffffff,{vertexColors:true,flatShading:false,roughness:.86}),g);
+      const leafMaterial=K.sway(foliageMaterial(art.leafColor,{vertexColors:true,roughness:.8},art.leafStyle));leafMaterial.shadowSide=T.DoubleSide;   // 叶簇是单面的小片，影子要两面都算
+      mesh(art.leaves.geometry(),leafMaterial,g).receiveShadow=false;   // 叶子不接影子：层次靠顶点色和受光，颜色清爽，也和软件渲染那一路一致
+      if(art.extra.count){
+        const extraMaterial=foliageMaterial(art.extraColor||art.leafColor,{vertexColors:true,roughness:.82},art.extraStyle),item=mesh(art.extra.geometry(),K.sway(extraMaterial,kind==='weepingWillow'?1.5:1),g);
+        item.receiveShadow=false;   // 柳丝会动，不接自己那份不动的影子；花云和叶子一样不接影子
+      }
+      if(art.ground.count)mesh(art.ground.geometry(),material(0xffffff,{vertexColors:true,flatShading:false,roughness:.95}),g).castShadow=false;
+      if(art.snow.count)mesh(art.snow.geometry(),snowMaterial,weatherSnow(g)).castShadow=false;
     }
     function pondModel(pond){
     const basin=mesh(new T.CylinderGeometry(1.30,1.36,.13,32),material(0xa5b4a0,{flatShading:false}),pond,0,0,0);basin.scale.z=1.35;
@@ -632,7 +977,10 @@
       for(const side of [-1,1]){hangingLantern(g,side*.74,1.29,.38,.105);hangingLantern(g,side*.55,2.36,.22,.085);hangingLantern(g,side*1.48,1.34,.79,.09);}
     }
 
-    const builders={lotusPond:()=>pondModel(g),moonArch:()=>moonArchModel(g),jadePavilion:()=>pavilionModel(g),blossomTree:()=>blossomModel(g),verdantPine:()=>greenTreeModel('verdantPine'),banyanTree:()=>greenTreeModel('banyanTree'),weepingWillow:()=>greenTreeModel('weepingWillow'),bambooResidence,mapleCourtyard,moonResidence,starResidence};
+    // 目录条目 → 模型：按 id（种树按 speciesId）查这张表；宗门山景的远近树林（sceneryLOD）仍用原来的省面做法
+    const builders={lotusPond:()=>pondModel(g),moonArch:()=>moonArchModel(g),jadePavilion:()=>pavilionModel(g),blossomTree:()=>refinedTree('blossomTree'),
+      verdantPine:()=>scenery?greenTreeModel('verdantPine'):refinedTree('verdantPine'),banyanTree:()=>scenery?greenTreeModel('banyanTree'):refinedTree('banyanTree'),
+      weepingWillow:()=>scenery?greenTreeModel('weepingWillow'):refinedTree('weepingWillow'),bambooResidence,mapleCourtyard,moonResidence,starResidence};
     if(!Object.hasOwn(builders,modelId))return null;
     builders[modelId]();
 
@@ -654,7 +1002,9 @@
     if(mergeDetails){mergeDetails(winterLayer);mergeDetails(g);}
     const bounds=new T.Box3().setFromObject(g),size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());
     const grandFit=modelId==='moonResidence'?{width:4.30,depth:3.90,height:4.20}:modelId==='starResidence'?{width:4.30,depth:3.90,height:4.62}:null;
-    const targetWidth=residential?Math.min(footprint.width,3.82):footprint.width,targetDepth=residential?Math.min(footprint.depth,3.44):footprint.depth;
+    // 阶段 379：洞天里的四种树，树冠可以探出占地两成（像真树）；占地本身和摆放规则不变
+    const overhang=!residential&&!scenery&&['blossomTree','verdantPine','banyanTree','weepingWillow'].includes(modelId)?1.2:1;
+    const targetWidth=residential?Math.min(footprint.width,3.82):footprint.width*overhang,targetDepth=residential?Math.min(footprint.depth,3.44):footprint.depth*overhang;
     const scale=grandFit?Math.min(1,Math.min(footprint.width,grandFit.width)/size.x,Math.min(footprint.depth,grandFit.depth)/size.z,grandFit.height/size.y):Math.min(1,targetWidth*.985/size.x,targetDepth*.985/size.z,residential?2.92/size.y:Infinity)*(residential?.90:1);
     g.scale.setScalar(scale);g.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
     root.updateMatrixWorld(true);

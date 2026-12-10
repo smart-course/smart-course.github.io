@@ -173,6 +173,34 @@
     }
   ];
   scenery.push(...((global.SpiritWinterDecor && global.SpiritWinterDecor.scenery) || []));   // 阶段 380：冬日限定的小景（winter-decor.js）
+  // 浮岛（阶段 379，2026-12-09 老师：“旁边的漂浮小岛也设置成可以买卖（价格高一些，比宅邸还要贵），然后在上面能布置场景。”）
+  // 主岛旁原来只作装饰的三座小岛，改成可以置办的地块：一座比一座大、一座比一座贵，都比最贵的宅邸（星河云邸 12,800）贵；
+  // 价格接着宅邸那一档往上走，每座约是上一档的 1.45 倍。退还给系统按原价一半（refundRate），岛上还摆着小景时要先收起。
+  // site＝岛心在主岛坐标里的位置（岛上的小景坐标都以岛心为原点存）；radius＝可摆范围（小景四角都要在这个圆里），terrainRadius＝岛面草地；
+  // capacity＝岛上最多同时摆几件（和主岛按境界的名额分开算）。目录 → 模型（scene.js）、缩略图（homestead-art.js）、规则（game.js）都按 id 查。
+  const islands = [
+    {
+      id: 'verdantIsle', name: '翠微小屿', cost: 18800, title: '浮岛 · 壹',
+      description: '离主岛最近的一方青翠小岛，岛面平缓，山石托着软草，摆上几棵树、一盏灯，就是自成一角的小景。',
+      features: ['青翠草坡', '山石护岸', '可摆 6 件小景'],
+      palette: { primary: '#5f8a63', accent: '#b9a970', soft: '#e6eddb' },
+      site: { x: -22.5, y: .3, z: -8.5 }, radius: 4.6, terrainRadius: 5.2, capacity: 6
+    },
+    {
+      id: 'rosyIsle', name: '栖霞浮屿', cost: 26800, title: '浮岛 · 贰',
+      description: '云霞常绕的浮屿，比翠微小屿开阔，岸边石阶错落、花草成丛，放得下亭台和一片树影。',
+      features: ['霞色岸石', '错落石阶', '可摆 8 件小景'],
+      palette: { primary: '#a8765f', accent: '#d8b27a', soft: '#f3e7da' },
+      site: { x: 15.5, y: -.4, z: -21.5 }, radius: 5.4, terrainRadius: 6, capacity: 8
+    },
+    {
+      id: 'moonIsle', name: '揽月仙洲', cost: 38800, title: '浮岛 · 叁',
+      description: '三座浮岛里最开阔的一座，岛面舒展，岸边一圈白石，水池、亭阁和一片小树林都能安放，夜里正好看月。',
+      features: ['开阔岛面', '白石岸线', '可摆 10 件小景'],
+      palette: { primary: '#5f7f93', accent: '#cdb57a', soft: '#e6ecee' },
+      site: { x: -21.5, y: -1.8, z: 13.5 }, radius: 6.2, terrainRadius: 6.8, capacity: 10
+    }
+  ];
   const freeze = value => {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
       Object.values(value).forEach(freeze); Object.freeze(value);
@@ -181,10 +209,13 @@
   };
   const sceneryMap = Object.assign(Object.create(null), Object.fromEntries(scenery.map(item => [item.id, item])));
   const residenceMap = Object.assign(Object.create(null), Object.fromEntries(residences.map(item => [item.id, item])));
+  const islandMap = Object.assign(Object.create(null), Object.fromEntries(islands.map(item => [item.id, item])));
   global.SpiritHomestead = freeze({
-    version: 1, scenery, treeSpecies, petHouses, petHouseLayout, residences, sceneryMap, residenceMap,
+    version: 1, scenery, treeSpecies, petHouses, petHouseLayout, residences, sceneryMap, residenceMap, islands, islandMap,
     residenceFootprint: { width: 4.4, depth: 4.4 },
+    islandRefundRate: .5,
     getScenery: id => typeof id === 'string' && Object.hasOwn(sceneryMap, id) ? sceneryMap[id] : null,
-    getResidence: id => typeof id === 'string' && Object.hasOwn(residenceMap, id) ? residenceMap[id] : null
+    getResidence: id => typeof id === 'string' && Object.hasOwn(residenceMap, id) ? residenceMap[id] : null,
+    getIsland: id => typeof id === 'string' && Object.hasOwn(islandMap, id) ? islandMap[id] : null
   });
 })(typeof window !== 'undefined' ? window : globalThis);

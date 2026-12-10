@@ -92,6 +92,7 @@
         codex: engine.getCodexInfo?.() || { since: now(), herbs: [], pills: [] },
         decor: engine.getDecorInfo?.() || { maxEquipped: 6, equipped: [], items: [] },
         residence: engine.getResidenceInfo?.() || { maxEquipped: 1, owned: [], equipped: null, items: [] },
+        island: engine.getIslandInfo?.() || { owned: [], layouts: {}, items: [], available: [] },
         stories: engine.getStoryInfo?.() || { chapters: [], readCount: 0, total: 5 },
         sect: engine.sect || sectFallback,
         starter: engine.getQuests?.() || []
@@ -195,13 +196,17 @@
         const copy=global.SpiritHomestead?.getScenery(item.nextInstanceId)?.copyIndex||item.ownedCount+1;
         return confirmMarkup(`${kind}-${item.id}`,`花费 <strong>${F(item.cost)} 灵石</strong>置办「${E(item.name)} · 第 ${F(copy)} 棵」？<br>这棵树会独立收藏，可单独布置、移动与收起。每棵占 1 个小景位。`,`确认置办 · ${F(item.cost)} 灵石`);
       }
+      // 阶段 379：浮岛的置办和退还
+      if(kind==='island-purchase')return confirmMarkup(`${kind}-${item.id}`,`花费 <strong>${F(item.cost)} 灵石</strong>置办「${E(item.name)}」？<br>置办后岛上可以摆 ${F(item.capacity)} 件小景。以后不想要了可以退还，收回一半（${F(item.refund)} 灵石）。`,`确认置办 · ${F(item.cost)} 灵石`);
+      // 合并 379、380：岛上的冬日小景过了 12 月已自动收起（所以能退），退还前说一句它们来年不再回这座岛
+      if(kind==='island-return')return confirmMarkup(`${kind}-${item.id}`,`把「${E(item.name)}」退还给云间？<br>收回 <strong>${F(item.refund)} 灵石</strong>（原价 ${F(item.cost)} 的一半）；以后再要，要按原价重新置办。${item.winterKept?.length?`<br>岛上收起的冬日小景（${E(item.winterKept.join('、'))}）会留在收藏里，明年 12 月不再自动摆回这座岛。`:''}`,`确认退还 · 收回 ${F(item.refund)} 灵石`);
       const after = kind === 'residence-purchase' ? '置办后永久收藏，可免费入住或切换宅邸。' : '置办后永久收藏，再选择布置到洞天。';
       return confirmMarkup(`${kind}-${item.id}`, `花费 <strong>${F(item.cost)} 灵石</strong>置办「${E(item.name)}」？<br>${after}`, `确认置办 · ${F(item.cost)} 灵石`);
     }
     function sceneryCard(item, d) {
       const full = !item.equipped && d.equipped.length >= d.maxEquipped;
       const label = item.equipped ? '收起装饰' : item.owned ? full ? '先收起一件' : '布置到洞天' : item.cost > 0 ? `${F(item.cost)} 灵石 · 置办` : '等待解锁';
-      return `<article class="journey-decor-card${item.equipped ? ' is-equipped' : ''}${!item.owned && !item.cost ? ' is-locked' : ''}" data-scenery-card="${E(item.id)}"><div class="journey-decor-picture">${decorArt(item.id, item.themeSectId || d.themes?.[item.id])}${item.equipped ? `<span class="journey-equipped-badge">${I('check')}已布置</span>` : item.owned ? '<span class="journey-owned-badge">已收藏</span>' : ''}</div><div class="journey-decor-copy"><h4>${E(item.name)}</h4><p>${E(item.description)}</p><small>${E(item.source || (item.cost ? '灵石置办' : '修行解锁'))}</small>${button(item.owned ? 'equip-decoration' : 'buy-decoration', label, attr('id', item.id) + key(`decoration-${item.id}`), item.owned ? full : !item.canBuy, item.equipped ? 'secondary' : item.owned || item.canBuy ? 'primary' : 'secondary')}${item.equipped && options.onEditDecor ? button('edit-layout', '调整位置', attr('id', item.id) + key(`position-${item.id}`), false, 'quiet') : ''}${item.reason && !item.owned && !item.canBuy ? `<span class="journey-card-reason">${E(item.reason)}</span>` : ''}${purchaseConfirmation('decor-purchase', item)}</div></article>`;
+      return `<article class="journey-decor-card${item.equipped ? ' is-equipped' : ''}${!item.owned && !item.cost ? ' is-locked' : ''}" data-scenery-card="${E(item.id)}"><div class="journey-decor-picture">${decorArt(item.id, item.themeSectId || d.themes?.[item.id])}${item.equipped ? `<span class="journey-equipped-badge">${I('check')}已布置</span>` : item.islandId ? `<span class="journey-owned-badge">在${E(item.islandName)}</span>` : item.owned ? '<span class="journey-owned-badge">已收藏</span>' : ''}</div><div class="journey-decor-copy"><h4>${E(item.name)}</h4><p>${E(item.description)}</p><small>${E(item.source || (item.cost ? '灵石置办' : '修行解锁'))}</small>${item.islandId ? button('stow-island', '从浮岛收起', attr('id', item.id) + key(`decoration-${item.id}`), false, 'secondary') + (options.onEditDecor ? button('edit-island', '去岛上调整', attr('id', item.islandId) + key(`isle-pos-${item.id}`), false, 'quiet') : '') : button(item.owned ? 'equip-decoration' : 'buy-decoration', label, attr('id', item.id) + key(`decoration-${item.id}`), item.owned ? full : !item.canBuy, item.equipped ? 'secondary' : item.owned || item.canBuy ? 'primary' : 'secondary')}${item.equipped && options.onEditDecor ? button('edit-layout', '调整位置', attr('id', item.id) + key(`position-${item.id}`), false, 'quiet') : ''}${item.reason && !item.owned && !item.canBuy ? `<span class="journey-card-reason">${E(item.reason)}</span>` : ''}${purchaseConfirmation('decor-purchase', item)}</div></article>`;
     }
     function treeCard(group,d){
       const next=global.SpiritHomestead?.getScenery(group.nextInstanceId),detailId=`trees-${group.id}`;
@@ -210,7 +215,7 @@
       const label=remaining?`${F(group.cost)} 灵石 · 置办第 ${F(next?.copyIndex||group.ownedCount+1)} 棵`:`已集齐 ${F(group.maxCopies)} 棵`;
       const rows=owned.map(item=>{
         const name=`${group.name} · 第 ${item.copyIndex} 棵`,placed=d.equipped.includes(item.id);
-        return `<li data-tree-instance="${E(item.id)}" class="${placed?'is-equipped':''}"><div class="journey-tree-instance-heading"><strong>第 ${F(item.copyIndex)} 棵</strong><span>${placed?'已布置':'待布置'}</span></div><div class="journey-tree-instance-actions">${button('equip-decoration',placed?'收起这棵':full?'小景位已满':'布置这棵',attr('id',item.id)+key(`decoration-${item.id}`)+` aria-label="${E(placed?'收起':'布置')}${E(name)}"`,!placed&&full,placed?'secondary':'primary')}${placed&&options.onEditDecor?button('edit-layout','调整位置',attr('id',item.id)+key(`position-${item.id}`)+` aria-label="调整${E(name)}的位置"`,false,'quiet'):''}</div></li>`;
+        return `<li data-tree-instance="${E(item.id)}" class="${placed?'is-equipped':''}"><div class="journey-tree-instance-heading"><strong>第 ${F(item.copyIndex)} 棵</strong><span>${placed?'已布置':item.islandId?`在${E(item.islandName)}`:'待布置'}</span></div><div class="journey-tree-instance-actions">${item.islandId?button('stow-island','从浮岛收起',attr('id',item.id)+key(`decoration-${item.id}`)+` aria-label="从浮岛收起${E(name)}"`,false,'secondary'):''}${item.islandId?'':button('equip-decoration',placed?'收起这棵':full?'小景位已满':'布置这棵',attr('id',item.id)+key(`decoration-${item.id}`)+` aria-label="${E(placed?'收起':'布置')}${E(name)}"`,!placed&&full,placed?'secondary':'primary')}${placed&&options.onEditDecor?button('edit-layout','调整位置',attr('id',item.id)+key(`position-${item.id}`)+` aria-label="调整${E(name)}的位置"`,false,'quiet'):''}</div></li>`;
       }).join('');
       return `<article class="journey-decor-card journey-tree-card${group.equippedCount?' is-equipped':''}" data-scenery-card="${E(group.id)}" data-tree-species="${E(group.id)}"><div class="journey-decor-picture">${decorArt(group.id)}<span class="journey-owned-badge">同种可布置多棵</span></div><div class="journey-decor-copy"><h4>${E(group.name)}</h4><p>${E(group.description)}</p><div class="journey-tree-counts"><span>拥有 <b>${F(group.ownedCount)}</b> / ${F(group.maxCopies)} 棵</span><span>已布置 <b>${F(group.equippedCount)}</b> 棵</span></div><small>每棵占 1 个小景位 · 分别移动与旋转</small>${button('buy-decoration',label,attr('id',group.id)+key(`purchase-${group.id}`),!group.canBuy,group.canBuy?'primary':'secondary')}${group.reason&&!group.canBuy?`<span class="journey-card-reason">${E(group.reason)}</span>`:''}${purchaseConfirmation('tree-purchase',group)}${owned.length?`<details class="journey-details journey-tree-instances" data-journey-detail="${E(detailId)}"${(detailState.get(detailId)??true)?' open':''}><summary><span>逐棵布置</span><small>${F(owned.length)} 棵</small>${I('arrow')}</summary><ul aria-label="${E(group.name)}的独立树木">${rows}</ul></details>`:''}</div></article>`;
     }
@@ -229,16 +234,39 @@
         return `<article class="journey-residence-card${item.equipped ? ' is-equipped' : ''}" data-residence-card="${E(item.id)}"><div class="journey-residence-picture">${portraits(item.id)}<span class="journey-residence-type">${E(item.title || '山中居所')}</span>${item.equipped ? `<span class="journey-equipped-badge">${I('check')}已入住</span>` : item.owned ? '<span class="journey-owned-badge">已置办</span>' : ''}</div><div class="journey-residence-copy"><div class="journey-residence-heading"><span class="journey-residence-number" aria-hidden="true">${['壹','贰','叁','肆'][index] || '居'}</span><h4>${E(item.name)}</h4></div><p>${E(item.description)}</p>${features.length ? `<ul class="journey-residence-features" aria-label="宅邸特色">${features.map(feature => `<li>${E(feature)}</li>`).join('')}</ul>` : ''}<div class="journey-residence-price"><span>${item.owned ? '永久收藏' : '置办所需'}</span><strong>${item.owned ? '免费切换入住' : `${F(item.cost)}<small>灵石</small>`}</strong></div>${button(item.owned ? 'equip-residence' : 'buy-residence', label, attr('id', item.id) + key(`residence-${item.id}`), !item.owned && !item.canBuy, item.equipped ? 'secondary' : item.owned || item.canBuy ? 'primary' : 'secondary')}${item.reason && !item.owned && !item.canBuy ? `<span class="journey-card-reason">${E(item.reason)}</span>` : ''}${item.owned && !item.equipped ? '<span class="journey-residence-place-note">入住后安放在洞天右上角。</span>' : ''}${purchaseConfirmation('residence-purchase', item)}</div></article>`;
       }).join('')}</div>`;
     }
+    // 阶段 379（2026-12-09 老师：“旁边的漂浮小岛也设置成可以买卖（价格高一些，比宅邸还要贵），然后在上面能布置场景。”）
+    // 三座浮岛各一张卡片（画法、版式和山居宅邸一样）：没置办的写价钱和“置办”；置办了的写岛上摆了几件、能摆几件，
+    // “布置这座岛”（打开立体布置、镜头移到岛上）、岛上每件小景可“收起”、“往岛上放小景”列出收藏里空着的小景，“退还”收回原价一半（岛上空了才能退）
+    function islandMarkup(data) {
+      const isl = data.island, d = data.decor;
+      const names = Object.fromEntries((d.items || []).map(item => [item.id, item.repeatable ? `${item.speciesName || item.name} · 第 ${item.copyIndex} 棵` : item.name]));
+      const portraits = id => typeof global.spiritHomesteadArt === 'function' ? global.spiritHomesteadArt(id, { className: 'journey-residence-art' }) : I('mountain');
+      return `<div class="journey-residence-grid journey-isle-grid">${(isl.items || []).map((item, index) => {
+        const layout = isl.layouts?.[item.id] || [], features = Array.isArray(item.features) ? item.features : [], detailId = `isle-add-${item.id}`;
+        const placed = layout.length ? `<ul class="journey-isle-items" aria-label="${E(item.name)}上的小景">${layout.map(entry => `<li><span>${E(names[entry.id] || '小景')}</span>${button('stow-island', '收起', attr('id', entry.id) + key(`stow-${entry.id}`) + ` aria-label="从${E(item.name)}收起${E(names[entry.id] || '小景')}"`, false, 'quiet')}</li>`).join('')}</ul>` : '';
+        const available = isl.available || [];
+        const add = !item.owned ? '' : item.full ? `<p class="journey-isle-note">岛上已摆满 ${F(item.capacity)} 件。</p>`
+          : available.length ? `<details class="journey-details journey-isle-add" data-journey-detail="${E(detailId)}"${detailState.get(detailId) ? ' open' : ''}><summary><span>往岛上放小景</span><small>${F(available.length)} 件可放</small>${I('arrow')}</summary><div class="journey-isle-choices">${available.map(id => button('place-island', E(names[id] || id), attr('id', id) + attr('island', item.id) + key(`place-${item.id}-${id}`), false, 'secondary')).join('')}</div></details>`
+          : `<p class="journey-isle-note">收藏里没有空着的小景：先在“庭院小景”里收起一件，或置办新的，再放上岛（灵宠小屋只放主岛）。</p>`;
+        const price = item.owned ? `<div class="journey-residence-price"><span>岛上小景</span><strong>${F(item.count)} / ${F(item.capacity)}<small>件</small></strong></div>` : `<div class="journey-residence-price"><span>置办所需</span><strong>${F(item.cost)}<small>灵石</small></strong></div>`;
+        const actions = item.owned
+          ? `${button('edit-island', I('grid') + '布置这座岛', attr('id', item.id) + key(`edit-isle-${item.id}`) + (!item.count ? ' title="先往岛上放一件小景"' : ''), !item.count || !options.onEditDecor, 'primary')}${button('return-island', `退还 · 收回 ${F(item.refund)} 灵石`, attr('id', item.id) + key(`return-${item.id}`), !item.canReturn, 'quiet')}${!item.canReturn ? '<span class="journey-card-reason">岛上还摆着小景，全部收起后才能退还。</span>' : ''}`
+          : `${button('buy-island', `${F(item.cost)} 灵石 · 置办`, attr('id', item.id) + key(`island-${item.id}`), !item.canBuy, item.canBuy ? 'primary' : 'secondary')}${!item.canBuy && item.reason ? `<span class="journey-card-reason">${E(item.reason)}</span>` : ''}`;
+        return `<article class="journey-residence-card journey-isle-card${item.owned ? ' is-equipped' : ''}" data-island-card="${E(item.id)}"><div class="journey-residence-picture">${portraits(item.id)}<span class="journey-residence-type">${E(item.title || '浮岛')}</span>${item.owned ? `<span class="journey-equipped-badge">${I('check')}已置办</span>` : ''}</div><div class="journey-residence-copy"><div class="journey-residence-heading"><span class="journey-residence-number" aria-hidden="true">${['壹', '贰', '叁'][index] || '岛'}</span><h4>${E(item.name)}</h4></div><p>${E(item.description)}</p>${features.length ? `<ul class="journey-residence-features" aria-label="浮岛特色">${features.map(feature => `<li>${E(feature)}</li>`).join('')}</ul>` : ''}${price}${actions}${placed}${add}${purchaseConfirmation('island-purchase', item)}${purchaseConfirmation('island-return', item)}</div></article>`;
+      }).join('')}</div>`;
+    }
     function decorMarkup(data) {
-      const isResidence = decorKind === 'residences', d = data.decor, r = data.residence;
+      const isResidence = decorKind === 'residences', isIsland = decorKind === 'islands', d = data.decor, r = data.residence, isl = data.island;
       const current = r.items.find(item => item.id === r.equipped && item.owned);
-      const detailId = isResidence ? 'residence-help' : 'decor-help';
-      const help = isResidence
+      const detailId = isIsland ? 'island-help' : isResidence ? 'residence-help' : 'decor-help';
+      const help = isIsland
+        ? `<p>主岛旁的三座浮岛可以用灵石置办，一座比一座大，也一座比一座贵（都比最贵的宅邸贵）。置办以后在岛上摆庭院小景：和主岛共用一份收藏，一件小景同时只放一处；每座岛有自己的名额，不占主岛按境界的小景位。灵宠小屋只放主岛。</p><p>不想要了可以退还给云间，收回原价的一半；岛上还摆着小景时要先收起。浮岛只用于展示，不增加收益或修为，道友来访时也能看到。</p>`
+        : isResidence
         ? `<p>${current ? `「${E(current.name)}」已安放在洞天右上角。` : '尚未入住宅邸，可挑选一处喜欢的山中住所。'}同时展示一栋，不占庭院小景的 ${F(d.maxEquipped)} 个位置。</p><p>宅邸只用于展示，不增加收益或缩短等待。置办后永久收藏，入住、收起与更换已拥有的宅邸均不再花费灵石。</p>`
         : `<p>荷池、亭与花树之外，还可添置苍翠松、青冠榕和垂丝柳；每种最多 6 棵，每棵独立占 1 个小景位。${E(realmName(engine.state.realm))}可同时布置 ${F(d.maxEquipped)} 件，仙友来访时也能看见。化神可摆放全部小景。</p>${Array.isArray(d.realmLimits) ? `<div class="journey-decor-realm-limits" aria-label="境界与小景名额">${d.realmLimits.map(item => `<span class="${item.realm === engine.state.realm ? 'is-current' : ''}">${E(item.name)} <b>${F(item.limit)}</b></span>`).join('')}</div>` : ''}<p>先收藏并布置小景，再编辑位置。可在田园空地拖动或轻点摆放，也能旋转与微调。同种树木有各自编号，满意后再保存。</p><p>庭院小景与称号只用于展示，不增加产量、修为，也不缩短灵草等待时间。已收藏的小景可反复布置与收起。</p>`;
-      const owned = isResidence ? `已置办 ${r.items.filter(item => item.owned).length} / ${r.items.length} 栋${current ? ` · 入住 ${E(current.name)}` : ' · 未入住'}` : `已收藏 ${d.items.filter(item => item.owned).length} / ${d.items.length} 件`;
-      const edit = !isResidence && options.onEditDecor ? button('edit-layout', I('grid') + '编辑布置位置', key('edit-layout') + (!d.equipped.length ? ' title="先收藏并布置一件小景，再调整位置"' : ''), !d.equipped.length, 'primary') : '';
-      return `<section class="journey-decor"><div class="game-decor-toolbar"><div class="journey-subtabs journey-home-subtabs" role="group" aria-label="洞天布置分类"><button type="button" data-journey-action="decor-kind" data-journey-id="scenery" data-journey-focus="decor-scenery" aria-pressed="${!isResidence}">${I('leaf')}庭院小景</button><button type="button" data-journey-action="decor-kind" data-journey-id="residences" data-journey-focus="decor-residences" aria-pressed="${isResidence}">${I('mountain')}山居宅邸</button></div>${edit}</div><div class="game-decor-status"><div class="journey-decor-wallet"><span>${I('gem')}可用灵石 <b>${F(engine.state.stones)}</b></span><span>${owned}</span></div><details class="game-window-help journey-details" data-journey-detail="${detailId}"${detailState.get(detailId) ? ' open' : ''}><summary><span>${isResidence ? '宅邸说明' : '布置说明'}</span>${I('arrow')}</summary><div class="game-decor-help-content">${help}</div></details></div>${isResidence ? residenceMarkup(data) : sceneryMarkup(data)}</section>`;
+      const owned = isIsland ? `已置办 ${(isl.items || []).filter(item => item.owned).length} / ${(isl.items || []).length} 座浮岛` : isResidence ? `已置办 ${r.items.filter(item => item.owned).length} / ${r.items.length} 栋${current ? ` · 入住 ${E(current.name)}` : ' · 未入住'}` : `已收藏 ${d.items.filter(item => item.owned).length} / ${d.items.length} 件`;
+      const edit = !isResidence && !isIsland && options.onEditDecor ? button('edit-layout', I('grid') + '编辑布置位置', key('edit-layout') + (!d.equipped.length ? ' title="先收藏并布置一件小景，再调整位置"' : ''), !d.equipped.length, 'primary') : '';
+      return `<section class="journey-decor"><div class="game-decor-toolbar"><div class="journey-subtabs journey-home-subtabs" role="group" aria-label="洞天布置分类"><button type="button" data-journey-action="decor-kind" data-journey-id="scenery" data-journey-focus="decor-scenery" aria-pressed="${!isResidence && !isIsland}">${I('leaf')}庭院小景</button><button type="button" data-journey-action="decor-kind" data-journey-id="residences" data-journey-focus="decor-residences" aria-pressed="${isResidence}">${I('mountain')}山居宅邸</button><button type="button" data-journey-action="decor-kind" data-journey-id="islands" data-journey-focus="decor-islands" aria-pressed="${isIsland}">${I('spark')}浮岛</button></div>${edit}</div><div class="game-decor-status"><div class="journey-decor-wallet"><span>${I('gem')}可用灵石 <b>${F(engine.state.stones)}</b></span><span>${owned}</span></div><details class="game-window-help journey-details" data-journey-detail="${detailId}"${detailState.get(detailId) ? ' open' : ''}><summary><span>${isIsland ? '浮岛说明' : isResidence ? '宅邸说明' : '布置说明'}</span>${I('arrow')}</summary><div class="game-decor-help-content">${help}</div></details></div>${isIsland ? islandMarkup(data) : isResidence ? residenceMarkup(data) : sceneryMarkup(data)}</section>`;
     }
     function sectMaterials(sect) {
       if (!ownSectReady(sect) || selectedSectId !== sect.group.sectId) return [];
@@ -548,7 +576,7 @@
       if (tab === 'sect') return `${notices}<div class="journey-panel" id="journey-panel" role="region" aria-label="宗门山景">${panels.sect(data)}</div>`;
       const decor = tab === 'decor', title = decor ? '洞天布置' : '仙途长卷';
       const tabs = decor ? '' : `<div class="journey-tabs" role="tablist" aria-label="仙途长卷分类">${SCROLL_TABS.map(t => `<button type="button" role="tab" id="journey-tab-${t.id}" data-journey-action="tab"${attr('id', t.id) + key(`tab-${t.id}`)} aria-controls="journey-panel" aria-selected="${tab === t.id}" tabindex="${tab === t.id ? '0' : '-1'}" aria-label="${t.full}">${I(t.icon)}<span>${t.label}</span>${t.id === 'commissions' && ready ? `<i class="journey-tab-dot" aria-label="${ready}项奖励可领取"></i>` : ''}</button>`).join('')}</div>`;
-      const status = decor ? `${E(realmName(engine.state.realm))} · ${decorKind === 'residences' ? `${data.residence.equipped ? 1 : 0} / 1 宅邸` : `${F(data.decor.equipped.length)} / ${F(data.decor.maxEquipped)} 小景`}` : `${E(data.journey.title || '山中初客')} · 委托 ${F(data.journey.totals?.commissions)} 次`;
+      const status = decor ? `${E(realmName(engine.state.realm))} · ${decorKind === 'islands' ? `${F((data.island.owned || []).length)} / ${F((data.island.items || []).length)} 浮岛` : decorKind === 'residences' ? `${data.residence.equipped ? 1 : 0} / 1 宅邸` : `${F(data.decor.equipped.length)} / ${F(data.decor.maxEquipped)} 小景`}` : `${E(data.journey.title || '山中初客')} · 委托 ${F(data.journey.totals?.commissions)} 次`;
       return `<section class="game-journey-window" role="dialog" aria-modal="true" aria-labelledby="journey-window-title" tabindex="-1"><header class="game-window-header"><span class="game-window-emblem" aria-hidden="true">${I(decor ? 'mountain' : 'book')}</span><div class="game-window-heading"><h2 id="journey-window-title" tabindex="-1">${title}</h2></div><span class="game-window-status">${status}</span><button type="button" class="game-window-close fullscreen-panel-close" data-journey-action="close-window"${key('window-close')} aria-label="${decor ? '关闭洞天' : '关闭仙途长卷'}">${I('close')}</button></header>${tabs}<div class="game-window-body">${notices}<div class="journey-panel" id="journey-panel" role="${decor ? 'region' : 'tabpanel'}" aria-labelledby="${decor ? 'journey-window-title' : `journey-tab-${tab}`}" tabindex="0">${panels[tab](data)}</div></div></section>`;
     }
     function captureControls() {
@@ -655,6 +683,12 @@
         const group=data.decor.treeGroups?.find(item=>item.id===confirmation.id);
         if(!group||group.cost!==confirmation.cost||group.nextInstanceId!==confirmation.nextInstanceId){
           confirmation=null;feedback={type:'info',message:'树木收藏或置办价格已更新，请确认下一棵树再置办。'};
+        }
+      }
+      if (confirmation && ['island-purchase', 'island-return'].includes(confirmation.kind)) {
+        const item = data.island.items?.find(value => value.id === confirmation.id);
+        if (!item || item.cost !== confirmation.cost || (confirmation.kind === 'island-purchase' ? item.owned : !item.canReturn)) {
+          confirmation = null; feedback = { type: 'info', message: '浮岛的情况有变化，请重新查看。' };
         }
       }
       if (tab === 'sect') validateCourtDraft(data.sect, selectedVisit(data.sect));
@@ -771,6 +805,13 @@
         }
         return perform(residence ? 'buy-residence' : 'buy-decoration', () => residence ? engine.buyResidence(c.id) : engine.buyDecoration(c.id));
       }
+      if (c.kind === 'island-purchase' || c.kind === 'island-return') {
+        const buying = c.kind === 'island-purchase', item = engine.getIslandInfo?.().items?.find(value => value.id === c.id);
+        if (!item || item.cost !== c.cost || (buying ? item.owned || !item.canBuy : !item.canReturn)) {
+          confirmation = null; feedback = { type: 'info', message: item?.reason || '浮岛的情况有变化，请重新查看。' }; update(true); return;
+        }
+        return perform(buying ? 'buy-island' : 'return-island', () => buying ? engine.buyIsland(c.id) : engine.returnIsland(c.id));
+      }
       if (c.kind === 'delivery') return perform('claim-commission', () => engine.claimCommission(c.period, c.id));
       if (c.kind === 'donation') {
         const sect = engine.sect || sectFallback;
@@ -830,7 +871,7 @@
         return;
       }
       if (action === 'codex-kind') { if (content()) content().scrollTop = 0; codexKind = id === 'pills' ? 'pills' : 'herbs'; feedback = null; update(true); return; }
-      if (action === 'decor-kind') { if (content()) content().scrollTop = 0; decorKind = id === 'residences' ? 'residences' : 'scenery'; feedback = null; confirmation = null; update(true); return; }
+      if (action === 'decor-kind') { if (content()) content().scrollTop = 0; decorKind = id === 'residences' ? 'residences' : id === 'islands' ? 'islands' : 'scenery'; feedback = null; confirmation = null; update(true); return; }
       if (action === 'story-toggle') { expandedStory = expandedStory === id ? '' : id; update(true); return; }
       if (action === 'cancel-confirm') { confirmation = null; update(true); return; }
       if (action === 'refresh-sect') return refreshSect();
@@ -901,6 +942,15 @@
         if (!item?.canBuy || item.owned) return;
         return showConfirmation({ kind: residence ? 'residence-purchase' : 'decor-purchase', id, cost: item.cost });
       }
+      // 阶段 379：浮岛
+      if (action === 'buy-island' || action === 'return-island') {
+        const item = engine.getIslandInfo?.().items?.find(value => value.id === id);
+        if (action === 'buy-island' ? !item?.canBuy || item.owned : !item?.canReturn) return;
+        return showConfirmation({ kind: action === 'buy-island' ? 'island-purchase' : 'island-return', id, cost: item.cost });
+      }
+      if (action === 'place-island') return perform(action, () => engine.placeOnIsland(target.dataset.journeyIsland, id));
+      if (action === 'stow-island') return perform(action, () => engine.stowFromIsland(id));
+      if (action === 'edit-island') return options.onEditDecor?.(undefined, id);
       if (action === 'equip-decoration') return perform(action, () => engine.equipDecoration(id));
       if (action === 'equip-residence') {
         if (!engine.getResidenceInfo?.().items.find(value => value.id === id)?.owned) return;

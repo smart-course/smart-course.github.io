@@ -196,7 +196,9 @@
   // This renderer uses the same Three.js scene graph, camera, models and picking.
   function createCanvasRenderer(T) {
     const canvas=document.createElement('canvas');
-    const context=canvas.getContext('2d',{alpha:true});
+    // release-1211：要 CPU 光栅的画布（willReadFrequently）。一帧是三四万个小三角形各填一次、描一次边：CPU 画约 60 毫秒；
+    // 交给 GPU 画布时，没有真显卡（无界面 Chrome 的 SwiftShader 之类模拟显卡）一帧要 3—4 秒。软件渲染本来就是 WebGL 用不了时才走的路。
+    const context=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
     if(!context)throw new Error('Canvas is unavailable');
     let pixelRatio=1,width=1,height=1,dirty=true,viewChanged=true,viewRevision=0;
     const clipMatrix=new T.Matrix4(),normalMatrix=new T.Matrix3();
@@ -374,7 +376,8 @@
             let fill=faceColor(material,shade,vertexColors,a,b,c);
             if(smoothColors)fill=smoothFill([ax,ay,bx,by,cx,cy],area>0&&smoothBackColors?smoothBackColors:smoothColors,[a,b,c],fill);
             const texture=uv&&textureImage?.width&&textureImage?.height?{image:textureImage,uv:[uv[a*2]*textureImage.width,(1-uv[a*2+1])*textureImage.height,uv[b*2]*textureImage.width,(1-uv[b*2+1])*textureImage.height,uv[c*2]*textureImage.width,(1-uv[c*2+1])*textureImage.height]}:null;
-            objectTriangles.push([depth,ax,ay,bx,by,cx,cy,fill,material.transparent?material.opacity:1,layer,!!object.userData.isTerrainSurface,texture]);
+            // release-1211：岛面（草地那一层）也按连续地面描宽边——CPU 光栅（见画布那里）下细边盖不住三角形之间的浅色接缝
+            objectTriangles.push([depth,ax,ay,bx,by,cx,cy,fill,material.transparent?material.opacity:1,layer,!!object.userData.isTerrainSurface||groundFace,texture]);
           }
           // Wind changes only the mature plant matrices. Static scenery keeps
           // its projected faces and lighting instead of rebuilding every tick.
@@ -466,7 +469,7 @@
     let defaultCamera = {...DEFAULT_CAMERA};
     function validCameraPose(p){
       return p&&['angle','elevation','zoom','x','y','z'].every(k=>Number.isFinite(p[k]))&&
-        Math.abs(p.angle)<=Math.PI*2&&p.elevation>=.55&&p.elevation<=1.15&&p.zoom>=.7&&p.zoom<=2.5&&
+        Math.abs(p.angle)<=Math.PI*2&&p.elevation>=.55&&p.elevation<=1.15&&p.zoom>=.5&&p.zoom<=2.5&&
         Math.abs(p.x)<=15&&p.y>=-3&&p.y<=8&&Math.abs(p.z)<=15;
     }
     try {
@@ -541,9 +544,15 @@
     const sun = new T.DirectionalLight(0xfff1d7, 3.0);
     sun.position.set(-8, 18, 10);
     sun.castShadow = true;
-    const shadowResolution=mobileRendering?1024:1536;
+    // 阶段 379：草地半径 13.2 → 16.2，阴影范围 ±17 → ±21（置办了浮岛时 ±33，见 setShadowReach），分辨率 1536/1024 → 2048/1536
+    const shadowResolution=mobileRendering?1536:2048;
     sun.shadow.mapSize.set(shadowResolution,shadowResolution);
-    Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 1, far: 65 });
+    Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 70 });
+    let shadowReach=21;
+    function setShadowReach(reach){
+      if(reach===shadowReach)return false;shadowReach=reach;
+      Object.assign(sun.shadow.camera,{left:-reach,right:reach,top:reach,bottom:-reach});sun.shadow.camera.updateProjectionMatrix();return true;
+    }
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
     sun.shadow.radius = 4;
@@ -558,9 +567,9 @@
     const sceneryMaterials = new Map(), seasonalGrounds = [], snowGroups = [];
     const snowMaterial = new T.MeshStandardMaterial({color:0xf0f3e9,roughness:.94,flatShading:false});
     const snowCapGeometry = new T.SphereGeometry(1,10,5);
-    function sceneryMaterial(kind,color){
-      const key=kind+':'+color;
-      if(!sceneryMaterials.has(key))sceneryMaterials.set(key,{kind,base:new T.Color(color),material:new T.MeshStandardMaterial({color,roughness:.9,flatShading:false})});
+    function sceneryMaterial(kind,color,extra){
+      const key=kind+':'+color+(extra?JSON.stringify(extra):'');
+      if(!sceneryMaterials.has(key))sceneryMaterials.set(key,{kind,base:new T.Color(color),material:new T.MeshStandardMaterial(Object.assign({color,roughness:.9,flatShading:false},extra||{}))});
       return sceneryMaterials.get(key).material;
     }
     const sharedHarvestGeometries=new Map();
@@ -648,8 +657,8 @@
       return mesh(g, material(color), parent, x, y, z);
     }
 
-    function island(parent, radius, drop, green) {
-      const n = 29;
+    function island(parent, radius, drop, green, topRings = 1) {
+      const n = radius > 14 ? 40 : 29;   // 阶段 379：主岛加大以后边缘多分几段
       const rim = [];
       for (let i = 0; i < n; i++) rim.push(radius * rand(parent===main?.98:.92, 1.05));
       const heights = [0.18, -0.35, -drop * 0.4, -drop * 0.78, -drop];
@@ -675,7 +684,15 @@
       }
       const groundColor = new T.Color(green || 0x6c8b58);
       const topVertexOffset=vertices.length/3;
-      for (let i = 0; i < n; i++) addTri([0, 0.18, 0], ringPoint(0, (i + 1) % n), ringPoint(0, i), groundColor.clone().multiplyScalar(rand(0.98, 1.03)));
+      if (topRings <= 1) for (let i = 0; i < n; i++) addTri([0, 0.18, 0], ringPoint(0, (i + 1) % n), ringPoint(0, i), groundColor.clone().multiplyScalar(rand(0.98, 1.03)));
+      else {
+        const inner = (k, i) => { const p = ringPoint(0, i % n), f = k / topRings; return [p[0] * f, 0.18, p[2] * f]; };
+        for (let i = 0; i < n; i++) {
+          const col = groundColor.clone().multiplyScalar(rand(0.98, 1.03));
+          addTri([0, 0.18, 0], inner(1, i + 1), inner(1, i), col);
+          for (let k = 1; k < topRings; k++) { addTri(inner(k, i), inner(k + 1, i + 1), inner(k + 1, i), col); addTri(inner(k, i), inner(k, i + 1), inner(k + 1, i + 1), col); }
+        }
+      }
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
       geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
@@ -686,7 +703,7 @@
       seasonalGrounds.push({body,start:topVertexOffset,base:geo.attributes.color.array.slice(),main:parent===main});
       return body;
     }
-    const meadowIsland=island(main, ISLAND_RADIUS, 8.5);
+    const meadowIsland=island(main, ISLAND_RADIUS, 10);   // 阶段 379：草地加大，山体相应加厚
 
     // Subtle painted-looking shadow beneath the suspended mountain.
     const shadowCanvas = document.createElement('canvas');
@@ -698,7 +715,7 @@
     shadowGrad.addColorStop(1, 'rgba(119,88,47,0)');
     shadowContext.fillStyle = shadowGrad; shadowContext.fillRect(0, 0, 128, 128);
     const shadowTexture = new T.CanvasTexture(shadowCanvas);
-    const cloudShadow = mesh(new T.PlaneGeometry(30, 23), new T.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false }), scene, 0, -11.8, 0);
+    const cloudShadow = mesh(new T.PlaneGeometry(37, 29), new T.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false }), scene, 0, -11.8, 0);
     cloudShadow.rotation.x = -Math.PI / 2; cloudShadow.castShadow = false; cloudShadow.receiveShadow = false;
 
     // Small architectural pieces are batched by material after modelling. This
@@ -729,41 +746,60 @@
       const path=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)));
       return mesh(new T.TubeGeometry(path,segments||6,radius,sides||4,false),material(color,{flatShading:false,roughness:.72}),parent);
     }
-    function pine(parent, x, z, size, tone) {
+    // 阶段 379b（2026-12-10 老师看过上一版后：“树还是不够精细和美观，你用fable5.2再重新设计一下……要符合我们这个游戏的风格。”）：
+    // 场景自带的松树和洞天里置办的苍翠松用同一份造型（homestead-models.js 里 SpiritTreeKit 的 tree('verdantPine')）：S 形的主干、一层层带松针齿的云片。
+    // 季节色仍走 sceneryMaterial('pine')，雪仍在 snowGroups。浮岛上的野松，以及软件渲染（Canvas，每次挪镜头整幅重算）里的全部松树，用少画一些的那一档。
+    // 没有画具（SpiritTreeKit）时退回最早的做法。
+    const treeKit=window.SpiritTreeKit?.get?.(T);
+    function pine(parent, x, z, size, tone, seed=0) {
       const g=new T.Group();g.position.set(x,.18,z);g.scale.setScalar(size);parent.add(g);
       const snow=new T.Group();g.add(snow);snow.visible=false;snowGroups.push(snow);
-      const distant=parent!==main;
-      const foliage=new T.Group();foliage.name='pine-fine-foliage';g.add(foliage);
-      detailCurve(g,[[0,0,0],[-.08,.65,.03],[.06,1.26,0],[.16,2.30,-.08]],.10,0x8a795b,distant?4:6,distant?4:6);
+      const distant=parent!==main||!!renderer.isSoftware;
       const colors=tone||[0x4f785d,0x6b9167,0x8ca87a];
-      // Horizontal, irregular boughs give the mountain pines a layered crown.
-      for(let tier=0;tier<3;tier++) {
-        const y=.92+tier*.54,spread=.74-tier*.18;
-        for(let side=-1;side<=1;side++) {
-          if((distant||tier===2)&&side)continue;
-          const x=side*spread,z=Math.sin(tier*1.7+side)*.27;
-          if(side)detailCurve(g,[[.02,y-.30,0],[x*.56,y-.14,z*.55],[x,y-.02,z]],.040,0x8a795b,3,4);
-          const span=(.57-tier*.065)*(side?1:.84),depth=.48-tier*.06;
-          if(distant){
-            const crown=mesh(new T.SphereGeometry(1,8,4),sceneryMaterial('pine',colors[tier]),foliage,x,y+.12,z);
-            crown.scale.set(span,.30-tier*.035,depth);crown.rotation.y=tier*.8+side*.4;
-          }else{
-            // Small uneven sprays let the fine branch forks show through the
-            // crown instead of covering the whole tree with three large balls.
-            for(let tip=0;tip<5;tip++){
-              const a=tip*2.399+tier*.77+side*.38,r=tip===0?0:.62;
-              const tx=x+Math.cos(a)*span*r,tz=z+Math.sin(a)*depth*r,ty=y+.12+(tip%3-1)*.055;
-              if(tip>0)branch(g,[x,y-.04,z],[tx,ty-.02,tz],.014,0x8a795b);
-              const spray=mesh(new T.OctahedronGeometry(1,0),sceneryMaterial('pine',colors[(tier+tip)%3]),foliage,tx,ty,tz);
-              spray.scale.set(span*(tip===0?.61:.51),.09-tier*.012,depth*.55);spray.rotation.set(.08*Math.sin(a),a,.07*Math.cos(a));
-            }
-          }
-          const cap=mesh(snowCapGeometry,snowMaterial,snow,x,y+(distant?.33:.22),z);
-          cap.scale.set(span*.84,.052,depth*.76);cap.rotation.y=tier*.8+side*.4;cap.castShadow=false;
-        }
+      if(!treeKit){
+        detailCurve(g,[[0,0,0],[-.08,.65,.03],[.06,1.26,0],[.16,2.30,-.08]],.10,0x8a795b,4,5);
+        for(let tier=0;tier<3;tier++){const c=mesh(new T.SphereGeometry(1,8,4),sceneryMaterial('pine',colors[tier]),g,0,.92+tier*.54,0);c.scale.set(.74-tier*.18,.3,.5);}
+        mergeEnvironmentDetails(g);return g;
       }
-      mergeEnvironmentDetails(foliage);
-      mergeEnvironmentDetails(g);return g;
+      const art=treeKit.tree('verdantPine',{seed:(Math.floor((x*73.1+z*19.7+seed*7)*1000)>>>0)||1,lite:distant});
+      mesh(art.bark.geometry(),material(0xffffff,{vertexColors:true,flatShading:false,roughness:.86}),g);
+      // 松针：叶簇是单面的小片，影子要两面都算；自己不接影子（层次靠顶点色，和软件渲染一致）；WebGL 里很轻地随风摆
+      const needles=treeKit.sway(sceneryMaterial('pine',new T.Color(colors[0]).lerp(new T.Color(colors[1]),.35).getHex(),{vertexColors:true}));needles.shadowSide=T.DoubleSide;
+      mesh(art.leaves.geometry(),needles,g).receiveShadow=false;
+      if(art.ground.count)mesh(art.ground.geometry(),material(0xffffff,{vertexColors:true,flatShading:false,roughness:.95}),g).castShadow=false;
+      mesh(art.snow.geometry(),snowMaterial,snow).castShadow=false;
+      return g;
+    }
+    // 山石、灌木、花草这类自然小景（主岛和浮岛的岸边、松树脚下用），和树用同一套画具：石头是多瓣的光滑团块（顶上一片苔），灌木是一两团铺着叶簇的小叶团，花是五瓣的小花。
+    // 都合进几份几何：石头一份、草叶一份（季节色）、花一份。kind：rock 一组两三块山石、shrub 一丛灌木（点几朵小花）、flowers 一小片花草。
+    function naturalDetails(){
+      const K=treeKit;if(!K)return null;
+      const lite=!!renderer.isSoftware;   // 软件渲染：石头一块、灌木一团、不点小花
+      const stones=new K.Batch(),leaves=new K.Batch(),blooms=new K.Batch();
+      let state=7919;const R=(lo,hi)=>{state=(state*1664525+1013904223)>>>0;return lo+state/4294967296*(hi-lo);};
+      const stoneTints=[[.86,.88,.8],[.78,.8,.74],[.9,.88,.8]],flowerTints=[[1.05,.96,.9],[1.06,1.02,.9],[.98,.9,1.02],[1.04,1.0,.98]];
+      const stonePal={light:[1.14,1.14,1.08],dark:[.62,.64,.66]},mossPal={light:[1.04,1.1,.9],dark:[.8,.88,.76]};
+      return {
+        rock(x,y,z,s=1,turn=0){
+          const n=lite?1:R(0,1)<.5?2:3;
+          for(let k=0;k<n;k++){const a=turn+k*2.1,r=k?R(.18,.3)*s:0,sz=(k?R(.12,.2):R(.2,.3))*s,c=[x+Math.cos(a)*r,y+sz*.25,z+Math.sin(a)*r];
+            K.puff(stones,c,[sz*R(1,1.3),sz*R(.6,.85),sz*R(.9,1.2)],{level:k||lite?0:1,round:.2,rough:.14,lobes:k?0:3,lobeAmp:.18,lobeWidth:.3,flat:.45,seed:Math.floor(R(1,99)),turn:R(0,6),pal:stonePal,tint:stoneTints[k%3]});
+            if(!lite&&!k)K.puff(leaves,[c[0],c[1]+sz*.5,c[2]],[sz*.7,sz*.18,sz*.62],{level:0,round:.6,flat:.2,seed:Math.floor(R(1,99)),pal:mossPal,tint:[.84,.97,.8]});}   // 顶上一片苔
+        },
+        shrub(x,y,z,s=1,flowers=true){K.shrub(leaves,flowers?blooms:null,x,y,z,s,{lite,seed:Math.floor(R(1,999)),blooms:3,bloom:flowerTints[Math.floor(R(0,4))]});},
+        flowers(x,y,z,s=1){
+          if(lite)return;
+          for(let k=0;k<4;k++){const a=R(0,6.28),r=R(.05,.25)*s,px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;K.tuft(leaves,[px,y,pz],R(.12,.18)*s,{blades:4,seed:R(0,9),tint:[.95,1.05,.9]});
+            K.rosette(blooms,[px,y+R(.12,.2)*s,pz],[0,1,0],R(.04,.055)*s,{shape:'petal',count:5,inner:.6,droop:.05,rise:.3,turn:R(0,6),seed:k+1,hub:[1.05,.86,.5],mid:flowerTints[k%4],tip:[1.1,1.08,1.04]});}
+        },
+        build(parent,name){
+          const g=new T.Group();g.name=name;parent.add(g);
+          if(stones.count){const m=mesh(stones.geometry(),material(0xc3c6b3,{vertexColors:true,flatShading:false,roughness:.92}),g);m.castShadow=false;}
+          if(leaves.count){const m=mesh(leaves.geometry(),sceneryMaterial('grass',0x79a05e,{vertexColors:true}),g);m.castShadow=false;}
+          if(blooms.count){const m=mesh(blooms.geometry(),material(0xf4e2d2,{vertexColors:true,flatShading:false,roughness:.8}),g);m.castShadow=false;}
+          return g;
+        }
+      };
     }
     const landscapeObstacles=window.SpiritGame?.DECOR_LAYOUT_RULES?.obstacles||[];
     // 2026-11-22：原有的松树、灵石和草地边上的小石头不再挡住小景；被小景压住的收起来，挪开又回来（refreshCoveredScenery）。
@@ -771,8 +807,10 @@
     const fixedScenery=landscapeObstacles.map(()=>[]),groundDetails=[];
     landscapeObstacles.forEach((item,i)=>{
       if(item.kind!=='pine')return;
-      const tree=pine(main,item.x,item.z,item.scale);
+      const tree=pine(main,item.x,item.z,item.scale,undefined,i);
       tree.name='courtyard-fixed-pine';tree.userData.landscapeObstacle=item;fixedScenery[i].push(tree);
+      const foot=naturalDetails();   // 阶段 379：松树脚下一块山石、一丛灌木，压住松树时一起收起
+      if(foot){foot.rock(item.x+.55,.2,item.z+.35,.8,i);foot.shrub(item.x-.5,.2,item.z+.45,.75);fixedScenery[i].push(foot.build(main,'courtyard-fixed-pine-foot'));}
     });
 
     // The lotus pond, moon gate, pavilion and blossom tree are owned scenery.
@@ -783,11 +821,9 @@
     for(const [r,mat] of [[9.88,sigilJade],[10.22,sigilGold]]){const ring=mesh(new T.RingGeometry(r,r+.037,96),mat,formation);ring.rotation.x=-Math.PI/2;ring.castShadow=false;ring.receiveShadow=false;}
     for(let n=0;n<8;n++){
       const a=n*Math.PI/4+.12,glyph=new T.Group();glyph.position.set(Math.sin(a)*10.05,.015,Math.cos(a)*10.05);glyph.rotation.y=a;formation.add(glyph);
-      for(let bar=0;bar<3;bar++){
-        const broken=(n>>bar)&1;
-        if(broken)for(const side of [-1,1])mesh(new T.BoxGeometry(.15,.018,.05),sigilGold,glyph,side*.13,0,(bar-1)*.095);
-        else mesh(new T.BoxGeometry(.42,.018,.05),sigilGold,glyph,0,0,(bar-1)*.095);
-      }
+      // 阶段 379：原来是三道长短横（像卦象），换成一枚小菱形配两个云点
+      const diamond=mesh(new T.BoxGeometry(.13,.018,.13),sigilGold,glyph,0,0,0);diamond.rotation.y=Math.PI/4;
+      for(const side of [-1,1])mesh(new T.BoxGeometry(.06,.018,.06),sigilGold,glyph,side*.2,0,0);
     }
     const spiritStones=[];
     landscapeObstacles.forEach((item,i)=>{
@@ -833,7 +869,7 @@
       const innerA=[Math.cos(a)*(rim[i]-insetA),.187,Math.sin(a)*(rim[i]-insetA)],innerB=[Math.cos(b)*(rim[next]-insetB),.187,Math.sin(b)*(rim[next]-insetB)];
       addEdge(outerA,innerA,innerB,earthColors[i%3]);addEdge(outerA,innerB,outerB,earthColors[(i+1)%3]);
       if(i%2===0){
-        const r=rim[i]-.36,x=Math.cos(a)*r,z=Math.sin(a)*r;
+        const r=Math.max(rim[i]-.36,(window.SpiritGame?.DECOR_LAYOUT_RULES?.radius||12.6)+.14),x=Math.cos(a)*r,z=Math.sin(a)*r;
         const pebble=stone(vergeDetails,x,.205,z,.18+(i%3)*.035,.065,.12+(i%2)*.025,i%3?0xbcbfa9:0xa4ad98);pebble.castShadow=false;
         if(i%4===0){
           const tuft=new T.Group();tuft.position.set(x-Math.cos(a)*.28,.20,z-Math.sin(a)*.28);vergeDetails.add(tuft);
@@ -853,6 +889,17 @@
       const grit=stone(vergeDetails,x+.20,.204,z+.08,.075,.017,.05,0xc8c6aa);grit.castShadow=false;
     }
     mergeEnvironmentDetails(vergeDetails);
+    const rimNature=naturalDetails();
+    if(rimNature){
+      const legal=(window.SpiritGame?.DECOR_LAYOUT_RULES?.radius||12.6)+.1;
+      for(let i=0;i<rim.length;i++){
+        const a=i*Math.PI*2/rim.length+(i%3)*.04,r=Math.max(legal+.05,rim[i]-.32),x=Math.cos(a)*r,z=Math.sin(a)*r;
+        if(i%5===0)rimNature.rock(x,.2,z,1.05,a);
+        else if(i%5===2)rimNature.shrub(x,.2,z,1,i%2===0);
+        else if(i%5===4)rimNature.flowers(x,.2,z,1);
+      }
+      rimNature.build(vergeDetails,'courtyard-rim-nature');
+    }
 
     const courtyardDecor = window.createSpiritDecorations?.({THREE:T,parent:main,material,mergeDetails:mergeEnvironmentDetails});
     // 智慧课堂（2026-12-02）灵宠：田里跟着的那只灵宠由灵宠包的 SpiritPetScene 画（pets-host.js 按需加载后挂进来）。
@@ -923,27 +970,31 @@
     mergeEnvironmentDetails(residenceVines);
     const residenceBridge=new T.Group();residenceBridge.name='spirit-residence-bridge';residenceBridge.visible=false;main.add(residenceBridge);
     const stairRails=[[],[]];
-    for(let i=0;i<31;i++){
-      const t=i/30,a=-.74-.668*t,r=12.8+.2*t,x=Math.cos(a)*r,z=Math.sin(a)*r,top=.29+(residenceSite.y-.29)*t;
+    // 阶段 379：草地半径 13.2 → 16.2。梯子原来落在半径 12.8 处，现在那里是能摆小景的草地：改成从新草地边缘（半径 16.1，
+    // 梯面内沿 15.63，在可摆范围 15.6 以外）起步，沿边缘往上走，高过 4.6（比最高的小景高一米）以后再弯进来接宅地。
+    const stairOuter=Math.max(16.1,(window.SpiritGame?.DECOR_LAYOUT_RULES?.radius||12.6)+.5),stairSteps=40;
+    for(let i=0;i<=stairSteps;i++){
+      const t=i/stairSteps,a=-.6-.808*t,bend=t<.62?0:(t-.62)/.38,r=stairOuter-(stairOuter-13)*bend*bend*(3-2*bend),x=Math.cos(a)*r,z=Math.sin(a)*r,top=.29+(residenceSite.y-.29)*t;
       const step=roundedSlab(.38,.94,.12,i%2?0xc9cfb7:0xe0dec4,residenceBridge,x,top-.12,z,.055);step.rotation.y=Math.PI/2-a;step.name='residence-stair-step-'+i;
       for(const side of [-1,1]){
         const px=x+Math.cos(a)*.43*side,pz=z+Math.sin(a)*.43*side;stairRails[side<0?0:1].push([px,top+.53,pz]);
-        if(i%4===0||i===30){
+        if(i%4===0||i===stairSteps){
           cylinder(.035,.048,.49,0xb2c0a6,residenceBridge,px,top+.245,pz,6);
           cylinder(.075,.055,.05,0xe0dcc0,residenceBridge,px,top+.515,pz,8);
         }
       }
     }
-    for(const points of stairRails)detailCurve(residenceBridge,points,.023,0xb8b58b,32,4);
+    for(const points of stairRails)detailCurve(residenceBridge,points,.023,0xb8b58b,44,4);
     const stairLanding=roundedSlab(1.12,1.08,.12,0xdedcc1,residenceBridge,1.78,residenceSite.y-.12,-12.8,.09);stairLanding.name='residence-stair-landing';
     mergeEnvironmentDetails(residenceBridge);
     const residenceDecor=window.createSpiritResidenceScene?.({THREE:T,parent:main,material,mergeDetails:mergeEnvironmentDetails,site:residenceSite});
     const studyDecor=window.createSpiritStudyScene?.({THREE:T,parent:main,reducedMotion:!!reduced,software:!!renderer.isSoftware,onChange(){renderer.invalidate?.();scheduleFrame();}});
     const homesteadLanterns=[];
+    const isles=new Map();   // 阶段 379：三座浮岛（下面“浮岛”一节填进来）
     function refreshHomesteadLamps(){
       // Weather holds this array by reference. Removing a house or pavilion
       // removes its glow immediately, including when visiting another player.
-      homesteadLanterns.splice(0,homesteadLanterns.length,...(courtyardDecor?.getLampAnchors?.()||[]),...(residenceDecor?.getLampAnchors?.()||[]));
+      homesteadLanterns.splice(0,homesteadLanterns.length,...(courtyardDecor?.getLampAnchors?.()||[]),...(residenceDecor?.getLampAnchors?.()||[]),...ownedIsleLamps());
     }
 
     // Plot geometry remains stable while only plant groups change at growth stages.
@@ -1361,14 +1412,54 @@
       }
     }
 
-    // Distant peaks share the same miniature material language.
+    // ---------- 阶段 379：浮岛（原来的三座装饰小岛，可以置办、可以布置） ----------
+    // 老师：“旁边的漂浮小岛也设置成可以买卖（价格高一些，比宅邸还要贵），然后在上面能布置场景。”
+    // 三座岛按目录（SpiritHomestead.islands）的位置、大小画在主岛旁：没置办时是野生的小岛（几棵松、山石灌木），
+    // 置办以后收起野松、岸边换成白石和几盏地灯，并有几块悬空踏石连到主岛；岛上的小景由每座岛自己的一层小景画（坐标以岛心为原点）。
+    // 小景层和主岛用同一个 createSpiritDecorations，只把可摆半径、核对规则、默认位置换成这座岛的（game.js 同一份规则）。
     const satellites=[];
-    function satellite(x,y,z,scale,rot) {
-      const g=new T.Group();g.position.set(x,y,z);g.scale.setScalar(scale);g.rotation.y=rot||0;scene.add(g);island(g,2.8,4.6,0x9bbba0);pine(g,-.4,-.3,1.1,[0x648f7d,0x87ac8b,0xa6c4a0]);pine(g,1,.3,.65,[0x80a38b,0x9db99a,0xb9cbb0]);satellites.push({g,y,phase:rand(0,6)});return g;
+    (window.SpiritHomestead?.islands||[]).forEach((def,index)=>{
+      const root=new T.Group();root.name='spirit-isle-'+def.id;root.position.set(def.site.x,def.site.y,def.site.z);main.add(root);
+      const body=island(root,def.terrainRadius,def.terrainRadius*1.05+1.4,[0x7d9b62,0x86a067,0x7b9a6b][index%3],4);
+      body.userData.softwareTopLayer=0;
+      const rimRadii=body.userData.rimRadii,wild=new T.Group(),tended=new T.Group();wild.name='isle-wild';tended.name='isle-tended';tended.visible=false;root.add(wild,tended);
+      // 野生：两三棵松、一两处山石灌木
+      const tones=[[0x5d8a6d,0x7ba487,0x9fbe9c],[0x6a8f62,0x88a978,0xa9c38f],[0x5c8476,0x7aa092,0x9dbcae]][index%3];
+      const spots=[[-.35,-.25,1.05],[.42,.3,.72],[-.05,.55,.6]].slice(0,def.capacity>=8?3:2);
+      spots.forEach(([u,v,size],k)=>pine(wild,u*def.radius,v*def.radius,size*(1+def.radius*.05),tones,index*3+k));
+      const wildNature=naturalDetails();
+      if(wildNature){wildNature.rock(.3*def.radius,.2,-.45*def.radius,1.1,index);wildNature.shrub(-.5*def.radius,.2,.35*def.radius,1.1);wildNature.flowers(.1*def.radius,.2,-.1*def.radius,1.2);wildNature.build(wild,'isle-wild-nature');}
+      // 岸边（置办与否都有）：可摆范围以外一圈山石灌木
+      const lip=naturalDetails();
+      if(lip){
+        for(let i=0;i<rimRadii.length;i++){const a=i*Math.PI*2/rimRadii.length,r=Math.max(def.radius+.15,rimRadii[i]-.3),x=Math.cos(a)*r,z=Math.sin(a)*r;
+          const stride=renderer.isSoftware?8:4;   // 软件渲染里岸边的石头灌木隔一处放一处
+          if(i%stride===0)lip.rock(x,.2,z,.9,a);else if(i%stride===stride/2)lip.shrub(x,.2,z,.85,i%8===2);}
+        lip.build(root,'isle-lip');
+      }
+      // 置办以后：岸边一圈白石、四盏小地灯、连到主岛的悬空踏石
+      const edgeStones=[];
+      for(let i=0;i<rimRadii.length;i+=1){const a=i*Math.PI*2/rimRadii.length+.05,r=Math.max(def.radius+.08,rimRadii[i]-.62),st=stone(tended,Math.cos(a)*r,.2,Math.sin(a)*r,.13+(i%3)*.03,.05,.1,i%2?0xe6e3cf:0xd9dac6);st.castShadow=false;edgeStones.push(st);}
+      for(let k=0;k<4;k++){const a=k*Math.PI/2+.55,r=def.radius+.25,x=Math.cos(a)*r,z=Math.sin(a)*r;
+        cylinder(.06,.08,.34,0xc9ccb4,tended,x,.36,z,6);const lamp=mesh(new T.OctahedronGeometry(.09,0),material(0xf3d58f,{emissive:0xd99443,emissiveIntensity:.25}),tended,x,.58,z);lamp.scale.y=1.3;lamp.castShadow=false;}
+      const toMain=new T.Vector3(-def.site.x,0,-def.site.z).normalize(),fromRim=def.terrainRadius*.98,mainRim=(window.SpiritGame?.DECOR_LAYOUT_RULES?.terrainRadius||16.2)*.99;
+      const gap=Math.hypot(def.site.x,def.site.z)-fromRim-mainRim;
+      for(let k=1;k<=5;k++){const t=k/6,d=fromRim+gap*t,y=.12-def.site.y*t+Math.sin(t*Math.PI)*.35;
+        const slab=roundedSlab(.62,.44,.1,k%2?0xd5d6c1:0xc6cab3,tended,toMain.x*d,y,toMain.z*d,.08);slab.rotation.y=Math.atan2(toMain.x,toMain.z)+k*.3;}
+      mergeEnvironmentDetails(tended);
+      const decor=window.createSpiritDecorations?.({THREE:T,parent:root,material,mergeDetails:mergeEnvironmentDetails,
+        rules:()=>Object.assign({},window.SpiritGame?.DECOR_LAYOUT_RULES||{},{radius:def.radius}),
+        validate:(layout,ids)=>window.SpiritGame?.validateIslandLayout?.(def.id,layout,ids)||{ok:false},
+        defaults:ids=>window.SpiritGame?.getDefaultIslandLayout?.(def.id,ids)||[]});
+      const entry={def,root,body,wild,tended,decor,y:def.site.y,phase:rand(0,6),owned:null,g:root};
+      isles.set(def.id,entry);satellites.push(entry);
+    });
+    // 浮岛置办与否：野生／打理过两种样子；返回是否有变化
+    function setIsleOwned(entry,owned){
+      if(entry.owned===owned)return false;entry.owned=owned;
+      entry.wild.visible=!owned;entry.tended.visible=owned;return true;
     }
-    satellite(-17,-1.8,-3,.53,.3);
-    satellite(14,-1,-7,.57,-.6);
-    satellite(14,-3.8,10,.28,.2);
+    function ownedIsleLamps(){return [...isles.values()].flatMap(entry=>entry.owned?entry.decor?.getLampAnchors?.()||[]:[]);}
 
     // A few broad wisps preserve the quiet, airy composition.
     const clouds=[];
@@ -1379,7 +1470,7 @@
       for(const [cx,cy,cz,r]of[[-1,0,0,.72],[0,.08,0,1.02],[1,0,.08,.7],[.4,.04,.3,.7]]){const c=mesh(new T.SphereGeometry(r,options.residence?8:10,options.residence?4:7),cm,g,cx,cy,cz);c.scale.set(1.2,options.residence?.09:.18,options.residence?.45:.63);c.castShadow=false;c.receiveShadow=false;c.userData.softwareLayer=options.residence?0:-3;}
       clouds.push({g,x,phase:rand(0,6),material:cm,baseOpacity,residence:!!options.residence});
     }
-    cloud(-11,-3.6,3,2.0);cloud(10.5,-3.8,2,1.9);cloud(-7,-2.5,-10,1.65);cloud(5,-5,10,1.8);
+    cloud(-13,-3.9,3.4,2.2);cloud(12.4,-4.1,2.2,2.1);cloud(-8.3,-2.8,-11.8,1.8);cloud(6,-5.4,11.8,2);   // 阶段 379：随草地加大往外挪
     cloud(residenceSite.x+2.25,residenceSite.y-1.80,residenceSite.z+.95,1.04,{opacity:.22,residence:true});
     cloud(residenceSite.x-2.30,residenceSite.y-1.65,residenceSite.z+.48,.88,{opacity:.18,residence:true});
     const particles=[];
@@ -1413,7 +1504,7 @@
       renderer.toneMappingExposure=1.02+night*.08;
       if(renderer.isSoftware)renderer.domElement.style.filter=`brightness(${(.77+lightStep*.23)*(1-overcast*.3)}) saturate(${.96+lightStep*.04})`;
       const ownedEnvironment={seasonId:season,phaseId:phase,weatherId:weather,daylight:lightStep};
-      courtyardDecor?.setEnvironment?.(ownedEnvironment);residenceDecor?.setEnvironment(ownedEnvironment);
+      courtyardDecor?.setEnvironment?.(ownedEnvironment);residenceDecor?.setEnvironment(ownedEnvironment);for(const entry of isles.values())entry.decor?.setEnvironment?.(ownedEnvironment);
       for(const cloud of clouds){cloud.material.color.setHex(0x8c9fa3).lerp(environmentColor.setHex(0xf4f7ed),lightStep);cloud.material.opacity=cloud.baseOpacity*(weather==='mist'?1.28:1)-night*Math.min(.07,cloud.baseOpacity*.2);}
       if(appliedSeason!==season){
         appliedSeason=season;
@@ -1798,8 +1889,8 @@
         // keeps its previous framing. Very tall phone canvases need a little
         // extra width for the entire floating court and its curved stair. Shift
         // the framing toward the residence, rather than changing the saved pose.
-        const headroom=inspectedPlot===null?Math.max(aspect<1.05?.8:3.3,17.3-span,grandFrame?grandFrame.maxV+1.1-span:0):0;
-        const halfWidth=(span+headroom*.5)*aspect,portraitOverview=inspectedPlot===null&&width<=760&&aspect<1.05;
+        const headroom=inspectedPlot===null&&!decorationEdit?.area?Math.max(aspect<1.05?.8:3.3,17.3-span,grandFrame?grandFrame.maxV+1.1-span:0):0;
+        const halfWidth=(span+headroom*.5)*aspect,portraitOverview=inspectedPlot===null&&!decorationEdit?.area&&width<=760&&aspect<1.05;
         const sidePadding=portraitOverview?Math.max(0,11.9-halfWidth):0,verticalPadding=sidePadding/aspect;
         const residenceSide=(residenceSite.x-target.x)*Math.cos(angle)-(residenceSite.z-target.z)*Math.sin(angle);
         const sideShift=portraitOverview?Math.max(-1.7,Math.min(1.7,residenceSide*.32)):0;
@@ -1850,18 +1941,26 @@
       raycaster.setFromCamera(pointer,camera);main.updateMatrixWorld(true);return true;
     }
     const decorationGround=new T.Plane(new T.Vector3(0,1,0),-(window.SpiritGame?.DECOR_LAYOUT_RULES?.groundY??.24));
+    // 阶段 379：正在布置的是主岛还是哪座浮岛：那一处的小景层、坐标原点（浮岛的坐标以岛心为原点）
+    function editArea(){
+      const entry=decorationEdit?.area?isles.get(decorationEdit.area):null;
+      return entry?{decor:entry.decor,root:entry.root,entry,limit:entry.def.radius+4}:{decor:courtyardDecor,root:main,entry:null,limit:24};
+    }
+    const areaOrigin=new T.Vector3();
     function decorationGroundPoint(event){
       if(!decorationRay(event))return null;
+      const area=editArea();area.root.updateMatrixWorld(true);area.root.getWorldPosition(areaOrigin);
+      decorationGround.constant=-(areaOrigin.y+(window.SpiritGame?.DECOR_LAYOUT_RULES?.groundY??.24));
       const point=raycaster.ray.intersectPlane(decorationGround,new T.Vector3());
-      if(!point)return null;main.worldToLocal(point);
-      return Math.abs(point.x)<=24&&Math.abs(point.z)<=24?point:null;
+      if(!point)return null;area.root.worldToLocal(point);
+      return Math.abs(point.x)<=area.limit&&Math.abs(point.z)<=area.limit?point:null;
     }
     function pickDecoration(event){
       if(!decorationEdit)return null;
       const labelId=event.target?.closest?.('.spirit-decor-marker')?.dataset.decorationId;
       if(labelId&&decorationEdit.layout.some(entry=>entry.id===labelId))return labelId;
       if(!decorationRay(event))return null;
-      const hit=courtyardDecor?.pick?.(raycaster);if(hit)return hit;
+      const hit=editArea().decor?.pick?.(raycaster);if(hit)return hit;
       const point=decorationGroundPoint(event);if(!point)return null;
       // The footprint also selects an open gate or thin fence on a small screen.
       for(const entry of [...decorationEdit.layout].reverse()){
@@ -1899,6 +1998,7 @@
     }
     function positionDecorationLabels(){
       if(!decorationEdit)return;
+      const area=editArea();area.root.updateMatrixWorld(true);
       const active=decorationEdit.layout.find(entry=>entry.id===decorationEdit.selectedId),size=window.SpiritGame?.DECOR_LAYOUT_RULES?.footprints?.[active?.id];
       decorationFootprint.setAttribute('viewBox',`0 0 ${width} ${height}`);
       decorationFootprint.classList.toggle('is-invalid',decorationEdit.valid===false);
@@ -1907,7 +2007,7 @@
         const a=active.rotation*Math.PI/180,c=Math.cos(a),s=Math.sin(a),y=(window.SpiritGame.DECOR_LAYOUT_RULES.groundY||.24)+.04;
         const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>{
           const dx=x*size.width/2,dz=z*size.depth/2,point=new T.Vector3(active.x+dx*c+dz*s,y,active.z-dx*s+dz*c);
-          main.localToWorld(point);point.project(camera);return `${(point.x*.5+.5)*width},${(-point.y*.5+.5)*height}`;
+          area.root.localToWorld(point);point.project(camera);return `${(point.x*.5+.5)*width},${(-point.y*.5+.5)*height}`;
         });
         decorationPolygon.setAttribute('points',corners.join(' '));
       }
@@ -1926,8 +2026,8 @@
         button.textContent=definition?.repeatable?`${definition.name}\n第 ${definition.copyIndex} 棵`:name;button.setAttribute('aria-label',`选择${name}并调整位置`);button.setAttribute('aria-pressed',String(entry.id===decorationEdit.selectedId));
         button.classList.toggle('is-tree',!!definition?.repeatable);
         button.classList.toggle('is-invalid',entry.id===decorationEdit.selectedId&&decorationEdit.valid===false);
-        const point=courtyardDecor?.getAnchor?.(entry.id);if(!point){button.hidden=true;continue;}
-        main.localToWorld(point);point.project(camera);
+        const point=area.decor?.getAnchor?.(entry.id);if(!point){button.hidden=true;continue;}
+        area.root.localToWorld(point);point.project(camera);
         const x=(point.x*.5+.5)*width,y=(-point.y*.5+.5)*height;
         button.style.left=Math.max(46,Math.min(width-46,x))+'px';button.style.top=Math.max(60,Math.min(height-64,y))+'px';
         button.hidden=point.z<-1||point.z>1||x<-80||x>width+80||y<-80||y>height+80;
@@ -1936,7 +2036,30 @@
     }
     function frameDecorations(){
       if(!decorationEdit)return;
-      target.set(0,1.1,.1);elevation=Math.max(.80,Math.min(.94,defaultCamera.elevation));zoom=.80;updateCamera();
+      const entry=decorationEdit.area?isles.get(decorationEdit.area):null;
+      elevation=Math.max(.80,Math.min(.94,defaultCamera.elevation));
+      // 阶段 379：主岛可摆半径 12.6 → 15.6，原来 .8 的远近按比例拉远到 .65；浮岛按岛的大小取景，镜头移到岛心
+      if(entry){target.set(entry.def.site.x,entry.y+1,entry.def.site.z);zoom=Math.max(.9,Math.min(2.2,.8*12.6/(entry.def.radius+2.2)));}
+      else{target.set(0,1.1,.1);zoom=Math.max(.5,.8*12.6/(window.SpiritGame?.DECOR_LAYOUT_RULES?.radius||12.6));}
+      updateCamera();
+    }
+    // 把某一处的小景恢复成存档里的样子（布置时换到别处、或结束布置）
+    function restoreDecorArea(areaId){
+      const entry=areaId?isles.get(areaId):null;
+      if(entry){entry.decor?.setEditor(null);const layout=entry.owned?currentView.islands?.layouts?.[areaId]||[]:[];entry.decor?.set(layout.map(item=>item.id),layout,currentView.islands?.themes||{});}
+      else{courtyardDecor.setEditor(null);courtyardDecor.set(currentView.decorations||[],currentView.decorationLayout||[],currentView.decorationThemes||{});}
+    }
+    // 刷新浮岛：置办了哪几座（野生／打理过）、岛上摆什么；正在布置的那座用草稿。返回是否有变化
+    function syncIsles(){
+      const owned=Array.isArray(currentView.islands?.owned)?currentView.islands.owned:[];let changed=false,any=false;
+      for(const [id,entry] of isles){
+        const has=owned.includes(id);any=any||has;
+        if(setIsleOwned(entry,has))changed=true;
+        const layout=decorationEdit?.area===id?decorationEdit.layout:has?currentView.islands?.layouts?.[id]||[]:[];
+        if(entry.decor?.set(layout.map(item=>item.id),layout,currentView.islands?.themes||{}))changed=true;
+      }
+      if(setShadowReach(any?33:21))changed=true;
+      return changed;
     }
     function setDecorationEdit(value){
       if(disposed||!courtyardDecor)return false;
@@ -1950,15 +2073,21 @@
           if(previous!==null)buildPlant(previous,currentPlots[previous]||{unlocked:false});
           clearActions();hover=null;
         }
-        decorationEdit={...value,layout:value.layout.map(entry=>({...entry}))};
-        courtyardDecor.set(decorationEdit.layout.map(entry=>entry.id),decorationEdit.layout,currentView.decorationThemes||{});courtyardDecor.setEditor(decorationEdit);refreshHomesteadLamps();refreshCoveredScenery();
+        // 阶段 379：area＝浮岛编号时布置那座岛（只认已画出的岛）；换了一处，原来那处先恢复成存档的样子，镜头移过去
+        const previousArea=decorationEdit?.area||null;
+        decorationEdit={...value,area:value.area&&isles.has(value.area)?value.area:null,layout:value.layout.map(entry=>({...entry}))};
+        const area=editArea(),moved=!entering&&previousArea!==decorationEdit.area;
+        if(moved)restoreDecorArea(previousArea);
+        area.decor?.set(decorationEdit.layout.map(entry=>entry.id),decorationEdit.layout,(area.entry?currentView.islands?.themes:currentView.decorationThemes)||{});area.decor?.setEditor(decorationEdit);refreshHomesteadLamps();refreshCoveredScenery();
         labels.hidden=true;decorationLabels.hidden=false;container.classList.add('is-decorating');
         pointerControls?.setDecorationMode(true);refreshHighlight();
-        if(entering)frameDecorations();else positionDecorationLabels();
+        if(entering||moved)frameDecorations();else positionDecorationLabels();
       }else if(decorationEdit){
+        const editedArea=decorationEdit.area||null;
         pointerControls?.cancel();decorationEdit=null;decorationDrag=null;
         pointerControls?.setDecorationMode(false);labels.hidden=false;decorationLabels.hidden=true;container.classList.remove('is-decorating');
-        courtyardDecor.setEditor(null);courtyardDecor.set(currentView.decorations||[],currentView.decorationLayout||[],currentView.decorationThemes||{});refreshHomesteadLamps();refreshCoveredScenery();
+        if(editedArea)restoreDecorArea(editedArea);
+        restoreDecorArea(null);refreshHomesteadLamps();refreshCoveredScenery();
         const saved=decorationEditCamera;decorationEditCamera=null;
         if(saved){
           angle=saved.angle;elevation=saved.elevation;zoom=saved.zoom;target.set(saved.x,saved.y,saved.z);
@@ -2244,7 +2373,7 @@
       if(!petLayer||!force&&next===petShown)return;
       petShown=next;try{petLayer.setVisible?.(next);}catch(_){/* 忽略 */}
     }
-    function zoomLimits(){return petView?PET_ZOOM:[.7,inspectedPlot!==null?6:2.5];}
+    function zoomLimits(){return petView?PET_ZOOM:[.5,inspectedPlot!==null?6:2.5];}   // 阶段 379：最远 .7 → .5，缩远能看见整片草地和浮岛
     function setZoom(value){
       if(Number.isFinite(value)){
         if(petView?.anim){if(petView.anim.kind==='out')finishPetView();else petView.anim=null;}
@@ -2289,7 +2418,9 @@
     function update(state,view){
       const previousView=currentView,previousPlot=inspectedPlot!==null?currentPlots[inspectedPlot]:null;
       currentState=state||{};currentView=view||{};const nextPlots=currentView.plots||currentState.plots||[];
-      const changedDecor=courtyardDecor?.set(decorationEdit?decorationEdit.layout.map(entry=>entry.id):currentView.decorations||[],decorationEdit?decorationEdit.layout:currentView.decorationLayout||[],currentView.decorationThemes||{});
+      const editingMain=!!decorationEdit&&!decorationEdit.area;   // 阶段 379：布置浮岛时主岛照存档画
+      const changedDecor=courtyardDecor?.set(editingMain?decorationEdit.layout.map(entry=>entry.id):currentView.decorations||[],editingMain?decorationEdit.layout:currentView.decorationLayout||[],currentView.decorationThemes||{});
+      const changedIsles=syncIsles();
       const changedResidence=residenceDecor?.set(currentView.residenceId||null);
       const showResidence=!!residenceDecor&&!!window.SpiritHomestead?.getResidence(currentView.residenceId);
       const changedResidenceGround=residenceTerrace.visible!==showResidence;
@@ -2297,7 +2428,7 @@
       for(const cloud of clouds)if(cloud.residence)cloud.g.visible=showResidence;
       if(changedDecor)refreshCoveredScenery();
       if(changedDecor)petLayer?.refreshObstacles?.();   // 小景搬动、小屋安放或收起后，灵宠重新认路
-      if(changedDecor||changedResidence||changedResidenceGround){refreshHomesteadLamps();renderer.invalidate?.();renderer.shadowMap.needsUpdate=true;}
+      if(changedDecor||changedResidence||changedResidenceGround||changedIsles){refreshHomesteadLamps();renderer.invalidate?.();renderer.shadowMap.needsUpdate=true;}
       if(changedResidence&&residenceDecor?.getFramingModel)updateCamera();
       // A cloud sync replaces the array during a multi-field animation. Only an
       // actual garden change cancels the tool; fresh saved state keeps it alive.
@@ -2351,11 +2482,14 @@
       const t=time*.001;
       matureEffects?.update(t);
       weatherEffects?.update(t);
-      if(!reduced&&matureWind?.update(t)&&renderer.isSoftware)renderer.invalidate();
+      // release-1211：软件渲染（画布上逐个三角形画）布置洞天时，成熟灵植先不随风摆，不再为它每 150 毫秒整幅重画一次；
+      // 布置有变化（选、挪、转、换岛）照常重画，结束布置后照旧摆动。灵宠照常走动。WebGL 不受影响。
+      const softEditing=renderer.isSoftware&&!!decorationEdit;
+      if(!reduced&&!softEditing&&matureWind?.update(t)&&renderer.isSoftware)renderer.invalidate();
       if(!reduced&&!renderer.isSoftware){
         particles.forEach(({p,base,phase,speed})=>{p.position.y=base.y+Math.sin(t*speed+phase)*.22;p.position.x=base.x+Math.sin(t*.17+phase)*.12;p.rotation.y=t*.5+phase;});
         clouds.forEach(({g,x,phase})=>{g.position.x=x+Math.sin(t*.12+phase)*.22;});
-        satellites.forEach(({g,y,phase})=>{g.position.y=y+Math.sin(t*.3+phase)*.1;});
+        satellites.forEach(entry=>{if(decorationEdit?.area===entry.def?.id)entry.g.position.y=entry.y;else entry.g.position.y=entry.y+Math.sin(t*.3+entry.phase)*.08;});
         spiritStones.forEach(({crystal,seal,y},i)=>{const rise=Math.sin(t*.65+i*1.4)*.08;crystal.position.y=y+rise;seal.position.y=y+.03+rise;});
         for(const g of plantGroups)for(const o of g.children)if(o.userData.sparkle){o.rotation.y=t*.8;o.scale.setScalar(.7+Math.sin(t*2+o.userData.phase)*.3);}
         studyDecor?.update?.(t);
@@ -2380,7 +2514,8 @@
         try{petLayer?.dispose?.();}catch(_){/* 忽略 */}petLayer=null;
         const layer=factory({THREE:T,parent:main,camera,container,software:!!renderer.isSoftware,reducedMotion:!!reduced,
           invalidate:()=>{renderer.invalidate?.();scheduleFrame();},
-          getDecorationLayout:()=>courtyardDecor?.getLayout?.()||[],getPetHomes:()=>courtyardDecor?.getPetHomes?.()||[]});
+          getDecorationLayout:()=>courtyardDecor?.getLayout?.()||[],getPetHomes:()=>courtyardDecor?.getPetHomes?.()||[],
+          getPlotPoint:index=>{const p=plotPositions[index];return p?{x:p.x,z:p.z}:null;}});   // 智慧课堂（阶段 384）：灵宠技能浇水时走到哪块田边
         petLayer=layer||null;petShown=null;syncPetVisible(true);renderer.invalidate?.();scheduleFrame();return petLayer;
       },
       detachPetLayer(){if(petView)leavePetView(true,'layer');try{petLayer?.dispose?.();}catch(_){/* 忽略 */}petLayer=null;petShown=null;renderer.invalidate?.();scheduleFrame();},
@@ -2388,6 +2523,8 @@
       setStudyDecor(value){if(studyDecor?.set(value)){renderer.invalidate?.();renderer.shadowMap.needsUpdate=true;scheduleFrame();}},
       setDecorationEdit,
       frameDecorations,
+      // 阶段 379：三座浮岛现在的样子（置办没有、岛上摆了几件）——自测和排查用
+      getIslands(){return [...isles.values()].map(entry=>({id:entry.def.id,owned:!!entry.owned,count:entry.decor?.getLayout?.().length||0,y:entry.root.position.y}));},
       getDecorationStepVector(direction){
         const a=Math.round(angle/(Math.PI/4))*Math.PI/4,c=Math.round(Math.cos(a)),s=Math.round(Math.sin(a)),step=window.SpiritGame?.DECOR_LAYOUT_RULES?.grid||.25;
         const vector=direction==='up'?{x:-s,z:-c}:direction==='down'?{x:s,z:c}:direction==='left'?{x:-c,z:s}:{x:c,z:-s};
@@ -2423,7 +2560,7 @@
       endFarmAction(){if(farmPreview)clearActions();},
       destroy(){
         if(disposed)return;disposed=true;cancelAnimationFrame(frame);frame=0;clearActions();
-        toolAnimator?.dispose();matureEffects?.dispose();matureWind?.dispose();weatherEffects?.dispose();courtyardDecor?.dispose();residenceDecor?.dispose();studyDecor?.dispose();homesteadLanterns.length=0;
+        toolAnimator?.dispose();matureEffects?.dispose();matureWind?.dispose();weatherEffects?.dispose();courtyardDecor?.dispose();residenceDecor?.dispose();studyDecor?.dispose();for(const entry of isles.values())entry.decor?.dispose?.();homesteadLanterns.length=0;
         if(resizeObserver)resizeObserver.disconnect();else window.removeEventListener('resize',resize);
         visibilityObserver?.disconnect();pointerControls.destroy();container.removeEventListener('wheel',wheel);container.removeEventListener('spiritpetzoom',onPetZoom);container.removeEventListener('spiritpettap',onPetBubbleTap);
         document.removeEventListener('visibilitychange',onVisibilityChange);window.removeEventListener('pagehide',onPageHide);window.removeEventListener('pageshow',onPageShow);window.removeEventListener('blur',onWindowBlur);

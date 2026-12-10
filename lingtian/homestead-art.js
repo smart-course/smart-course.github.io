@@ -11,7 +11,7 @@
     sectGate: ['同心山门','#5e8265','#e7eddb'], sectSpring: ['共济灵泉','#65937c','#e4eddf'],
     sectLibrary: ['藏书小阁','#5c806b','#e5ecdc']
   };
-  const ids = new Set(['lotusPond','moonArch','jadePavilion','blossomTree','verdantPine','banyanTree','weepingWillow','bambooResidence','mapleCourtyard','moonResidence','starResidence','bambooPetHouse','lotusPetHouse','maplePetHouse','starPetHouse',...Object.keys(legacy)]);
+  const ids = new Set(['verdantIsle','rosyIsle','moonIsle','lotusPond','moonArch','jadePavilion','blossomTree','verdantPine','banyanTree','weepingWillow','bambooResidence','mapleCourtyard','moonResidence','starResidence','bambooPetHouse','lotusPetHouse','maplePetHouse','starPetHouse',...Object.keys(legacy)]);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[char]));
   const line = (d,color,width=2,extra='') => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
   const path = (d,fill,extra='') => `<path d="${d}" fill="${fill}" ${extra}/>`;
@@ -144,14 +144,51 @@
     s+=line('M224 45v-14','#a18d59',3)+circle(224,29,4,'#dcc88a')+lamp(156,151,uid,.72)+lamp(284,151,uid,.72)+tuft(119,256,.65)+rock(356,255,.7,uid);
     return s;
   }
+  // ---- 阶段 379b（2026-12-10）：四种树的缩略图跟着新模型重画 ----
+  // 松：S 形的主干、一层层带松针齿的云片；榕：粗干托着一顶圆冠、冠上是一簇簇六叶、气根垂地；柳：伞骨似的长枝披着叶串、柳丝成挂垂下；
+  // 桃花：深绯色的花云上铺着一朵朵五瓣花、枝梢探出、树下落花。几样小画具只给这四种树用。
+  // 带齿的椭圆（松的一层云片）：n 个齿，齿深 depth（0—1）
+  function toothed(x,y,rx,ry,n,depth,fill,turn=0,extra='') {
+    let d='';
+    for(let i=0;i<n*2;i++){const a=turn+i*Math.PI/n,k=i%2?1-depth:1;d+=(i?'L':'M')+(x+Math.cos(a)*rx*k).toFixed(1)+' '+(y+Math.sin(a)*ry*k).toFixed(1);}
+    return path(d+'Z',fill,`stroke="${fill}" stroke-width=".8" stroke-linejoin="round" ${extra}`);
+  }
+  // 松的一片云片：底下一抹阴影，上面三层带齿的椭圆，一层比一层小、亮，往上错开
+  function pinePad(x,y,rx,turn=0) {
+    const ry=rx*.36;
+    return ellipse(x,y+ry*.62,rx*.78,ry*.55,'#274f41','opacity=".5"')+toothed(x,y,rx,ry,13,.22,'#3a775a',turn)+toothed(x-rx*.04,y-ry*.42,rx*.7,ry*.74,10,.24,'#5a9869',turn+.3)+toothed(x-rx*.07,y-ry*.86,rx*.4,ry*.46,7,.28,'#96c488',turn+.7);
+  }
+  // 渐细的枝干：沿一串点，各点给粗细
+  function taper(points,widths,fill,stroke) {
+    const left=[],right=[];
+    points.forEach((p,i)=>{const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1,w=widths[i]/2;left.push([p[0]-dy/l*w,p[1]+dx/l*w]);right.push([p[0]+dy/l*w,p[1]-dx/l*w]);});
+    return path('M'+left.concat(right.reverse()).map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')+'Z',fill,`stroke="${stroke}" stroke-width="1.4" stroke-linejoin="round"`);
+  }
+  // 一簇叶或一朵花：n 片尖圆的小叶（花瓣）绕着中心
+  function whorl(x,y,r,n,fill,turn=0,heart='') {
+    let d='';const f=v=>+v.toFixed(1);
+    for(let i=0;i<n;i++){const a=turn+i*TAU/n,c=Math.cos(a),e=Math.sin(a),w=r*(n>5?.3:.42);
+      d+=`M${f(x)} ${f(y)}Q${f(x+c*r*.5-e*w)} ${f(y+e*r*.5+c*w)} ${f(x+c*r)} ${f(y+e*r)}Q${f(x+c*r*.5+e*w)} ${f(y+e*r*.5-c*w)} ${f(x)} ${f(y)}Z`;}
+    return path(d,fill)+(heart?circle(f(x),f(y),f(r*.2),heart):'');
+  }
+  const TAU=Math.PI*2;
   function blossomTree(uid) {
-    let s=ground(242,262,112)+path('M229 259q10-38 6-75l-14-33 9-23 12 39 14-21 22-31 9 6-25 37-12 30 2 57 13 15-24-6Z',paint(uid,'wood'));
-    s+=line('M239 229l2-49-30-29-24-27M244 174l36-26 31-13M238 159l-4-46','#8e7553',7)+line('M240 246l3-44M242 177l-12-26','#d3b787',2.6);
-    const layers=[[178,138,.91,.89,-9],[208,108,.92,.9,3],[258,103,1.02,.98,-8],[302,130,.92,.9,6],[192,163,.9,.91,-7],[245,150,1.08,.9,5],[298,167,.83,.81,-6],[166,164,.58,.7,8],[316,145,.55,.7,-6]];
-    for(const [x,y,sx,sy,a]of layers){s+=crown(x,y,sx,sy,uid,'pink',a);for(let j=0;j<5;j++){const xx=x-21+j*10,yy=y-5+(j%2)*9;s+=circle(xx,yy,1.4,'#fff1de','opacity=".85"');}}
-    for(const [x,y,a]of[[169,221,24],[293,233,-29],[201,264,12],[320,257,35],[177,249,-17],[280,201,40]])s+=ellipse(x,y,4,2,'#dca8a1',`transform="rotate(${a} ${x} ${y})"`);
-    s+=rock(184,264,.6,uid)+tuft(291,265,.65)+line('M236 249q-8 12-23 15M247 249l17 15','#9c8058',3);
-    return s;
+    let s=`<defs><radialGradient id="${uid}-bloom" cx=".38" cy=".3" r=".8"><stop stop-color="#f6bccb"/><stop offset=".6" stop-color="#e596ad"/><stop offset="1" stop-color="#c36b89"/></radialGradient><linearGradient id="${uid}-peachbark" x2="1"><stop stop-color="#8f6a57"/><stop offset=".55" stop-color="#6d4c3f"/><stop offset="1" stop-color="#4d342c"/></linearGradient></defs>`;
+    s+=ground(242,262,112);
+    const bark=paint(uid,'peachbark'),edge='#5a3e34';
+    // 枝：三股大枝往外往上，梢头探出花云
+    s+=line('M240 205Q214 186 190 170T162 128M240 204Q268 186 292 168T322 132M241 200Q247 170 240 140T246 86','#5f4237',7)+line('M204 180Q196 158 204 132M282 176Q292 152 284 126M240 150Q222 132 214 110M243 150Q262 134 270 108','#5f4237',4);
+    s+=line('M162 128l-10-14M322 132l12-13M246 86l3-15M204 132l-4-12M284 126l5-12','#5f4237',2.2);
+    s+=taper([[240,263],[244,238],[238,214],[240,198]],[27,20,17,15],bark,edge)+line('M243 252q4-18-1-34','#b08a72',2.2,'opacity=".7"');
+    s+=path('M229 262q-10 1-17 6 12 1 20-2ZM252 262q11 0 18 5-12 2-20-1Z',edge);
+    // 花云：深一点的绯色打底，上面一朵朵浅粉的五瓣花
+    const clouds=[[166,152,27],[320,150,26],[190,170,26],[298,172,25],[204,128,30],[284,124,29],[178,128,24],[310,126,23],[244,150,31],[224,104,28],[266,100,28],[246,82,26]];
+    clouds.forEach(([x,y,r],i)=>{
+      s+=ellipse(x,y,r,r*.68,paint(uid,'bloom'));
+      for(let j=0;j<6;j++){const a=i*1.7+j*TAU/5+.4,rr=j?r*.6:0,fx=x+Math.cos(a)*rr-(j?0:r*.1),fy=y+Math.sin(a)*rr*.62-r*.1;if(j<6)s+=whorl(fx,fy,r*.3,5,j%3?'#fbd7df':'#fff0f2',a,'#d97f9b');}
+    });
+    for(const [x,y,a]of[[169,222,24],[293,234,-29],[201,266,12],[320,258,35],[177,250,-17],[282,206,40],[150,244,8],[338,238,-12]])s+=ellipse(x,y,4,2,'#eeb3c2',`transform="rotate(${a} ${x} ${y})"`);
+    return s+rock(186,266,.55,uid)+tuft(292,266,.6);
   }
   function house(x,y,w,h,uid,depth=26,round=false) {
     const l=x-w/2,r=x+w/2,top=y-h;
@@ -332,37 +369,48 @@
 
   function greenTree(kind,uid) {
     const pine=kind==='verdantPine',willow=kind==='weepingWillow';
-    const dark=pine?'#315c49':willow?'#6c8f43':'#3e6e40',light=pine?'#91b07b':willow?'#bbcc7c':'#a6c374';
-    let s=`<defs><linearGradient id="${uid}-leaves" x2=".2" y2="1"><stop stop-color="${light}"/><stop offset=".44" stop-color="${pine?'#5e8c61':willow?'#94b85e':'#6b9a50'}"/><stop offset="1" stop-color="${dark}"/></linearGradient></defs>`;
+    let s=`<defs><linearGradient id="${uid}-pinebark" x2="1"><stop stop-color="#c58b5f"/><stop offset=".55" stop-color="#9b6343"/><stop offset="1" stop-color="#70452f"/></linearGradient><radialGradient id="${uid}-lobe" cx=".36" cy=".28" r=".85"><stop stop-color="#7fb95f"/><stop offset=".55" stop-color="#4f9450"/><stop offset="1" stop-color="#2f6b42"/></radialGradient></defs>`;
     s+=ellipse(241,260,92,14,'#8b9c70','opacity=".17"')+`<path d="M164 255q18-17 40-9 19-12 39-3 28-11 53 5l28 9q-54 15-160-2" fill="#a7b58a" opacity=".53"/>`;
-    const crown=(x,y,sx,sy,turn=0)=>`<g transform="translate(${x} ${y}) rotate(${turn}) scale(${sx} ${sy})"><path d="M-38 10-32 1-35-4-23-8-18-16-7-13 1-23 10-16 23-19 25-10 37-5 33 2 42 9 29 15 17 12 4 18-7 13-22 17-28 11Z" fill="url(#${uid}-leaves)"/>${line('M-27-2-17-7-9-4M-7-12 2-16 11-11M15-6l9-3 6 5',light,1.8,'opacity=".6"')}</g>`;
     if(pine){
-      s+=`<path d="m226 255 7-66-4-47 9-55 8-40 3 68-7 45 5 95 16 5-26-2-23 4Z" fill="#82714e"/>`;
-      s+=line('M235 233l4-43-3-40 7-48','#b49b6a',3);
-      s+=line('M238 196q-22-19-58-18m60-3q27-16 62-15m-63-21q-20-12-45-10m47-16q22-15 42-13m-43-14-20-10','#83724f',5);
-      for(const [x,y,sx,sy,a]of[[183,177,1,.65,-7],[216,166,.83,.56,9],[300,157,.88,.57,5],[259,151,.77,.55,-6],[193,130,.78,.54,-5],[229,125,.68,.55,6],[280,104,.67,.48,-7],[244,99,.66,.55,4],[222,78,.51,.51,2],[244,62,.48,.62,-9]])s+=crown(x,y,sx,sy,a);
-      s+=line('M220 252l-18 7m39-5 22 7m-24-9-8 10','#887853',4);
+      // 苍翠松：S 形的主干，云片一层层左右错开，最低的一枝伸得最远
+      const bark=paint(uid,'pinebark'),twig='#8a5a3e';
+      s+=pinePad(238,136,27,.2)+pinePad(252,172,17,.5);   // 主干后面的两片
+      s+=line('M244 204q14-4 30-17M236 178q-12-4-22-16M238 122q14-4 26-9M240 150q-10-6-20-7M245 100q-10-2-20-1','#8a5a3e',4)+line('M246 232q16-6 24-10','#8a5a3e',3);
+      s+=taper([[240,259],[246,232],[244,204],[236,176],[233,148],[238,120],[245,98],[247,84]],[18,13.5,12,10.5,9,7.5,5.5,4],bark,twig)+line('M244 250q5-22 1-44t-9-32','#e0ad82',2,'opacity=".55"');
+      s+=path('M231 258q-9 1-15 6 11 1 18-2ZM250 258q10 0 16 5-11 2-18-1Z',twig);
+      s+=pinePad(277,187,35,0)+pinePad(211,161,30,.4)+pinePad(219,143,16,.9)+pinePad(266,113,25,.6)+pinePad(258,126,14,.2)+pinePad(224,99,16,1.1)+pinePad(247,81,31,.3);
     }else if(!willow){
-      s+=`<path d="M215 259q16-31 13-63l-15-41-18-22 7-7 24 25 12 25 12-31 31-26 8 3-28 35-8 42q0 35 16 58l-28-7Z" fill="#8a7b54"/>`;
-      s+=line('M234 241q9-40 1-58m7 5 11-32 25-26M229 183l-13-29-13-18','#baa276',3);
-      s+=line('M214 164l-30-31m70 22 48-9m-62 19 3-55','#8a7b54',4);
-      for(const [x,y,sx,sy,a]of[[170,143,.75,.88,-17],[198,120,.87,.83,-12],[224,145,.92,.80,2],[281,139,.92,.85,12],[310,123,.72,.82,14],[274,111,.88,.84,8],[233,105,.89,.85,-7],[244,82,.68,.70,7],[189,146,.76,.7,5],[292,156,.68,.72,-9]])s+=crown(x,y,sx,sy,a);
-      s+=line('M193 155q-6 32-2 52m96-49q5 29 1 47','#9b8c63',1.4);
-      s+=line('M229 246q-10 12-27 15m49-13 22 13m-35-11-2 13','#8a7b54',5);
+      // 青冠榕：粗干分三股托起一顶圆冠，冠上一簇簇六叶，几条气根垂到地面
+      const bark=paint(uid,'wood'),edge='#7a6a48';
+      s+=line('M181 168q2 44 0 90M197 172q-2 40 0 84M212 178q1 38-1 78M270 178q2 40 0 78M286 172q-1 42 1 84M301 166q2 48-1 90','#a7946f',1.6,'opacity=".9"');
+      s+=line('M240 204q-20-14-36-34M240 204q22-14 38-36M240 204q2-22-1-44','#8a7b54',9);
+      s+=taper([[240,259],[243,236],[239,214],[240,198]],[36,27,23,22],bark,edge)+line('M246 252q4-20 0-40','#d6c193',2.4,'opacity=".6"');
+      s+=path('M226 258q-12 0-20 7 14 2 24-2ZM254 258q13 0 21 6-14 3-24-1ZM238 260q1 6-3 9 8 0 9-8Z',edge);
+      const lobes=[[186,150,25],[214,160,24],[244,164,25],[272,160,24],[298,148,24],[200,128,26],[232,136,26],[262,134,26],[288,124,25],[218,106,26],[250,108,27],[236,86,25]];
+      lobes.forEach(([x,y,r],i)=>{
+        s+=ellipse(x,y,r,r*.74,paint(uid,'lobe'));
+        for(let j=0;j<4;j++){const a=i*2.1+j*TAU/3,rr=j?r*.52:0;s+=whorl(x+Math.cos(a)*rr-r*.08,y+Math.sin(a)*rr*.66-r*.14,r*.34,6,j%2?'#8dc467':'#a9d47a',a+i);}
+      });
+      // 冠沿一圈探出来的叶簇
+      for(let i=0;i<9;i++){const a=Math.PI+i*Math.PI/8,x=242+Math.cos(a)*76,y=138+Math.sin(a)*56;s+=whorl(x,y,9,6,'#6fae5a',i*.8);}
     }else{
-      s+=`<path d="m221 257 14-36-3-47 8-40-6-41 7-5 10 43-8 47 6 43 7 37-18-6Z" fill="#8a8961"/>`;
-      s+=line('M236 240l5-22-4-45 9-44','#b6ac78',3);
-      s+=line('M242 161q-21-42-45-49m48 31q22-35 46-29m-46 16q-7-28-14-42','#8a8961',4);
-      for(const [x,y,sx,sy,a]of[[189,115,.74,.77,-12],[222,96,.77,.70,-8],[258,105,.81,.74,8],[291,119,.71,.70,14],[243,78,.6,.65,5]])s+=crown(x,y,sx,sy,a);
-      for(let n=0;n<11;n++){
-        const x=168+n*14,y=117-Math.sin(n/10*Math.PI)*24,length=66+(n%3)*14,bend=n<5?-7:7;
-        s+=line(`M${x} ${y}q${bend+5} ${length*.46} ${bend} ${length}`,dark,1.5);
-        for(let j=0;j<6;j++){
-          const yy=y+12+j*length/6,xx=x+bend*j/6,side=j%2?1:-1;
-          s+=`<path d="M${xx} ${yy}q${side*10} 4 ${side*5} 15q${-side*7}-6 ${-side*5}-15Z" fill="${j%3?light:'#7ba352'}"/>`;
-        }
-      }
-      s+=line('M232 251l-17 11m26-9 22 7','#8a8961',4);
+      // 垂丝柳：伞骨似的长枝先往上往外再弯下来，枝上披着叶串，柳丝一挂挂垂到离地不远
+      const bark=paint(uid,'wood'),edge='#77754f',dark='#7fa44e',light='#b9d273',mid='#9bc05c';
+      const strand=(x,y,len,bend,tone)=>{let o=line(`M${x} ${y}q${bend*.7} ${len*.5} ${bend} ${len}`,'#8aa152',1.1);
+        for(let j=0;j<8;j++){const t=(j+.4)/8,xx=x+bend*t*(1.4-.4*t),yy=y+len*t,side=j%2?1:-1;o+=path(`M${xx.toFixed(1)} ${yy.toFixed(1)}q${side*4} 5 ${side*1.5} 15q${-side*4.5}-6 ${-side*1.5}-15Z`,(j+tone)%3?light:mid);}
+        return o;};
+      // 后面一排柳丝
+      for(let n=0;n<9;n++){const x=176+n*16,y=118-Math.sin(n/8*Math.PI)*26;s+=strand(x,y,84+(n%3)*12,n<4?-5:5,n+1).replace(/#b9d273/g,'#a3c264').replace(/#9bc05c/g,dark);}
+      s+=taper([[236,259],[246,224],[243,188],[234,154],[236,128],[238,104]],[16,12.5,10.5,8.5,7,4.5],bark,edge)+line('M242 250q6-26 2-56t-7-36','#c9c08a',2,'opacity=".55"');
+      s+=path('M228 258q-9 1-14 6 10 1 17-2ZM245 258q10 0 15 5-10 2-17-1Z',edge);
+      // 伞骨和披在上面的叶串
+      const arcs=[[-74,-6,-34],[-52,-20,-22],[-26,-28,-8],[26,-28,8],[52,-20,22],[74,-6,34]];
+      for(const [dx,dy,cx] of arcs)s+=line(`M237 112q${cx} ${dy-10} ${dx} ${dy+16}`,'#8b9150',2.4);
+      for(const [dx,dy,cx] of arcs)for(let j=1;j<=9;j++){const t=j/9,x=237+2*(1-t)*t*cx+t*t*dx,y=112+2*(1-t)*t*(dy-10)+t*t*(dy+16),a=Math.atan2(dy+16+t*30,dx)+(j%2?.6:-.45),L=1.25;
+        s+=path(`M${x.toFixed(1)} ${y.toFixed(1)}q${(Math.cos(a)*9*L-Math.sin(a)*5).toFixed(1)} ${(Math.sin(a)*9*L+Math.cos(a)*5).toFixed(1)} ${(Math.cos(a)*17*L).toFixed(1)} ${(Math.sin(a)*17*L).toFixed(1)}q${(-Math.cos(a)*8*L-Math.sin(a)*5).toFixed(1)} ${(-Math.sin(a)*8*L+Math.cos(a)*5).toFixed(1)} ${(-Math.cos(a)*17*L).toFixed(1)} ${(-Math.sin(a)*17*L).toFixed(1)}Z`,j%3===0?'#cfe08a':j%2?light:mid);}
+      for(let i=0;i<9;i++){const a=-Math.PI+.2+i*(Math.PI-.4)/8;s+=whorl(238+Math.cos(a)*9,102+Math.sin(a)*6,19,1,i%2?light:'#cfe08a',a);}
+      // 前面一排柳丝：两边长、中间短，露出主干
+      for(let n=0;n<12;n++){const x=160+n*14.4,edgeN=Math.abs(n-5.5)/5.5,y=124-Math.sin(n/11*Math.PI)*30+edgeN*4,len=(edgeN>.5?104:edgeN>.25?84:58)+(n%3)*9;s+=strand(x,y,len,n<6?-6:6,n);}
     }
     for(const [x,y,turn]of[[186,258,-14],[274,263,12],[303,253,25]])s+=`<path d="m${x} ${y}q-11-11-9-18 7 5 9 13 2-13 9-18 2 12-9 23" fill="#7e9c5f" transform="rotate(${turn} ${x} ${y})"/>`;
     s+=`<path d="m169 257 5-10 14 2 6 10-16 4Z" fill="#b9b89b"/><path d="m287 267 5-8 11-2 10 8-16 4Z" fill="#aaaE95"/>`;
@@ -413,7 +461,33 @@
     s+=star(98,92,9)+star(140,126,5,'#e9d59a','opacity=".8"')+star(384,98,7)+star(420,138,4.5,'#e9d59a','opacity=".75"')+star(66,150,4,'#e9d59a','opacity=".7"');
     return s+rock(96,268,.72,uid)+smallTree(424,254,uid,.5);
   }
+  // ---- 浮岛（阶段 379）：一座悬在云上的小岛，岛面草地、岸边白石、山体朝下收尖；三座各配自己的小景 ----
+  function floatingIsle(uid,{cx=240,cy=176,rx=150,ry=44,depth=96,grass='#9cbb7f',tint='#b8d199'}={}) {
+    const L=cx-rx,R=cx+rx;
+    let s=ellipse(cx,cy+depth+6,rx*.42,8,'#6f8467','opacity=".1"');
+    s+=ellipse(cx-rx*.8,cy+depth*.58,62,13,'#ffffff','opacity=".75"')+ellipse(cx+rx*.82,cy+depth*.5,70,14,'#ffffff','opacity=".72"');
+    s+=path(`M${L} ${cy}Q${L+10} ${cy+depth*.42} ${cx-rx*.55} ${cy+depth*.62}L${cx-rx*.3} ${cy+depth*.9}L${cx-6} ${cy+depth}L${cx+rx*.22} ${cy+depth*.82}L${cx+rx*.58} ${cy+depth*.58}Q${R-8} ${cy+depth*.4} ${R} ${cy}Z`,paint(uid,'stone-side'));
+    s+=line(`M${cx-rx*.55} ${cy+depth*.62}L${cx-rx*.18} ${cy+ry*.9}L${cx-6} ${cy+depth}M${cx+rx*.58} ${cy+depth*.58}L${cx+rx*.2} ${cy+ry*.95}`,'#7d8f7b',1.3,'opacity=".55"');
+    s+=ellipse(cx,cy+5,rx,ry+4,'#7f9466')+ellipse(cx,cy,rx,ry,grass)+ellipse(cx-rx*.18,cy-ry*.25,rx*.62,ry*.5,tint,'opacity=".55"');
+    for(let i=0;i<20;i++){const a=i/20*Math.PI*2,x=cx+Math.cos(a)*(rx-9),y=cy+Math.sin(a)*(ry-4);s+=ellipse(x,y,4.6,2.3,'#efeddc','opacity=".92"');}
+    s+=ellipse(cx-rx*.9,cy+depth*.78,46,10,'#ffffff','opacity=".6"');
+    return s;
+  }
+  function verdantIsle(uid){
+    return floatingIsle(uid,{rx:138,ry:40,depth:88})+smallTree(204,180,uid,.5)+smallTree(266,170,uid,.4)+rock(304,186,.72,uid)+tuft(168,190,.62)+lamp(318,162,uid,.44)+sprig(232,192,.4);
+  }
+  function rosyIsle(uid){
+    let s=floatingIsle(uid,{rx:156,ry:45,depth:96,grass:'#a9bf86',tint:'#d9cfa0'})+smallTree(208,184,uid,.56,'pink')+smallTree(290,174,uid,.42,'maple');
+    for(let n=0;n<4;n++)s+=ellipse(150+n*16,196-n*5,8,3,'#e6e1cb');
+    return s+tuft(338,186,.6)+rock(170,188,.6,uid);
+  }
+  function moonIsle(uid){
+    let s=floatingIsle(uid,{rx:172,ry:50,depth:104,grass:'#9db98a',tint:'#c4d6b4'});
+    s+=ellipse(266,178,56,16,paint(uid,'stone'))+ellipse(266,177,50,13,paint(uid,'water'))+lotus(258,176,uid,.5)+leafPad(286,181,9,3.5,-8);
+    return s+smallTree(170,172,uid,.46)+crescent(388,66,16)+star(104,70,5)+star(140,98,3.5,'#e9d59a','opacity=".8"')+rock(338,192,.7,uid)+tuft(206,196,.5);
+  }
   const draw = {
+    verdantIsle,rosyIsle,moonIsle,
     lotusPond,moonArch,jadePavilion,blossomTree,
     verdantPine:uid=>greenTree('verdantPine',uid),banyanTree:uid=>greenTree('banyanTree',uid),weepingWillow:uid=>greenTree('weepingWillow',uid),
     bambooResidence,mapleCourtyard,moonResidence,starResidence,bambooFence,stoneLantern,spiritPond,masterStele,
@@ -440,7 +514,7 @@
   global.spiritHomesteadArt = function (id,options={}) {
     if(typeof id!=='string')return '';
     const winter=global.SpiritWinterDecorArt?.art?.(id,options);if(winter)return winter;   // 阶段 380：冬日限定的小景（winter-decor-models.js，画法照这里）
-    const item=global.SpiritHomestead?.getScenery(id)||global.SpiritHomestead?.getResidence(id);
+    const item=global.SpiritHomestead?.getScenery(id)||global.SpiritHomestead?.getResidence(id)||global.SpiritHomestead?.getIsland?.(id);
     const modelId=item?.speciesId||id;
     if(!ids.has(modelId))return '';
     const stageId={sectGate:'gate',sectSpring:'spring',sectLibrary:'library'}[modelId];

@@ -14,6 +14,11 @@
 .journey-decor-card[data-scenery-card="winterSpruce"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterGifts"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterSnowman"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterArch"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterCottage"] .journey-decor-picture::after { content: "冬日限定"; position: absolute; left: 8px; top: 8px; padding: 2px 9px; border-radius: 999px;
   background: linear-gradient(180deg, #d0583f, #a83a28); color: #fff7ea; font-size: 12px; font-weight: 700; letter-spacing: .12em; box-shadow: 0 1px 4px rgba(120, 30, 20, .35); border: 1px solid rgba(255, 236, 200, .6); }
 .journey-decor-card[data-scenery-card="winterSpruce"] .journey-decor-copy small, .journey-decor-card[data-scenery-card="winterGifts"] .journey-decor-copy small, .journey-decor-card[data-scenery-card="winterSnowman"] .journey-decor-copy small, .journey-decor-card[data-scenery-card="winterArch"] .journey-decor-copy small, .journey-decor-card[data-scenery-card="winterCottage"] .journey-decor-copy small { color: #a83a28; font-weight: 700; }
+/* 合并阶段 379、380（2026-12-10）：手机竖着看时卡片窄（约 120—170 像素），图右上角还有“已布置”或“在某某岛”的小签，
+   左上角的“冬日限定”会压住它们（量过：390 宽以下就碰上）；手机上挪到图的左下角、略小一点，两样都看得全。电脑、平板上照旧在左上角 */
+@media (max-width: 480px) {
+  .journey-decor-card[data-scenery-card="winterSpruce"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterGifts"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterSnowman"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterArch"] .journey-decor-picture::after, .journey-decor-card[data-scenery-card="winterCottage"] .journey-decor-picture::after { top: auto; bottom: 6px; left: 6px; padding: 1px 7px; font-size: 11px; letter-spacing: .08em; }
+}
 
 /* 灵宠小屋里的“冬日红绒帽”小窗（winter-hat.js 的 openPanel）：颜色和按钮借灵契那一套（.pq-btn） */
 .wh-panel { --pq-ink: #2c4a3c; --pq-green: #1f3a2f; --pq-green2: #3f6658; --pq-line: #e2d9bf;

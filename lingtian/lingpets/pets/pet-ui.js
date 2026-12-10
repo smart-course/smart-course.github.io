@@ -24,6 +24,8 @@
     check:'<path d="m5 12 4 4L19 6"/>',
     edit:'<path d="m14 4 6 6M3 21l5-1L21 7 17 3 4 16Zm0 0 1-5 4 4"/>',
     grain:'<path d="M12 22V5m0 9C4 14 3 8 5 6c6 0 7 5 7 8Zm0 5C4 19 2 15 4 13c6-1 8 3 8 6Zm0-8c8 0 8-6 6-8-6 1-6 5-6 8Zm0 7c8-1 10-6 7-8-6 1-7 4-7 8Z"/>',
+    drop:'<path d="M12 3c3.2 4.6 6.2 7.8 6.2 11.2a6.2 6.2 0 0 1-12.4 0C5.8 10.8 8.8 7.6 12 3Z"/><path d="M9.2 14.6a2.9 2.9 0 0 0 2.6 2.7"/>',   // 智慧课堂（阶段 384）：浇水技能
+    basket:'<path d="M4 10h16l-1.8 9.2a1.6 1.6 0 0 1-1.6 1.3H7.4a1.6 1.6 0 0 1-1.6-1.3Z"/><path d="M8.5 10 12 4.5 15.5 10M9.5 14v3.5M14.5 14v3.5"/>',   // 智慧课堂（阶段 384）：偷采技能
     fruit:'<path d="M12 7c-3-4-10-1-10 5s4 10 10 9c6 1 10-3 10-9s-7-9-10-5Zm0 0c-1-6 5-7 8-5-1 4-5 5-8 5Z"/>',
     cake:'<path d="M3 10c0-3 4-6 9-6s9 3 9 6v8c0 5-18 5-18 0Zm0 0c0 5 18 5 18 0M3 14c0 5 18 5 18 0m-9-6v5m-3-3h6"/>'
   };
@@ -44,6 +46,7 @@
       '<div class="pet-home-toast" data-pet-ref="toast" role="status" aria-live="polite" hidden></div></div>';
     const refs = Object.fromEntries(Array.from(root.querySelectorAll('[data-pet-ref]'), n => [n.dataset.petRef, n]));
     const shell = root.querySelector('.pet-home-shell');
+    const skillLayer = document.createElement('div'); skillLayer.className = 'lp-skill-layer'; skillLayer.hidden = true; shell.appendChild(skillLayer);   // 智慧课堂（阶段 384）：学技能的确认框
     const assetBase = String(options.assetBase || defaultAssetBase).replace(/\/?$/, '/');
     // 智慧课堂：灵石、悟玉用宿主的新图标（options.icon('stone'|'jade') 返回一段 svg）；宿主没给时退回原来的线稿
     function money(name) { const custom = typeof options.icon === 'function' ? options.icon(name) : ''; return custom ? '<span class="pet-money-icon" aria-hidden="true">'+custom+'</span>' : icon('gem'); }
@@ -55,6 +58,7 @@
     let showroom = null, showroomHost = null, showroomPetKey = '', showroomOwner = '', showroomAutoRotate = false;
     let packAsk = false, packAskTimer = null, packAskAt = 0;   // 智慧课堂（阶段 373）：道藏卡牌包点了第一下、等着确认（隔半秒以上再点才算确认，手快连点两下不会误买）
     let show3D = false, shopOpen = false;   // 智慧课堂（阶段 363）：三维观灵台点了才载入；宠粮铺点开才显示
+    let skillAsk = '', skillSkew = 0;   // 智慧课堂（阶段 384）：正在确认学哪一门技能；云端和本机的时钟差（倒计时用）
     let showroomFeedbackAt = 0, pendingShowroomRender = false, showroomRenderQueued = false;
     let feedbackAt = 0, feedbackUntil = 0, touchCount = 0, lastCareAt = Date.now();
     const quantities = Object.fromEntries([...C.foods.map(food => food.id), 'springwater', 'morningdew'].map(id => [id, 1]));
@@ -322,9 +326,109 @@
         '<p>和每天免费的三卷一样的卡、一样的概率，十卷一保底也一起算。买的不占每天免费的三卷，开出来直接收进卡册。</p>'+
         '<div class="lp-pack-actions">'+button('buy-pack',label,disabled(busy||reading||!pack.ready||!left||poor),packAsk?'pet-button-primary':'pet-button-soft')+(packAsk?button('buy-pack-cancel','再想想','','pet-button-soft'):'')+'</div></div></article>';
     }
+    // ---------- 智慧课堂（阶段 384，2026-12-10）灵宠技能：浇水、偷采 ----------
+    // 老师：“召唤灵宠后，可以学习浇水和偷菜的技能……学习技能的费用为10000和20000灵石。”规则在宿主的 pet-rules.js 第十一节，数据是云函数算好的 snapshot.ext.skills。
+    // 两张卡：图标、名字、一句说明、价钱或“已学会”、冷却倒计时、今天去了几趟（偷采）、最近三条结果；点“学会”先弹确认框（价钱、效果、冷却，灵石不够写明差多少）。
+    // 游戏里一直叫“偷采”，这里也写“偷采”
+    function skillData() { return ext()?.skills || null; }
+    function skillCards() { return skillData()?.cards || []; }
+    const twoDigits = n => String(n).padStart(2, '0');
+    function clockText(at) { const d = new Date(num(at) + 8 * 3600000); return (d.getUTCMonth()+1)+'-'+twoDigits(d.getUTCDate())+' '+twoDigits(d.getUTCHours())+':'+twoDigits(d.getUTCMinutes()); }
+    function countText(ms) {
+      const left = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(left / 3600), m = Math.floor(left % 3600 / 60), s = left % 60;
+      return left <= 0 ? '' : h ? h+' 小时 '+m+' 分' : m ? m+' 分 '+s+' 秒' : s+' 秒';
+    }
+    /** 倒计时只改那几个字，不重画整块（每 1.5 秒和面板的心情泡泡一起走） */
+    function tickSkills() {
+      if (!opened) return;
+      const nowMs = Date.now() + skillSkew;
+      for (const node of root.querySelectorAll('[data-lp-count]')) { const text = countText(num(node.dataset.lpCount) - nowMs); node.textContent = text || '马上'; }
+    }
+    function cropName(id) { return global.SpiritGame?.CROPS?.find?.(crop => crop.id === id)?.name || '灵草'; }
+    function skillLog(card) {
+      if (!card.learned) return '';
+      const rows = (card.log || []).map(e => '<li><time>'+E(clockText(e.at))+'</time><span>'+(card.id === 'water'
+        ? E(e.petName)+'浇了 '+num(e.plots)+' 块田'
+        : E(e.petName)+'去了「'+E(e.alias)+'」的灵田，'+(e.result === 'ok' ? '带回 '+num(e.qty)+' 株'+E(cropName(e.cropId)) : '被守田阵法挡了回来'))+'</span></li>').join('');
+      return '<div class="lp-skill-log"><b>最近三条</b>'+(rows ? '<ol>'+rows+'</ol>' : '<p>还没有干过活。</p>')+'</div>';
+    }
+    /** 卡上的一行状态：在干活（倒计时）、饿了、没跟着、休田、测试身份、今天去满了…… */
+    function skillStatus(card) {
+      const water = card.id === 'water', nowMs = Date.now() + skillSkew;
+      const count = at => '<time data-lp-count="'+num(at)+'">'+E(countText(num(at) - nowMs) || '马上')+'</time>';
+      switch (card.state) {
+        case 'need-pet': return { kind: 'muted', html: '召唤灵宠后可以学' };
+        case 'hungry': return { kind: 'warn', html: '灵宠饿了，喂饱了才肯干活', care: true };
+        case 'dormant': return { kind: 'warn', html: '它回灵契休养了，调养以后才能干活', care: true };
+        case 'no-follow': return { kind: 'warn', html: '没有灵宠跟着你：先让一只跟着（放入灵田），它才会干活' };
+        case 'night': return { kind: 'muted', html: '夜里休田（3:00—6:00），6 点以后接着干' };
+        case 'trial': return { kind: 'muted', html: '测试身份只看不交换：灵宠不去别人的灵田' };
+        case 'closed': return { kind: 'muted', html: '老师暂时没有开放灵宠偷采' };
+        case 'done-today': return { kind: 'muted', html: '今天 '+num(card.dailyTrips)+' 趟都去过了，明早 6 点以后再去' };
+        case 'working':
+          if (water) return { kind: 'ok', html: num(card.nextAt) > nowMs ? '下一轮 '+count(card.nextAt)+'后' : '到点了，它这就去看看田' };
+          if (num(card.retryAt) > nowMs) return { kind: 'ok', html: '刚才没找到熟了的灵草，'+count(card.retryAt)+'后再去看看' };
+          return { kind: 'ok', html: num(card.nextAt) > nowMs ? '下一趟 '+count(card.nextAt)+'后' : '到点了，它这就出门' };
+        default: return null;
+      }
+    }
+    // 智慧课堂（release-1211）：“每趟带回 N 株”——只有确实比手动偷采少时才在括号里写比例；手动偷采一块田本来只得 1 株，带回 1 株时不写“一半”
+    function stealQtyText(card) {
+      const qty = num(card.qty), manual = Number(global.SpiritPetRules?.SKILL_RULES?.manualStealUnits);
+      return '每趟带回 '+qty+' 株'+(Number.isFinite(manual) && qty < manual ? '（'+(num(card.yieldPct) === 50 ? '手动偷采的一半' : '手动偷采的 '+num(card.yieldPct)+'%')+'）' : '');
+    }
+    function skillCard(card, data) {
+      const water = card.id === 'water', price = num(card.stones);
+      const desc = water ? '每 '+E(card.cooldownText)+'替你浇一轮田，先浇等得最久、快成熟的。' : '每 '+E(card.cooldownText)+'去一位道友的灵田，采一株熟了的灵草。';
+      const stage = num(data.following?.stage), names = data.stageNames?.length ? data.stageNames : ['初生','觉醒','蜕变','化境'];
+      const detail = water
+        ? '<p class="lp-skill-detail">'+(card.plots || []).map((n, i) => '<span'+(stage === i+1 ? ' class="is-now"' : '')+'>'+E(names[i] || '')+(num(n) >= 25 ? '全部' : ' '+num(n)+' 块')+'</span>').join('')+'</p>'
+        : '<p class="lp-skill-detail"><span>每天最多 '+num(card.dailyTrips)+' 趟</span><span>同一位道友一天只去一次</span><span>'+stealQtyText(card)+'</span></p>';
+      const status = skillStatus(card);
+      const today = !water && card.learned ? '<p class="lp-skill-today">今天去了 <b>'+num(card.today)+'</b> / '+num(card.dailyTrips)+' 趟</p>' : '';
+      const action = card.learned ? '<span class="lp-skill-badge">'+icon('check')+'已学会</span>'
+        : card.state === 'need-pet' ? button('skill-learn', '召唤灵宠后可以学', 'data-skill="'+E(card.id)+'" disabled', 'pet-button-soft')
+        : button('skill-learn', '学会 · '+fmt(price)+' 灵石', 'data-skill="'+E(card.id)+'"'+disabled(busy||reading), 'pet-button-primary');
+      return '<article class="lp-skill-card is-'+E(card.id)+(card.learned ? ' is-learned' : '')+'" data-skill-card="'+E(card.id)+'">'+
+        '<div class="lp-skill-top"><span class="lp-skill-icon" aria-hidden="true">'+icon(water ? 'drop' : 'basket')+'</span><div class="lp-skill-name"><h4>'+E(card.name)+'</h4><small>灵契技能 · 冷却 '+E(card.cooldownText)+'</small></div>'+action+'</div>'+
+        '<p class="lp-skill-desc">'+desc+'</p>'+detail+
+        (status ? '<p class="lp-skill-status is-'+status.kind+'" role="status"><span>'+status.html+'</span>'+(status.care && card.learned ? button('skill-care', '去喂它', '', 'pet-button-soft lp-skill-care') : '')+'</p>' : '')+today+skillLog(card)+'</article>';
+    }
+    function skillsMarkup() {
+      const data = skillData(); if (!data || !skillCards().length) return '';
+      const following = data.following;
+      return '<section class="lp-skills" aria-label="灵宠技能"><div class="lp-skills-head"><h3>技能</h3><span>'+(following ? '现在跟着你的是'+E(following.name)+'（'+E(following.stageName || '')+'），技能由它来干' : '技能按账号学一次，干活的是跟着你的那只灵宠')+'</span></div>'+
+        '<div class="lp-skill-grid">'+skillCards().map(card => skillCard(card, data)).join('')+'</div>'+
+        '<p class="lp-skill-note">灵宠干活不答题，也不算你自己浇水、偷采的次数；饿着（饱食低于 '+num(data.hungerBelow || 25)+'）不干，夜里 3:00—6:00 休田不干。你不在的时候也算，最多补最近 '+num(data.backlogHours || 24)+' 小时。</p></section>';
+    }
+    /** 学技能的确认框：价钱、效果、冷却；灵石不够写明差多少（确认按钮灰掉） */
+    function skillConfirmMarkup() {
+      const card = skillCards().find(item => item.id === skillAsk); if (!card) return '';
+      const water = card.id === 'water', price = num(card.stones), trial = !!ext()?.trial, lack = !trial && stones() < price ? price - stones() : 0;
+      const names = skillData()?.stageNames?.length ? skillData().stageNames : ['初生','觉醒','蜕变','化境'];
+      const effect = water
+        ? '跟着你的灵宠每 '+E(card.cooldownText)+'替你浇一轮田：'+(card.plots || []).map((n, i) => E(names[i] || '')+(num(n) >= 25 ? '全部' : ' '+num(n)+' 块')).join('、')+'。先浇等得最久、快成熟的；灵宠浇的田不算你自己浇水的次数和每日功课。'
+        : '跟着你的灵宠每 '+E(card.cooldownText)+'去一位道友的灵田，采一株熟了的灵草：每天最多 '+num(card.dailyTrips)+' 趟，同一位道友一天只去一次，'+stealQtyText(card)+'。道友的守田阵法照样会把它挡回去；不算你自己偷采的次数。';
+      return '<div class="lp-skill-confirm" role="alertdialog" aria-modal="true" aria-labelledby="'+uid+'-skill-title" aria-describedby="'+uid+'-skill-body">'+
+        '<div class="lp-skill-confirm-top"><span class="lp-skill-icon" aria-hidden="true">'+icon(water ? 'drop' : 'basket')+'</span><h2 id="'+uid+'-skill-title" tabindex="-1">学会「'+E(card.name)+'」？</h2></div>'+
+        '<div class="lp-skill-confirm-body" id="'+uid+'-skill-body"><p class="lp-skill-price">'+(trial ? '试玩身份不扣灵石（同学学要 '+fmt(price)+' 灵石）。' : '要花 <b>'+fmt(price)+'</b> 灵石，你现在有 '+fmt(stones())+' 灵石。')+'</p>'+
+        '<ul><li><b>效果</b>'+effect+'</li><li><b>冷却</b>'+(water ? '浇完一轮，隔 ' : '去完一趟，隔 ')+E(card.cooldownText)+'再'+(water ? '浇下一轮' : '去下一趟')+'；你不在的时候也算，最多补最近 '+num(skillData()?.backlogHours || 24)+' 小时。</li>'+
+        '<li><b>只学一次</b>按账号学，以后哪只灵宠跟着你都会，不另收续费；灵宠饿着不干活，记得常喂。</li></ul>'+
+        (lack ? '<p class="lp-skill-lack" role="alert">灵石还差 <b>'+fmt(lack)+'</b>：卖些灵草、做做委托再来。</p>' : '')+'</div>'+
+        '<div class="lp-skill-confirm-actions">'+button('skill-cancel', '再想想', '', 'pet-button-soft')+button('skill-confirm', lack ? '灵石不够' : '学会 · '+fmt(price)+' 灵石', disabled(!!lack||busy||reading), 'pet-button-primary')+'</div></div>';
+    }
+    /** 确认框画在面板上面一层；开着时面板本身不能点（inert） */
+    function syncSkillLayer() {
+      const html = skillAsk ? skillConfirmMarkup() : '';
+      if (!html && skillAsk) skillAsk = '';
+      skillLayer.hidden = !html;
+      if (skillLayer.innerHTML !== html) skillLayer.innerHTML = html;
+      for (const node of [refs.content, shell.querySelector('.pet-home-header'), shell.querySelector('.pet-home-footer')]) if (node) node.inert = !!html;
+    }
     function render(value = engine.getSnapshot(), force = false) {
       if (destroyed) return;
       snapshot = value || engine.getSnapshot();
+      if (Number.isFinite(snapshot.serverTime)) skillSkew = Math.max(-600000, Math.min(600000, snapshot.serverTime - Date.now()));   // 智慧课堂（阶段 384）
       if (!opened) return;
       if (!ownedList().some(s=>s.id===selectedId)) selectedId = view().collection?.find(p=>p.id===view().activeId)?.speciesId || view().collection?.[0]?.speciesId || listings()[0]?.id || C.species[0].id;   // 智慧课堂：一只都没有时先看等级最低的那只
       refs.jade.textContent = fmt(snapshot.jade); if (refs.stones) refs.stones.textContent = fmt(stones());
@@ -340,7 +444,7 @@
       if (isResting(pet)) { feedback = ''; feedbackUntil = 0; clearTimeout(feedbackTimer); }
       if (trialMode && pet?.trial?.question?.id !== trialQuestionId) { trialQuestionId=pet?.trial?.question?.id || '';trialSelected=''; }
       shell.classList.toggle('is-trial',trialMode);
-      const key = JSON.stringify([show3D,shopOpen,packAsk,ext()?.care?.pack,snapshot.profileId,snapshot.accountKey,selectedId,view().collection,view().inventory,view().activeId,view().starterClaimed,view().effectiveFocusMinutes,view().forage,snapshot.jade,snapshot.connection,busy,reading,feedback,renaming,quantities,mood(pet),trialMode,trialSelected,trialAcknowledged,stones(),ext()?.care?.pets,ext()?.care?.waters?.map(w=>w.owned),ext()?.ladder?.map(i=>i.status)]);
+      const key = JSON.stringify([show3D,shopOpen,packAsk,ext()?.care?.pack,snapshot.profileId,snapshot.accountKey,selectedId,view().collection,view().inventory,view().activeId,view().starterClaimed,view().effectiveFocusMinutes,view().forage,snapshot.jade,snapshot.connection,busy,reading,feedback,renaming,quantities,mood(pet),trialMode,trialSelected,trialAcknowledged,stones(),ext()?.care?.pets,ext()?.care?.waters?.map(w=>w.owned),ext()?.ladder?.map(i=>i.status),ext()?.skills,skillAsk]);   // 智慧课堂（阶段 384）：技能、确认框
       if (!force && renderKey === key) return;
       if(showroom?.getStatus?.().gestureActive&&!identityChanged&&!connectionError&&!trialMode){pendingShowroomRender=true;return;}
       renderKey = key;
@@ -352,7 +456,8 @@
       const selection = focusToken?.name ? [focus.selectionStart,focus.selectionEnd] : null;
       const s = species(selectedId);
       if (trialMode) releaseShowroom();
-      refs.content.innerHTML = trialMode && pet ? trialMarkup(pet) : railMarkup()+'<div class="pet-main-grid lp-main">'+heroMarkup(s,pet)+evolutionMarkup(s,pet)+'</div>'+(pet?formsMarkup(s,pet)+careRow(pet):'')+(shopOpen||!pet?foodMarkup(pet):'');
+      refs.content.innerHTML = trialMode && pet ? trialMarkup(pet) : railMarkup()+'<div class="pet-main-grid lp-main">'+heroMarkup(s,pet)+evolutionMarkup(s,pet)+'</div>'+(pet?formsMarkup(s,pet)+careRow(pet):'')+skillsMarkup()+(shopOpen||!pet?foodMarkup(pet):'');   // 智慧课堂（阶段 384）：照料下面是技能
+      syncSkillLayer();
       syncShowroom(s,pet);
       if (focusToken) {
         const targets = Array.from(refs.content.querySelectorAll('button,input,select,[tabindex="-1"]'));
@@ -382,7 +487,7 @@
     async function run(method,args,success,kind) {
       if (busy || reading || destroyed) return {ok:false};
       if (typeof engine[method] !== 'function') {say('灵宠服务版本尚未同步，请刷新游戏后重试。','error');return {ok:false};}
-      const intent = epoch; busy = true; error = ''; pendingAction = ({adoptPet:'正在结缘…',buyPetFood:'正在购买宠粮…',feedPet:'正在喂食…',evolvePet:'正在确认进化…',setPetCompanion:'正在安排陪伴…',interactPet:'正在与灵宠互动…',renamePet:'正在保存名字…',startPetTrial:'正在打开课程试炼…',answerPetTrial:'正在判定这道题…',buyPetWater:'正在置办…',givePetWater:'正在喂水…',revivePet:'正在调养…',buyCardPack:'正在取一包道藏…'})[method] || '正在记录…'; render();
+      const intent = epoch; busy = true; error = ''; pendingAction = ({adoptPet:'正在结缘…',buyPetFood:'正在购买宠粮…',feedPet:'正在喂食…',evolvePet:'正在确认进化…',setPetCompanion:'正在安排陪伴…',interactPet:'正在与灵宠互动…',renamePet:'正在保存名字…',startPetTrial:'正在打开课程试炼…',answerPetTrial:'正在判定这道题…',buyPetWater:'正在置办…',givePetWater:'正在喂水…',revivePet:'正在调养…',buyCardPack:'正在取一包道藏…',learnPetSkill:'正在学技能…'})[method] || '正在记录…'; render();
       try {
         if (method==='startPetTrial' || method==='answerPetTrial') {
           const current = engine.getSnapshot();
@@ -439,6 +544,11 @@
         if (bought?.ok && bought.result?.pack) options.onPack?.(bought.result.pack);
         return;
       }
+      // 智慧课堂（阶段 384）：灵宠技能——点“学会”先弹确认框（价钱、效果、冷却），确认了才学；“去喂它”滚到照料那一栏
+      if (action==='skill-learn') {skillAsk=target.dataset.skill||'';renderKey='';render();skillLayer.querySelector('[data-pet-action="skill-confirm"]:not(:disabled),[data-pet-action="skill-cancel"]')?.focus({preventScroll:true});return;}
+      if (action==='skill-cancel') {const id=skillAsk;skillAsk='';renderKey='';render();root.querySelector('[data-pet-action="skill-learn"][data-skill="'+id+'"]')?.focus({preventScroll:true});return;}
+      if (action==='skill-confirm') {const card=skillCards().find(item=>item.id===skillAsk);skillAsk='';renderKey='';render();if(card)await run('learnPetSkill',[card.id],'学会了「'+card.name+'」：'+(card.id==='water'?'跟着你的灵宠会按时替你浇水。':'跟着你的灵宠会按时出门偷采。'));return;}
+      if (action==='skill-care') {root.querySelector('.lp-care')?.scrollIntoView({block:'center',behavior:'smooth'});root.querySelector('.lp-care [data-pet-action="feed"]:not(:disabled)')?.focus({preventScroll:true});return;}
       if (!pet) return;
       if (action==='trial-start') {
         trialMode=true;renaming=false;feedback='';trialSelected='';renderKey='';render();
@@ -479,7 +589,7 @@
     }
     function onKeydown(event) {
       event.stopPropagation();
-      if(event.key==='Escape'){event.preventDefault();if(trialMode){trialMode=false;renderKey='';render();refs.content.scrollTop=0;root.querySelector('[data-pet-action="trial-start"]')?.focus({preventScroll:true});}else if(renaming){renaming=false;renderKey='';render();}else close();return;}
+      if(event.key==='Escape'){event.preventDefault();if(skillAsk){const id=skillAsk;skillAsk='';renderKey='';render();root.querySelector('[data-pet-action="skill-learn"][data-skill="'+id+'"]')?.focus({preventScroll:true});}else if(trialMode){trialMode=false;renderKey='';render();refs.content.scrollTop=0;root.querySelector('[data-pet-action="trial-start"]')?.focus({preventScroll:true});}else if(renaming){renaming=false;renderKey='';render();}else close();return;}
       if(event.key!=='Tab')return;
       const list=Array.from(shell.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]')).filter(n=>!n.hidden&&!n.closest?.('[hidden],[inert]')&&(!n.getClientRects||n.getClientRects().length));
       if(!list.length){event.preventDefault();shell.focus();return;}
@@ -494,7 +604,7 @@
       if(input.speciesId){selectedId=input.speciesId;pendingSelection=input.speciesId;}
       opened=true;root.hidden=false;reading=true;error='';notice='';lastCareAt=Date.now();document.body.classList.add('spirit-pets-open');
       options.onOpen?.();render(engine.getSnapshot(),true);root.querySelector('[data-pet-action="close"]')?.focus({preventScroll:true});
-      if(moodTimer===null)moodTimer=setInterval(()=>{if(opened&&!document.hidden)render();},1500);
+      if(moodTimer===null)moodTimer=setInterval(()=>{if(opened&&!document.hidden){render();tickSkills();}},1500);   // 智慧课堂（阶段 384）：技能卡的倒计时一起走
       try {
         const current=engine.getSnapshot();
         if(current.active?.status==='running' && !current.lockConflict){const paused=await engine.pause('panel');if(paused?.ok===false)throw new Error(paused.message||'请先确认静修已暂停。');}
@@ -507,7 +617,7 @@
     }
     function close() {
       if(!opened)return;
-      epoch++;opened=false;reading=false;pendingSelection='';renaming=false;show3D=false;shopOpen=false;packAsk=false;clearTimeout(packAskTimer);feedback='';feedbackUntil=0;touchCount=0;trialMode=false;root.hidden=true;releaseShowroom();
+      epoch++;opened=false;reading=false;pendingSelection='';renaming=false;show3D=false;shopOpen=false;packAsk=false;skillAsk='';syncSkillLayer();clearTimeout(packAskTimer);feedback='';feedbackUntil=0;touchCount=0;trialMode=false;root.hidden=true;releaseShowroom();
       clearInterval(moodTimer);moodTimer=null;clearTimeout(feedbackTimer);document.body.classList.remove('spirit-pets-open');
       options.onClose?.();
       if(returnFocus?.isConnected&&!returnFocus.closest?.('[inert]'))returnFocus.focus({preventScroll:true});returnFocus=null;

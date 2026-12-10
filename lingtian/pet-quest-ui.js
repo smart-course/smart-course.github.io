@@ -85,6 +85,10 @@
     host.appendChild(root);
     const ref = name => root.querySelector('[data-pq-ref="' + name + '"]');
     const headEl = ref('head'), noticeEl = ref('notice'), mainEl = ref('main'), busyEl = ref('busy'), toastEl = ref('toast'), layerEl = ref('layer'), sceneryEl = ref('scenery');
+    // 阶段 381（2026-12-09 老师：“把问题自然地融入背景图片中，比如放在小麒麟的头顶，就好像他在跟你对话提问一样”）：问心、论道有插画时交给对话式舞台
+    // （pet-quest-stage.js：题目在说话者嘴边的气泡里、旁白在画面下方、选项是答题牌、灵宠会动）；没有那个文件时照原来的排法。按钮仍由这里的 btn() 生成
+    let stageUI = null;
+    try { stageUI = global.SpiritPetQuestStage ? global.SpiritPetQuestStage.create({ root, main: mainEl, scenery: sceneryEl, btn, E, icon, cardFace, hearts, sealMark, scoreMeter }) : null; } catch (e) { stageUI = null; }
 
     let snap = engine.getSnapshot();
     let opened = false, destroyed = false, busy = '', notice = null, confirmBox = null, returnFocus = null, toastTimer = null, lastViewKey = '', loadingTried = false;
@@ -194,6 +198,7 @@
       const art = global.SpiritPetSceneArt, bg = art ? art.url('bg', id + '-' + (Number(index) + 1)) : '';
       sceneryEl.style.setProperty('--pq-bg', bg ? 'url("' + bg + '")' : 'none');
       if (node) sceneryEl.appendChild(node);
+      if (node && stageUI) stageUI.scene(node, { speciesId: id, index: Number(index), kind, guardianName, shadow: shadow === '1', hidden: hidden === '1' });   // 阶段 381：画里放上会动的灵宠
     }
     function growthSection(item) {
       if (!global.SpiritPetScenes || !global.SpiritPetArt) return '';
@@ -297,6 +302,7 @@
       const body = renderBody(), sceneKind = sceneWanted ? sceneWanted.split('|')[2] : '';
       mainEl.innerHTML = '<div class="pq-page pq-page-' + E(route.name) + (sceneKind ? ' pq-on-scene is-' + sceneKind : '') + '" data-theme="' + E(route.species || '') + '">' + body + '</div>';
       mountScenery();
+      if (stageUI) stageUI.after();   // 阶段 381：舞台排版（人物、面板、气泡、尖角）和点头、表情
       fitTitles();
       setLevel();
       busyEl.hidden = !busy; busyEl.innerHTML = busy ? '<span class="pq-spinner" aria-hidden="true"></span><span>' + E(busy) + '</span>' : '';
@@ -560,6 +566,8 @@
     function renderStory(item, index) {
       const id = item.speciesId, stage = item.quest.stages[index], script = stageScript(id, index) || { nodes: [] }, nodes = script.nodes || [], st = storyState(item, index), play = stage.play;
       const art = useScene(id, index, 'story', '');
+      if (art && stageUI) return stageUI.story({ item, index, stage, script, nodes, st, play, review: local.review, trial: trial(), triesText, passPct: num((ext().questRules || {}).storyPassPct || 60),
+        intro: maskText(id, item.intro), cleared: r => clearedBlock(item, r, storyOf(id) || {}) });   // 阶段 381：对话式舞台
       // 有场景：标题、灵契值、读到哪放进场景上方的小底板（.pq-hud），正文放进下面的底板（.pq-panel）；没有场景照原来的排
       const layout = (dots, content) => {
         const head = '<div class="pq-scene' + (art ? ' has-art' : '') + '">' + (art ? '' : portrait(id, 'pq-portrait-md')) + '<div class="pq-scene-title"><small>第' + (index + 1) + '关 · 问心</small><h2>' + E(stage.title) + '</h2></div>' + scoreMeter(play || (st.end ? { score: st.end.score, max: st.end.max, need: st.end.need } : null));
@@ -637,6 +645,7 @@
         (play ? '<div class="pq-barrier" role="img" aria-label="灵障 ' + num(play.barrier) + '/' + num(play.barrierMax) + '"><span class="pq-barrier-bar"><span style="width:' + Math.max(0, Math.min(100, num(play.barrier) / Math.max(1, num(play.barrierMax)) * 100)) + '%"></span></span><b>灵障 ' + fmt(play.barrier) + '/' + fmt(play.barrierMax) + '</b></div>' : '') + '</div></div>' +
         (st.taunt && st.phase === 'hand' ? '<p class="pq-taunt">“' + E(st.taunt) + '”</p>' : '');
       const art = useScene(id, index, 'duel', script.guardianName || '');
+      if (art && stageUI) return stageUI.duel({ item, index, stage, script, st, play, trial: trial(), triesText, cleared: f => clearedBlock(item, f, storyOf(id) || {}) });   // 阶段 381：守关者问、灵宠陪着
       const layout = (extra, content, plain) => '<div class="pq-hud"><div class="pq-arena' + (art ? ' has-art' : '') + '">' + guardian + extra + '</div></div>' + (plain ? '<div class="pq-panel">' + content + '</div>' : '<div class="pq-panel pq-duel-body pq-sheet">' + content + '</div>');
       const me = play ? '<div class="pq-me">' + (art ? '' : portrait(id, 'pq-portrait-sm')) + '<span>定力</span>' + hearts(num(play.hearts), num(play.heartsMax)) + (art ? '<small class="pq-me-form">' + E(formLabel(id, index).replace(/^第.关 · /, '')) + '</small>' : '') + '</div>' : '';
       let body = '';
@@ -1043,7 +1052,7 @@
 
     const unsubscribe = engine.subscribe(next => { snap = next || snap; if (opened) render(); });
     let fitFrame = 0;
-    const onResize = () => { if (opened && !fitFrame) fitFrame = global.requestAnimationFrame(() => { fitFrame = 0; if (opened) { fitTitles(); setLevel(); } }); };   // 转屏、改窗口大小：卡面题名、底板的高低重新量
+    const onResize = () => { if (opened && !fitFrame) fitFrame = global.requestAnimationFrame(() => { fitFrame = 0; if (opened) { fitTitles(); setLevel(); if (stageUI) stageUI.layout(); } }); };   // 转屏、改窗口大小：卡面题名、底板的高低、舞台重新量
     global.addEventListener('resize', onResize);
 
     // ---------- 六、对外 ----------
@@ -1071,6 +1080,7 @@
       if (!opened) return;
       if (confirmBox) closeConfirm(false);
       opened = false; root.hidden = true; local.reveal = null; local.summoned = null;
+      if (stageUI) stageUI.pause();
       if (returnFocus && returnFocus.isConnected) try { returnFocus.focus(); } catch (e) { /* 原来的元素可能已不在 */ }
       if (typeof options.onClose === 'function') try { options.onClose(); } catch (e) { /* 同上 */ }
     }
@@ -1086,6 +1096,7 @@
     function destroy() {
       if (destroyed) return;
       close(); destroyed = true; clearTimeout(toastTimer); global.removeEventListener('resize', onResize);
+      if (stageUI) stageUI.destroy();
       try { unsubscribe && unsubscribe(); } catch (e) { /* 宿主的取消函数出错也照样拆 */ }
       root.remove();
     }

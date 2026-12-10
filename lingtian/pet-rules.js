@@ -94,6 +94,9 @@
     cardPack: { stones: 5000, daily: 3 },
     // 冬日红绒帽（阶段 380）：一顶多少灵石。买一次，所有灵宠都能戴；只在每年 12 月出售和显示（时间窗口见 winter-season.js）
     hat: { stones: 1800 },
+    // 灵宠技能（阶段 384，老师：“学习技能的费用为10000和20000灵石”）：浇水、偷采各学一次的灵石（按账号学，不另收续费）；
+    // 浇水每轮隔几分钟、每轮最多浇几块（按跟着那只的成长阶段：初生、觉醒、蜕变、化境，25 就是全部）；偷采每趟隔几分钟、每个学习日最多几趟、收成是手动偷采的百分之几
+    skills: { water: { stones: 10000, cooldownMinutes: 120, plots: [3, 6, 10, 25] }, steal: { stones: 20000, cooldownMinutes: 240, dailyTrips: 3, yieldPct: 50 } },
     // 成长试炼（连续答对 5／10／15 题）开一次收的灵石和丹药
     trial: { 2: { stones: 5000, pills: { juqi: 1 } }, 3: { stones: 15000, pills: { peiyuan: 1 } }, 4: { stones: 30000, pills: { yusui: 2 } } }
   });
@@ -135,6 +138,16 @@
     merged.cardPack.stones = Math.min(1000000, Math.max(0, Math.round(merged.cardPack.stones / 10) * 10));
     merged.cardPack.daily = Math.min(20, Math.max(0, Math.round(merged.cardPack.daily)));
     merged.hat.stones = Math.min(1000000, Math.max(0, Math.round(merged.hat.stones / 10) * 10));
+    // 灵宠技能（阶段 384）：价钱 0—1000 万（取整到 10）；浇水冷却 10 分钟—1 天、偷采冷却 30 分钟—1 天；每轮块数 1—25 且后一阶段不少于前一阶段；
+    // 每天趟数 0—10（0＝灵宠不去偷采）；收成比例 1—100（%）
+    const sk = merged.skills, minutes = (value, low, high) => Math.min(high, Math.max(low, Math.round(value)));
+    for (const id of ['water', 'steal']) sk[id].stones = Math.min(10000000, Math.max(0, Math.round(sk[id].stones / 10) * 10));
+    sk.water.cooldownMinutes = minutes(sk.water.cooldownMinutes, 10, 1440);
+    sk.steal.cooldownMinutes = minutes(sk.steal.cooldownMinutes, 30, 1440);
+    sk.water.plots = sk.water.plots.map(n => Math.min(25, Math.max(1, Math.round(n))));
+    for (let i = 1; i < sk.water.plots.length; i++) sk.water.plots[i] = Math.max(sk.water.plots[i], sk.water.plots[i - 1]);
+    sk.steal.dailyTrips = Math.min(10, Math.max(0, Math.round(sk.steal.dailyTrips)));
+    sk.steal.yieldPct = Math.min(100, Math.max(1, Math.round(sk.steal.yieldPct)));
     return merged;
   }
   const stonesOf = (value, cfg) => Math.max(0, Math.round(value * cfg.scale.stones / 10) * 10);
@@ -169,6 +182,7 @@
     if (typeof value.exchange.day !== 'string' || !integer(value.exchange.bought, 0, 1e6) || !integer(value.exchange.sold, 0, 1e6)) return false;
     if (value.deerGift !== undefined && !validDeerGift(value.deerGift)) return false;   // 冬日礼物（阶段 380）：以前的档案没有这一项，照常合法
     if (value.hat !== undefined && !validHat(value.hat)) return false;   // 冬日红绒帽（阶段 380）：同上
+    if (value.skills !== undefined && !validSkills(value.skills)) return false;   // 灵宠技能（阶段 384）：同上
     return true;
   }
   /** 冬日红绒帽：at 置办的时刻；off 摘下了的几只（不在里面的都戴着，买了以后新结缘的也戴着） */
@@ -704,6 +718,209 @@
     return { friend: Math.floor(Math.max(0, friendMs) / unit) * f.friendPer25, sect: Math.floor(Math.max(0, sectMs) / unit) * f.sectPer25 };
   }
 
+  // ---------- 十一、灵宠技能：浇水、偷采（阶段 384，2026-12-10） ----------
+  // 老师原话：“召唤灵宠后，可以学习浇水和偷菜的技能，可以自动帮助灵田浇水和去别人那里偷菜，但是技能有CD时间（你看下CD时间多少才合适，
+  //   或者需要灵石续费？）。学习技能的费用为10000和20000灵石。”（游戏里一直叫“偷采”，界面上都写“偷采”）
+  // 1. 两门技能按账号学一次（浇水 10,000、偷采 20,000 灵石，参数 skills），不另收续费：日常开销靠原有的喂养——灵宠饿着不干活。
+  //    干活的是当时跟着出来的那只（pets.activeId），没有跟着的就不干活。“这只灵宠会不会某技能”只看 petKnows 一处（以后要改成每只各学，只改它）。
+  // 2. 夜里休田（北京时间 3:00—6:00）不干活；老师关了本课程的灵宠、学生登录关着时不结算（这两条在云函数里判断，见 pets/pet-skills.ts）。
+  // 3. 离线也算，不靠定时任务：同学进灵田、在线时每 30 秒读一次存档、做任何灵宠操作之前，由云函数结算——按上次干活的时刻往后推，
+  //    最多补最近 24 小时；浇水一次请求里全部结完（只动自己的存档）；偷采一次请求最多去 1 趟，余下的记在 owed（欠着的几趟）里、下次再去。
+  // 4. 不抽题、不算学习记录、不给答题奖励；灵宠浇的田不给主人手动浇水的任何奖励（统计、历练、委托、每日功课），只有作物本身得到浇水的好处；
+  //    灵宠偷到的不算主人偷采的次数、任务和成就。
+  // 浇水：一轮隔 2 小时；每轮最多几块按跟着那只的成长阶段（初生 3、觉醒 6、蜕变 10、化境全部）；只浇现在等着浇、主人自己也能浇的田，
+  //   先浇等得最久的、再浇快成熟的。到点时没有要浇的田不算一轮、不冷却，等到下一块田要浇的时刻。
+  // 偷采：一趟隔 4 小时；每个学习日（早上 6 点换日）最多 3 趟；同一位道友一天最多去一次；每趟采一块田，收成是手动偷采的一半（向下取整，至少 1 株）；
+  //   手动偷采的保护照旧（每块田这一茬最多被偷 1 次、其余收成给主人留着、守田阵法按灵植品阶的概率把灵宠挡回去、教师试玩身份不在名单里）；
+  //   找不到可偷的不算这一趟，30 分钟以后再试。挑谁：可重复的随机（种子带日期和账号），先去最久没被这只账号的灵宠光顾过的。
+  const SKILLS = freeze([
+    { id: 'water', name: '浇水', icon: 'drop' },
+    { id: 'steal', name: '偷采', icon: 'leaf' }
+  ]);
+  const SKILL_IDS = SKILLS.map(item => item.id);
+  /** 不给老师调的几条：离线最多补 24 小时；饱食低于 25 算饿（和灵宠面板“有点饿了”、灵宠入口的小红点是同一条线）；偷采扑空 30 分钟以后再试；
+   *  每门技能留最近 3 条结果；记最近光顾过的 40 位道友；欠着的偷采最多 8 趟；一次结算最多走 24 轮浇水；手动偷采一块田得 1 株（farm-service.ts 的 transfer） */
+  const SKILL_RULES = freeze({ backlogHours: 24, hungerBelow: 25, retryMinutes: 30, logSize: 3, visitsKept: 40, owedMax: 8, maxWaterRounds: 24, manualStealUnits: 1 });
+  const BJ = 8 * HOUR;
+  /** 夜间休田：北京时间 3:00—6:00（和 handler.ts 的 nightRest 一样） */
+  const nightAt = ms => { const hour = new Date(ms + BJ).getUTCHours(); return hour >= 3 && hour < 6; };
+  /** 这一段休田在什么时候结束（当天北京时间 6:00） */
+  const nightEnd = ms => { const d = new Date(ms + BJ); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 6) - BJ; };
+  /** 学习日：北京时间早上 6 点换一天（和 lingtian-context.ts 的 studyDay 一样） */
+  const dayOf = ms => new Date(ms + BJ - 6 * HOUR).toISOString().slice(0, 10);
+  /** 下一个学习日从什么时候开始（下一个北京时间 6:00） */
+  const nextDayAt = ms => { const d = new Date(ms + BJ - 6 * HOUR); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 6) - BJ; };
+  /** 分钟数写成“2 小时”“90 分钟”“1 小时 30 分钟” */
+  function spanText(minutes) {
+    const m = Math.max(0, Math.round(minutes)), h = Math.floor(m / 60), rest = m % 60;
+    return h && rest ? h + ' 小时 ' + rest + ' 分钟' : h ? h + ' 小时' : rest + ' 分钟';
+  }
+
+  // 档案里的 skills（以前的档案没有这一项，照常合法）：学会了哪一门就有哪一门
+  //   water：{ at 学会的时刻, nextAt 下一轮最早什么时候, log 最近 3 轮 [{at, petId, plots 浇了几块}] }
+  //   steal：{ at, nextAt 下一趟最早什么时候, retryAt 扑空以后什么时候再试, owed 欠着还没去的几趟（各自原定的时刻）,
+  //            days 最近几个学习日各算了几趟, visits 最近光顾过的道友（游戏账号 → 时刻，最多 40 位，只在云函数里，网页看不到）,
+  //            log 最近 3 趟 [{at, petId, alias 道友的道号, cropId, qty, result: ok 带回来了｜blocked 被守田阵法挡回}] }
+  const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/, ACTOR_KEY = /^[^\u0000-\u001f\u007f]{1,80}$/;
+  const validLog = (list, entry) => Array.isArray(list) && list.length <= SKILL_RULES.logSize && list.every(e => record(e) && integer(e.at) && own(LADDER_MAP, e.petId) && entry(e));
+  function validSkills(s) {
+    if (!record(s) || Object.keys(s).some(key => !SKILL_IDS.includes(key))) return false;
+    const w = s.water, t = s.steal;
+    if (w !== undefined && !(record(w) && integer(w.at) && integer(w.nextAt) && validLog(w.log, e => integer(e.plots, 1, 25)))) return false;
+    if (t !== undefined && !(record(t) && integer(t.at) && integer(t.nextAt) && integer(t.retryAt)
+      && Array.isArray(t.owed) && t.owed.length <= SKILL_RULES.owedMax && t.owed.every(at => integer(at))
+      && record(t.days) && Object.keys(t.days).length <= 4 && Object.entries(t.days).every(([day, n]) => DAY_KEY.test(day) && integer(n, 0, 99))
+      && record(t.visits) && Object.keys(t.visits).length <= SKILL_RULES.visitsKept && Object.entries(t.visits).every(([id, at]) => ACTOR_KEY.test(id) && integer(at))
+      && validLog(t.log, e => typeof e.alias === 'string' && e.alias.length <= 40 && typeof e.cropId === 'string' && /^[a-z]{1,24}$/.test(e.cropId) && integer(e.qty, 0, 99) && ['ok', 'blocked'].includes(e.result)))) return false;
+    return true;
+  }
+  /** 这只灵宠会不会这门技能。现在是按账号学（学会了，哪只跟着都会）；以后改成每只各学，只改这里 */
+  function petKnows(account, pet, skillId) { return !!pet && record(account.skills) && record(account.skills[skillId]); }
+  /** 跟着出来的那只（没有跟着的、档案里找不到的都返回 null） */
+  function followingPet(account) { const id = account.pets.activeId; return id ? account.pets.collection.find(pet => pet.id === id) || null : null; }
+  /** 这只灵宠在 t 这一刻肯不肯干活：ok；none 没有跟着的；dormant 回灵契休养了；hungry 饿了（饱食低于 25）。
+   *  饱食只会随时间往下掉、喂了才涨，而每次喂食、调养之前云函数都先结算过，所以往回推算的这一段里用现在的饱食是准的 */
+  function workState(account, pet, t, cfg) {
+    if (!pet) return 'none';
+    if (condition(account, pet, t, cfg).state === 'dormant') return 'dormant';
+    if (global.SpiritPetCore.satietyAt(pet, t) < SKILL_RULES.hungerBelow) return 'hungry';
+    return 'ok';
+  }
+  /** 学一门技能（灵石由云函数在同一笔里扣；不够时整笔不算）。要先有一只结缘的灵宠；学会以后马上就能干活 */
+  function learnSkill(account, skillId, env, now) {
+    if (!SKILL_IDS.includes(skillId)) fail('pet_skill_unknown', '请选择浇水或偷采。');
+    if (!account.pets.collection.length) fail('pet_skill_need_pet', '先召唤一只灵宠，才能学技能。');
+    if (record(account.skills) && record(account.skills[skillId])) fail('pet_skill_learned', '这门技能已经学会了，不用再学。');
+    now = Math.floor(now);
+    const skills = record(account.skills) ? account.skills : (account.skills = {});
+    skills[skillId] = skillId === 'water' ? { at: now, nextAt: now, log: [] } : { at: now, nextAt: now, retryAt: 0, owed: [], days: {}, visits: {}, log: [] };
+    touch(account, now);
+    return { ok: true, skill: skillId, stones: env.config.skills[skillId].stones };
+  }
+  const pushLog = (list, entry) => [entry, ...list].slice(0, SKILL_RULES.logSize);
+
+  /** 浇水结算（只在云函数里调）：plots 是本人灵田存档的田块（就地改）；game 是灵田引擎的定义（waterDueAt、waterPlotAt，game.js）。
+   *  从上次停下的时刻往后推：每一轮看那一刻哪些田等着浇（等得最久的、快成熟的先浇，块数按跟着那只的成长阶段），浇完隔一个冷却再看；
+   *  那一刻没有要浇的就跳到下一块田要浇的时刻（不算一轮、不冷却）；碰上休田跳到 6 点；灵宠饿了就停在现在。
+   *  返回 { rounds:[{at, plots:[田号]}], moved }：rounds 这次浇了的几轮；moved 只有 nextAt 往后挪了（没浇、只是饿着或没有要浇的），云函数读档时可以不存 */
+  function waterSettle(account, plots, game, env, now) {
+    const s = record(account.skills) ? account.skills.water : null, rounds = [];
+    const pet = followingPet(account);
+    if (!record(s) || !petKnows(account, pet, 'water')) return { rounds, moved: false };
+    const cfg = env.config, cd = cfg.skills.water.cooldownMinutes * MINUTE, cap = cfg.skills.water.plots[pet.stage - 1] || cfg.skills.water.plots[0];
+    const floor = Math.max(now - SKILL_RULES.backlogHours * HOUR, Number(env.since) || 0);
+    let t = Math.max(s.nextAt, floor);
+    for (let step = 0; step < 96 && rounds.length < SKILL_RULES.maxWaterRounds; step++) {
+      if (t > now) break;
+      if (nightAt(t)) { t = nightEnd(t); continue; }
+      if (workState(account, pet, t, cfg) !== 'ok') { t = now; break; }
+      const waiting = [];
+      let next = Infinity;
+      plots.forEach((plot, index) => {
+        const due = game.waterDueAt(plot);
+        if (due === null) return;
+        if (due <= t) waiting.push({ index, plot, due }); else next = Math.min(next, due);
+      });
+      if (!waiting.length) { if (next > now) { t = now; break; } t = Math.ceil(next); continue; }
+      waiting.sort((a, b) => a.due - b.due || b.plot.stage - a.plot.stage || a.index - b.index);
+      const done = waiting.slice(0, cap).filter(item => game.waterPlotAt(item.plot, t)).map(item => item.index);
+      if (done.length) { rounds.push({ at: t, plots: done }); s.log = pushLog(s.log, { at: t, petId: pet.id, plots: done.length }); }
+      t += cd;
+    }
+    const moved = t !== s.nextAt;
+    s.nextAt = t;
+    if (rounds.length) touch(account, now);
+    return { rounds, moved };
+  }
+
+  /** 偷采排班（只在云函数里调）：从上次停下的时刻往后推，到点的每一趟记进 owed（欠着、一会儿去），并记到那一趟所在的学习日；
+   *  每个学习日最多 dailyTrips 趟（满了跳到下一个早上 6 点）；碰上休田跳到 6 点；灵宠饿了就停在现在；过了 24 小时还没去的作废（不算）。
+   *  返回 { changed, moved }：changed 欠着的趟数、各天的计数变了（要存）；moved 只有 nextAt 往后挪了 */
+  function stealSchedule(account, env, now) {
+    const s = record(account.skills) ? account.skills.steal : null, pet = followingPet(account);
+    if (!record(s) || !petKnows(account, pet, 'steal')) return { changed: false, moved: false };
+    const cfg = env.config, cd = cfg.skills.steal.cooldownMinutes * MINUTE, cap = cfg.skills.steal.dailyTrips;
+    const floor = Math.max(now - SKILL_RULES.backlogHours * HOUR, Number(env.since) || 0);
+    let changed = false;
+    const stale = s.owed.filter(at => at < floor);
+    if (stale.length) { for (const at of stale) uncount(s, at); s.owed = s.owed.filter(at => at >= floor); changed = true; }
+    let t = Math.max(s.nextAt, floor);
+    for (let step = 0; step < 64 && s.owed.length < SKILL_RULES.owedMax; step++) {
+      if (t > now) break;
+      if (nightAt(t)) { t = nightEnd(t); continue; }
+      const day = dayOf(t);
+      if ((s.days[day] || 0) >= cap) { t = nextDayAt(t); continue; }
+      if (workState(account, pet, t, cfg) !== 'ok') { t = now; break; }
+      s.owed.push(t); s.days[day] = (s.days[day] || 0) + 1; changed = true;
+      t += cd;
+    }
+    const moved = t !== s.nextAt;
+    s.nextAt = t;
+    const keep = Object.keys(s.days).sort().slice(-3);
+    for (const day of Object.keys(s.days)) if (!keep.includes(day)) { delete s.days[day]; changed = true; }
+    if (changed) touch(account, now);
+    return { changed, moved };
+  }
+  function uncount(s, at) { const day = dayOf(at); if (s.days[day] > 0) s.days[day]--; }
+  /** 这一刻该去哪一趟（最早欠下的那一趟）；夜里、扑空后还没到再试的时候、饿着、没有跟着的都不去 */
+  function stealNext(account, env, now) {
+    const s = record(account.skills) ? account.skills.steal : null, pet = followingPet(account);
+    if (!record(s) || !s.owed.length || now < s.retryAt || nightAt(now) || !petKnows(account, pet, 'steal') || workState(account, pet, now, env.config) !== 'ok') return null;
+    return { slot: s.owed[0], pet };
+  }
+  /** 道友的先后：今天（学习日）去过的不去；先去最久没被这只账号的灵宠光顾过的（没去过的最先），同样久的按种子排（可重复的随机） */
+  function stealOrder(ids, account, seed, now) {
+    const visits = account.skills?.steal?.visits || {}, today = dayOf(now);
+    return [...new Set(ids)].filter(id => !(visits[id] && dayOf(visits[id]) === today))
+      .map(id => ({ id, last: visits[id] || 0, h: hash(seed + '|' + id) }))
+      .sort((a, b) => a.last - b.last || a.h - b.h || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(item => item.id);
+  }
+  /** 在可偷的几块田里挑一块（可重复的随机） */
+  function stealPick(indices, seed) { return indices.length ? indices[Math.floor(seeded(seed)() * indices.length)] : null; }
+  /** 守田阵法会不会把灵宠挡回去：chancePct 是这种灵植的守田概率（和手动偷采触发阵法的概率一样）；同一块田、同一茬、同一位来客的结果固定，重试不能重新掷 */
+  function stealBlocked(chancePct, seed) { return seeded(seed)() < Math.max(0, Math.min(100, Number(chancePct) || 0)) / 100; }
+  /** 每趟带回几株：手动偷采的 yieldPct%（向下取整，至少 1） */
+  function stealQty(manualUnits, cfg) { return Math.max(1, Math.floor(Math.max(0, Number(manualUnits) || 0) * cfg.skills.steal.yieldPct / 100)); }
+  /** 这一趟去了（ok 带回来了，blocked 被守田阵法挡回）：从欠着的里去掉，记下光顾过谁、结果 */
+  function stealDone(account, slot, outcome, now) {
+    const s = account.skills.steal, i = s.owed.indexOf(slot);
+    if (i >= 0) s.owed.splice(i, 1);
+    s.visits[outcome.victimId] = Math.floor(now);
+    const ids = Object.keys(s.visits);
+    if (ids.length > SKILL_RULES.visitsKept) for (const id of ids.sort((a, b) => s.visits[a] - s.visits[b]).slice(0, ids.length - SKILL_RULES.visitsKept)) delete s.visits[id];
+    s.log = pushLog(s.log, { at: Math.floor(now), petId: outcome.petId, alias: String(outcome.alias || '道友').slice(0, 40), cropId: outcome.cropId, qty: outcome.qty, result: outcome.result });
+    touch(account, now);
+  }
+  /** 这一趟扑空了（找不到有成熟灵草可偷的道友）：不算这一趟，30 分钟以后再试；后面没有欠着的，下一趟就从再试的时刻排起 */
+  function stealDrop(account, slot, now) {
+    const s = account.skills.steal, i = s.owed.indexOf(slot);
+    if (i >= 0) { s.owed.splice(i, 1); uncount(s, slot); }
+    s.retryAt = Math.floor(now) + SKILL_RULES.retryMinutes * MINUTE;
+    if (!s.owed.length) s.nextAt = Math.min(s.nextAt, s.retryAt);
+    touch(account, now);
+  }
+
+  /** 给界面的技能一块：两张卡的价钱、说明、学没学、冷却到什么时候、今天去了几趟、最近三条结果，以及现在干不干得了活（state） */
+  function skillsView(account, env, now) {
+    const cfg = env.config, pet = followingPet(account), skills = record(account.skills) ? account.skills : {};
+    const has = account.pets.collection.length > 0, work = workState(account, pet, now, cfg), sk = cfg.skills;
+    const stateOf = id => !has ? 'need-pet' : !record(skills[id]) ? 'learnable' : !pet ? 'no-follow' : work === 'dormant' ? 'dormant' : work === 'hungry' ? 'hungry'
+      : nightAt(now) ? 'night' : id === 'steal' && env.trial === true ? 'trial' : id === 'steal' && !sk.steal.dailyTrips ? 'closed'
+      : id === 'steal' && (skills.steal.days[dayOf(now)] || 0) >= sk.steal.dailyTrips && !skills.steal.owed.length ? 'done-today' : 'working';
+    const w = record(skills.water) ? skills.water : null, t = record(skills.steal) ? skills.steal : null;
+    const nameOf = id => account.pets.collection.find(item => item.id === id)?.name || global.SpiritPetCore?.SPECIES_MAP?.[id]?.name || '灵宠';
+    const water = { id: 'water', name: '浇水', stones: sk.water.stones, learned: !!w, learnedAt: w ? w.at : 0, cooldownMinutes: sk.water.cooldownMinutes, cooldownText: spanText(sk.water.cooldownMinutes),
+      plots: sk.water.plots.slice(), perRound: pet ? sk.water.plots[pet.stage - 1] : sk.water.plots[0], nextAt: w ? w.nextAt : 0, state: stateOf('water'),
+      log: w ? w.log.map(e => ({ at: e.at, petId: e.petId, petName: nameOf(e.petId), plots: e.plots })) : [] };
+    const steal = { id: 'steal', name: '偷采', stones: sk.steal.stones, learned: !!t, learnedAt: t ? t.at : 0, cooldownMinutes: sk.steal.cooldownMinutes, cooldownText: spanText(sk.steal.cooldownMinutes),
+      dailyTrips: sk.steal.dailyTrips, yieldPct: sk.steal.yieldPct, qty: stealQty(SKILL_RULES.manualStealUnits, cfg), today: t ? t.days[dayOf(now)] || 0 : 0, owed: t ? t.owed.length : 0,
+      nextAt: t ? (t.owed.length ? Math.max(t.retryAt, t.owed[0]) : Math.max(t.nextAt, t.retryAt)) : 0, retryAt: t ? t.retryAt : 0, state: stateOf('steal'),
+      log: t ? t.log.map(e => ({ at: e.at, petId: e.petId, petName: nameOf(e.petId), alias: e.alias, cropId: e.cropId, qty: e.qty, result: e.result })) : [] };
+    return { version: 1, hasPet: has, following: pet ? { id: pet.id, name: pet.name, stage: pet.stage, stageName: global.SpiritPetCore?.STAGES?.[pet.stage - 1]?.name || '' } : null,
+      work, night: nightAt(now), trial: env.trial === true, hungerBelow: SKILL_RULES.hungerBelow, backlogHours: SKILL_RULES.backlogHours, retryMinutes: SKILL_RULES.retryMinutes,
+      stageNames: (global.SpiritPetCore?.STAGES || []).map(item => item.name), cards: [water, steal] };
+  }
+
   // ---------- 十、给界面的公开视图（不含答案） ----------
   /** env：{ realm, config, day, courseId, pools:{物种: 卡池}, holdings, stones, bag, pills, jade, rate, exchangeDay } */
   function view(account, env, now) {
@@ -732,6 +949,7 @@
         listings: env.market ? env.market.listings : [], mine: env.market ? env.market.mine : [], recent: env.market ? env.market.recent : [] },
       questRules: { triesPerDay: cfg.quest.triesPerDay, storyPassPct: cfg.quest.storyPassPct, duelHearts: cfg.quest.duelHearts, duelBarrierPct: cfg.quest.duelBarrierPct, rerolls: cfg.quest.rerolls.length },
       buffs: { doubleQi: account.buffs.doubleQiDay === env.day }, focusRules: { ...cfg.focus },
+      skills: skillsView(account, env, now),   // 灵宠技能（阶段 384）
       deerGift: deerGiftView(account), deerGiftFrom: DEER_GIFT_FROM,
       winter: env.winter ? { open: !!env.winter.open, daysLeft: env.winter.daysLeft || 0, endsAt: env.winter.endsAt || 0,
         hat: { stones: cfg.hat.stones, owned: record(account.hat), off: record(account.hat) ? account.hat.off.slice() : [] } } : null };   // 冬日礼物（阶段 380）：办好以后才有；pending 时进灵田弹礼物对话框
@@ -741,5 +959,7 @@
     DEER_GIFT_FROM, deerGiftOpen, deerGifted, giveDeer, ackDeerGift, deerGiftView, buyHat, wearHat,
     config, feeOf, summonJadeOf, emptyAccount, validAccount, owns, chapterPool, poolEnough, drawLineup, lineupView, ladderStatus, startQuest, rerollCard,
     mendLineup, hasStray, beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,
-    hydrationAt, condition, buyFood, buyWater, packInfo, buyPack, feed, giveWater, revive, trialFee, focusBase, focusBonus, listingCheck, marketFee, view, seeded });
+    hydrationAt, condition, buyFood, buyWater, packInfo, buyPack, feed, giveWater, revive, trialFee, focusBase, focusBonus, listingCheck, marketFee, view, seeded,
+    SKILLS, SKILL_IDS, SKILL_RULES, validSkills, petKnows, followingPet, workState, learnSkill, nightAt, nightEnd, dayOf, nextDayAt, spanText,
+    waterSettle, stealSchedule, stealNext, stealOrder, stealPick, stealBlocked, stealQty, stealDone, stealDrop, skillsView });
 })(typeof globalThis !== 'undefined' ? globalThis : window);
