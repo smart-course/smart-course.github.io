@@ -186,6 +186,7 @@ body { accent-color: var(--teal); }
 .join-apply-state:empty { display: none; }
 
 /* “我的课堂”：顶部是姓名、学号、所在班级和“请假”“退出登录”；下面是开着的课堂（大卡片）、复习与拓展（知识图谱、理论知识点总结、云间灵田）、往期课堂。
+   （2026-12-10 阶段 385b 起：开着的课堂和往期课堂合成“课堂”一块排在前面，复习与拓展收成一条带子，见本节最后一段）
    卡片同教师工作台“课堂网页”的画法：左边课程色的图标方块，标题、一句说明，右边箭头；圆角、细边、轻投影；手机一列，电脑两到三列 */
 .join.is-hub { display: block; min-height: 0; }
 .join.is-hub > .join-intro, .join.is-hub > .join-card, .join.is-hub > .join-checking { display: none; }
@@ -302,6 +303,61 @@ body { accent-color: var(--teal); }
   .hub-h { font-size: 18.5px; }
 }
 @media (prefers-reduced-motion: reduce) { .hub-card, .hub-arrow, .hub-cta b, .hub-btn { transition: none; } .hub-card:hover, .hub-btn:hover { transform: none; } }
+/* ---------- “我的课堂”重新排版（2026-12-10 阶段 385b；老师看过教师工作台的新排法：“布局可以，学生页面也做相应的调整”）----------
+   ① “课堂”一块（.hub-rooms）排在前面：标题“课堂”＋小签（开放中、往期，同教师页“本班课堂”的小签）；标题下一行小字；开着的课堂卡片样子不变；
+      往期课堂接在下面：一条带小字的细分隔线（<details> 的 summary），右边“展开／收起”和箭头，展开以后是原来那个列表（白底细边的框）。
+   ② 复习与拓展（.hub-kit）：一条浅底色的带子（纸色深一档、细边框、圆角），左上角小标题；入口是矮的横向小卡（同教师页“工具与资料”）：
+      平的（不加阴影、不上浮）、白底细边，鼠标移上去边框变课程色；名称一行放不下才折第二行；说明电脑上单行省略、手机上最多两行；
+      还不能打开的卡（is-off，如“先进入一次本课程开放的课堂……”）说明不省略。一行排满（auto-fit，每格最小 240px），只有一张卡时不拉满，手机一列。 */
+.hub-h-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 2px; }
+.hub-h-row .hub-h { margin: 0; }
+.hub-counts { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.hub-count { display: inline-flex; align-items: center; gap: 6px; padding: 1px 11px 1px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--white);
+  color: var(--muted); font: 700 13px/1.6 var(--sans); white-space: nowrap; }
+.hub-count b { color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
+.hub-count i { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #b9afa4; }
+.hub-count.is-live { color: #1f7a4d; }
+.hub-count.is-live i { background: #2f9e6a; box-shadow: 0 0 0 3px rgba(47, 158, 106, .16); }
+.hub-h-note { margin: 0 0 12px; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+.hub-rooms .hub-past { margin-top: 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.hub-rooms .hub-past > summary { flex-wrap: nowrap; gap: 8px; min-height: 42px; padding: 6px 2px; color: var(--muted); font: 700 13.5px/1.5 var(--sans); }
+.hub-rooms .hub-past > summary svg { flex: 0 0 auto; }
+.hub-rooms .hub-past > summary > span { flex: 0 0 auto; color: var(--ink); font-weight: 800; }
+.hub-rooms .hub-past > summary small { min-width: 0; overflow: hidden; font: 500 13px/1.5 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
+.hub-past-line { flex: 1 1 12px; min-width: 12px; height: 1px; background: var(--line); }
+.hub-past-toggle { flex: 0 0 auto; color: var(--teal); font-size: 13px; font-style: normal; font-weight: 800; }
+.hub-past-toggle::before { content: '展开'; }
+.hub-past[open] .hub-past-toggle::before { content: '收起'; }
+.hub-rooms .hub-past > summary::after { flex: 0 0 auto; width: 7px; height: 7px; margin: 0 4px 0 0; }
+.hub-rooms .hub-past > summary:hover .hub-past-line { background: rgba(70, 51, 34, .3); }
+.hub-rooms .hub-past ul { margin: 4px 0 0; padding: 2px 10px 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); }
+.hub-rooms .hub-past li:first-child .hub-past-row { border-top: 0; }
+.hub-kit { margin-top: 30px; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 16px;
+  background: #eee5d7; background: color-mix(in srgb, var(--paper-deep) 50%, var(--paper)); }
+.hub-kit-h { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; color: #5f554c; font: 800 13px/1.4 var(--sans); letter-spacing: .06em; }
+.hub-kit-h svg { flex: 0 0 auto; color: var(--gold); }
+.hub-kit .hub-kit-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.hub-kit .hub-kit-grid:has(> :only-child) { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.hub-kit .hub-card { gap: 10px; min-height: 70px; padding: 9px 12px 9px 10px; border-radius: 12px; background: var(--white); box-shadow: none; transition: border-color .15s ease; }
+.hub-kit .hub-card:hover { transform: none; box-shadow: none; border-color: var(--tone); }
+.hub-kit .hub-card.is-off, .hub-kit .hub-card.is-off:hover { border-color: var(--line); background: #fbf8f2; }
+.hub-kit .hub-ico { width: 38px; height: 38px; border-radius: 11px; }
+.hub-kit .hub-ico svg { width: 20px; height: 20px; }
+.hub-kit .hub-body { gap: 1px; }
+.hub-kit .hub-body small { display: block; overflow: hidden; font-size: 11.5px; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
+.hub-kit .hub-body strong { display: -webkit-box; overflow: hidden; font-size: 15px; line-height: 1.35; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.hub-kit .hub-body > span { overflow: hidden; font-size: 12.5px; line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; }
+.hub-kit .hub-card.is-off .hub-body > span { overflow: visible; white-space: normal; }
+.hub-kit .hub-arrow { font-size: 17px; }
+@media (max-width: 640px) {
+  .hub-kit { margin-top: 24px; padding: 10px 10px 12px; border-radius: 14px; }
+  .hub-kit .hub-kit-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .hub-kit .hub-card { padding: 8px 10px; }
+  .hub-kit .hub-ico { width: 36px; height: 36px; border-radius: 10px; }
+  .hub-kit .hub-body > span { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .hub-kit .hub-card.is-off .hub-body > span { display: block; -webkit-line-clamp: unset; }
+}
+@media (prefers-reduced-motion: reduce) { .hub-kit .hub-card { transition: none; } }
 
 /* 学生登录以后（首页显示“我的课堂”时）顶栏不显示“学生登录”“教师入口”（2026-12-09 老师要求）。页面根上的类名 hub-signed-in：layout.ejs 的 <head> 里
    一行小脚本按本机登录记号先加上（不闪不跳；4 秒内 live-hub.js 没运行就去掉），live-hub.js 打开“我的课堂”时加、关掉时去掉。

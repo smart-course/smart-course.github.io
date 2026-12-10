@@ -1934,3 +1934,73 @@ details.tw-up-sec > ul > li { min-width: 0; }
 .tw-rn .tw-rn-acts .tw-primary { margin-top: 0; }
 .tw-rn .tw-secondary[disabled] { opacity: .5; cursor: default; }
 @media (max-width: 560px) { .tw-rn { padding: 16px 14px 14px; } .tw-rn-item header button { margin-left: 0; } }
+
+/* ---------- “我的课堂”布局（2026-12-10 阶段 385，老师：“我的课堂这块的布局再重新设计一下，要把上面的工具和课程很好地能区分开来。”）----------
+   页头只留标题和课程、班级标签；下面两块，中间留 28px：
+   ① 工具与资料（.tw-kit，[data-hub-band]）：一条浅底色的带子（课程主色很淡的一档、细边框、圆角），左上角小标题；入口是矮的横向小卡（约 70px 高）：
+      左边图标徽章，中间小标签＋名称＋一行说明（超出省略），右边是这张卡自己的按钮或数字；平的（不加阴影）、白底细边，鼠标移上去边框变课程主色；
+      一行排满（auto-fit，每格最小 240px），窄了自动折行，手机上一列。配色变量照“课堂网页”“选择课程”那几处（赭红默认，teal、gold、slate）。
+      类名 tw-hub-card、tw-hub-btn 留作挂钩，样子全在这里（live-memo.js 里 .tw-hub 那段从这一版起用不到：容器不再带 tw-hub 类）。
+   ② 本班课堂（.tw-rooms）：标题行（比页头小一号的标题、状态小签、发布按钮，窄屏折成两行、按钮占满一行），下面一行说明；
+      课堂卡片样子不变，按状态分组，组间一条带小字的细分隔线（.tw-room-sep）；状态点的颜色同课堂卡片（绿＝开放中、黄＝已结束提交、灰＝历史课堂）。 */
+.tw-kit { --tone: var(--rust); --tone-ink: var(--rust); --tone-soft: var(--rust-soft);
+  margin: 0 0 28px; padding: 12px 14px 14px; border: 1px solid var(--line); border-color: color-mix(in srgb, var(--tone) 18%, transparent); border-radius: 16px;
+  background: var(--tone-soft); background: color-mix(in srgb, var(--tone) 5%, var(--tone-soft)); }
+.tw-kit[data-tone="teal"] { --tone: var(--teal); --tone-ink: var(--teal); --tone-soft: var(--teal-soft); }
+.tw-kit[data-tone="gold"] { --tone: var(--gold); --tone-ink: #84601f; --tone-soft: #f5ecd9; }
+.tw-kit[data-tone="slate"] { --tone: #3f5f86; --tone-ink: #3a5779; --tone-soft: #e6edf4; }
+.tw-kit-h { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; color: var(--tone-ink); font: 800 13px/1.4 var(--sans); letter-spacing: .06em; }
+.tw-kit-h svg { flex: 0 0 auto; }
+.tw-kit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.tw-kit-grid:has(> :only-child) { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }   /* 只有一个入口（如只有云间笔记）时不拉满整行，和别的课一格一样宽 */
+.tw-kit-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 70px; margin: 0; padding: 9px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--white); box-shadow: none; color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+  transition: border-color .15s ease, box-shadow .15s ease; }
+.tw-kit-card.is-lt { cursor: default; }
+.tw-kit-card:hover { border-color: var(--tone); }
+.tw-kit-card:focus-visible { outline: none; border-color: var(--tone); box-shadow: 0 0 0 3px var(--tone-soft); }
+.tw-kit-ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; background: var(--tone-soft); color: var(--tone-ink); }
+.tw-kit-body { display: grid; gap: 1px; min-width: 0; }
+.tw-kit-body small { color: var(--tone-ink); font-size: 11.5px; font-weight: 800; line-height: 1.35; letter-spacing: .02em; }
+.tw-kit-body strong { display: block; overflow: hidden; color: var(--ink); font-size: 15px; font-weight: 800; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
+.tw-kit-body strong em { margin-left: 4px; color: var(--tone-ink); font-size: 13px; font-style: normal; }
+.tw-kit-sub { overflow: hidden; color: var(--muted); font-size: 12.5px; line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; }
+.tw-kit-acts { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+.tw-kit .tw-hub-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; margin: 0; padding: 2px 10px; white-space: nowrap;
+  border: 1px solid var(--line); border-color: color-mix(in srgb, var(--tone) 35%, transparent); border-radius: 999px; background: var(--tone-soft);
+  color: var(--tone-ink); font: 700 12.5px/1.5 var(--sans); text-decoration: none; cursor: pointer; }
+.tw-kit .tw-hub-btn:hover { border-color: var(--tone); }
+.tw-kit .tw-hub-btn:focus-visible { outline: none; border-color: var(--tone); box-shadow: 0 0 0 3px var(--tone-soft); }
+.tw-kit .tw-hub-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; pointer-events: none; }
+.tw-kit-num { display: -webkit-box; max-width: 7.5em; overflow: hidden; color: var(--tone-ink); font-size: 13px; font-weight: 800; line-height: 1.4; text-align: right;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tw-kit-num:empty { display: none; }
+.tw-rooms-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.tw-rooms-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.tw-rooms-title h2 { margin: 0; color: var(--ink); font-size: 22px; font-weight: 800; line-height: 1.3; }
+.tw-rooms-counts { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.tw-rooms-counts:empty { display: none; }
+.tw-rooms-count { display: inline-flex; align-items: center; gap: 6px; padding: 1px 11px 1px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--white);
+  color: var(--muted); font-size: 13px; font-weight: 700; line-height: 1.6; white-space: nowrap; }
+.tw-rooms-count b { color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
+.tw-rooms-count i, .tw-room-sep i { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #cbbfb3; }
+.tw-rooms-count.is-live, .tw-room-sep.is-live { color: #1f7a4d; }
+.tw-rooms-count.is-live i, .tw-room-sep.is-live i { background: #2f9e6a; box-shadow: 0 0 0 3px rgba(47, 158, 106, .16); }
+.tw-rooms-count.is-closed, .tw-room-sep.is-closed { color: #8a5a12; }
+.tw-rooms-count.is-closed i, .tw-room-sep.is-closed i { background: #d99a2b; box-shadow: 0 0 0 3px rgba(217, 154, 43, .18); }
+.tw-rooms-hint { margin: 4px 0 14px; font-size: 13.5px; line-height: 1.6; }
+.tw-room-sep { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 2px 0 -2px; color: var(--muted); font-size: 12.5px; font-weight: 700; line-height: 1.5; }
+.tw-room-sep::after { content: ""; flex: 1 1 auto; height: 1px; margin-left: 4px; background: var(--line); }
+@media (max-width: 760px) {
+  .tw-rooms-head { flex-direction: column; align-items: stretch; }
+  .tw-rooms-acts > button { flex: 1 1 auto; }
+  .tw-rooms-hint { margin-top: 10px; }
+}
+@media (max-width: 560px) {
+  .tw-kit { margin-bottom: 24px; padding: 10px 10px 12px; border-radius: 14px; }
+  .tw-kit-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .tw-kit-card { gap: 10px; min-height: 64px; padding: 8px 10px; }
+  .tw-kit-ico { width: 36px; height: 36px; border-radius: 10px; }
+  .tw-rooms-title h2 { font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) { .tw-kit-card { transition: none; } }
