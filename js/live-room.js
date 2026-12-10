@@ -538,6 +538,7 @@
       try { D = JSON.parse((block.querySelector('[data-pk-data]') || {}).textContent || 'null'); } catch (problem) { D = null; }
       return anchor && D && D.case && D.type ? { anchor, key: `case-${D.case}-${D.type}`, type: D.type, name: D.name || '' } : null;
     }).filter(Boolean);
+    let pkAt = 0, pkForce = false, pkRoom = '';
     if (!pzAnchors.length && !wgAnchors.length && !pkBlocks.length) return;
     const css = document.createElement('style');
     css.textContent = `
@@ -573,7 +574,7 @@
       try {
         let current = null;
         try { current = await roomHere(); } catch (problem) { current = null; }
-        if (!current) { fill(pzAnchors, 'puzzle', ''); fill(wgAnchors, 'wordgame', ''); pkBlocks.forEach((block) => fill([block.anchor], `pk-${block.key}`, '')); return; }
+        if (!current) { fill(pzAnchors, 'puzzle', ''); fill(wgAnchors, 'wordgame', ''); pkBlocks.forEach((block) => fill([block.anchor], `pk-${block.key}`, '')); pkAt = 0; return; }
         const id = Number(current.id) || current.id;
         if (pzAnchors.length) {
           let rows = [];
@@ -608,13 +609,14 @@
             return `<li>${several ? `<small>${esc(dayText(day.day))}</small> ` : ''}${groups}${detail ? `<small>（${esc(detail)}）</small>` : ''}</li>`;
           }).join('')}</ul>` : '');
         }
-        if (pkBlocks.length) {
+        if (pkBlocks.length && (pkForce || String(id) !== pkRoom || Date.now() - pkAt > 60000)) {
+          pkForce = false; pkAt = Date.now(); pkRoom = String(id);   // PK 的记录变得少：一分钟读一次；换了课堂、比完一局关大屏、切回页面时马上读（见下面 pkForce）
           // 全班分队：每局“看结果”时后台记一行（ck_pk_results：哪一局、比分、获胜一队的同学）。结果表启用以前的全班分队只能看加修为的记录
           //   （ck_bonus 的 timeline／team：哪天、哪些同学）。两人上台看老师点“给胜者加修为”记下的名单（ck_bonus 的 pk，不分哪一局）
           let results = null;
           try { results = await backend.fetchAll('pkresults', { classroom: id }); } catch (problem) { results = null; }   // 后台还没有这张表（没执行 2026-12-11 的 SQL）：只看加修为的记录
           let bonus = [];
-          try { bonus = (await backend.fetchAll('bonus', { classroom: id })).filter((row) => row.kind === 'pk' || row.kind === 'timeline' || row.kind === 'team'); } catch (problem) { bonus = []; }
+          try { bonus = (await Promise.all(['pk', 'timeline', 'team'].map((kind) => backend.fetchAll('bonus', { classroom: id, kind })))).flat(); } catch (problem) { bonus = []; }   // 只读 PK 相关的三类，不把这堂课全部的加修为记录读回来
           const dayOf = (row) => String(row.day || row.created_at || '').slice(0, 10);
           const names = (people) => people.map((person) => strong(person.name || person.sid)).join('、');
           const TEAM = { red: '红队', blue: '蓝队' };
@@ -646,7 +648,10 @@
     setInterval(refresh, 20000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
     // 关 PK 大屏以后马上看一次（刚比完的结果不用等 20 秒）
-    if (pkBlocks.length) document.addEventListener('click', (event) => { if (event.target.closest && event.target.closest('[data-pk-close]')) setTimeout(refresh, 900); });
+    if (pkBlocks.length) {
+      document.addEventListener('click', (event) => { if (event.target.closest && event.target.closest('[data-pk-close]')) setTimeout(() => { pkForce = true; refresh(); }, 900); });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) pkForce = true; });
+    }
   })();
 
   // 匿名建议箱（2026-11-05 用户：“教师版的匿名建议箱要跟学生版的一样，只是无法递交。”）：投屏页在学生页同样的位置放同样的建议箱
