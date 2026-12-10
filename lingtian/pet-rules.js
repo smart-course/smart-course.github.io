@@ -168,16 +168,20 @@
       quests: {}, chest: { rounds: [] }, buffs: { doubleQiDay: null }, exchange: { day: '', bought: 0, sold: 0 }, gifts: { starter: false } };
   }
   const QUEST_STATUS = ['running', 'cleared'], STAGE_STATUS = ['locked', 'open', 'active', 'done'];
+  /** 一组挑战记录（物种 → 这一章的记录）合不合法：account.quests 和 account.parked 里每门课的那一组都用它 */
+  const validQuests = quests => Object.entries(quests).every(([speciesId, q]) => own(LADDER_MAP, speciesId) && record(q) && integer(q.round, 1, 2) && QUEST_STATUS.includes(q.status)
+    && typeof q.runId === 'string' && Array.isArray(q.lineup) && Array.isArray(q.stages) && q.stages.length === LADDER_MAP[speciesId].stages.length
+    && !q.stages.some((s, i) => !record(s) || s.type !== LADDER_MAP[speciesId].stages[i] || !STAGE_STATUS.includes(s.status)));
+  const validParked = parked => record(parked) && Object.keys(parked).length <= 8
+    && Object.entries(parked).every(([courseId, quests]) => /^[a-z0-9-]{1,60}$/.test(courseId) && record(quests) && validQuests(quests));
   function validAccount(value) {
     const Pets = global.SpiritPetCore;
     if (!record(value) || value.schema !== 'yunjian-pet-state' || value.version !== VERSION || !integer(value.createdAt) || !integer(value.updatedAt) || !Pets.valid(value.pets)) return false;
     if (!record(value.care) || !record(value.care.water) || WATERS.some(w => !integer(value.care.water[w.id], 0, 9999)) || !record(value.care.hydration) || !record(value.care.revived)) return false;
     for (const [petId, h] of Object.entries(value.care.hydration)) if (!own(LADDER_MAP, petId) || !record(h) || !integer(h.value, 0, 100) || !integer(h.at)) return false;
     if (!record(value.quests) || !record(value.chest) || !Array.isArray(value.chest.rounds) || value.chest.rounds.length > CHEST_SPECIES.length || !record(value.buffs) || !record(value.exchange) || !record(value.gifts)) return false;
-    for (const [speciesId, q] of Object.entries(value.quests)) {
-      if (!own(LADDER_MAP, speciesId) || !record(q) || !integer(q.round, 1, 2) || !QUEST_STATUS.includes(q.status) || typeof q.runId !== 'string' || !Array.isArray(q.lineup) || !Array.isArray(q.stages)
-        || q.stages.length !== LADDER_MAP[speciesId].stages.length || q.stages.some((s, i) => !record(s) || s.type !== LADDER_MAP[speciesId].stages[i] || !STAGE_STATUS.includes(s.status))) return false;
-    }
+    if (!validQuests(value.quests)) return false;
+    if (value.parked !== undefined && !validParked(value.parked)) return false;   // 别的课的挑战记录（2026-12-10 挑战按课程分开，见 alignQuests）：以前的档案没有这一项，照常合法
     if (!(value.buffs.doubleQiDay === null || /^\d{4}-\d{2}-\d{2}$/.test(value.buffs.doubleQiDay))) return false;
     if (typeof value.exchange.day !== 'string' || !integer(value.exchange.bought, 0, 1e6) || !integer(value.exchange.sold, 0, 1e6)) return false;
     if (value.deerGift !== undefined && !validDeerGift(value.deerGift)) return false;   // 冬日礼物（阶段 380）：以前的档案没有这一项，照常合法
@@ -323,6 +327,36 @@
       quest.lineup[index] = { cardId: shuffled(choices, seeded(quest.seed + ':mend:' + index))[0].id, grade: slot.grade, need: slot.need }; changed = true;
     });
     return changed;
+  }
+
+  // ---------- 挑战按课程分开（2026-12-10 阶段 388） ----------
+  // 用户：“灵宠挑战需要的卡牌，习经班级的同学用的是习经的卡牌，政经班级的同学用的是政经的卡牌”。
+  // 灵宠档案跟人走、两门课共用一份（灵宠、成长、技能、宝箱、照料都只有一份），但每一章的挑战记录各门课各记各的：
+  //   account.quests 里只摆“这次进来的这门课”的；别的课的收在 account.parked[课程编号] 里，下次从那门课进来再换回来，进度原样。
+  //   这样从哪门课进来，看到的阵图、出的题就都是哪门课的。只修一门课的同学没有 parked，档案一个字不变。
+  // 以前（12-09 阶段 373）是“一章始终按开章那门课”：两门课都修的同学、老师的试玩账号从另一门课进来，会看到另一门课的卡。
+  // 云函数每次读出档案先调一次（pets/pet-service.ts 的 load）。没记课程的旧记录、认不出的课程编号：当作这门课的，不动。返回 true＝这次动过。
+  function alignQuests(account, courseId) {
+    const cards = global.SpiritCards;
+    if (!cards || !cards.getCourse(courseId) || !record(account) || !record(account.quests)) return false;
+    const parked = record(account.parked) ? account.parked : {};
+    let moved = false;
+    for (const [speciesId, quest] of Object.entries(account.quests)) {
+      const home = record(quest) ? quest.courseId : undefined;
+      if (typeof home !== 'string' || home === courseId || !cards.getCourse(home)) continue;
+      if (!record(parked[home])) parked[home] = {};
+      parked[home][speciesId] = quest; delete account.quests[speciesId]; moved = true;
+    }
+    const mine = parked[courseId];
+    if (record(mine)) {
+      for (const [speciesId, quest] of Object.entries(mine)) {
+        if (account.quests[speciesId]) continue;   // 位置上有一份没记课程的旧记录：留着它，收起来的那一份不动
+        account.quests[speciesId] = quest; delete mine[speciesId]; moved = true;
+      }
+      if (!Object.keys(mine).length) delete parked[courseId];
+    }
+    if (Object.keys(parked).length) account.parked = parked; else delete account.parked;
+    return moved;
   }
 
   // ----- 出题（只在云函数里：要完整题库） -----
@@ -958,7 +992,7 @@
   global.SpiritPetRules = Object.freeze({ VERSION, LADDER, LADDER_MAP, CHEST_SPECIES, DEFAULTS, WATERS, WATER_MAP, REALM_NAMES, STUDY_STAGES, POWER,
     DEER_GIFT_FROM, deerGiftOpen, deerGifted, giveDeer, ackDeerGift, deerGiftView, buyHat, wearHat,
     config, feeOf, summonJadeOf, emptyAccount, validAccount, owns, chapterPool, poolEnough, drawLineup, lineupView, ladderStatus, startQuest, rerollCard,
-    mendLineup, hasStray, beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,
+    mendLineup, hasStray, alignQuests, beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,
     hydrationAt, condition, buyFood, buyWater, packInfo, buyPack, feed, giveWater, revive, trialFee, focusBase, focusBonus, listingCheck, marketFee, view, seeded,
     SKILLS, SKILL_IDS, SKILL_RULES, validSkills, petKnows, followingPet, workState, learnSkill, nightAt, nightEnd, dayOf, nextDayAt, spanText,
     waterSettle, stealSchedule, stealNext, stealOrder, stealPick, stealBlocked, stealQty, stealDone, stealDrop, skillsView });

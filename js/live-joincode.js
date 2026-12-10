@@ -55,6 +55,11 @@
   .tw-jc-dialog .tw-jc-row { margin-top: 14px; }
   .tw-jc-dialog footer { display: flex; justify-content: flex-end; margin-top: 14px; }
   .tw-room-code .tw-jc-extra[hidden] { display: none; }
+  /* 2026-12-11 阶段 387：新班级课堂卡片上的“旁听用课堂码”（本班同学用不着，旁听的同学每堂课凭它进这一堂课） */
+  .tw-room-code .tw-jc-audit { margin: 10px 0 0; padding-top: 9px; border-top: 1px dashed rgba(255,255,255,.28); font-size: 13px; line-height: 1.6; }
+  .tw-room-code .tw-jc-audit b { display: inline; margin: 0 0 0 6px; font: 800 17px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .14em; text-shadow: none; }
+  .tw-room-code .tw-jc-audit span { display: block; opacity: .78; font-size: 12.5px; }
+  .tw-room-code .tw-jc-audit[hidden] { display: none; }
   .tw-room-code.is-new-class b[data-room-code] { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
   .tw-jc-screen { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; padding: 4vh 4vw; background: radial-gradient(circle at 50% 35%, #1f4f49, #0f2a27 70%); color: #fffdf8; text-align: center; }
   .tw-jc-screen h2 { margin: 0; font: 800 clamp(22px, 3.2vw, 40px)/1.35 "Songti SC", STSong, SimSun, serif; letter-spacing: .06em; }
@@ -112,6 +117,15 @@
     }
     const fresh = isNew(klass);
     box.classList.toggle('is-new-class', fresh);
+    // 2026-12-11 阶段 387：新班级的课堂在后台照样有课堂码，本班同学用不着；旁听的同学每堂课凭它进这一堂课——小字写在这一块最下面（老班级上面大字就是课堂码）
+    let audit = box.querySelector('.tw-jc-audit');
+    if (!audit) {
+      audit = document.createElement('p');
+      audit.className = 'tw-jc-audit';
+      box.appendChild(audit);
+    }
+    audit.hidden = !(fresh && room.code);
+    audit.innerHTML = fresh && room.code ? `旁听用课堂码<b>${esc(room.code)}</b><span>旁听的同学每堂课在“我的课堂”里输一次，只能看这一堂课；本班同学不用输。</span>` : '';
     const line = document.querySelector('.tw-qr-codeline');   // 二维码框里大字前面的说法
     if (line && line.firstChild && line.firstChild.nodeType === 3) line.firstChild.textContent = fresh ? '班级启用码 ' : '课堂码 ';
     extra.hidden = !fresh;

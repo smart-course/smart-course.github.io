@@ -256,7 +256,7 @@
     if (status === 'pending') { startWaiting(request); return; }
     stopWaiting();
     if (status === 'audit' || status === 'listed' || status === 'approved') {
-      applyState.textContent = status === 'audit' ? '老师已经允许你旁听。' : '老师已经把你加进点名册。';
+      applyState.textContent = status === 'audit' ? '老师已经允许你旁听：登录以后，在“我的课堂”里输这堂课的课堂码进入。' : '老师已经把你加进点名册。';
       showError('');
       await login({ ...request, code: '', byJoinCode: false, pin: null, newPin: null }, false);
     } else if (status === 'rejected') {
@@ -343,7 +343,7 @@
       } else if (status === 'listed') {
         applyState.textContent = '这个学号在这个班的点名册上，不用申请：核对姓名后直接点上面的“登录”。';
       } else if (status === 'audit') {
-        applyState.textContent = '老师已经允许你旁听：直接点上面的“登录”即可（第一次登录要设 4 位口令）。';
+        applyState.textContent = '老师已经允许你旁听：直接点上面的“登录”即可（第一次登录要设 4 位口令）；登录以后，在“我的课堂”里输这堂课的课堂码进入。';
       } else if (status === 'bad_code' && request.byJoinCode) {
         applyState.textContent = '班级启用码不正确：请核对老师给的 6 位启用码（老师换过的话，旧码就不能用了）。';
       } else {
@@ -728,6 +728,8 @@
     resetButton();
     if (status === 'need_activation') {
       openHub(hub, { focusClass: room.class_id, notice: '这个课堂所在的班级还没有启用：请先在下面这个班的卡片里输入老师在课上公布的班级启用码（只输一次），再进入课堂。' });
+    } else if (status === 'audit_code') {
+      openHub(hub, { focusAudit: room.class_id, notice: '旁听的同学要先输入这堂课的课堂码：请在下面这个班的卡片里输入老师在课上公布的课堂码。' });
     } else if (status === 'not_open') {
       openHub(hub, { notice: '这个课堂还没有开放，请等老师开放以后再进入。' });
     } else if (status === 'closed') {

@@ -12,6 +12,9 @@
  * 2026-12-10 阶段 385b（老师看过教师工作台“我的课堂”的新排法：“布局可以，学生页面也做相应的调整”）：课堂和往期课堂合成“课堂”一块排在前面
  *   （标题旁小签“开放中 N”“往期 N”，往期课堂是开放中的课堂下面一条可以展开的细分隔线）；“复习与拓展”收成一条浅底色的带子，入口是矮的横向小卡
  *   （ClassHub.card 画法不变，样子在 site.css 这一节最后“阶段 385b”一段，按 .hub-kit 里的卡片另画）。
+ * 2026-12-11 阶段 387 旁听凭课堂码（老师：“为什么旁听的同学能看到所有的？以后旁听的同学也要输入课程码，只能看到该门课的。”——“课程码”就是课堂码，
+ *   “该门课”就是那一堂课）：旁听的班（后台给 audit_code）不再自动列出课堂，画一张“旁听”卡片——输这堂课的课堂码（ck_audit_unlock），对上就进这堂课；
+ *   输过码的课堂才出现在“课堂”里（结束以后在往期课堂，只能查看）。只旁听的班没有知识图谱、理论知识点总结、云间灵田、我的笔记这些入口。
  * 课程名、配色、各章编号和标题来自首页内嵌的 window.CLASS_HUB_COURSES（layout.ejs）。
  * 退出登录：ck_logout（后台忘掉这台设备）＋清掉本机的课堂身份和记住的章节钥匙＋退出这次匿名登录；公用电脑一定要退出。
  */
@@ -53,6 +56,7 @@
   const iconOf = (slug) => { const c = courseOf(slug); return c.icon || (c.kind === 'concept-html' ? 'bulb' : c.kind === 'session-html' ? 'calendar' : 'book'); };
   const withReview = (slug) => ['case-html', 'concept-html'].includes(courseOf(slug).kind);   // 有知识图谱和理论知识点总结的课（政经、习经）
   const isActive = (klass) => klass.active !== false;   // 后台还没有 active 一项时（旧数据）按已启用
+  const auditOnly = (klass) => Boolean(klass.audit && klass.audit_code);   // 旁听的班（阶段 387）：每堂课输一次课堂码；后台还是旧版（没有 audit_code）时照旧
   const CN = '零一二三四五六七八九';
   const cnNumber = (n) => (n <= 10 ? (n === 10 ? '十' : CN[n]) : n < 20 ? `十${CN[n - 10]}` : `${CN[Math.floor(n / 10)]}十${n % 10 ? CN[n % 10] : ''}`);
   // 章节（案例、次课）的编号和标题；首页没带标题时按编号写（ch03 → 第三章，case05 → 案例 05，ls02 → 第 2 次课）
@@ -114,6 +118,18 @@
           aria-label="${esc(klass.class_name)}的班级启用码"><button type="submit">启用</button></span>
         <span class="hub-code-msg" data-hub-code-msg role="status"></span></span></form>`;
   }
+  // 旁听的班（阶段 387）：课程、班级名称，“旁听”，输这堂课的课堂码
+  function auditCard(klass) {
+    const focus = options.focusAudit != null && String(options.focusAudit) === String(klass.class_id);
+    return `<form class="hub-card is-wait is-audit${focus ? ' is-focus' : ''}" data-tone="${toneOf(klass.course)}" data-hub-audit="${esc(klass.class_id)}" novalidate>
+      <span class="hub-ico is-soft" aria-hidden="true">${svg('key')}</span>
+      <span class="hub-body"><small>${esc(courseOf(klass.course).title)}${stateChip('is-audit', '旁听')}</small>
+        <strong>${esc(klass.class_name)}</strong>
+        <span>旁听的同学每堂课要输一次这堂课的课堂码（老师在课上公布），只能看这一堂课；进过的课堂会列在下面“课堂”里。</span>
+        <span class="hub-code-row"><input name="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="8 位课堂码"
+          aria-label="${esc(klass.class_name)}这堂课的课堂码"><button type="submit">进入这堂课</button></span>
+        <span class="hub-code-msg" data-hub-code-msg role="status"></span></span></form>`;
+  }
   function linkCard({ tone, icon, label, title, text, attrs, href, off }) {
     const inner = `<span class="hub-ico is-soft" aria-hidden="true">${svg(icon)}</span>
       <span class="hub-body"><small>${esc(label)}</small><strong>${esc(title)}</strong><span class="hub-desc" title="${String(text == null ? '' : text).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}">${text}</span></span>
@@ -126,6 +142,8 @@
     const all = hub.classes || [];
     const classes = all.filter(isActive);
     const waiting = all.filter((klass) => !isActive(klass));
+    const auditing = classes.filter(auditOnly);                   // 旁听的班：每堂课输一次课堂码
+    const kit = classes.filter((klass) => !auditOnly(klass));     // “复习与拓展”只看本班的班（只旁听的课程没有这些入口）
     const rooms = classes.flatMap((klass) => (klass.open || []).map((room) => roomCard(room, klass)));
     const past = classes.flatMap((klass) => (klass.past || []).map((room) => ({ ...room, klass })))
       .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
@@ -135,12 +153,12 @@
     // 复习与拓展：每门课一组（同一门课有几个已启用的班时用最近有课堂的那个班）；未启用的班不显示
     const seen = new Set();
     const review = [];
-    classes.forEach((klass) => {
+    kit.forEach((klass) => {
       if (seen.has(klass.course)) return;
       seen.add(klass.course);
       const course = courseOf(klass.course);
       const tone = toneOf(klass.course);
-      const ref = (classes.find((k) => k.course === klass.course && k.ref) || {}).ref;
+      const ref = (kit.find((k) => k.course === klass.course && k.ref) || {}).ref;
       if (withReview(klass.course)) {
         const concept = course.kind === 'concept-html';
         const wait = '老师开过课以后才能打开。';
@@ -152,7 +170,7 @@
           attrs: ref ? `data-hub-key="notes" data-hub-room="${esc(ref.classroom)}"` : '', off: !ref }));
       }
       // 云间灵田：老师开放了这门课才显示；要凭这台设备正式进过的课堂换凭证（旁听进不去）
-      const lt = classes.find((k) => k.course === klass.course && k.lingtian && k.mine) || classes.find((k) => k.course === klass.course && k.lingtian);
+      const lt = kit.find((k) => k.course === klass.course && k.lingtian && k.mine) || kit.find((k) => k.course === klass.course && k.lingtian);
       if (lt) {
         review.push(linkCard({ tone: 'gold', icon: 'sprout', label: course.title, title: '云间灵田',
           text: lt.mine ? '种灵植、炼丹、到坊市交易，也能静修；拜入宗门以后才能开辟自己的灵田。'
@@ -162,7 +180,7 @@
     });
     // 别的模块加在“复习与拓展”里的卡片（如阶段 378“我的笔记”）：往 window.ClassHubCards 里放函数 ({ hub, classes }) => 卡片 HTML（用 ClassHub.card 画，画法同上）
     (window.ClassHubCards || []).forEach((make) => {
-      try { const html = make({ hub, classes }); if (html) review.push(html); } catch (error) { console.warn('[我的课堂] 附加卡片没有画出来：', error); }
+      try { const html = make({ hub, classes: kit }); if (html) review.push(html); } catch (error) { console.warn('[我的课堂] 附加卡片没有画出来：', error); }
     });
     // 阶段 385b：“课堂”标题旁的小签——开放中（这里能进的，含请假补做）几个、往期几个；没有的不写
     const counts = [rooms.length ? `<span class="hub-count is-live"><i aria-hidden="true"></i>开放中<b>${rooms.length}</b></span>` : '',
@@ -194,11 +212,14 @@
       ${direct}
       ${waiting.length ? `<section class="hub-sec"><h2 class="hub-h">未启用的班级<small>每个班输一次老师在课上公布的班级启用码；登录用的姓名、学号、口令不变</small></h2>
         <div class="hub-grid">${waiting.map(waitCard).join('')}</div></section>` : ''}
+      ${auditing.length ? `<section class="hub-sec" data-hub-auditing><h2 class="hub-h">旁听的班级<small>每堂课输一次老师在课上公布的课堂码，只能看这一堂课</small></h2>
+        <div class="hub-grid">${auditing.map(auditCard).join('')}</div></section>` : ''}
       <section class="hub-sec hub-rooms" data-hub-rooms>
         <div class="hub-h-row"><h2 class="hub-h">课堂</h2>${counts ? `<span class="hub-counts">${counts}</span>` : ''}</div>
         <p class="hub-h-note">进入开着的课堂就算这次课登录（签到），同一天只记一次</p>
         ${rooms.length ? `<div class="hub-grid is-rooms">${rooms.join('')}</div>`
-          : `<p class="hub-empty">${svg('clock', 22)}<span>${classes.length ? '现在没有开放的课堂。老师上课时打开课堂以后，这里会出现“进入课堂”的卡片；也可以先看下面的往期课堂和复习资料。'
+          : `<p class="hub-empty">${svg('clock', 22)}<span>${classes.length && !kit.length ? '旁听的同学：在上面输入这堂课的课堂码，进过的课堂会出现在这里。'
+            : classes.length ? '现在没有开放的课堂。老师上课时打开课堂以后，这里会出现“进入课堂”的卡片；也可以先看下面的往期课堂和复习资料。'
             : '先在上面输入班级启用码。启用以后，老师开放的课堂会出现在这里。'}</span></p>`}
         ${past.length ? `<details class="hub-past"><summary>${svg('clock', 16)}<span>往期课堂</span><small>· ${past.length} 个 · 只能查看，不能递交</small><b class="hub-past-line" aria-hidden="true"></b><em class="hub-past-toggle" aria-hidden="true"></em></summary><ul>
         ${past.map((room) => { const unit = unitOf(room.klass.course, room.chapter, room.case_no); return `<li><button type="button" class="hub-past-row" data-tone="${toneOf(room.klass.course)}" data-hub-enter="${esc(room.classroom)}">
@@ -209,7 +230,7 @@
       <p class="hub-status" data-hub-status role="status"></p>`;
     host.hidden = false;
     hub.leaveIds = leaveIds;
-    if (options.focusClass != null) {
+    if (options.focusClass != null || options.focusAudit != null) {
       const card = host.querySelector('.hub-card.is-focus');
       if (card) setTimeout(() => { card.scrollIntoView({ block: 'center', behavior: 'auto' }); const input = card.querySelector('input'); if (input) input.focus({ preventScroll: true }); }, 60);
     }
@@ -236,7 +257,7 @@
     const status = res && res.status;
     if (status === 'ok' || status === 'view') {
       const who = { name: hub.name, sid: hub.sid, className: res.class_name || '', groupName: res.group_name || '', code: '' };
-      join.loader.done('check', res.audit ? '你在这个班是旁听' : res.makeup ? '这次课你请过假' : '');
+      join.loader.done('check', res.unlocked ? '课堂码对上了：你在这个班是旁听' : res.audit ? '你在这个班是旁听' : res.makeup ? '这次课你请过假' : '');
       join.loader.done('record', status === 'view' ? '历史课堂只查看，不记录登录' : res.makeup ? '请假补做：记下这次进入，可以补交这次课的题目' : '记下这次课的登录（签到）', status === 'view');
       join.loader.now('open');
       join.loader.success(res, who, status === 'view');
@@ -247,6 +268,7 @@
     busy = false;
     if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了口令）：请重新登录。' }); return; }
     if (status === 'need_activation') { open(hub, { ...options, notice: '', focusClass: res.class_id }); say('这个班还没有启用：请先输入班级启用码。'); return; }
+    if (status === 'audit_code') { await refresh(true); if (hub) { open(hub, { ...options, notice: '', focusClass: null, focusAudit: res.class_id }); say('旁听的同学要先输入这堂课的课堂码。'); } return; }
     say({ not_member: '你已经不在这个班的点名册上，进不去这个课堂。有疑问请找老师。', not_open: '这个课堂还没开过课，暂时不能进入。',
       closed: '这门课暂停开放，学生暂时不能进入。恢复开放时老师会通知大家。', gone: '这个课堂已经不在了，请刷新页面。' }[status] || '没能进入课堂，请检查网络后再试一次。');
     refresh();
@@ -305,6 +327,51 @@
         : status === 'not_member' || status === 'gone' ? '你已经不在这个班的点名册上。有疑问请找老师。' : '没有成功，请检查网络后再试一次。';
     if (status === 'bad_join_code') { input.select(); input.focus(); }
   }
+  // 旁听的同学输这堂课的课堂码（阶段 387）：对上就进这堂课（后台记一条旁听的加入记录，以后这堂课列在“课堂”里）
+  async function auditUnlock(formEl) {
+    if (busy) return;
+    const join = J();
+    const input = formEl.querySelector('input[name="code"]');
+    const msg = formEl.querySelector('[data-hub-code-msg]');
+    const code = String(input.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!/^[A-Z0-9]{8}$/.test(code)) { msg.textContent = '课堂码是 8 位字母和数字，请核对老师在课上公布的课堂码。'; input.focus(); return; }
+    const submit = formEl.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    msg.textContent = '';
+    busy = true;
+    say('');
+    join.loader.open('enter');
+    let res = null;
+    try {
+      await join.backend.ensureAnonymous();
+      join.loader.done('net');
+      join.loader.now('check');
+      res = await join.backend.rpc('ck_audit_unlock', { p_code: code, p_sid: hub.sid || null });
+      if (Array.isArray(res)) res = res[0];
+    } catch (problem) {
+      console.error(problem);
+      res = null;
+    }
+    const status = res && res.status;
+    if (status === 'ok' || status === 'view') {
+      const who = { name: hub.name, sid: hub.sid, className: res.class_name || '', groupName: res.group_name || '', code: '' };
+      join.loader.done('check', '课堂码对上了：你在这个班是旁听');
+      join.loader.done('record', status === 'view' ? '历史课堂只查看，不记录登录' : '记下这次课的登录（旁听）', status === 'view');
+      join.loader.now('open');
+      join.loader.success(res, who, status === 'view');
+      setTimeout(() => (status === 'view' ? join.enterView(res) : join.enter(who, res)), 700);
+      return;
+    }
+    join.loader.close();
+    busy = false;
+    submit.disabled = false;
+    if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了口令）：请重新登录。' }); return; }
+    msg.textContent = status === 'bad_code' ? '课堂码不对：请核对老师在课上公布的这堂课的课堂码（8 位，不分大小写）；别的班的课堂码不能用。'
+      : status === 'ended' ? '这堂课已经结束，不能再凭课堂码进入。' : status === 'too_many' ? '尝试次数过多，请 10 分钟后再试。'
+        : status === 'closed' ? '这门课暂停开放，学生暂时不能进入。' : status === 'audit_code' || status === 'not_member' ? '你已经不是这个班的旁听。有疑问请找老师。'
+          : '没有成功，请检查网络后再试一次。';
+    if (status === 'bad_code') { input.select(); input.focus(); }
+  }
   // 老师后来把这位同学加进了别的班：这台设备还没登记那个班。再调一次 ck_login（认得这台设备，不用口令）接上，返回新的数据（没接上返回空）
   async function attach(data) {
     const join = J();
@@ -340,7 +407,7 @@
     try {
       let res = await J().backend.rpc('ck_my_hub', { p_sid: hub.sid || null });
       if (Array.isArray(res)) res = res[0];
-      if (res && res.status === 'ok') { open(res, { ...options, notice: '', focusClass: null, done: '' }); return; }
+      if (res && res.status === 'ok') { open(res, { ...options, notice: '', focusClass: null, focusAudit: null, done: '' }); return; }
       if (res && res.status === 'login') J().showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了口令）：请重新登录。' });
       else if (res && res.status === 'closed') J().showForm({ closed: true });
     } catch (problem) { console.warn('[我的课堂] 没有刷新：', problem); }
@@ -359,6 +426,8 @@
     }
   });
   host.addEventListener('submit', (event) => {
+    const auditEl = event.target.closest('[data-hub-audit]');
+    if (auditEl) { event.preventDefault(); auditUnlock(auditEl); return; }
     const formEl = event.target.closest('[data-hub-activate]');
     if (!formEl) return;
     event.preventDefault();

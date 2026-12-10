@@ -8,7 +8,8 @@
  *   · 选中正文里的一段字，弹出小工具条：四种颜色划线、“批注”、“复制”。点已有的划线弹出小卡片：换颜色、写或改批注、删除（删除后几秒内可“撤销”）。
  *     带批注的划线下面多一条点线，末尾一个小记号。电脑上工具条在选区上方；手机上在选区下方（让开系统自带的“拷贝／全选”小条），放不下就贴在屏幕底部。
  *   · 每个板块标题旁一个不显眼的“＋笔记”：不选字也能在这个位置记一条笔记（已有笔记的写着条数，点开能看、能改）。
- *   · 学生面板里“我的笔记”（复习资料页没有面板，左下角一个同样样子的小圆钮）：抽屉里先列“本页”，可切到“这门课全部”；按章／案例 → 知识点归档，
+ *   · 右下角“笔记”按钮（课堂页、复习资料页都有，2026-12-10 补丁 b；见“入口”一节）和学生面板里“我的笔记”一行：
+ *     鼠标停在按钮上就在按钮上方展开“我的笔记”，点按钮固定打开。抽屉里先列“本页”，可切到“这门课全部”；按章／案例 → 知识点归档，
  *     可搜索、按颜色筛选；点一条回到原文并闪一下（在别的页面的：同一章的课堂页和复习资料页直接跳；别的章节经 ck_enter（阶段 377）取钥匙再跳，
  *     没有 ck_enter 时只显示出处）；可以在这里改批注、删除。每道题下面原来的“我的备注”也只读地列在“本页”里（存法不变，点一条跳到那道题）。
  *   · 导出：Markdown、Word（ClassLive.office，弯引号、宋体、两端对齐，同网站别的导出）、打印成 PDF；可以只导本页或这门课全部。
@@ -399,11 +400,10 @@
   .sn-badge svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
   .sn-add { position: absolute; display: inline-flex; align-items: center; gap: 3px; height: 24px; margin: 0; padding: 0 9px 0 7px; border: 1px dashed rgba(35, 101, 95, .5); border-radius: 999px;
     background: rgba(255, 253, 248, .92); color: #23655f; font: 700 12.5px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; letter-spacing: .02em;
-    white-space: nowrap; cursor: pointer; pointer-events: auto; opacity: .5; transition: opacity .15s, background .15s, border-color .15s; }
-  .sn-add:hover, .sn-add:focus-visible { opacity: 1; border-style: solid; background: #eef6f2; outline: none; }
-  .sn-add.has-notes { opacity: .9; border-style: solid; background: #f1f7f4; }
+    white-space: nowrap; cursor: pointer; pointer-events: auto; transition: background .15s, border-color .15s; }   /* 2026-12-10 补丁 b：原来半透明（0.5）太不显眼，改成不透明 */
+  .sn-add:hover, .sn-add:focus-visible { border-style: solid; background: #eef6f2; outline: none; }
+  .sn-add.has-notes { border-style: solid; background: #f1f7f4; }
   .sn-add b { font-weight: 800; }
-  @media (hover: none) { .sn-add { opacity: .72; } }
   html.clp-fs .sn-layer, html.cl-st .sn-layer, html.st-on .sn-layer, html.sn-printing .sn-layer { display: none !important; }
   .sn-bar, .sn-card, .sn-toast, .sn-drawer, .sn-fab { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #201c18; }
   .sn-bar { position: fixed; z-index: 2147482600; display: flex; align-items: center; gap: 4px; padding: 5px 6px; border-radius: 12px; background: rgba(32, 28, 24, .94);
@@ -453,14 +453,50 @@
     max-width: min(560px, calc(100vw - 24px)); box-sizing: border-box; padding: 9px 14px; border-radius: 12px; background: rgba(32,28,24,.94); color: #fff; font-size: 13.5px; line-height: 1.55;
     box-shadow: 0 10px 28px rgba(0,0,0,.3); }
   .sn-toast button { flex: 0 0 auto; padding: 4px 10px; border: 1px solid rgba(255,255,255,.4); border-radius: 999px; background: transparent; color: #ffd98a; font: 700 13px/1.2 inherit; font-family: inherit; cursor: pointer; }
-  .sn-fab { position: fixed; left: 18px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); z-index: 60; display: grid; place-items: center; width: 46px; height: 46px; padding: 0;
-    border: 1px solid #1f6455; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #9fe3cc, #3fa88d 55%, #2a7d69); color: #f2fffa;
-    box-shadow: 0 6px 16px rgba(0,0,0,.2); cursor: pointer; }
-  .sn-fab svg { width: 22px; height: 22px; stroke-width: 1.9; }
-  .sn-fab b { position: absolute; top: -4px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 2px solid #fff; border-radius: 999px;
-    background: #a4492d; color: #fff; font: 800 10.5px/14px -apple-system, "PingFang SC", sans-serif; }
-  .sn-fab b:empty { display: none; }
-  @media print { .sn-fab, .sn-bar, .sn-card, .sn-toast, .sn-drawer, .sn-layer { display: none !important; } }
+  /* 右下角“笔记”按钮（2026-12-10 补丁 b）：叠在右下角那一摞（使用说明、测试页、回到顶部……）最上面，样子同“使用说明”的胶囊（圆形图标＋两个字），
+     配色用笔记的青绿；位置、高度、圆角、要不要收成圆钮由脚本照着下面那颗按钮算好，写进这几个变量（placeFab）。
+     收成圆钮时（手机上、政经页目录栏挡着时）不用文档图标，圆钮里直接写“笔记”两个字（白字青绿底；单独一个图标看不出是笔记——主会话 12-10 转老师意见） */
+  .sn-fab { position: fixed; right: var(--sn-fab-r, 18px); bottom: var(--sn-fab-b, 22px); z-index: 79; display: inline-flex; align-items: center; gap: 10px;
+    box-sizing: border-box; height: var(--sn-fab-h, 46px); min-width: var(--sn-fab-h, 46px); margin: 0; padding: 0 18px 0 7px;
+    border: 1px solid rgba(35, 101, 95, .3); border-radius: 999px; background: rgba(255, 253, 248, .95); color: #1f6455;
+    box-shadow: 0 8px 22px rgba(40, 30, 20, .13), inset 0 1px 0 rgba(255, 255, 255, .8);
+    font: 800 var(--sn-fab-f, 16px)/1 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; letter-spacing: .03em; white-space: nowrap;
+    cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .sn-fab > i { display: grid; place-items: center; flex: none; width: var(--sn-fab-i, 34px); height: var(--sn-fab-i, 34px); border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #9fe3cc, #3fa88d 55%, #2a7d69); color: #f2fffa; box-shadow: 0 2px 6px rgba(31, 100, 85, .32); }
+  .sn-fab > i svg { width: 60%; height: 60%; stroke-width: 2; }
+  .sn-fab:hover, .sn-fab:focus-visible { border-color: #23655f; background: #f1f8f5; outline: none; }
+  .sn-fab:focus-visible { box-shadow: 0 0 0 3px rgba(35, 101, 95, .28), 0 8px 22px rgba(40, 30, 20, .13); }
+  .sn-fab.is-open { border-color: #23655f; background: #23655f; color: #fff; }   /* 抽屉开着（立在按钮上方）：按钮填满青绿，再点一下关上 */
+  .sn-fab.is-compact { justify-content: center; width: var(--sn-fab-w, 42px); min-width: 0; padding: 0; border-color: #1f6455; border-radius: var(--sn-fab-rad, 999px);
+    background: radial-gradient(circle at 35% 30%, #9fe3cc, #3fa88d 55%, #2a7d69); color: #fff; box-shadow: 0 6px 16px rgba(31, 100, 85, .3); }
+  .sn-fab.is-compact > i { display: none; }
+  .sn-fab.is-compact > span { font-size: var(--sn-fab-cf, 13px); letter-spacing: .02em; text-shadow: 0 1px 1px rgba(10, 60, 48, .55); }
+  .sn-fab.is-compact:hover, .sn-fab.is-compact:focus-visible { border-color: #174f44; background: radial-gradient(circle at 35% 30%, #8fd9c0, #33997f 55%, #23705d); }
+  .sn-fab.is-compact.is-open { border-color: #174f44; background: #23655f; }
+  .sn-fab > b { position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 5px; box-sizing: border-box; border: 2px solid #fff; border-radius: 999px;
+    background: #a4492d; color: #fff; font: 800 11px/15px -apple-system, "PingFang SC", sans-serif; letter-spacing: 0; text-align: center; }
+  .sn-fab > b:empty { display: none; }
+  /* 全屏答题（手机一题一屏、电脑放大全屏看题）、锁定、打印笔记时不显示；大屏弹层、投票等弹窗开着时、手机上展开的学生面板压到它时由脚本加 is-covered／is-under-panel */
+  .sn-fab.is-covered, .sn-fab.is-under-panel, html.clp-fs .sn-fab, html.cl-st .sn-fab, html.st-on .sn-fab, html.tw-locking .sn-fab, html.sn-printing .sn-fab,
+  html.clp-fs .sn-tip, html.cl-st .sn-tip, html.st-on .sn-tip, html.tw-locking .sn-tip, html.sn-printing .sn-tip { display: none !important; }
+  @media (max-width: 700px) {
+    .sn-fab { transition: opacity .25s ease; }
+    html.clp-scrolling .sn-fab { opacity: .28; }   /* 同右下角别的圆按钮：手机上往下翻时先变淡 */
+  }
+  /* 第一次的小提示（每台设备一次）：按钮左边一个小气泡，约 6 秒自己消失，点一下也消失 */
+  .sn-tip { position: fixed; z-index: 80; box-sizing: border-box; max-width: 260px; margin: 0; padding: 9px 13px; border-radius: 12px; background: #2a2521; color: #fff;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .28); font: 700 13.5px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; cursor: pointer;
+    animation: sn-tip-in .28s ease-out; }
+  .sn-tip::after { content: ''; position: absolute; top: 50%; right: -5px; width: 11px; height: 11px; margin-top: -5.5px; background: #2a2521; transform: rotate(45deg); border-radius: 0 2px 0 0; }
+  @keyframes sn-tip-in { from { opacity: 0; transform: translateX(8px); } }
+  /* 从右下角按钮打开时，抽屉立在按钮正上方（右边和按钮对齐），不盖住按钮和下面那一摞；手机上、窗口太矮时照旧是整屏高的抽屉 */
+  .sn-drawer.is-anchored { top: 12px; right: var(--sn-dr-r, 18px); bottom: var(--sn-dr-b, 200px); width: min(440px, calc(100vw - 24px)); border: 1px solid rgba(35, 101, 95, .25);
+    border-radius: 16px; overflow: hidden; box-shadow: 0 18px 48px rgba(40, 30, 20, .22); transform-origin: 100% 100%; animation: sn-pop .18s ease-out; }
+  @keyframes sn-pop { from { opacity: 0; transform: translateY(12px); } }
+  html.sn-dr-open .clp-pv-pop:not([hidden]) { visibility: hidden; }   /* 学生版测试页“测试页”上方的小卡片层级比抽屉高：抽屉开着时先藏起来，关上再出来 */
+  @media (prefers-reduced-motion: reduce) { .sn-drawer.is-anchored, .sn-tip { animation: none; } .sn-fab { transition: none !important; } }
+  @media print { .sn-fab, .sn-tip, .sn-bar, .sn-card, .sn-toast, .sn-drawer, .sn-layer { display: none !important; } }
   .sn-panelrow { padding: 0 14px 10px; }
   .clp-progress[hidden] + .sn-panelrow, .clp-body > .sn-panelrow:first-child { padding-top: 10px; }
   .clp-gate .sn-panelrow, .is-gate .sn-panelrow { padding: 8px 0 0; }
@@ -1059,7 +1095,12 @@
       if (!h.el.isConnected || !rendered(h.el)) return;
       const rects = (() => { const r = document.createRange(); r.selectNodeContents(h.el); return Array.from(r.getClientRects()).filter((x) => x.width > 0.5 && x.height > 0.5); })();
       if (!rects.length) return;
-      const lastLine = rects[rects.length - 1];
+      // 最后一行：按位置算（标题里的“重点”“难点”小标签带内边距，range 给的最后一块不一定是最靠下、最靠右的那块；2026-12-10 补丁 b：
+      //   “＋笔记”改成不透明以后，原来放到标题下面时压着小标签下沿 2px 看得出来）
+      const bottom = Math.max(...rects.map((q) => q.bottom));
+      const row = rects.filter((q) => q.bottom > bottom - 6);
+      const lastLine = { top: Math.min(...row.map((q) => q.top)), bottom, right: Math.max(...row.map((q) => q.right)) };
+      lastLine.height = lastLine.bottom - lastLine.top;
       const cell = h.el.getBoundingClientRect();
       const count = counts.get(h.key) || 0;
       const width = count ? 78 : 62;
@@ -1067,7 +1108,7 @@
       const limit = Math.min(vw - 8, Math.max(cell.right, (h.el.parentElement || h.el).getBoundingClientRect().right));
       let x = lastLine.right + 10;
       let y = lastLine.top + (lastLine.height - 24) / 2;
-      if (x + width > limit) { x = Math.max(cell.left, limit - width); y = lastLine.bottom + 3; }
+      if (x + width > limit) { x = Math.max(cell.left, limit - width); y = lastLine.bottom + 4; }
       html.push(`<button type="button" class="sn-add${count ? ' has-notes' : ''}" data-sn-add="${esc(h.key)}" title="在这里记一条笔记（不用选字）" style="left:${(x + ox).toFixed(1)}px;top:${(y + oy).toFixed(1)}px">`
         + `${count ? `${ICON.note}<b>笔记 ${count}</b>` : '<b>＋</b>笔记'}</button>`);
     });
@@ -1492,7 +1533,7 @@
     backdrop = document.createElement('div');
     backdrop.className = 'sn-backdrop';
     backdrop.hidden = true;
-    backdrop.addEventListener('click', closeDrawer);
+    backdrop.addEventListener('click', () => closeDrawer());
     drawer = document.createElement('aside');
     drawer.className = 'sn-drawer';
     drawer.hidden = true;
@@ -1500,7 +1541,11 @@
     drawer.setAttribute('aria-label', '我的笔记');
     ui().append(backdrop, drawer);
     drawer.addEventListener('click', onDrawerClick);
+    // 悬停打开的：在抽屉里点过、输入框有了焦点、打过字，就算“用上了”，不再自动收起（见“入口”一节的 pin）
+    drawer.addEventListener('pointerdown', (event) => { if (!(event.target.closest && event.target.closest('[data-sn-close]'))) pin(); });
+    drawer.addEventListener('focusin', (event) => { if (event.target.matches && event.target.matches('input, textarea, select')) pin(); });
     drawer.addEventListener('input', (event) => {
+      pin();
       if (event.target.matches('[data-sn-q]')) { view.q = event.target.value; view.limit = 300; renderList(); }
       const area = event.target.closest('[data-sn-edit-area]');
       if (area) {
@@ -1508,7 +1553,7 @@
         area.timer = setTimeout(() => { const b = bookOfItem(area.dataset.snBook); if (b) updateNote(b, area.dataset.snEditArea, { body: area.value.slice(0, LIMIT.body) }); }, 600);
       }
     });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && drawer && !drawer.hidden && (!card || card.hidden)) closeDrawer(); }, true);
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && drawer && !drawer.hidden && (!card || card.hidden)) closeDrawer(true); }, true);
     return drawer;
   }
   const bookOfItem = (owner) => books.get(owner) || null;
@@ -1640,7 +1685,7 @@
   async function onDrawerClick(event) {
     const b = event.target.closest('button, input[type=radio]');
     if (!b) return;
-    if (b.hasAttribute('data-sn-close')) { closeDrawer(); return; }
+    if (b.hasAttribute('data-sn-close')) { closeDrawer(true); return; }
     if (b.hasAttribute('data-sn-intro-ok')) { save(KEY.intro + '-drawer', Date.now()); save(KEY.intro, Date.now()); renderDrawer(); return; }
     if (b.dataset.snTab !== undefined) { view.tab = b.dataset.snTab; view.limit = 300; if (view.color === 'memo' && view.tab !== 'page') view.color = ''; renderDrawer(); return; }
     if (b.dataset.snColorF !== undefined) { view.color = b.dataset.snColorF; view.limit = 300; renderDrawer(); return; }
@@ -1694,16 +1739,34 @@
     if (HOME && !view.courses.some((c) => c.course === view.tab)) view.tab = (view.courses[0] || {}).course || '';
     renderDrawer();
     d.hidden = false;
-    backdrop.hidden = window.innerWidth > 700 ? false : true;
+    // opts.via：'hover' 鼠标停在右下角按钮上打开（还没动过，离开就收起）；其余（点按钮、面板里那一行、首页卡片、跳转回来）都是固定打开
+    const hover = opts.via === 'hover';
+    openedBy = hover ? 'hover' : 'pin';
+    const anchored = anchorDrawer();
+    // 暗幕：照旧只在电脑上整屏高的抽屉、点开的时候有；立在按钮上方的不加（不挡页面，点“×”、Esc、再点按钮关）
+    backdrop.hidden = hover || anchored || window.innerWidth <= 700;
     closeCard();
     hideBar();
+    hideTip(true);
+    if (fab) { fab.classList.add('is-open'); fab.setAttribute('aria-expanded', 'true'); }
+    document.documentElement.classList.add('sn-dr-open');
+    watchHover(hover);
     drawerBooks().forEach((b) => { if (b.mode === 'sync' && (!b.lastCall || Date.now() - b.lastCall > 20000)) schedule(b, 0); });
     const input = d.querySelector('[data-sn-q]');
-    if (input && window.innerWidth > 700) setTimeout(() => input.focus({ preventScroll: true }), 50);
+    if (!hover && input && window.innerWidth > 700) setTimeout(() => { if (!d.hidden) input.focus({ preventScroll: true }); }, 50);
   }
-  function closeDrawer() {
+  // back：按 Esc、点“×”关的时候，焦点在抽屉里（或者抽屉里点过页签、筛选，重画以后焦点掉回了页面最外层）就把焦点还给右下角按钮
+  function closeDrawer(back) {
+    const a = document.activeElement;
+    const had = Boolean(back && drawer && !drawer.hidden && (!a || a === document.body || drawer.contains(a)));
     if (drawer) drawer.hidden = true;
     if (backdrop) backdrop.hidden = true;
+    openedBy = '';
+    watchHover(false);
+    clearTimeout(hoverTimer);
+    if (fab) { fab.classList.remove('is-open'); fab.setAttribute('aria-expanded', 'false'); }
+    document.documentElement.classList.remove('sn-dr-open');
+    if (had && fabShown()) fab.focus({ preventScroll: true });
   }
   listeners.add((book) => {
     if (drawer && !drawer.hidden && drawerBooks().includes(book)) {
@@ -1867,27 +1930,31 @@
     setTimeout(done, 60000);
   }
 
-  // ---------- 入口：学生面板一项、复习资料页左下角小圆钮 ----------
-  let entry = null;
+  // ---------- 入口：右下角“笔记”按钮（课堂页、复习资料页）、学生面板里一项（课堂页） ----------
+  // 2026-12-10（阶段 378 补丁 b）老师：“笔记按钮放在页面的右下角，鼠标放到上面就自动展开显示截图中的笔记。”原来课堂页只有面板里一行
+  //   （面板平时收起，看不到），复习资料页是左下角一个小圆钮；现在两种页面一样：
+  //   · 按钮叠在右下角那一摞固定按钮（使用说明、学生版测试页的“测试页”、回到顶部……）最上面，右边对齐、隔 10px；样子同下面那颗“使用说明”：
+  //     胶囊、圆形图标＋“笔记”，同样高；那颗在手机上只剩图标时它也收成圆钮（同样宽、同样圆角），圆钮里直接写“笔记”两个字（白字青绿底，
+  //     12-10 老师意见：单独一个文档图标看不出是笔记）。本页有笔记时右上角一个数字。
+  //   · 鼠标停在按钮上约 150 毫秒，在按钮正上方展开“我的笔记”（内容不变）；鼠标离开“按钮＋抽屉”这一片约 400 毫秒自动收起。
+  //     在抽屉里点过、输入框有焦点、正在写批注、打过字，就算用上了，不再自动收起：点“×”、按 Esc 或再点按钮才关。点按钮＝固定打开，再点关上。
+  //     触摸屏没有悬停：点一下打开，再点（手机上抽屉占满屏幕，点“×”）关上。键盘：Tab 到按钮，回车／空格打开，Esc 关上、焦点回到按钮。
+  //   · 全屏答题、锁定、打印时不显示（样式）；大屏弹层、投票等弹窗开着时不显示。手机上学生面板展开时，面板照它原来的规矩让到右下角这些按钮上面
+  //     （live-student.js 的 dodge 也把这颗算进去，面板会再高出一截）；万一还是压到了（比如面板先展开、按钮后出来），按钮先不显示，面板里那一行看得到。
+  //   · 第一次（每台设备一次，记在 classlive-snotes-tip，不是学生内容，退出登录不清）按钮左边冒一个小提示，约 6 秒消失，点一下也消失；
+  //     按钮看不见、抽屉开着、正在划线、手机上学生面板展开着时不冒，等合适的时候再冒；打开过“我的笔记”就不再冒。
+  //   学生面板里那一行“我的笔记”保留（展开面板的人两处都能进）。
+  const entries = [];
+  let fab = null;
   function paintEntry() {
-    if (!entry || !pageBook) return;
+    if (!pageBook) return;
     const here = liveNotes(pageBook).filter(onThisPage).length;
-    const badge = entry.querySelector('[data-sn-count]');
-    if (badge) badge.textContent = here ? String(here) : '';
+    entries.forEach((el) => { const badge = el.querySelector('[data-sn-count]'); if (badge) badge.textContent = here ? String(here) : ''; });
+    if (fab) fab.setAttribute('aria-label', here ? `我的笔记（本页 ${here} 条）` : '我的笔记');
   }
   function addEntry() {
-    if (REVIEW) {
-      entry = document.createElement('button');
-      entry.type = 'button';
-      entry.className = 'sn-fab';
-      entry.title = '我的笔记：划线、批注和板块笔记，可搜索、导出';
-      entry.setAttribute('aria-label', '我的笔记');
-      entry.innerHTML = `${ICON.note}<b data-sn-count></b>`;
-      entry.addEventListener('click', () => openDrawer());
-      ui().appendChild(entry);
-      paintEntry();
-      return;
-    }
+    addFab();
+    if (REVIEW) return;
     const panel = $('.clp-panel');
     if (!panel) return;
     const put = () => {
@@ -1902,11 +1969,315 @@
       const after = body.querySelector(':scope > .clp-fbrow') || body.querySelector(':scope > .clp-progress');
       if (after) after.insertAdjacentElement('afterend', row);
       else body.appendChild(row);
-      entry = row;
+      for (let i = entries.length - 1; i >= 0; i -= 1) if (entries[i] !== fab && !entries[i].isConnected) entries.splice(i, 1);
+      entries.push(row);
       paintEntry();
     };
     put();
     new MutationObserver(() => { if (!panel.querySelector('.sn-panelrow')) put(); }).observe(panel, { childList: true });
+  }
+
+  // 右下角那一摞：已知的几颗＋body 下面别的固定定位小按钮（以后新加的也算）
+  const STACK = '.peg-toggle, .guide-toggle, .classroom-tools-toggle, .clp-pv-btn, .back-top, .back-to-top, .nt-top';
+  const LABELED = '.peg-toggle, .guide-toggle, .classroom-tools-toggle, .clp-pv-btn';   // 带字的胶囊：手机上只剩图标时，“笔记”也收成圆钮
+  const TRANSIENT = '.back-top, .back-to-top, .nt-top';   // 回到顶部：往下翻才出来
+  const NOT_STACK = '.clp-panel, .clp-toast, .toast, .ix-toast, .sn-root, script, style, link, template';
+  // 开着时不显示按钮的弹层：大屏（抢答、闯关、PK、猜词、猜谜、时间轴、投票大屏）、弹窗（投票、请假、境界、练习场……）、法宝画面、使用说明、模态对话框。
+  //   学生版测试页“测试页”上方的小卡片（.clp-pv-pop）不算：这台浏览器没登录教师工作台时它一打开页面就弹出来、一直开着，
+  //   老师正是在测试版里找笔记入口——按钮照常显示，只是摆的时候让开这张卡片
+  const OVERLAYS = ['.clp-poll', '.clp-pzd', '.clp-act', '.clp-tl', '.clp-realm-modal', '.clp-egg', '.clp-dwarn', '.cl-leave', '.lp-modal', '.cl-ascend', '.cl-idle',
+    '.tw-jc-screen', '.jl-load', '.wgx-pop', '.wgx-stage', '.act-stage', '.pv-stage', '.dm-gifts', '.pk-stage', '.mq-full', '.ix-stage', '.peg-modal', '.guide-modal', '.reader-modal',
+    '.cl-st-bar', '.clp-fs-ui', 'dialog[open]'].join(', ');
+  const phoneMq = window.matchMedia('(max-width: 700px), (orientation: landscape) and (max-height: 520px)');
+  let fabGeo = null;
+  let stackBox = null;      // 右下角那一摞最上面一颗的上边、整摞最右边（抽屉立在这一摞上方）
+  const fabShown = () => Boolean(fab && fab.isConnected && fab.getClientRects().length && getComputedStyle(fab).visibility !== 'hidden');
+  function addFab() {
+    if (fab) return;
+    fab = document.createElement('button');
+    fab.type = 'button';
+    fab.className = 'sn-fab';
+    fab.setAttribute('data-sn-fab', '');
+    fab.setAttribute('aria-label', '我的笔记');
+    fab.setAttribute('aria-haspopup', 'dialog');
+    fab.setAttribute('aria-expanded', 'false');
+    fab.innerHTML = `<i aria-hidden="true">${ICON.note}</i><span>笔记</span><b data-sn-count aria-hidden="true"></b>`;
+    ui().appendChild(fab);
+    entries.push(fab);
+    fab.addEventListener('pointerenter', (event) => {
+      if (event.pointerType !== 'mouse') return;
+      pointer = { x: event.clientX, y: event.clientY };
+      hideTip();
+      if (skipHover || (drawer && !drawer.hidden)) return;
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => { if (!skipHover && (!drawer || drawer.hidden) && fab.matches(':hover') && fabShown()) openDrawer({ via: 'hover' }); }, HOVER.open);
+    });
+    fab.addEventListener('pointerleave', (event) => {
+      clearTimeout(hoverTimer);
+      if (event.pointerType === 'mouse') skipHover = false;
+    });
+    fab.addEventListener('click', () => {
+      clearTimeout(hoverTimer);
+      hideTip();
+      if (drawer && !drawer.hidden) {
+        if (openedBy === 'hover') { pin(); return; }   // 悬停已经打开了：这一下算“固定打开”
+        closeDrawer();
+        skipHover = true;   // 鼠标还停在按钮上：移开以前不再悬停打开
+        return;
+      }
+      openDrawer({ via: 'click' });
+    });
+    // 什么时候重新摆、要不要藏：窗口大小、字号、右下角加了或去了按钮、弹层开关、面板展开收起
+    window.addEventListener('resize', queueSync);
+    if (phoneMq.addEventListener) phoneMq.addEventListener('change', queueSync);
+    if (window.ClassReadable && window.ClassReadable.onChange) window.ClassReadable.onChange(queueSync);
+    const watched = `${OVERLAYS}, ${STACK}`;
+    let lateSync = 0;
+    new MutationObserver((records) => {
+      if (records.some((r) => {
+        const t = r.target;
+        if (!t || t.nodeType !== 1) return false;
+        if (t === document.body || t === document.documentElement) return true;
+        if (t.closest('[data-sn-ui]')) return false;
+        if (r.type === 'attributes') return t.parentElement === document.body || t.matches(watched);
+        return Array.from(r.addedNodes).concat(Array.from(r.removedNodes)).some((n) => n.nodeType === 1 && n.matches && n.matches(watched));
+      })) {
+        queueSync();
+        clearTimeout(lateSync);
+        lateSync = setTimeout(queueSync, 450);   // 弹层、面板有进出动画：动画放完再看一次
+      }
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
+    const panel = $('.clp-panel');
+    if (panel && 'ResizeObserver' in window) new ResizeObserver(queueSync).observe(panel);
+    // 面板挪位置（live-student.js 的 dodge 改 style.bottom，窗口变了以后 0.2 秒才挪）：再看一次压没压到
+    if (panel) new MutationObserver(queueSync).observe(panel, { attributes: true, attributeFilter: ['style', 'class'] });
+    window.addEventListener('resize', () => { clearTimeout(lateSync); lateSync = setTimeout(queueSync, 450); });
+    syncFab();
+    [600, 2000, 6000].forEach((ms) => setTimeout(queueSync, ms));
+    setTimeout(() => { tryTip(); if (!load(TIP_KEY, 0)) tipWatch = setInterval(tryTip, 1500); }, 1200);
+  }
+  // 摆到右下角：先试那一摞最上面一颗的上方（右边对齐、隔 10px，高度和要不要收成圆钮照着那一颗）；那里碰到别的固定元素
+  //   （比如政经页右边的目录栏，在 1366×860 这类屏幕上一直排到 680 左右）就试每一颗的左边（从下往上，先收成圆钮、再带图标的胶囊）。
+  //   第一轮还要求不压正文那一栏（电脑上右边留白够的时候），都不行再放宽；全都不行就照第一种摆。
+  function placeFab() {
+    const vw = document.documentElement.clientWidth;
+    const vh = window.innerHeight;
+    const pool = new Set($$(`${STACK}, .rail, .section-rail`));
+    Array.from(document.body.children).forEach((el) => pool.add(el));
+    const stack = [];
+    const blocks = [];
+    pool.forEach((el) => {
+      if (el.matches(NOT_STACK) || el.closest('[data-sn-ui]')) return;
+      const cs = getComputedStyle(el);
+      if (cs.position !== 'fixed' || cs.visibility === 'hidden') return;
+      let r;
+      if (cs.display === 'none') {
+        // “回到顶部”往下翻了才出来（政经页是 display:none → block）：照它出来时的位置先留出来，按钮不会翻一下页就挪地方
+        if (!el.matches(TRANSIENT)) return;
+        const [rt, bt, w, h] = [cs.right, cs.bottom, cs.width, cs.height].map((v) => (/px$/.test(v) ? parseFloat(v) : NaN));
+        if ([rt, bt, w, h].some((v) => !Number.isFinite(v))) return;
+        r = { left: vw - rt - w, right: vw - rt, top: vh - bt - h, bottom: vh - bt, width: w, height: h };
+      } else r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4 || r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) return;
+      if (r.width >= vw * 0.6 && r.height >= vh * 0.5) return;   // 铺满屏幕的层（弹幕层、大屏）不算
+      blocks.push(r);
+      if (r.width <= Math.min(240, vw * 0.45) && r.height <= 120 && r.right >= vw - 90 && r.left >= vw / 2 && r.top >= vh * 0.3) stack.push({ el, r });
+    });
+    stack.sort((a, b) => b.r.bottom - a.r.bottom);   // 从下往上
+    const top = stack.reduce((m, s) => (!m || s.r.top < m.r.top ? s : m), null);
+    const labeled = Boolean(top && top.el.matches(LABELED));
+    const prefCompact = labeled ? top.r.width < top.r.height * 1.6 : phoneMq.matches;
+    const h = Math.round(Math.min(52, Math.max(38, top ? top.r.height : 46)));
+    const acs = top ? getComputedStyle(top.el) : null;
+    const f = labeled && parseFloat(acs.fontSize) ? Math.min(19, Math.max(14, parseFloat(acs.fontSize))) : 16;
+    const cw = prefCompact && labeled ? Math.round(Math.max(h, Math.min(top.r.width, 60))) : h;   // 收成圆钮时多宽（圆钮里写“笔记”）
+    const pw = Math.round(h + 23 + 2.06 * f);   // 带字时多宽：左右留白、图标（高减 14）、间隔、两个字
+    const slots = [];
+    if (top) {
+      slots.push({ compact: prefCompact, right: vw - top.r.right, bottom: vh - top.r.top + 10 });
+      if (!prefCompact) slots.push({ compact: true, right: vw - top.r.right, bottom: vh - top.r.top + 10 });
+      [true, false].forEach((compact) => stack.forEach((s) => slots.push({ compact, right: vw - s.r.left + 10, bottom: vh - s.r.bottom + (s.r.height - h) / 2 })));
+    } else slots.push({ compact: phoneMq.matches, right: 18, bottom: 22 });
+    let contentRight = 0;
+    $$('.page > .inner, .page-section > .section-inner, .nt-wrap').forEach((box) => { const r = box.getBoundingClientRect(); if (r.width > 300 && r.height > 0) contentRight = Math.max(contentRight, r.right); });
+    const rectOf = (s) => { const w = s.compact ? cw : pw; return { left: vw - s.right - w, right: vw - s.right, top: vh - s.bottom - h, bottom: vh - s.bottom }; };
+    const fits = (q, strict) => q.left >= 6 && q.top >= 6 && (!strict || q.left >= contentRight)
+      && !blocks.some((b) => q.left < b.right + 4 && q.right > b.left - 4 && q.top < b.bottom + 4 && q.bottom > b.top - 4);
+    const pick = slots.find((s) => fits(rectOf(s), true)) || slots.find((s) => fits(rectOf(s), false)) || slots[0];
+    const set = (k, v) => { if (fab.style.getPropertyValue(k) !== v) fab.style.setProperty(k, v); };
+    set('--sn-fab-r', `${Math.round(pick.right)}px`);
+    set('--sn-fab-b', `${Math.round(pick.bottom)}px`);
+    set('--sn-fab-h', `${h}px`);
+    set('--sn-fab-i', `${Math.max(22, h - 14)}px`);
+    set('--sn-fab-w', `${cw}px`);
+    set('--sn-fab-rad', pick.compact && prefCompact && labeled ? acs.borderRadius : '999px');
+    set('--sn-fab-f', `${f}px`);
+    set('--sn-fab-cf', `${Math.min(cw, h) >= 40 ? 13 : 12}px`);   // 圆钮里“笔记”两个字：13px，圆钮小于 40px 时 12px（不撑大圆钮）
+    fab.classList.toggle('is-compact', pick.compact);
+    fabGeo = rectOf(pick);
+    stackBox = top ? { top: top.r.top, right: Math.max(...stack.map((s) => s.r.right)) } : null;
+    const real = fab.getBoundingClientRect();
+    if (real.width && real.height) fabGeo = { left: real.left, right: real.right, top: real.top, bottom: real.bottom };
+  }
+  // 弹层开着吗：已知的那些看得见（有大小、没藏起来；淡入时透明度还是 0 也算），或者 body 下面有别的铺满大半个屏幕、压在面板上面、能点的固定层
+  function overlayOpen() {
+    const vw = document.documentElement.clientWidth;
+    const vh = window.innerHeight;
+    const shown = (el) => {
+      if (el.closest('[data-sn-ui]')) return false;
+      if (el.matches('dialog')) { try { if (!el.matches(':modal')) return false; } catch (error) { /* 老浏览器不认 :modal：开着的对话框都算 */ } }
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) return false;
+      if (el.checkVisibility) return el.checkVisibility({ visibilityProperty: true });
+      return getComputedStyle(el).visibility !== 'hidden';
+    };
+    if ($$(OVERLAYS).some(shown)) return true;
+    return Array.from(document.body.children).some((el) => {
+      if (el.matches(NOT_STACK)) return false;
+      const cs = getComputedStyle(el);
+      if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden' || cs.pointerEvents === 'none' || !(Number(cs.zIndex) > 90)) return false;
+      const r = el.getBoundingClientRect();
+      return r.width >= vw * 0.6 && r.height >= vh * 0.5;
+    });
+  }
+  // 学生面板（展开时手机上几乎占满屏幕）压到按钮没有。按排版的位置算（offset*，不算展开时的缩放动画，免得动画刚开始量成一小块）
+  function panelOverlaps() {
+    const panel = $('.clp-panel');
+    if (!panel || !fabGeo || !panel.offsetWidth || !panel.offsetHeight || getComputedStyle(panel).visibility === 'hidden') return false;
+    const p = panel.offsetParent ? panel.getBoundingClientRect()
+      : { left: panel.offsetLeft, top: panel.offsetTop, right: panel.offsetLeft + panel.offsetWidth, bottom: panel.offsetTop + panel.offsetHeight };
+    return p.left < fabGeo.right && p.right > fabGeo.left && p.top < fabGeo.bottom && p.bottom > fabGeo.top;
+  }
+  let syncQueued = false;
+  function queueSync() {
+    if (syncQueued || !fab) return;
+    syncQueued = true;
+    requestAnimationFrame(syncFab);
+  }
+  function syncFab() {
+    syncQueued = false;
+    if (!fab) return;
+    placeFab();
+    const covered = overlayOpen();
+    fab.classList.toggle('is-covered', covered);
+    fab.classList.toggle('is-under-panel', !covered && panelOverlaps());
+    if (tip) { if (fabShown()) placeTip(); else hideTip(); }
+    if (drawer && !drawer.hidden && drawer.classList.contains('is-anchored')) anchorDrawer();
+  }
+  // 抽屉立在右下角那一摞（连同按钮）正上方，右边和那一摞对齐（电脑、平板；窗口太矮放不下时照旧整屏高）
+  function anchorDrawer() {
+    if (!drawer) return false;
+    let fit = false;
+    if (fab && !phoneMq.matches && fabShown()) {
+      const r = fab.getBoundingClientRect();
+      const vh = window.innerHeight;
+      const top = Math.min(r.top, stackBox ? stackBox.top : r.top);
+      const right = Math.max(r.right, stackBox ? stackBox.right : r.right);
+      const bottom = Math.round(vh - top + 10);
+      fit = vh - bottom - 12 >= 380;
+      if (fit) {
+        drawer.style.setProperty('--sn-dr-b', `${bottom}px`);
+        drawer.style.setProperty('--sn-dr-r', `${Math.max(8, Math.round(document.documentElement.clientWidth - right))}px`);
+      }
+    }
+    drawer.classList.toggle('is-anchored', fit);
+    return fit;
+  }
+
+  // 悬停展开、离开收起
+  const HOVER = { open: 150, close: 400, pad: 12 };
+  let openedBy = '';        // 'hover' 悬停打开、还没动过；'pin' 固定打开；'' 关着
+  let hoverTimer = 0;
+  let leaveTimer = 0;
+  let pointer = null;       // 鼠标最后在哪儿
+  let skipHover = false;    // 刚点按钮关上：鼠标移开按钮以前不再悬停打开
+  // “按钮＋抽屉”这一片：两者合起来的外框（按钮在那一摞左边时，中间隔着“使用说明”也算在里面），四周再宽 12px
+  const inZone = () => {
+    if (!pointer) return false;
+    const boxes = [fab, drawer].filter((el) => el && !el.hidden && el.getClientRects().length).map((el) => el.getBoundingClientRect());
+    if (!boxes.length) return false;
+    const p = HOVER.pad;
+    return pointer.x >= Math.min(...boxes.map((b) => b.left)) - p && pointer.x <= Math.max(...boxes.map((b) => b.right)) + p
+      && pointer.y >= Math.min(...boxes.map((b) => b.top)) - p && pointer.y <= Math.max(...boxes.map((b) => b.bottom)) + p;
+  };
+  function onPointerMove(event) {
+    if (event.pointerType && event.pointerType !== 'mouse') return;
+    pointer = { x: event.clientX, y: event.clientY };
+    if (openedBy !== 'hover') return;
+    if (inZone()) { clearTimeout(leaveTimer); leaveTimer = 0; } else if (!leaveTimer) armLeave();
+  }
+  function onLeaveWindow() {
+    pointer = null;
+    if (openedBy === 'hover' && !leaveTimer) armLeave();
+  }
+  function armLeave() {
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => {
+      leaveTimer = 0;
+      if (openedBy !== 'hover' || inZone()) return;
+      if (drawerUsed()) pin(); else closeDrawer();
+    }, HOVER.close);
+  }
+  function watchHover(on) {
+    document.removeEventListener('pointermove', onPointerMove, true);
+    document.documentElement.removeEventListener('mouseleave', onLeaveWindow);
+    clearTimeout(leaveTimer);
+    leaveTimer = 0;
+    if (!on) return;
+    document.addEventListener('pointermove', onPointerMove, true);
+    document.documentElement.addEventListener('mouseleave', onLeaveWindow);
+  }
+  // 用上了没有：输入框有焦点、正在写批注（pointerdown、focusin、input 时已经直接 pin 了，这里是兜底）
+  function drawerUsed() {
+    if (!drawer || drawer.hidden) return false;
+    const a = document.activeElement;
+    return Boolean(drawer.querySelector('textarea[data-sn-edit-area]') || (a && drawer.contains(a) && a.matches('input, textarea, select')));
+  }
+  function pin() {
+    if (!drawer || drawer.hidden || openedBy !== 'hover') return;
+    openedBy = 'pin';
+    watchHover(false);
+  }
+
+  // 第一次的小提示
+  const TIP_KEY = 'classlive-snotes-tip';
+  let tip = null;
+  let tipTimer = 0;
+  let tipWatch = 0;
+  function hideTip(seen) {
+    if (tip) { tip.remove(); tip = null; }
+    clearTimeout(tipTimer);
+    if (seen && fab) {   // 打开过“我的笔记”：已经找到了，不用再提示
+      if (!load(TIP_KEY, 0)) save(TIP_KEY, Date.now());
+      clearInterval(tipWatch);
+    }
+  }
+  function tryTip() {
+    if (tip) return;
+    if (load(TIP_KEY, 0)) { clearInterval(tipWatch); return; }
+    if (document.visibilityState !== 'visible' || !fabShown()) return;
+    if ((drawer && !drawer.hidden) || (bar && !bar.hidden) || (card && !card.hidden)) return;
+    if (document.documentElement.classList.contains('clp-scrolling')) return;
+    const panel = $('.clp-panel');
+    if (phoneMq.matches && panel && !panel.classList.contains('is-folded')) return;   // 手机上学生面板展开着（占了大半个屏幕）：等收起再冒
+    save(TIP_KEY, Date.now());
+    clearInterval(tipWatch);
+    tip = document.createElement('div');
+    tip.className = 'sn-tip';
+    tip.setAttribute('role', 'note');
+    tip.textContent = '选中文字可以划线、写批注；这里看全部笔记';
+    tip.addEventListener('click', () => hideTip());
+    ui().appendChild(tip);
+    placeTip();
+    tipTimer = setTimeout(() => hideTip(), 6000);
+  }
+  function placeTip() {
+    if (!tip || !fab) return;
+    const r = fab.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    tip.style.maxWidth = `${Math.round(Math.max(140, Math.min(260, r.left - 22)))}px`;
+    tip.style.right = `${Math.round(vw - r.left + 11)}px`;
+    tip.style.bottom = `${Math.max(6, Math.round(window.innerHeight - r.bottom + (r.height - tip.offsetHeight) / 2))}px`;
   }
 
   // ---------- 课堂页、复习资料页的初始化（页面显示以后、空闲时） ----------

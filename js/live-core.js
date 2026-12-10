@@ -1291,7 +1291,9 @@
         // 免课堂码登录、“我的课堂”、班级启用码（2026-12-09 阶段 377，规则同 cloudbase-pg-20261209-免课堂码登录.sql 的 ck_login、ck_my_hub、ck_enter、
         //   ck_activate、ck_logout、ck_login_forgot、ck_audit_apply）。本机表：classes（join_code：空＝老班级）、activations（谁在哪个班输过启用码）、
         //   ltopen（[{course, enabled}]，代替灵田设置）。登录和口令是“这位同学”的，不看班级启用没启用；启用码在“我的课堂”里按班级输。
-        if (['ck_login', 'ck_my_hub', 'ck_enter', 'ck_activate', 'ck_logout', 'ck_login_forgot', 'ck_audit_apply'].includes(name)) {
+        // 2026-12-11 阶段 387 旁听凭课堂码（规则同 cloudbase-pg-20261211-旁听凭课堂码.sql）：旁听同学每堂课输一次这堂课的课堂码（ck_audit_unlock），
+        //   “解锁过”＝他在这堂课有一条旁听的加入记录；“我的课堂”对旁听的班只给解锁过的课堂、不给复习资料（audit_code），ck_enter 没解锁返回 audit_code
+        if (['ck_login', 'ck_my_hub', 'ck_enter', 'ck_activate', 'ck_logout', 'ck_login_forgot', 'ck_audit_apply', 'ck_audit_unlock'].includes(name)) {
           const uid = await this.ensureAnonymous();
           const at = new Date().toISOString();
           const now = Date.now();
@@ -1346,25 +1348,28 @@
                 if (!isActive(k.id, sid)) { list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: false }); return; }
                 const mine = rooms.filter((r) => String(r.class_id) === String(k.id));
                 const makeupOk = (r) => !r.is_current && !audit && leaveMakeup(r, sid);
-                const open = mine.filter((r) => r.is_current || makeupOk(r)).map((r) => ({ classroom: r.id, name: r.name, chapter: r.chapter, case_no: r.case_no || null,
+                // 旁听的班（阶段 387）：只给解锁过的课堂——有他在这堂课的旁听加入记录
+                const unlocked = (r) => checkins.some((c) => String(c.classroom) === String(r.id) && c.verified && c.auditor && sidKey(c.sid) === sid);
+                const live = (r) => (audit ? Boolean(r.is_current) && unlocked(r) : r.is_current || makeupOk(r));
+                const open = mine.filter(live).map((r) => ({ classroom: r.id, name: r.name, chapter: r.chapter, case_no: r.case_no || null,
                   submissions_open: Boolean(r.submissions_open), deadline: r.deadline || null, makeup: !r.is_current, at: r.created_at || null,
                   today: checkins.some((c) => String(c.classroom) === String(r.id) && c.owner === uid && c.verified && c.session === today() && sidKey(c.sid) === sid) }))
                   .sort((a, b) => Number(a.makeup) - Number(b.makeup) || String(b.at || '').localeCompare(String(a.at || '')));
-                const busy = new Set(mine.filter((r) => r.is_current || makeupOk(r)).map((r) => `${r.chapter}|${Number(r.case_no) || 0}`));
+                const busy = new Set(mine.filter(live).map((r) => `${r.chapter}|${Number(r.case_no) || 0}`));
                 const pastMap = new Map();
-                mine.filter((r) => !r.is_current && opened(r.id) && !busy.has(`${r.chapter}|${Number(r.case_no) || 0}`))
+                mine.filter((r) => !r.is_current && opened(r.id) && (!audit || unlocked(r)) && !busy.has(`${r.chapter}|${Number(r.case_no) || 0}`))
                   .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || Number(b.id) - Number(a.id))
                   .forEach((r) => { const key = `${r.chapter}|${Number(r.case_no) || 0}`; if (!pastMap.has(key)) pastMap.set(key, r); });
                 const past = Array.from(pastMap.values()).map((r) => ({ classroom: r.id, name: r.name, chapter: r.chapter, case_no: r.case_no || null, at: r.created_at || null }))
                   .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
-                const ref = mine.filter((r) => !/^exam/.test(r.chapter) && (r.is_current || opened(r.id)))
+                const ref = audit ? null : mine.filter((r) => !/^exam/.test(r.chapter) && (r.is_current || opened(r.id)))
                   .sort((a, b) => Number(Boolean(b.is_current)) - Number(Boolean(a.is_current)) || String(b.created_at || '').localeCompare(String(a.created_at || '')) || Number(b.id) - Number(a.id))[0];
                 const ids = new Set(mine.map((r) => String(r.id)));
                 const mineRoom = audit ? null : checkins.filter((c) => c.owner === uid && c.verified && !c.auditor && sidKey(c.sid) === sid && ids.has(String(c.classroom)))
                   .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 const lt = read('ltopen').some((row) => row.course === k.course && row.enabled);
                 list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: true, open, past,
-                  ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit });
+                  ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit, audit_code: audit });
               });
             const attach = Boolean(who) && personClasses(sid, who).some((pc) => !studentsClosed(pc.course)
               && !devices.some((d) => String(d.class_id) === String(pc.class_id) && d.sid === sid && d.owner === uid));
@@ -1394,6 +1399,33 @@
             const dev = (want && deviceSid(null, want)) || deviceSid(null, '');
             return dev ? hubData(dev.sid) : { status: 'login' };
           }
+          if (name === 'ck_audit_unlock') {
+            // 旁听同学在“我的课堂”输这堂课的课堂码（同 ck_audit_unlock(p_code, p_sid)）：课堂码不对、或者对但不是他旁听的班，都是 bad_code
+            if (allClosed()) return { status: 'closed' };
+            if (failCount() >= 20) return { status: 'too_many' };
+            const code = String(params.p_code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            const dev = deviceSid(null, params.p_sid ? sidKey(params.p_sid) : '');
+            if (!dev) return { status: 'login' };
+            const sid = dev.sid;
+            const room = code ? read('classrooms').find((r) => String(r.code || '').toUpperCase() === code && r.class_id != null) : null;
+            const k = room ? klassOf(room.class_id) : null;
+            const q = room && !rosterOf(k).some((x) => sidKey(x.sid) === sid) && deviceSid(room.class_id, sid) ? auditReq(room.class_id, sid) : null;
+            if (!q) {
+              log('bad_code', { course: room ? room.course : null, class_id: room ? room.class_id : null, classroom: room ? room.id : null, sid,
+                detail: room ? '旁听：课堂码对，但不是这位同学旁听的班（我的课堂）' : '旁听：课堂码不对（我的课堂）' });
+              return { status: 'bad_code' };
+            }
+            if (studentsClosed(room.course)) return { status: 'closed' };
+            if (!room.is_current) return { status: 'ended', room_name: room.name };
+            const checkins = read('checkins');
+            if (!checkins.some((c) => String(c.classroom) === String(room.id) && c.verified && c.auditor && sidKey(c.sid) === sid)) {
+              checkins.push({ id: nextId(checkins), owner: uid, course: room.course, session: today(), name: q.name, sid: q.sid, page: room.chapter, path: '/', ts: now,
+                classroom: room.id, class_name: k ? String(k.name).slice(0, 40) : null, group_name: null, verified: true, auditor: true, makeup: false, created_at: at });
+              write('checkins', checkins);
+              log('audit_unlock', { course: room.course, class_id: room.class_id, classroom: room.id, sid, name: String(q.name).slice(0, 20), detail: '旁听：输对课堂码，进入这堂课' });
+            }
+            return { ...(await this.rpc('ck_enter', { p_classroom: room.id, p_purpose: null, p_sid: sid })), unlocked: true };
+          }
           if (name === 'ck_enter') {
             const purpose = String(params.p_purpose || '').trim() || 'class';
             if (!['class', 'graph', 'notes'].includes(purpose)) return { status: 'invalid' };
@@ -1415,6 +1447,9 @@
             if (!isActive(room.class_id, sid)) return { status: 'need_activation', class_id: room.class_id };
             const makeup = !room.is_current && !audit && leaveMakeup(room, sid);
             const checkins = read('checkins');
+            // 旁听（阶段 387）：不给知识图谱、理论知识点总结的钥匙；没输过这堂课的课堂码进不去
+            if (audit && purpose !== 'class') return { status: 'not_member' };
+            if (audit && !checkins.some((c) => String(c.classroom) === String(room.id) && c.verified && c.auditor && sidKey(c.sid) === sid)) return { status: 'audit_code', class_id: room.class_id };
             if (!(room.is_current || makeup || checkins.some((c) => String(c.classroom) === String(room.id) && c.verified))) return { status: 'not_open' };
             const key = '';   // 本机测试版的章节页不加密
             if (purpose !== 'class') return { status: 'key', purpose, classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, pwd_hash: key };
@@ -4906,6 +4941,11 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 2026-12-10 第五批上线：右下角“笔记”按钮（阶段 378 补丁 b）、方向键翻页、旁听凭课堂码（阶段 387）
+        ['右下角新添“笔记”按钮', '课堂页和理论知识点总结页的右下角多了一个“笔记”按钮。电脑上鼠标停在按钮上，就在按钮上方展开“我的笔记”，移开自动收起，点一下可以一直开着；手机上点一下打开。'
+          + '选中页面上的文字可以划线、写批注，“我的笔记”里看本页和这门课的全部笔记，可以搜索、导出。本页有笔记时，按钮右上角显示条数。', '2026-12-10'],
+        ['电脑上用方向键翻页', '全屏答题时，键盘 ↑ ↓ ← → 换题（这一题比一屏长时，↑ ↓ 先往下滚，到头再换题）；不全屏时，这几个键跳到上一个、下一个环节的开头。', '2026-12-10'],
+        ['旁听的同学：每堂课输一次课堂码', '旁听的同学以后每堂课要在“我的课堂”里输一次这堂课的课堂码（老师在课上公布），只能看这一堂课；输过码的课堂会列在“课堂”里。本班同学不受影响，照常不用课堂码。', '2026-12-10'],
         // 阶段 386（2026-12-10 第四批上线）：习经第八章经营游戏 · 向新之城（只有习经的同学看得到这一条）
         ...(config.course === 'xjp-economy' ? [['第八章 · 经营游戏 · 向新之城', '第八章辩论赛前面新加了一个城市经营游戏：先做制造城教学案例，再挑战商贸城、河湾城（各 100 分）。'
           + '点“开始游戏”才下载（约 19 MB，建议连 Wi-Fi，下载一次以后不用再下）；完成一局，成绩自动记到这堂课，可以反复挑战。', '2026-12-10']] : []),
@@ -4927,7 +4967,7 @@
           + '在公用电脑上登录不要勾“保持登录”：30 分钟没有操作，或者关掉页面几分钟以后，会自动退出；用完也可以直接点“退出登录”。', '2026-12-10'],
         // 阶段 378（2026-12-10 上线）：学生笔记——划线、批注、板块笔记、导出
         ['我的笔记：划线、批注、导出', '选中页面上的一段字，可以划线（四种颜色）、写批注、复制；每个板块标题旁的“＋笔记”不用选字也能记一条。'
-          + '每条笔记自动记下课程、章节（案例）和知识点。左下角面板里的“我的笔记”（理论知识点总结页是左下角的小圆钮）按章节和知识点整理，可以搜索、按颜色筛选，点一条回到原文；'
+          + '每条笔记自动记下课程、章节（案例）和知识点。右下角的“笔记”按钮（课堂页左下角面板里的“我的笔记”也能打开）按章节和知识点整理，可以搜索、按颜色筛选，点一条回到原文；'
           + '还能导出 Word、Markdown 或打印成 PDF。笔记只有你自己看得到：存在这台设备上，并同步到课程后台，换设备登录也能看到。', '2026-12-10'],
         // 阶段 380（2026-12-10 上线）：云间灵田冬日礼物（北京时间 12 月 11 日 6:00 起）、冬日限定小景和冬日红绒帽（每年 12 月）
         ['云间灵田 · 冬日礼物', '从 12 月 11 日起，瑶光鹿送给每位同学（老师开放灵宠以后可见）；以前为它付出的灵石、草药、丹药、悟玉都原样退回，进灵田会收到一份礼物。'

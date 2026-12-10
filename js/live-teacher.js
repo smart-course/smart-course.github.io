@@ -811,7 +811,8 @@
     $('[data-realm-demo]').href = chapter ? `/${chapter.file}?class=${encodeURIComponent(state.klass.id)}&demo=1` : demoHref();
     $('[data-room-code]').textContent = room.code;
     // 2026-12-09 阶段 377：学生不用课堂码也能登录（学号＋姓名＋口令，在“我的课堂”里进入），课堂码用于加入链接、二维码直达和申请旁听
-    $('[data-room-code-label]').textContent = room.is_current ? '课堂码（开放中 · 学生不用课堂码也能登录，课堂码用于直达和申请旁听）' : '历史课堂码（未开放：学生用它只能查看，不能递交、不计修为）';
+    // 2026-12-11 阶段 387：旁听的同学每堂课要输一次这堂课的课堂码
+    $('[data-room-code-label]').textContent = room.is_current ? '课堂码（开放中 · 本班同学不用课堂码也能登录；课堂码用于直达、申请旁听，旁听的同学每堂课凭它进这一堂课）' : '历史课堂码（未开放：学生用它只能查看，不能递交、不计修为）';
     // 课堂码右上角“学生可进入”（2026-10-28）：打开＝开放（可以同时开放几个课堂），关掉＝历史课堂
     const enter = $('[data-room-enter]');
     enter.checked = Boolean(room.is_current);
@@ -3926,7 +3927,7 @@
     const people = new Map();
     (state.auditors || []).filter((doc) => !day || dayOf(doc) === day).forEach((doc) => { if (!people.has(sidKey(doc.sid))) people.set(sidKey(doc.sid), doc); });
     box.hidden = !people.size;
-    box.textContent = people.size ? `旁听 ${people.size} 人（点名册外、老师允许旁听，只能看内容和做题，答案只在本人设备上，不计入上面的统计和修为）：`
+    box.textContent = people.size ? `旁听 ${people.size} 人（点名册外、老师允许旁听，凭这堂课的课堂码进来；只能看内容和做题，答案只在本人设备上，不计入上面的统计和修为）：`
       + Array.from(people.values()).map((doc) => `${doc.name}（${doc.sid}）`).join('、') : '';
   }
   function renderCheckins() {
@@ -6317,6 +6318,8 @@
     bot: '自动控制的浏览器（不让登录）', device_hold: '新设备过多，等老师允许', device_allow: '老师允许新设备', device_deny: '老师拒绝新设备',
     // 2026-12-09 阶段 377：免课堂码登录、班级启用码
     bad_join: '班级启用码不对', activate: '班级启用（输对启用码或接入）', join_code: '老师设置班级启用码', logout: '学生退出登录（这台设备）', makeup: '请假补做',
+    // 2026-12-11 阶段 387：旁听凭课堂码
+    audit_unlock: '旁听：输对课堂码，进入这堂课',
   };
   const SEC_BAD = new Set(['bad_sid', 'bad_name', 'bad_pin', 'locked', 'request', 'pin_forgot', 'bot', 'device_hold', 'bad_join']);
   const sec = { requests: [], pinreqs: [], devreqs: [], devrep: null, pins: [], log: [], teacher: [], visits: [], visitProblem: '', codeFails: 0, problem: '', loaded: false };
@@ -6330,6 +6333,20 @@
     if (!state.klass || $('[data-app]').hidden) return;
     try {
       sec.requests = (await backend.fetchAll('requests', { class_id: secClassId() })).sort((a, b) => millis(b.created_at) - millis(a.created_at));
+      // 2026-12-11 阶段 387：旁听的同学凭课堂码进过本班哪几堂课（看加入记录里的旁听记号；读不到就不显示这一句）
+      sec.auditRooms = null;
+      if (sec.requests.some((row) => row.status === 'audit')) {
+        try {
+          const names = new Map((state.rooms || []).map((room) => [String(room.id), room.name]));
+          const went = new Map();
+          (await classData.get('checkins', state.rooms || [])).filter((doc) => doc.auditor && names.has(String(doc.classroom))).forEach((doc) => {
+            const key = sidKey(doc.sid);
+            if (!went.has(key)) went.set(key, new Map());
+            went.get(key).set(String(doc.classroom), names.get(String(doc.classroom)));
+          });
+          sec.auditRooms = went;
+        } catch (error) { console.warn('[登录安全] 旁听同学进过哪几堂课没有读到：', error); }
+      }
       try {
         sec.pinreqs = (await backend.fetchAll('pinreqs', { class_id: secClassId() })).sort((a, b) => millis(b.created_at) - millis(a.created_at));
       } catch (error) { if (!missingTable(error)) throw error; sec.pinreqs = []; }   // 还没执行 2026-10-28 的 SQL 时没有这张表
@@ -6604,8 +6621,11 @@
         : row.status === 'audit'
           ? `<button type="button" class="tw-secondary" data-sec-allow="${esc(row.id)}">改为加进点名册</button><button type="button" class="tw-secondary" data-sec-reject="${esc(row.id)}">撤销旁听</button>`
           : `<button type="button" class="tw-secondary" data-sec-audit="${esc(row.id)}">改为旁听</button><button type="button" class="tw-secondary" data-sec-reject="${esc(row.id)}">撤销允许</button>`;
-      return `<tr><td>${esc(stamp(row.created_at))}</td><td>${esc(row.sid)}</td><td>${esc(row.name)}${note}</td><td>${esc(row.class_name || '')}</td><td>${label}</td><td>${actions}</td></tr>`;
-    }).join('') || '<tr><td colspan="6" class="empty">没有班外旁听申请。学号不在点名册上的同学，登录页只提示核对姓名和学号；确实不在名单上（跨班旁听、自学等）才会点“申请旁听”。</td></tr>';
+      // 阶段 387：旁听中的同学凭课堂码进过哪几堂课
+      const rooms = row.status === 'audit' && sec.auditRooms ? Array.from((sec.auditRooms.get(sidKey(row.sid)) || new Map()).values()) : null;
+      const went = rooms ? `<br><small class="tw-sec-went">${rooms.length ? `凭课堂码进过 ${rooms.length} 堂：${esc(rooms.join('、'))}` : '还没有凭课堂码进过课堂'}</small>` : '';
+      return `<tr><td>${esc(stamp(row.created_at))}</td><td>${esc(row.sid)}</td><td>${esc(row.name)}${note}</td><td>${esc(row.class_name || '')}</td><td>${label}${went}</td><td>${actions}</td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="empty">没有班外旁听申请。学号不在点名册上的同学，登录页只提示核对姓名和学号；确实不在名单上（跨班旁听、自学等）才会点“申请旁听”。老师允许旁听以后，旁听的同学每堂课还要输一次这堂课的课堂码，只能看这一堂课。</td></tr>';
 
     const asks = pinreqShown();
     const asking = asks.filter((row) => row.status === 'pending').length;
