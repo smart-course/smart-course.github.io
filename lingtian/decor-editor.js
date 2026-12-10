@@ -36,7 +36,7 @@
     const areaLayout = target => target ? clone(islandInfo().layouts?.[target] || []) : clone(engine.getDecorInfo().layout || []);
     const areaEquipped = target => target ? (islandInfo().layouts?.[target] || []).map(entry => entry.id) : [...(engine.getDecorInfo().equipped || [])];
     const MAIN_TIP = '电脑可直接拖动装饰；手机先选装饰，再点草地或用箭头微调。双指或滚轮可调整视角。除了灵田和水渠，草地上都能摆，小景之间可以挨着；压住原有的松树、灵石时，它们会自动收起，挪开又回来。';
-    const ISLE_TIP = '浮岛上没有灵田，岛面草地上都能摆（岸边白石以内），小景之间可以挨着；灵宠小屋只放主岛。电脑可直接拖动装饰；手机先选装饰，再点草地或用箭头微调。';
+    const ISLE_TIP = '浮岛上没有灵田，岛面草地上都能摆（岸边白石以内），小景之间可以挨着；灵宠小屋摆在岛上只作摆设（灵宠回屋走主岛的路）。电脑可直接拖动装饰；手机先选装饰，再点草地或用箭头微调。';
     function remember(previous) {
       if (same(previous, draft)) return;
       history.push(clone(previous)); if (history.length > 30) history.shift();

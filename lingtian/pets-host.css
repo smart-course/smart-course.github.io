@@ -7,19 +7,16 @@
 .pet-money-icon { display: inline-flex; align-items: center; }
 .pet-money-icon .lp-icon { width: 20px; height: 20px; }
 
-/* 入口：田块照料旁边的圆钮，大小跟着“田块照料”那颗在各种屏幕下的尺寸 */
-.game-app .garden-actions #pet-entry { position: relative; display: flex; width: 58px; height: 58px; background: #fffaf0ed; border-color: #e2cf9c; color: #94783a; }
-.game-app .garden-actions #pet-entry .icon { width: 21px; height: 21px; fill: currentColor; stroke: none; }
-.game-app .garden-actions #pet-entry.is-loading { opacity: .65; pointer-events: none; }
-.game-app .garden-actions #pet-entry .pet-entry-dot { position: absolute; top: 3px; right: 3px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fffaf0; background: #d9a441; }
-.game-app .garden-actions #pet-entry .pet-entry-dot[data-kind="care"] { background: #d0694f; }
-.game-app .garden-actions #pet-entry .pet-entry-dot[hidden] { display: none; }
-@media (max-width: 1050px) { .game-app .garden-actions #pet-entry { width: 54px; height: 54px; } }
-@media (max-height: 520px) and (orientation: landscape) {
-  .game-app .garden-actions #pet-entry { width: 48px; height: 48px; padding: 5px 3px; gap: 3px; font-size: 9px; }
-  .game-app .garden-actions #pet-entry .icon { width: 19px; height: 19px; }
-}
-@media (max-width: 600px) and (orientation: portrait) { .game-app .garden-actions #pet-entry { width: 51px; height: 51px; } }
+/* 入口（阶段 391）：底部导航栏最后一颗“灵宠”（原来是田块照料旁边的圆钮）。大小、样子跟着导航栏别的按钮（fullscreen.css）；
+   没开放灵宠时不显示；有灵宠饿了（红点）、可以召唤或宝箱可开（金点）时图标右上角亮一个小圆点 */
+.game-app .game-dock #pet-entry[hidden] { display: none; }
+.game-app .game-dock #pet-entry.is-loading { opacity: .65; pointer-events: none; }
+.game-app .game-dock #pet-entry .pet-entry-dot { position: absolute; top: 2px; right: calc(50% - 21px); width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fffaf0; background: #d9a441; }
+.game-app .game-dock #pet-entry .pet-entry-dot[data-kind="care"] { background: #d0694f; }
+.game-app .game-dock #pet-entry .pet-entry-dot[hidden] { display: none; }
+/* “仙途长卷”按钮（左上角“今日修行”里）右上角的“可领取”数字：原来挂在导航栏的“长卷”上 */
+.game-app .journey-entry-actions .button { position: relative; }
+.game-app .journey-entry-actions .badge { top: -7px; right: -5px; }
 
 /* 田里灵宠头顶的心情泡泡：灵田的镜头比包内示例的远、灵宠显得小，泡泡收小一些，免得盖住田块上的字（手机上再小一号） */
 .game-app .spirit-pet-label .spirit-pet-touch { transform: scale(.8); transform-origin: 50% 100%; }
@@ -59,7 +56,7 @@ body.lp-panel-open { overflow: hidden; }
   .pet-home .lp-panel-links .lp-short { display: inline; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .game-app .garden-actions #pet-entry .pet-entry-dot { animation: lp-dot 2.4s ease-in-out infinite; }
+  .game-app .game-dock #pet-entry .pet-entry-dot { animation: lp-dot 2.4s ease-in-out infinite; }
   @keyframes lp-dot { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25); } }
 }
 

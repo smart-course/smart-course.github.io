@@ -724,6 +724,7 @@
     try { await backend.removeAll('debatesays', where); await backend.removeAll('debatematches', where); } catch (error) { if (!missingTable(error)) throw error; }   // 辩论台（2026-10-29）
     try { await backend.removeAll('bizvotes', where); await backend.removeAll('bizgames', where); } catch (error) { if (!missingTable(error)) throw error; }   // 经营沙盘（2026-11-03）
     try { await backend.removeAll('tlanswers', where); await backend.removeAll('tlgames', where); } catch (error) { if (!missingTable(error)) throw error; }   // 时间轴排排站·全班分队（2026-11-11）
+    try { await backend.removeAll('pkresults', where); } catch (error) { if (!missingTable(error)) throw error; }   // PK 对决·全班分队每局的结果（2026-12-11 阶段 391）
     try { await backend.removeAll('pollvotes', where); await backend.removeAll('polls', where); } catch (error) { if (!missingTable(error)) throw error; }
     try { await backend.removeAll('bonus', where); } catch (error) { if (!missingTable(error)) throw error; }
     try { await backend.removeAll('stops', where); } catch (error) { if (!missingTable(error)) throw error; }
@@ -5247,8 +5248,10 @@
     }
     // 教师工具页（《金融机构与市场》：课堂模拟控制台、期中经营模拟成绩），链接同“课堂网页”里的那几张
     (course.tools || []).forEach((tool) => cards.push(linkCard(`/${tool.file}${classQuery}`, '教师工具', tool.title, tool.note, pickSvg('users', 20))));
-    cards.push(`<button type="button" class="tw-kit-card tw-hub-card is-memo"${toneAttr} data-memo-open title="打开云间笔记"><span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.memo)}</span>`
-      + `${middle('教师工具', '云间笔记', '记 prompt、备忘和备课笔记，连着课表、日程和校历')}<span class="tw-kit-acts"><span class="tw-kit-num" data-memo-summary></span></span></button>`);
+    // 2026-12-11（阶段 391）老师：“教师控制台打开云间笔记，是打开一个新的浏览器链接，跟云间灵田一样”：卡片改成链接，在名叫 classlive-memo 的标签页打开工作台地址加 ?memo=1
+    //   （live-memo.js 接管点击：再点一次回到同一个标签页）
+    cards.push(`<a class="tw-kit-card tw-hub-card is-memo"${toneAttr} href="${esc(location.pathname)}?memo=1" target="classlive-memo" data-memo-open title="在新标签页打开云间笔记"><span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.memo)}</span>`
+      + `${middle('教师工具', '云间笔记', '记 prompt、备忘和备课笔记，连着课表、日程和校历', true)}<span class="tw-kit-acts"><span class="tw-kit-num" data-memo-summary></span></span></a>`);
     host.innerHTML = cards.join('');
     host.hidden = !cards.length;
     band.hidden = !cards.length;   // 一个入口都没有时整条带子不显示

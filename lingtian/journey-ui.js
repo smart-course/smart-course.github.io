@@ -247,7 +247,7 @@
         const available = isl.available || [];
         const add = !item.owned ? '' : item.full ? `<p class="journey-isle-note">岛上已摆满 ${F(item.capacity)} 件。</p>`
           : available.length ? `<details class="journey-details journey-isle-add" data-journey-detail="${E(detailId)}"${detailState.get(detailId) ? ' open' : ''}><summary><span>往岛上放小景</span><small>${F(available.length)} 件可放</small>${I('arrow')}</summary><div class="journey-isle-choices">${available.map(id => button('place-island', E(names[id] || id), attr('id', id) + attr('island', item.id) + key(`place-${item.id}-${id}`), false, 'secondary')).join('')}</div></details>`
-          : `<p class="journey-isle-note">收藏里没有空着的小景：先在“庭院小景”里收起一件，或置办新的，再放上岛（灵宠小屋只放主岛）。</p>`;
+          : `<p class="journey-isle-note">收藏里没有空着的小景：先在“庭院小景”里收起一件，或置办新的，再放上岛。</p>`;
         const price = item.owned ? `<div class="journey-residence-price"><span>岛上小景</span><strong>${F(item.count)} / ${F(item.capacity)}<small>件</small></strong></div>` : `<div class="journey-residence-price"><span>置办所需</span><strong>${F(item.cost)}<small>灵石</small></strong></div>`;
         const actions = item.owned
           ? `${button('edit-island', I('grid') + '布置这座岛', attr('id', item.id) + key(`edit-isle-${item.id}`) + (!item.count ? ' title="先往岛上放一件小景"' : ''), !item.count || !options.onEditDecor, 'primary')}${button('return-island', `退还 · 收回 ${F(item.refund)} 灵石`, attr('id', item.id) + key(`return-${item.id}`), !item.canReturn, 'quiet')}${!item.canReturn ? '<span class="journey-card-reason">岛上还摆着小景，全部收起后才能退还。</span>' : ''}`
@@ -260,7 +260,7 @@
       const current = r.items.find(item => item.id === r.equipped && item.owned);
       const detailId = isIsland ? 'island-help' : isResidence ? 'residence-help' : 'decor-help';
       const help = isIsland
-        ? `<p>主岛旁的三座浮岛可以用灵石置办，一座比一座大，也一座比一座贵（都比最贵的宅邸贵）。置办以后在岛上摆庭院小景：和主岛共用一份收藏，一件小景同时只放一处；每座岛有自己的名额，不占主岛按境界的小景位。灵宠小屋只放主岛。</p><p>不想要了可以退还给云间，收回原价的一半；岛上还摆着小景时要先收起。浮岛只用于展示，不增加收益或修为，道友来访时也能看到。</p>`
+        ? `<p>主岛旁的三座浮岛可以用灵石置办，一座比一座大，也一座比一座贵（都比最贵的宅邸贵）。置办以后在岛上摆庭院小景：和主岛共用一份收藏，一件小景同时只放一处；每座岛有自己的名额，不占主岛按境界的小景位。庭院小景、树、灵宠小屋都能摆上岛；灵宠小屋摆在浮岛上只作摆设（灵宠回屋睡觉走的是主岛的路）。</p><p>不想要了可以退还给云间，收回原价的一半；岛上还摆着小景时要先收起。浮岛只用于展示，不增加收益或修为，道友来访时也能看到。</p>`
         : isResidence
         ? `<p>${current ? `「${E(current.name)}」已安放在洞天右上角。` : '尚未入住宅邸，可挑选一处喜欢的山中住所。'}同时展示一栋，不占庭院小景的 ${F(d.maxEquipped)} 个位置。</p><p>宅邸只用于展示，不增加收益或缩短等待。置办后永久收藏，入住、收起与更换已拥有的宅邸均不再花费灵石。</p>`
         : `<p>荷池、亭与花树之外，还可添置苍翠松、青冠榕和垂丝柳；每种最多 6 棵，每棵独立占 1 个小景位。${E(realmName(engine.state.realm))}可同时布置 ${F(d.maxEquipped)} 件，仙友来访时也能看见。化神可摆放全部小景。</p>${Array.isArray(d.realmLimits) ? `<div class="journey-decor-realm-limits" aria-label="境界与小景名额">${d.realmLimits.map(item => `<span class="${item.realm === engine.state.realm ? 'is-current' : ''}">${E(item.name)} <b>${F(item.limit)}</b></span>`).join('')}</div>` : ''}<p>先收藏并布置小景，再编辑位置。可在田园空地拖动或轻点摆放，也能旋转与微调。同种树木有各自编号，满意后再保存。</p><p>庭院小景与称号只用于展示，不增加产量、修为，也不缩短灵草等待时间。已收藏的小景可反复布置与收起。</p>`;

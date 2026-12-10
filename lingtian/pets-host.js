@@ -2,7 +2,8 @@
  * 用户：“你先理解一下压缩包中的说明和项目，帮我把压缩包中的灵宠板块加入到现有云间灵田中。”
  * 灵宠包（lingpets/，补充包 v158）自带界面和三维模型；这里做四件事：
  *   1. 和云函数 /api/pets 说话的“引擎”：读快照、发操作（一次只发一个；网络不通时用同一个操作编号重发，后台不会重复执行）；
- *   2. 入口：灵田右下角“田块照料”旁边的圆钮“灵宠”（老师在工作台开放了本课程的灵宠才出现）；
+ *   2. 入口：底部导航栏最后一颗“灵宠”（index.html 的 #pet-entry，app.js 的命令 pets；老师在工作台开放了本课程的灵宠才出现）。
+ *      阶段 391（2026-12-11 老师：“把底部导航栏的‘仙途长卷’换成‘灵宠’”）以前是灵田右下角“田块照料”旁边的一颗圆钮；
  *   3. 按需加载灵宠包（51 个脚本和模型只在点开灵宠、或已经有灵宠跟着时才下载），打开包内的灵宠面板；
  *   4. 把正在陪伴的那只灵宠挂进灵田的三维场景（scene.js 的 attachPetLayer），小屋的床位、门口从洞天小景那一层取。
  *   5. 灵宠技能（阶段 384）：云函数结算的浇水、偷采出小提示，在线时田里那只走到田边浇水（见第六节）。
@@ -102,7 +103,7 @@
     resetAccount() { snapshot = null; accountKey = ''; emit(); }, destroy() { closed = true; listeners.clear(); }
   });
 
-  // ---------- 二、入口：田块照料旁边的圆钮 ----------
+  // ---------- 二、入口：底部导航栏的“灵宠”（阶段 391 以前是田块照料旁边的圆钮） ----------
   let entry = null;
   function needsCare(value) {
     const care = value.ext?.care?.pets || {};
@@ -110,15 +111,11 @@
   }
   function hasNews(value) { return !!value.ext && (value.ext.chest?.eligible || value.ext.ladder.some(item => item.status === 'summonable')); }
   function syncEntry() {
-    const value = getSnapshot(), actions = doc.querySelector('.garden-actions');
-    if (!actions) return;
-    if (!value.enabled) { entry?.remove(); entry = null; return; }
-    if (!entry) {
-      entry = doc.createElement('button'); entry.type = 'button'; entry.id = 'pet-entry'; entry.className = 'button button-secondary pet-entry';
-      entry.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-paw"/></svg><span>灵宠</span><b class="pet-entry-dot" hidden></b>';
-      entry.addEventListener('click', () => { void openPets(); });
-      actions.insertBefore(entry, actions.firstChild);
-    }
+    const value = getSnapshot();
+    if (!entry) entry = doc.getElementById('pet-entry');   // 导航栏里那一颗（点它由 app.js 的命令 pets 打开面板）
+    if (!entry) return;
+    entry.hidden = !value.enabled;
+    if (!value.enabled) return;
     const care = needsCare(value), news = hasNews(value), dot = entry.querySelector('.pet-entry-dot');
     dot.hidden = !(care || news); dot.dataset.kind = care ? 'care' : 'news';
     entry.setAttribute('aria-label', '打开灵宠' + (care ? '（有灵宠饿了或渴了）' : news ? '（有灵宠可以召唤或宝箱可开）' : ''));
@@ -251,7 +248,7 @@
   }
   function openFocus() { leaveFor(null); doc.querySelector('[data-focus-open-entry]')?.click(); }
   /** 灵宠居并入洞天小景：关掉面板，打开“洞天”（原来的小景铺和摆放） */
-  function openHomes() { questUI?.close?.(); doc.querySelector('[data-fullscreen-command="decor"]')?.click(); toast('四款灵宠小屋在洞天小景里置办和摆放：灵宠困了会自己回屋。', 'info'); }
+  function openHomes() { questUI?.close?.(); doc.querySelector('[data-fullscreen-command="decor"]')?.click(); toast('四款灵宠小屋在洞天小景里置办和摆放：放在主岛上，灵宠困了会自己回屋。', 'info'); }
 
   // ---------- 四、田里跟着的那只灵宠 ----------
   function attachScene() {

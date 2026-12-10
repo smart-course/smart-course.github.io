@@ -1950,6 +1950,7 @@
     if (command === 'camera') return setFullscreenPanel('camera');
     if (command === 'environment') return environmentUI?.open();
     if (command === 'decor') return journeyUI?.open('decor');
+    if (command === 'pets') return void window.LingtianPets?.openPets?.();   // 阶段 391：底部导航栏的“灵宠”（原来是田块照料旁边的圆钮，pets-host.js）
     if (command === 'settings') return openSettings();
     if (command === 'guide') return openGuide();
     if (command === 'about') return openAbout();

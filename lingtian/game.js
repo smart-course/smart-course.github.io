@@ -356,12 +356,14 @@
   // ---------- 浮岛（阶段 379） ----------
   // 置办以后可以像主岛一样摆小景。岛上小景的坐标以岛心为原点（岛心在主岛坐标里的位置见目录 site），格点、转角、小景之间“中间六成不相叠”都和主岛一样；
   // 岛上没有灵田水渠和原有景物，四角都在岛的可摆半径以内就行。名额按岛算（capacity），和主岛按境界的名额分开。
-  // 同一件小景同时只能在一处：主岛（decorations.equipped）或某一座浮岛（islands.layouts）。灵宠小屋只放主岛（灵宠回小屋走的是主岛的路）。
+  // 同一件小景同时只能在一处：主岛（decorations.equipped）或某一座浮岛（islands.layouts）。
+  // 阶段 391（2026-12-11 老师：“洞天中的浮岛也要能够摆放所有的场景。”）：灵宠小屋也能摆上浮岛了（原来只放主岛）。灵宠回屋睡觉走的是主岛的路，
+  //   只认主岛上的小屋（scene.js 只把主岛那一层的小屋交给灵宠认路）；摆在浮岛上的小屋只作摆设，放上去时回话里写明。
   const ISLANDS = Object.freeze((homesteadCatalog?.islands || []).slice());
   const ISLAND_MAP = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(ISLANDS.map(item => [item.id, item]))));
   const ISLAND_REFUND_RATE = Number.isFinite(homesteadCatalog?.islandRefundRate) ? homesteadCatalog.islandRefundRate : .5;
   const islandRefund = island => Math.floor((island?.cost || 0) * ISLAND_REFUND_RATE);
-  const islandAllows = id => !!DECORATION_MAP[id] && DECORATION_MAP[id].category !== 'petHouse';
+  const islandAllows = id => !!DECORATION_MAP[id];
   function validIslandPlacement(island, entry) {
     return isRecord(entry) && Object.keys(entry).length === 4 && ['id', 'x', 'z', 'rotation'].every(key => Object.hasOwn(entry, key))
       && typeof entry.id === 'string' && !!DECORATION_MAP[entry.id]
@@ -377,8 +379,6 @@
     if (!Array.from(layout).every(entry => validIslandPlacement(island, entry)) || new Set(layout.map(item => item.id)).size !== layout.length)
       return reject('decor_layout_invalid', '摆放资料无效，请使用格点移动和旋转按钮调整装饰。');
     if (layout.some(item => !ids.includes(item.id))) return reject('island_layout_changed', '只能调整这座岛上已经摆着的小景，请重新打开布置。');
-    const petHouse = layout.find(item => !islandAllows(item.id));
-    if (petHouse) return reject('island_pet_house', `「${decorationLabel(DECORATION_MAP[petHouse.id])}」是灵宠小屋，要放在主岛上（灵宠回小屋走的是主岛的路）。`);
     const boxes = [];
     for (const entry of layout) {
       const name = decorationLabel(DECORATION_MAP[entry.id]), box = decorBox(entry, DECOR_LAYOUT_RULES.footprints[entry.id]);
@@ -1391,7 +1391,6 @@
       const decoration = typeof id === 'string' && DECORATION_MAP[id];
       if (!decoration || !decorations.owned.includes(id)) return fail('请先获得这件庭院装饰。', { code: 'decor_not_owned' });
       const label = decorationLabel(decoration);
-      if (!islandAllows(id)) return fail(`「${label}」是灵宠小屋，要放在主岛上（灵宠回小屋走的是主岛的路）。`, { code: 'island_pet_house' });
       // 冬日限定（合并 379、380）：和布置到主岛一样，只在 12 月摆得出来
       if (isWinterDecor(decoration) && !winterInfo()?.open) return fail('冬日限定的小景只在每年 12 月摆出来，明年 12 月会自动摆回洞天。', { code: 'decor_winter_closed' });
       if (decorations.equipped.includes(id)) return fail(`「${label}」正布置在主岛上，先在主岛收起，再放到浮岛。`, { code: 'decor_on_main' });
@@ -1403,7 +1402,8 @@
       const placement = findIslandPlacement(islandId, id, layout);
       if (!placement) return fail(`${island.name}上暂时没有合适的空位，请先调整岛上小景的位置。`, { code: 'island_no_space' });
       layout.push(placement);
-      return complete(`已把${label}放到${island.name}上，可以在“布置”里调整位置。`, { islandId, decorationId: id, placed: true });
+      const houseNote = decoration.category === 'petHouse' ? '小屋在浮岛上只作摆设：灵宠回屋睡觉走的是主岛的路，想让它回屋就把小屋放在主岛。' : '';
+      return complete(`已把${label}放到${island.name}上，可以在“布置”里调整位置。${houseNote}`, { islandId, decorationId: id, placed: true });
     }
     function stowFromIsland(id) {
       const islandId = typeof id === 'string' ? islandOfDecoration(id) : null;
