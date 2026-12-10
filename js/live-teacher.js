@@ -140,7 +140,7 @@
   $$('[data-unit-label]').forEach((el) => { el.textContent = UNIT; });
   $('[data-publish-unit]').textContent = `本次${UNIT}`;
   $('[data-publish-case-hint]').hidden = CONCEPT;   // 只有习经有“一章两个案例”
-  $('[data-room-empty]').textContent = `还没有发布课堂。点击右上角“发布本周课堂”，选择${UNIT}后生成课堂码，再把课堂码或加入链接展示给学生。`;
+  $('[data-room-empty]').textContent = `还没有发布课堂。点击上面的“发布本周课堂”，选择${UNIT}后生成课堂码，再把课堂码或加入链接展示给学生。`;   // 阶段 385：按钮挪到“本班课堂”标题行
   if (CONCEPT) {
     $('[data-room-classroom]').title = '上课投屏用（讲解版）：含参考答案，弹幕和学生作答分布在这里显示';
     $('[data-panel="pages"] .tw-note').textContent = '讲解版（含参考答案和教师参考）只在教师端提供，学生拿到的是练习版。上课投屏打开对应案例：弹幕开启时在页面上滚动显示；“想一想”“辨一辨”和出门测下方会显示学生的作答分布，点“显示分布”才展开。';
@@ -682,9 +682,16 @@
   // 课堂小卡片（2026-11-22 改版，同“选择课程”“选择班级”）：状态点（开放中／已结束提交／历史课堂）、课堂名、章节，底部是课堂码和发布日期；
   // 选中的一张加边框，配色跟着课程走；完整的状态写在 title 里
   const ROOM_STATE = { 'is-live': '开放中', 'is-closed': '已结束提交', 'is-past': '历史课堂' };
+  // 2026-12-10 阶段 385（老师：“我的课堂这块的布局再重新设计一下，要把上面的工具和课程很好地能区分开来。”）：课堂卡片放在“本班课堂”一块里，
+  //   按状态分组：先开放中、再已结束提交、最后历史课堂，各组里照旧按课堂编号从新到旧；不止一组时，组和组之间一条带小字（组名）的细分隔线（.tw-room-sep）；
+  //   标题行旁的状态小签（[data-room-counts]）写各组的课堂数。卡片本身、备注、删除、选中都不变。
+  const ROOM_ORDER = ['is-live', 'is-closed', 'is-past'];
   function renderRoomList() {
     const tone = pickOf(course).tone;
-    $('[data-room-list]').innerHTML = state.rooms.map((room) => {
+    const groups = ROOM_ORDER.map((cls) => ({ cls, rooms: state.rooms.filter((room) => roomStatus(room).cls === cls) })).filter((group) => group.rooms.length);
+    const counts = $('[data-room-counts]');
+    if (counts) counts.innerHTML = groups.map((group) => `<span class="tw-rooms-count ${group.cls}"><i aria-hidden="true"></i>${esc(ROOM_STATE[group.cls])}<b>${group.rooms.length}</b></span>`).join('');
+    $('[data-room-list]').innerHTML = groups.map((group, index) => (index ? `<p class="tw-room-sep ${group.cls}"><i aria-hidden="true"></i>${esc(ROOM_STATE[group.cls])}</p>` : '') + group.rooms.map((room) => {
       const status = roomStatus(room);
       const active = state.room && String(state.room.id) === String(room.id);
       const day = isoDay(millis(room.created_at));
@@ -697,7 +704,7 @@
           <span class="tw-room-card-sub">${esc(sub)}</span>
           <span class="tw-room-card-meta">${window.ClassJoinCode && window.ClassJoinCode.isNew(state.klass) ? '' : `<code>${esc(room.code)}</code>`}${day ? `<span>${esc(day)}</span>` : ''}</span>
         </button>${roomNotes ? roomNotes.button(room) : ''}<button type="button" class="tw-trash" data-room-delete="${esc(room.id)}" title="删除本堂课" aria-label="删除课堂 ${esc(room.name)}">${TRASH_ICON}</button></div>`;
-    }).join('');
+    }).join('')).join('');
     renderPages();   // “课堂网页”卡片上的“上过／开放中／当前课堂”跟着课堂列表走
   }
   const roomNotice = (text) => { $('[data-room-notice]').textContent = text || ''; };
@@ -5202,7 +5209,11 @@
   // 老师：“教师控制台的‘我的课堂’也增加知识图谱、理论知识点总结、云间灵田和云间笔记的入口卡片。”标题区下面单独一排（[data-hub]），画法同“课堂网页”的卡片（.tw-page），配色跟着课程走：
   //   知识图谱、理论知识点总结：这门课有才显示，链接同“课堂网页”里那两张；云间灵田：按次上课的两门研究生课没有。“进入试玩”在新标签页以测试身份打开
   //   /lingtian/index.html?room=当前选中的课堂（没选就用本班最新的课堂），“管理”跳到“云间灵田”标签；云间笔记：打开笔记（[data-memo-open] 由 live-memo.js 处理）。
-  //   卡片补充的样式写在 live-memo.js 里（.tw-hub）
+  //   卡片补充的样式原先写在 live-memo.js 里（.tw-hub）。
+  // 2026-12-10 阶段 385（老师：“我的课堂这块的布局再重新设计一下，要把上面的工具和课程很好地能区分开来。”）：入口放进“工具与资料”一条带子（[data-hub-band]），
+  //   改成矮的横向小卡（.tw-kit-card）：左边图标徽章，中间小标签、名称、一行说明（超出省略，鼠标停在说明上看全文），右边是这张卡自己的按钮或数字；
+  //   《金融机构与市场》的教师工具页（course.tools）也放这里（“课堂网页”里照旧有）；一个入口都没有时整条带子不显示。样子全在 teacher.css 的“我的课堂布局”一段，
+  //   容器不再带 tw-pages、tw-hub 类（live-memo.js 里 .tw-hub 那段从此用不到）；tw-hub-card、tw-hub-btn、is-lt、is-memo、data-hub-lt 照旧留着作挂钩
   const HUB_ICONS = {
     lingtian: '<path d="M12 20.5v-7.6"/><path d="M12 12.9c-.4-3.6-2.9-5.8-6.9-5.9.1 3.9 2.6 6.2 6.9 5.9z"/><path d="M12 15.2c.4-3.9 3-6.3 7.3-6.4-.1 4.2-2.8 6.7-7.3 6.4z"/><path d="M7.5 20.5h9"/>',
     memo: '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4"/><path d="M9 11.5h7M9 15h7M9 18.5h4"/>',
@@ -5210,26 +5221,35 @@
   function renderHub() {
     const host = $('[data-hub]');
     if (!host) return;
+    const band = host.closest('[data-hub-band]') || host;   // 阶段 385：整条“工具与资料”带子
     const tone = pickOf(course).tone;
     const toneAttr = tone ? ` data-tone="${esc(tone)}"` : '';
-    const icon = (body) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    const icon = (body) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
     const room = state.room || (state.rooms || [])[0] || null;   // state.rooms 按课堂编号从新到旧
+    const classQuery = state.klass ? `?class=${encodeURIComponent(state.klass.id)}` : '';
     const cards = [];
-    const linkCard = (item, label, sub, ico) => `<a class="tw-page tw-hub-card"${toneAttr} href="/${esc(item.file)}" target="_blank" rel="noopener" title="在新标签页打开">`
-      + `<span class="tw-page-no" aria-hidden="true">${ico}</span><span class="tw-page-body"><small>${esc(label)}</small><strong>${esc(item.title)}<em aria-hidden="true">↗</em></strong><span class="tw-hub-sub">${sub}</span></span></a>`;
-    if (course.graph) cards.push(linkCard(course.graph, '复习资料', `全书${CONCEPT ? '概念' : '知识点'}连成一张图（教师版）`, pickSvg('graph', 22)));
-    if (course.notes) cards.push(linkCard(course.notes, '复习资料', '各章核心知识点，可导出 PDF', pickSvg('book', 22)));
+    // 中间一栏：小标签、名称（新标签页打开的带 ↗）、一行说明（超出省略；title 里是全文）
+    const middle = (label, title, sub, external) => `<span class="tw-kit-body"><small>${esc(label)}</small><strong>${esc(title)}${external ? '<em aria-hidden="true">↗</em>' : ''}</strong>`
+      + `<span class="tw-kit-sub tw-hub-sub" title="${esc(sub)}">${esc(sub)}</span></span>`;
+    const linkCard = (href, label, title, sub, ico) => `<a class="tw-kit-card tw-hub-card"${toneAttr} href="${esc(href)}" target="_blank" rel="noopener" title="在新标签页打开">`
+      + `<span class="tw-kit-ico" aria-hidden="true">${ico}</span>${middle(label, title, sub, true)}</a>`;
+    if (course.graph) cards.push(linkCard(`/${course.graph.file}`, '复习资料', course.graph.title, `全书${CONCEPT ? '概念' : '知识点'}连成一张图（教师版）`, pickSvg('graph', 20)));
+    if (course.notes) cards.push(linkCard(`/${course.notes.file}`, '复习资料', course.notes.title, '各章核心知识点，可导出 PDF', pickSvg('book', 20)));
     if (!PLAIN) {
       const manage = !$('[data-room-area]').hidden;
-      cards.push(`<div class="tw-page tw-hub-card is-lt"${toneAttr}><span class="tw-page-no" aria-hidden="true">${icon(HUB_ICONS.lingtian)}</span>`
-        + '<span class="tw-page-body"><small>课程小游戏</small><strong>云间灵田</strong><span class="tw-hub-sub">以测试身份进去看看；开放、抽题和数据在“云间灵田”标签里</span>'
-        + `<span class="tw-hub-acts"><a class="tw-hub-btn" ${room ? `href="/lingtian/index.html?room=${encodeURIComponent(room.id)}" target="_blank" rel="noopener" title="在新标签页以测试身份打开（课堂：${esc(room.name)}）"` : 'aria-disabled="true" title="本班还没有课堂：先发布一个课堂"'}>进入试玩 ↗</a>`
-        + `<button type="button" class="tw-hub-btn" data-hub-lt${manage ? '' : ' aria-disabled="true" disabled title="本班还没有课堂：先发布一个课堂"'}>管理</button></span></span></div>`);
+      cards.push(`<div class="tw-kit-card tw-hub-card is-lt"${toneAttr}><span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.lingtian)}</span>`
+        + middle('课程小游戏', '云间灵田', '以测试身份进去看看；开放、抽题和数据在“云间灵田”标签里')
+        + `<span class="tw-kit-acts tw-hub-acts"><a class="tw-hub-btn" ${room ? `href="/lingtian/index.html?room=${encodeURIComponent(room.id)}" target="_blank" rel="noopener" title="在新标签页以测试身份打开（课堂：${esc(room.name)}）"` : 'aria-disabled="true" title="本班还没有课堂：先发布一个课堂"'}>进入试玩 ↗</a>`
+        + `<button type="button" class="tw-hub-btn" data-hub-lt${manage ? '' : ' aria-disabled="true" disabled title="本班还没有课堂：先发布一个课堂"'}>管理</button></span></div>`);
     }
-    cards.push(`<button type="button" class="tw-page tw-hub-card is-memo"${toneAttr} data-memo-open title="打开云间笔记"><span class="tw-page-no" aria-hidden="true">${icon(HUB_ICONS.memo)}</span>`
-      + '<span class="tw-page-body"><small>教师工具</small><strong>云间笔记</strong><span class="tw-hub-sub">记 prompt、备忘和备课笔记，连着课表、日程和校历</span><span data-memo-summary></span></span></button>');
+    // 教师工具页（《金融机构与市场》：课堂模拟控制台、期中经营模拟成绩），链接同“课堂网页”里的那几张
+    (course.tools || []).forEach((tool) => cards.push(linkCard(`/${tool.file}${classQuery}`, '教师工具', tool.title, tool.note, pickSvg('users', 20))));
+    cards.push(`<button type="button" class="tw-kit-card tw-hub-card is-memo"${toneAttr} data-memo-open title="打开云间笔记"><span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.memo)}</span>`
+      + `${middle('教师工具', '云间笔记', '记 prompt、备忘和备课笔记，连着课表、日程和校历')}<span class="tw-kit-acts"><span class="tw-kit-num" data-memo-summary></span></span></button>`);
     host.innerHTML = cards.join('');
-    host.hidden = false;
+    host.hidden = !cards.length;
+    band.hidden = !cards.length;   // 一个入口都没有时整条带子不显示
+    if (tone) band.setAttribute('data-tone', tone); else band.removeAttribute('data-tone');
     if (window.ClassLiveMemo) window.ClassLiveMemo.paintSummary();
   }
   if ($('[data-hub]')) {

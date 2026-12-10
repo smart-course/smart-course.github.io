@@ -9,6 +9,9 @@
  *   卡片上写“未启用”，输一次班级启用码（ck_activate，按班级）启用；启用以前这个班的课堂、知识图谱、总结、云间灵田都不显示，后台也不给进。
  * attach：老师后来把这位同学加进别的班，这台设备还没登记那个班——再调一次 ck_login（这台设备认得，不用口令）接上。
  * 卡片：图标方块（课程色）＋标题＋一句说明＋右箭头；手机一列、电脑两到三列；样式在 site.css 的“我的课堂”一节，和教师工作台“课堂网页”的卡片同一套画法。
+ * 2026-12-10 阶段 385b（老师看过教师工作台“我的课堂”的新排法：“布局可以，学生页面也做相应的调整”）：课堂和往期课堂合成“课堂”一块排在前面
+ *   （标题旁小签“开放中 N”“往期 N”，往期课堂是开放中的课堂下面一条可以展开的细分隔线）；“复习与拓展”收成一条浅底色的带子，入口是矮的横向小卡
+ *   （ClassHub.card 画法不变，样子在 site.css 这一节最后“阶段 385b”一段，按 .hub-kit 里的卡片另画）。
  * 课程名、配色、各章编号和标题来自首页内嵌的 window.CLASS_HUB_COURSES（layout.ejs）。
  * 退出登录：ck_logout（后台忘掉这台设备）＋清掉本机的课堂身份和记住的章节钥匙＋退出这次匿名登录；公用电脑一定要退出。
  */
@@ -41,6 +44,7 @@
     key: '<circle cx="8" cy="15" r="3.8"/><path d="m10.8 12.3 8.2-8.2M16.5 6.5l2.5 2.5M14.3 8.7l2 2"/>',
     shield: '<path d="M12 3.5 5 6v5.5c0 4.4 3 8 7 9.5 4-1.5 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',   // 阶段 385b：“复习与拓展”小标题
   };
   const svg = (name, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ICONS.book}</svg>`;
   const TONES = { 'xjp-economy': 'rust', 'political-economy': 'teal', 'fin-markets': 'gold', 'fin-ethics': 'slate' };
@@ -112,7 +116,7 @@
   }
   function linkCard({ tone, icon, label, title, text, attrs, href, off }) {
     const inner = `<span class="hub-ico is-soft" aria-hidden="true">${svg(icon)}</span>
-      <span class="hub-body"><small>${esc(label)}</small><strong>${esc(title)}</strong><span>${text}</span></span>
+      <span class="hub-body"><small>${esc(label)}</small><strong>${esc(title)}</strong><span class="hub-desc" title="${String(text == null ? '' : text).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}">${text}</span></span>
       <span class="hub-arrow" aria-hidden="true">${off ? '' : '→'}</span>`;
     if (off) return `<div class="hub-card is-off" data-tone="${tone}" aria-disabled="true">${inner}</div>`;
     if (href) return `<a class="hub-card" data-tone="${tone}" href="${esc(href)}" target="_blank" rel="noopener">${inner}</a>`;
@@ -160,6 +164,9 @@
     (window.ClassHubCards || []).forEach((make) => {
       try { const html = make({ hub, classes }); if (html) review.push(html); } catch (error) { console.warn('[我的课堂] 附加卡片没有画出来：', error); }
     });
+    // 阶段 385b：“课堂”标题旁的小签——开放中（这里能进的，含请假补做）几个、往期几个；没有的不写
+    const counts = [rooms.length ? `<span class="hub-count is-live"><i aria-hidden="true"></i>开放中<b>${rooms.length}</b></span>` : '',
+      past.length ? `<span class="hub-count is-past"><i aria-hidden="true"></i>往期<b>${past.length}</b></span>` : ''].join('');
     const direct = options.directCode && !options.notice
       ? `<div class="hub-direct"><span class="hub-direct-ico" aria-hidden="true">${svg('link', 20)}</span><div><b>你是从老师发的加入链接进来的</b><span>课堂码 ${esc(options.directCode)}</span></div>
           <button type="button" class="hub-btn is-solid" data-hub-direct>进入这个课堂 →</button></div>` : '';
@@ -187,17 +194,18 @@
       ${direct}
       ${waiting.length ? `<section class="hub-sec"><h2 class="hub-h">未启用的班级<small>每个班输一次老师在课上公布的班级启用码；登录用的姓名、学号、口令不变</small></h2>
         <div class="hub-grid">${waiting.map(waitCard).join('')}</div></section>` : ''}
-      <section class="hub-sec">
-        <h2 class="hub-h">已开放的课堂<small>进入开着的课堂就算这次课登录（签到），同一天只记一次</small></h2>
+      <section class="hub-sec hub-rooms" data-hub-rooms>
+        <div class="hub-h-row"><h2 class="hub-h">课堂</h2>${counts ? `<span class="hub-counts">${counts}</span>` : ''}</div>
+        <p class="hub-h-note">进入开着的课堂就算这次课登录（签到），同一天只记一次</p>
         ${rooms.length ? `<div class="hub-grid is-rooms">${rooms.join('')}</div>`
-          : `<p class="hub-empty">${svg('clock', 22)}<span>${classes.length ? '现在没有开放的课堂。老师上课时打开课堂以后，这里会出现“进入课堂”的卡片；也可以先看下面的复习资料和往期课堂。'
+          : `<p class="hub-empty">${svg('clock', 22)}<span>${classes.length ? '现在没有开放的课堂。老师上课时打开课堂以后，这里会出现“进入课堂”的卡片；也可以先看下面的往期课堂和复习资料。'
             : '先在上面输入班级启用码。启用以后，老师开放的课堂会出现在这里。'}</span></p>`}
-      </section>
-      ${review.length ? `<section class="hub-sec"><h2 class="hub-h">复习与拓展</h2><div class="hub-grid">${review.join('')}</div></section>` : ''}
-      ${past.length ? `<details class="hub-past"><summary>${svg('clock', 20)}<span>往期课堂</span><small>${past.length} 个 · 只能查看，不能递交</small></summary><ul>
+        ${past.length ? `<details class="hub-past"><summary>${svg('clock', 16)}<span>往期课堂</span><small>· ${past.length} 个 · 只能查看，不能递交</small><b class="hub-past-line" aria-hidden="true"></b><em class="hub-past-toggle" aria-hidden="true"></em></summary><ul>
         ${past.map((room) => { const unit = unitOf(room.klass.course, room.chapter, room.case_no); return `<li><button type="button" class="hub-past-row" data-tone="${toneOf(room.klass.course)}" data-hub-enter="${esc(room.classroom)}">
           <i class="hub-dot" aria-hidden="true"></i><span><b>${esc(unit.cn)}${unit.title ? ` · ${esc(unit.title)}` : ''}</b><small>${esc(courseOf(room.klass.course).title)} · ${esc(room.name)}${room.at ? ` · ${esc(dayText(room.at))}` : ''}</small></span><em>查看 →</em></button></li>`; }).join('')}
       </ul></details>` : ''}
+      </section>
+      ${review.length ? `<section class="hub-sec hub-kit" data-hub-kit><h2 class="hub-kit-h">${svg('grid', 15)}复习与拓展</h2><div class="hub-grid hub-kit-grid">${review.join('')}</div></section>` : ''}
       <p class="hub-status" data-hub-status role="status"></p>`;
     host.hidden = false;
     hub.leaveIds = leaveIds;
@@ -287,7 +295,7 @@
     if (status === 'ok') {
       const klass = (res.classes || []).find((k) => String(k.class_id) === String(formEl.dataset.hubActivate));
       // 启用以后：顶上说一句，滚回页面顶上（标题、这句话和新出现的课堂卡片都看得见，不被吸顶的顶栏盖住）
-      open(res, { ...options, notice: '', focusClass: null, done: `已启用${klass ? `：${courseOf(klass.course).title} · ${klass.class_name}` : ''}。老师开放的课堂在下面“已开放的课堂”里。` });
+      open(res, { ...options, notice: '', focusClass: null, done: `已启用${klass ? `：${courseOf(klass.course).title} · ${klass.class_name}` : ''}。老师开放的课堂在下面“课堂”里。` });
       window.scrollTo(0, 0);
       return;
     }

@@ -83,7 +83,12 @@
   const captionHtml = caption ? caption.innerHTML : '';
   function chip(klass) {
     current = klass || null;
-    if (caption) caption.innerHTML = isNew(klass) ? captionHtml.replace('并发布新课堂码；学生只能进入', '并发布新课堂（新班级没有课堂码，学生登录后在“我的课堂”里进入）；学生只能进入') : captionHtml;
+    if (caption) {
+      // 2026-12-10 阶段 385：重写以前记下说明里单位的现值（live-teacher.js 按课程填的“章节／案例／单元”），重写以后填回去——原来会被冲回模板里的“章节”
+      const word = (caption.querySelector('[data-unit-label]') || {}).textContent || '';
+      caption.innerHTML = isNew(klass) ? captionHtml.replace('并发布新课堂码；学生只能进入', '并发布新课堂（新班级没有课堂码，学生登录后在“我的课堂”里进入）；学生只能进入') : captionHtml;
+      if (word) caption.querySelectorAll('[data-unit-label]').forEach((el) => { el.textContent = word; });
+    }
     if (!klass || klass.id == null || !isNew(klass)) return '';
     known.set(String(klass.id), klass);
     return `<button type="button" class="tw-jc-chip" data-jc="open" data-jc-id="${esc(klass.id)}" title="班级启用码：查看、复制、投屏、更换">${KEY}启用码 <b>${esc(codeOf(klass))}</b></button>`;
