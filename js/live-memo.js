@@ -30,6 +30,27 @@
 (function () {
   'use strict';
   if (window.ClassLiveMemo) return;
+  // 2026-12-11（阶段 391）老师：“教师控制台打开云间笔记，是打开一个新的浏览器链接，跟云间灵田一样。”
+  //   工作台里点“笔记”、“我的课堂”的“云间笔记”卡片、“日程”里某一天的笔记条目：在新的标签页打开工作台地址加 ?memo=1（标签页名 classlive-memo，
+  //   再点一次回到同一个标签页，不会越开越多），那个标签页里登录好以后直接进云间笔记（TAB）；原来的工作台标签页不动。
+  //   笔记标签页里左上角“←”关掉这个标签页（浏览器不让关时回到工作台）。浏览器拦了弹出窗口时照旧就地打开。
+  const TAB = (() => { try { return new URLSearchParams(location.search).has('memo'); } catch (error) { return false; } })();
+  const TAB_NAME = 'classlive-memo';
+  const tabUrl = (opts = {}) => {
+    const q = new URLSearchParams({ memo: '1' });
+    if (opts.memo) q.set('note', opts.memo);
+    if (opts.block) q.set('block', opts.block);
+    if (opts.day) q.set('day', opts.day);
+    return `${location.pathname}?${q.toString()}`;
+  };
+  // 笔记在另一个标签页里改了：那边存上云端以后喊一声，这边（工作台标签页卡片上的数字、“日程”里的笔记条目）隔 1 秒多跟着读一次
+  let bc = null;
+  let bcTimer = 0;
+  try {
+    bc = new BroadcastChannel('classlive-memo');
+    bc.onmessage = () => { clearTimeout(bcTimer); bcTimer = setTimeout(() => { if (S.loaded) pull(); }, 1200); };
+  } catch (error) { bc = null; }
+  const shout = () => { try { if (bc) bc.postMessage('saved'); } catch (error) { /* 忽略 */ } };
 
   // ---------------- 常量与小工具 ----------------
   const SQL = 'tools/cloudbase-pg-20261209-云间笔记.sql';
@@ -646,6 +667,7 @@
     if (!navigator.onLine) { setCloud('offline'); return; }
     S.pushing = true;
     paintStatus();
+    const had = anyPending();   // 这一趟有东西要存（存好以后告诉别的标签页，阶段 391）
     try {
       // 只改了置顶、文件夹的：先读一下云端，有新版本就先把正文换成新的、这两项合进去，免得拿着旧正文去比改动时刻
       if (Array.from(S.memos.values()).some((m) => m.dirty && m.ver && !m.err && !m.gone && !m.op && !S.switching.has(m.id) && m.base != null && canon(m.blocks) === m.base)) await pullNow();
@@ -666,6 +688,7 @@
       if (S.folders.dirty) await pushFolders();
       S.retry = 0;
       if (S.cloud !== 'ok') setCloud('ok');
+      if (had) shout();
     } catch (error) {
       fail(error);
       if (S.cloud === 'offline' || S.cloud === 'error') { S.retry = Math.min(60000, Math.max(5000, S.retry * 2)); schedulePush(S.retry); }
@@ -2551,7 +2574,7 @@
     view.setAttribute('aria-label', '云间笔记');
     view.innerHTML = `
       <aside class="mm-side" aria-label="文件夹">
-        <div class="mm-side-head"><button type="button" class="mm-iconbtn mm-exit" data-mm-exit title="回到工作台" aria-label="回到工作台">${I.back}</button><b>云间笔记</b></div>
+        <div class="mm-side-head"><button type="button" class="mm-iconbtn mm-exit" data-mm-exit title="${TAB ? '关闭云间笔记（回到工作台的标签页）' : '回到工作台'}" aria-label="${TAB ? '关闭云间笔记' : '回到工作台'}">${I.back}</button><b>云间笔记</b></div>
         <label class="mm-search">${I.search}<input type="search" data-mm-q placeholder="搜索全部笔记" aria-label="搜索全部笔记" autocomplete="off"></label>
         <nav class="mm-folders" data-mm-folders aria-label="文件夹"></nav>
         <button type="button" class="mm-newfolder" data-mm-newfolder>${I.plus}<span>新建文件夹</span></button>
@@ -2971,7 +2994,7 @@
       const t = event.target;
       const go = t.closest('[data-mm-go]');
       if (go) { setView(go.dataset.mmGo); return; }
-      if (t.closest('[data-mm-exit]')) { close(); return; }
+      if (t.closest('[data-mm-exit]')) { if (TAB) exitTab(); else close(); return; }
       if (t.closest('[data-mm-new]')) { newMemo(); return; }
       if (t.closest('[data-mm-newfolder]')) { askFolderName(''); return; }
       const fm = t.closest('[data-folder-menu]');
@@ -3624,9 +3647,9 @@
       if (form) day.insertBefore(box, form); else if (day && day.nextSibling) side.insertBefore(box, day.nextSibling); else side.appendChild(box);
       box.addEventListener('click', (event) => {
         const go = event.target.closest('[data-memo-goto]');
-        if (go) { const [memo, block] = go.dataset.memoGoto.split('|'); open({ memo, block }); return; }
+        if (go) { const [memo, block] = go.dataset.memoGoto.split('|'); openEntry({ memo, block }); return; }
         const add = event.target.closest('[data-memo-newday]');
-        if (add) open({ day: add.dataset.memoNewday });
+        if (add) openEntry({ day: add.dataset.memoNewday });
       });
     }
     box.dataset.day = key;
@@ -3691,11 +3714,39 @@
   }
 
   // ---------------- 打开、关上 ----------------
+  // 入口（阶段 391）：笔记标签页里就地打开；工作台标签页里开（或回到）笔记标签页，开不了（浏览器拦了弹出窗口）就地打开
+  function openEntry(opts = {}) {
+    if (TAB) { open(opts); return; }
+    let win = null;
+    try { win = window.open(tabUrl(opts), TAB_NAME); } catch (error) { win = null; }
+    if (win) { try { win.focus(); } catch (error) { /* 忽略 */ } } else open(opts);
+  }
+  // 笔记标签页：登录好、笔记读进来以后按地址里的参数打开（note／block 跳到某篇某段，day 记这一天）；一次性的参数用过就从地址里去掉，刷新不会重复“记这一天”
+  function openFromUrl() {
+    const opts = {};
+    try {
+      const q = new URLSearchParams(location.search);
+      if (q.get('note')) opts.memo = q.get('note');
+      if (q.get('block')) opts.block = q.get('block');
+      if (parseDay(q.get('day') || '')) opts.day = q.get('day');
+      if (opts.memo || opts.block || opts.day) history.replaceState(history.state, '', `${location.pathname}?memo=1${location.hash}`);
+    } catch (error) { /* 忽略 */ }
+    try { window.name = TAB_NAME; } catch (error) { /* 忽略 */ }   // 手动输地址、右键“在新标签页打开”来的：也认作那个笔记标签页
+    open(opts);
+  }
+  // 笔记标签页里点左上角“←”：存好、关掉这个标签页；浏览器不让关（不是点出来的标签页）就留在这一页、回到工作台
+  function exitTab() {
+    close();
+    backupNow();
+    try { window.close(); } catch (error) { /* 忽略 */ }
+    setTimeout(() => { if (!window.closed) { try { history.replaceState(history.state, '', location.pathname + location.hash); } catch (error) { /* 忽略 */ } } }, 300);
+  }
   function open(opts = {}) {
     build();
     if (window.ClassLivePlanner && document.body.classList.contains('is-planner')) window.ClassLivePlanner.close();
     document.body.classList.add('is-memo');
     ed.view.hidden = false;
+    if (TAB) { if (!S.pageTitle) S.pageTitle = document.title; document.title = '云间笔记'; }
     $$('[data-memo-open]').forEach((b) => { if (b.classList.contains('tw-plan-btn')) b.setAttribute('aria-pressed', 'true'); });
     window.scrollTo(0, 0);
     try { sessionStorage.setItem('teacher:memo-open', '1'); } catch (error) { /* 忽略 */ }
@@ -3728,6 +3779,7 @@
   }
   function close() {
     if (!ed.view || ed.view.hidden) return;
+    if (TAB && S.pageTitle) document.title = S.pageTitle;
     syncDom('type');
     if (S.unwritten.size) flushWrite();
     closeMenu();
@@ -3755,6 +3807,13 @@
   document.addEventListener('click', (event) => {
     const openBtn = event.target.closest('[data-memo-open]');
     if (openBtn) {
+      if (!TAB) {
+        // 工作台标签页：开（或回到）笔记标签页。链接上按着 ⌘／Ctrl／⇧ 点、用中键点的，交给浏览器自己开
+        if (openBtn.matches('a[href]') && (event.metaKey || event.ctrlKey || event.shiftKey || event.button === 1)) return;
+        event.preventDefault();
+        openEntry();
+        return;
+      }
       event.preventDefault();
       if (ed.view && !ed.view.hidden && openBtn.classList.contains('tw-plan-btn')) close(); else open();
       return;
@@ -3771,11 +3830,14 @@
   window.addEventListener('pagehide', () => { backupNow(); if (S.unwritten.size) flushWrite(); if (anyPending()) push(); });
   setInterval(() => { if (S.loaded && ed.view && !ed.view.hidden && !document.hidden && Date.now() - S.lastPull > 60000) pull(); }, 15000);
 
+  // 工作台标签页顶栏的“笔记”按钮现在只是入口（在新标签页打开），不再有“按下”的样子
+  if (!TAB) $$('.tw-plan-btn[data-memo-open]').forEach((b) => { b.removeAttribute('aria-pressed'); b.title = '云间笔记：记 prompt、备忘和备课笔记（在新标签页打开）'; });
   window.ClassLiveMemo = {
     ready(backend, opts = {}) {
       S.backend = backend || null;
       S.courses = Array.isArray(opts.courses) ? opts.courses : [];
       load().then(() => {
+        if (TAB) { openFromUrl(); return; }
         let reopen = false;
         try { reopen = sessionStorage.getItem('teacher:memo-open') === '1'; } catch (error) { reopen = false; }
         if (reopen) open();

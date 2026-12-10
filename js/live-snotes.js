@@ -3,13 +3,16 @@
  *   你思考一下如何实现，可以参照一下网上的一些做法。”
  * 在哪里：政经、习经两门课的学生课堂页（caseNN.html、chNN.html）和理论知识点总结页（caseNN-notes.html、chNN-notes.html）；
  *   首页“我的课堂”（阶段 377，有 live-hub.js 时）“复习与拓展”一栏末尾一张“我的笔记”卡片，打开看这位同学各门课的全部笔记。
- *   投屏页、教师页、知识图谱页（同样带“notes”那一组脚本，这里认出来就不做）、期中考查作业页、两门研究生课、云间灵田都不加载或不启用。
+ *   教师页、知识图谱页（同样带“notes”那一组脚本，这里认出来就不做）、期中考查作业页、两门研究生课、云间灵田都不加载或不启用。
+ *   2026-12-11 阶段 390（老师：“课堂完整版中也要有笔记功能”）：课堂完整版（投屏页，/teacher/课程/章.html）也启用，同一套划线、批注、板块笔记、右下角“笔记”按钮和导出；
+ *     笔记是老师自己的——记在固定的名下 TEACHER，登录着教师工作台时同步到课程后台（ck_snotes_sync 认教师账号，tools/cloudbase-pg-20261211-课堂完整版笔记.sql），
+ *     换电脑登录教师工作台也能看到；试讲中（live-trial.js）不连云端，先存这台电脑，退出试讲后自动同步。学生看不到老师的笔记。
  * 怎么用：
  *   · 选中正文里的一段字，弹出小工具条：四种颜色划线、“批注”、“复制”。点已有的划线弹出小卡片：换颜色、写或改批注、删除（删除后几秒内可“撤销”）。
  *     带批注的划线下面多一条点线，末尾一个小记号。电脑上工具条在选区上方；手机上在选区下方（让开系统自带的“拷贝／全选”小条），放不下就贴在屏幕底部。
  *   · 每个板块标题旁一个不显眼的“＋笔记”：不选字也能在这个位置记一条笔记（已有笔记的写着条数，点开能看、能改）。
  *   · 右下角“笔记”按钮（课堂页、复习资料页都有，2026-12-10 补丁 b；见“入口”一节）和学生面板里“我的笔记”一行：
- *     鼠标停在按钮上就在按钮上方展开“我的笔记”，点按钮固定打开。抽屉里先列“本页”，可切到“这门课全部”；按章／案例 → 知识点归档，
+ *     鼠标停在按钮上就展开“我的笔记”（2026-12-11 阶段 391 起贴着页面右边、上下铺满；之前立在按钮上方），点按钮固定打开。抽屉里先列“本页”，可切到“这门课全部”；按章／案例 → 知识点归档，
  *     可搜索、按颜色筛选；点一条回到原文并闪一下（在别的页面的：同一章的课堂页和复习资料页直接跳；别的章节经 ck_enter（阶段 377）取钥匙再跳，
  *     没有 ck_enter 时只显示出处）；可以在这里改批注、删除。每道题下面原来的“我的备注”也只读地列在“本页”里（存法不变，点一条跳到那道题）。
  *   · 导出：Markdown、Word（ClassLive.office，弯引号、宋体、两端对齐，同网站别的导出）、打印成 PDF；可以只导本页或这门课全部。
@@ -53,6 +56,8 @@
   if (!HOME && !REVIEW && !CLASS) return;
   const PE = course === 'political-economy';
   const PREVIEW = CLASS && Number(new URLSearchParams(location.search).get('preview')) > 0;   // 学生版测试页（老师以“王不凡”身份看）
+  const OVERLAY = CLASS && /^\/teacher\//.test(location.pathname);   // 课堂完整版（投屏页）：老师自己的笔记（阶段 390）
+  const TRIAL = OVERLAY && Boolean(window.ClassTrial && window.ClassTrial.on);   // 试讲中：不连云端
 
   // ---------------- 小工具 ----------------
   const $ = (s, r = document) => r.querySelector(s);
@@ -183,6 +188,7 @@
 
   // ---------------- 这台设备上的这位同学（和 live-student.js、live-presence.js 同一套认法） ----------------
   function pageIdentity() {
+    if (OVERLAY) return { sid: 'TEACHER', name: '老师', mode: TRIAL ? 'trial' : 'sync', classroom: 0, chapter: unit };   // 课堂完整版：老师的笔记本
     if (PREVIEW) return { sid: 'WBF0001', name: '王不凡', mode: 'preview', classroom: Number(new URLSearchParams(location.search).get('preview')) || 0 };
     const last = load('classlive-student', {}) || {};
     const mine = load(`classlive-student:${course}:${unit}`, null);
@@ -254,8 +260,16 @@
     error: '这次没同步上：已存在这台设备上，稍后再试',
     full: '这门课的笔记已到 2000 条上限：新的只存在这台设备上',
   };
+  // 课堂完整版：同样的状态，说法换成老师的
+  if (OVERLAY) Object.assign(STATUS_TEXT, {
+    idle: '笔记存在这台电脑上', ok: '已同步到教师账号', pending: '已存在这台电脑上，稍后同步', offline: '离线：已存在这台电脑上，联网后自动同步',
+    trial: '试讲中：笔记先存在这台电脑上，退出试讲后自动同步',
+    login: '只存在这台电脑上：登录教师工作台以后自动同步（后台要先执行过 tools/cloudbase-pg-20261211-课堂完整版笔记.sql）',
+    nosql: '课程后台还没开通笔记同步：笔记只存在这台电脑上', error: '这次没同步上：已存在这台电脑上，稍后再试',
+    full: '这门课的笔记已到 2000 条上限：新的只存在这台电脑上',
+  });
   function statusOf(book) {
-    if (book.mode === 'preview' || book.mode === 'audit' || book.mode === 'guest') return book.mode;
+    if (book.mode === 'preview' || book.mode === 'audit' || book.mode === 'guest' || book.mode === 'trial') return book.mode;
     if (book.status === 'ok' && Array.from(book.notes.values()).some((n) => !n.s)) return 'pending';
     return book.status;
   }
@@ -617,6 +631,8 @@
   }
   function introText(book) {
     const mode = book ? book.mode : pageBookMode();
+    if (OVERLAY) return mode === 'trial' ? '试讲中：笔记先存在这台电脑上，退出试讲后自动同步到教师账号。'
+      : '老师的笔记：学生看不到；存在这台电脑上，并同步到教师账号，换电脑登录教师工作台也能看到。';
     if (mode === 'audit') return '你是旁听：笔记只有你自己看得到，只存在这台设备上，不同步到课程后台。';
     if (mode === 'preview') return '学生版测试页：笔记只存在这台设备上，不同步。';
     return '笔记只有你自己看得到；存在这台设备上，并同步到课程后台，换设备登录也能看到。';
@@ -633,9 +649,11 @@
   const EXCLUDE = ['script', 'style', 'noscript', 'template', 'textarea', 'input', 'select', 'option', 'button', 'svg', 'canvas', 'iframe', 'video', 'audio', 'object', 'nav', 'dialog',
     '[contenteditable]:not([contenteditable="false"])', '[role="dialog"]', '[aria-live]', '[role="status"]', '[aria-hidden="true"]', '[data-sn-ui]',
     '.clp-panel', '.clp-q-row', '.clp-note', '.clp-ex-note', '.tn-note', '.clp-watermark', '.clp-fs-ui', '.clp-poll', '.clp-stk-box', '.clp-pzd',
-    '.dbr', '.dm-slot', '.dmq-card', '.peg-modal', '.guide-modal', '.reader-modal', '.classroom-toolbox', '.ctb-box', '.nt-actions', '.page-counter', '.rail', '.section-rail', '.topbar'].join(', ');
+    '.dbr', '.dm-slot', '.dmq-card', '.peg-modal', '.guide-modal', '.reader-modal', '.classroom-toolbox', '.ctb-box', '.nt-actions', '.page-counter', '.rail', '.section-rail', '.topbar',
+    '.rm-bar', '.dm-bar', '.cl-st-bar',   // 课堂完整版的课堂控件条、弹幕条、全屏顶栏（阶段 390）
+    '.mq-full', '.clp-act', '.clp-tl', '.wgx-pop'].join(', ');   // 学生页上的游戏弹层：机制图闯关全屏、抢答与闯关、PK 答题框、猜词（阶段 391：笔记不和游戏同时显示）
   const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-  const NO_BAR = `${FIELD}, button, .clp-panel, .dbr, .dm-slot, .dmq-card, .clp-stk-box, .clp-poll, .clp-pzd, .tn-note, .clp-note, [data-sn-ui], .peg-modal, .guide-modal, .reader-modal, .classroom-toolbox, .ctb-box, dialog`;
+  const NO_BAR = `${FIELD}, button, .clp-panel, .dbr, .dm-slot, .dmq-card, .clp-stk-box, .clp-poll, .clp-pzd, .tn-note, .clp-note, [data-sn-ui], .peg-modal, .guide-modal, .reader-modal, .classroom-toolbox, .ctb-box, .rm-bar, .dm-bar, .cl-st-bar, .mq-full, .clp-act, .clp-tl, .wgx-pop, dialog`;
   const SCOPE = 'article.nt-point[id], section.nt-chapter[id], .nt-wrap > section[id], section.page[id], section.page-section[id]';
   const isExcluded = (el) => Boolean(el && el.closest && el.closest(EXCLUDE));
 
@@ -1351,7 +1369,7 @@
     const t = event.target;
     if (!t || !t.closest || t.closest('[data-sn-ui]') || !ROOT.contains(t) || t.closest(INTERACTIVE)) return;
     const html = document.documentElement;
-    if (html.classList.contains('cl-st') || html.classList.contains('st-on')) return;   // 全屏看题：点字是翻到下一题，不抢
+    if (html.classList.contains('st-on')) return;   // 2026-12-11：电脑全屏看题（cl-st）时鼠标左键已不再翻页（阶段 389），点划线照常打开小卡片
     const hit = hitNote(event.clientX, event.clientY);
     if (!hit) return;
     event.preventDefault();
@@ -1540,6 +1558,14 @@
     drawer.setAttribute('role', 'dialog');
     drawer.setAttribute('aria-label', '我的笔记');
     ui().append(backdrop, drawer);
+    // 阶段 391：鼠标停在右下角按钮上、抽屉打开（盖住了按钮），0.8 秒内在按钮原来的位置点一下——本意是点按钮：固定打开（pointerdown 时已经 pin），这一下不往抽屉里传
+    drawer.addEventListener('click', (event) => {
+      if (!hoverAt || Date.now() - hoverAt > 800 || !fabGeo) return;
+      if (event.clientX < fabGeo.left || event.clientX > fabGeo.right || event.clientY < fabGeo.top || event.clientY > fabGeo.bottom) return;
+      hoverAt = 0;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
     drawer.addEventListener('click', onDrawerClick);
     // 悬停打开的：在抽屉里点过、输入框有了焦点、打过字，就算“用上了”，不再自动收起（见“入口”一节的 pin）
     drawer.addEventListener('pointerdown', (event) => { if (!(event.target.closest && event.target.closest('[data-sn-close]'))) pin(); });
@@ -1734,6 +1760,7 @@
   }
   function openDrawer(opts = {}) {
     addStyle();
+    if (!HOME && fab && overlayOpen(true)) { toast('大屏游戏或弹窗开着的时候先不打开笔记，结束后再看。'); return; }   // 阶段 391：不和游戏同时显示
     const d = drawerEl();
     if (opts.tab) view.tab = opts.tab;
     if (HOME && !view.courses.some((c) => c.course === view.tab)) view.tab = (view.courses[0] || {}).course || '';
@@ -1742,6 +1769,7 @@
     // opts.via：'hover' 鼠标停在右下角按钮上打开（还没动过，离开就收起）；其余（点按钮、面板里那一行、首页卡片、跳转回来）都是固定打开
     const hover = opts.via === 'hover';
     openedBy = hover ? 'hover' : 'pin';
+    hoverAt = hover ? Date.now() : 0;
     const anchored = anchorDrawer();
     // 暗幕：照旧只在电脑上整屏高的抽屉、点开的时候有；立在按钮上方的不加（不挡页面，点“×”、Esc、再点按钮关）
     backdrop.hidden = hover || anchored || window.innerWidth <= 700;
@@ -1759,6 +1787,7 @@
   function closeDrawer(back) {
     const a = document.activeElement;
     const had = Boolean(back && drawer && !drawer.hidden && (!a || a === document.body || drawer.contains(a)));
+    if (drawer && !drawer.hidden) closedAt = Date.now();
     if (drawer) drawer.hidden = true;
     if (backdrop) backdrop.hidden = true;
     openedBy = '';
@@ -1800,6 +1829,7 @@
     const n = book.notes.get(id);
     if (!n) return;
     if (!HOME && book === pageBook && onThisPage(n)) { closeDrawer(); revealNote(n); return; }
+    if (OVERLAY) { setGoto(book, n); location.href = `/teacher/${book.course}/${n.unit}.html`; return; }   // 课堂完整版各章都用教师密码，直接跳到那一章的课堂完整版
     // 同一章（案例）的课堂页和复习资料页同一把钥匙：直接跳；复习资料页各章是同一份，从任何一章的复习资料页都能看
     if (!HOME && book === pageBook && (n.unit === unit || n.page === 'review')) {
       setGoto(book, n);
@@ -1936,7 +1966,7 @@
   //   · 按钮叠在右下角那一摞固定按钮（使用说明、学生版测试页的“测试页”、回到顶部……）最上面，右边对齐、隔 10px；样子同下面那颗“使用说明”：
   //     胶囊、圆形图标＋“笔记”，同样高；那颗在手机上只剩图标时它也收成圆钮（同样宽、同样圆角），圆钮里直接写“笔记”两个字（白字青绿底，
   //     12-10 老师意见：单独一个文档图标看不出是笔记）。本页有笔记时右上角一个数字。
-  //   · 鼠标停在按钮上约 150 毫秒，在按钮正上方展开“我的笔记”（内容不变）；鼠标离开“按钮＋抽屉”这一片约 400 毫秒自动收起。
+  //   · 鼠标停在按钮上约 150 毫秒，展开“我的笔记”（内容不变；阶段 391 起贴着页面右边、上下铺满，会盖住按钮）；鼠标离开“按钮＋抽屉”这一片约 400 毫秒自动收起。
   //     在抽屉里点过、输入框有焦点、正在写批注、打过字，就算用上了，不再自动收起：点“×”、按 Esc 或再点按钮才关。点按钮＝固定打开，再点关上。
   //     触摸屏没有悬停：点一下打开，再点（手机上抽屉占满屏幕，点“×”）关上。键盘：Tab 到按钮，回车／空格打开，Esc 关上、焦点回到按钮。
   //   · 全屏答题、锁定、打印时不显示（样式）；大屏弹层、投票等弹窗开着时不显示。手机上学生面板展开时，面板照它原来的规矩让到右下角这些按钮上面
@@ -2008,6 +2038,7 @@
       if (event.pointerType !== 'mouse') return;
       pointer = { x: event.clientX, y: event.clientY };
       hideTip();
+      if (Date.now() - closedAt < 350) skipHover = true;   // 抽屉刚关上，按钮在鼠标底下重新露出来：不算移上来，鼠标移开再回来才悬停打开（阶段 391）
       if (skipHover || (drawer && !drawer.hidden)) return;
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(() => { if (!skipHover && (!drawer || drawer.hidden) && fab.matches(':hover') && fabShown()) openDrawer({ via: 'hover' }); }, HOVER.open);
@@ -2040,6 +2071,7 @@
         if (t === document.body || t === document.documentElement) return true;
         if (t.closest('[data-sn-ui]')) return false;
         if (r.type === 'attributes') return t.parentElement === document.body || t.matches(watched);
+        if (t.matches('.dm-gifts')) return true;   // 法宝画面开始、放完（往这一层里加、去画面）：再看一次要不要藏（阶段 390）
         return Array.from(r.addedNodes).concat(Array.from(r.removedNodes)).some((n) => n.nodeType === 1 && n.matches && n.matches(watched));
       })) {
         queueSync();
@@ -2120,18 +2152,21 @@
     if (real.width && real.height) fabGeo = { left: real.left, right: real.right, top: real.top, bottom: real.bottom };
   }
   // 弹层开着吗：已知的那些看得见（有大小、没藏起来；淡入时透明度还是 0 也算），或者 body 下面有别的铺满大半个屏幕、压在面板上面、能点的固定层
-  function overlayOpen() {
+  // games＝true：只问“游戏、弹窗这类弹层出来了没有”——全屏看题、全屏答题自己的控件条（FS_UI）不算（那时按钮不显示，但选字小条、划线小卡片照常用）
+  const FS_UI = '.cl-st-bar, .clp-fs-ui';
+  function overlayOpen(games) {
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
     const shown = (el) => {
       if (el.closest('[data-sn-ui]')) return false;
+      if (el.matches('.dm-gifts') && !el.firstElementChild) return false;   // 法宝画面那一层：没在播放时是空的（投屏页一直铺着；学生页放过一次以后也留着），不算弹层（阶段 390）
       if (el.matches('dialog')) { try { if (!el.matches(':modal')) return false; } catch (error) { /* 老浏览器不认 :modal：开着的对话框都算 */ } }
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) return false;
       if (el.checkVisibility) return el.checkVisibility({ visibilityProperty: true });
       return getComputedStyle(el).visibility !== 'hidden';
     };
-    if ($$(OVERLAYS).some(shown)) return true;
+    if ($$(OVERLAYS).some((el) => !(games && el.matches(FS_UI)) && shown(el))) return true;
     return Array.from(document.body.children).some((el) => {
       if (el.matches(NOT_STACK)) return false;
       const cs = getComputedStyle(el);
@@ -2148,6 +2183,14 @@
       : { left: panel.offsetLeft, top: panel.offsetTop, right: panel.offsetLeft + panel.offsetWidth, bottom: panel.offsetTop + panel.offsetHeight };
     return p.left < fabGeo.right && p.right > fabGeo.left && p.top < fabGeo.bottom && p.bottom > fabGeo.top;
   }
+  // 2026-12-11（阶段 391）老师：“老师开始机制图 · 闯关、PK 对决等大屏类游戏的时候，学生端的笔记功能自动缩回，不和此类游戏同时显示。”
+  //   弹层（抢答、闯关、机制图闯关、PK 答题框、猜谜、猜词、投票、大屏……）一出来：抽屉、划线小卡片、选字小条都收起（正在写的批注照常自动保存）；
+  //   按钮照旧藏起来，弹层关了再出来。弹层开着的时候也不打开抽屉（见 openDrawer）。
+  function retract() {
+    if (drawer && !drawer.hidden) closeDrawer();
+    if (card && !card.hidden) closeCard();
+    if (bar && !bar.hidden) hideBar();
+  }
   let syncQueued = false;
   function queueSync() {
     if (syncQueued || !fab) return;
@@ -2159,16 +2202,20 @@
     if (!fab) return;
     placeFab();
     const covered = overlayOpen();
+    if (covered && overlayOpen(true)) retract();
     fab.classList.toggle('is-covered', covered);
     fab.classList.toggle('is-under-panel', !covered && panelOverlaps());
     if (tip) { if (fabShown()) placeTip(); else hideTip(); }
     if (drawer && !drawer.hidden && drawer.classList.contains('is-anchored')) anchorDrawer();
   }
   // 抽屉立在右下角那一摞（连同按钮）正上方，右边和那一摞对齐（电脑、平板；窗口太矮放不下时照旧整屏高）
+  // 2026-12-11（阶段 391）老师：“笔记功能显示的时候，是铺满右侧上下一整条的，跟一开始最早的那个版本一样。”——不再立在按钮上方，一律是贴着右边、上下铺满的抽屉
+  //   （悬停打开的不加暗幕；点开的在电脑上加暗幕，点暗幕、“×”、Esc 关）。下面“立在按钮上方”的摆法留着不用。
+  const ANCHOR_DRAWER = false;
   function anchorDrawer() {
     if (!drawer) return false;
     let fit = false;
-    if (fab && !phoneMq.matches && fabShown()) {
+    if (ANCHOR_DRAWER && fab && !phoneMq.matches && fabShown()) {
       const r = fab.getBoundingClientRect();
       const vh = window.innerHeight;
       const top = Math.min(r.top, stackBox ? stackBox.top : r.top);
@@ -2187,6 +2234,8 @@
   // 悬停展开、离开收起
   const HOVER = { open: 150, close: 400, pad: 12 };
   let openedBy = '';        // 'hover' 悬停打开、还没动过；'pin' 固定打开；'' 关着
+  let closedAt = 0;         // 抽屉上一次关上的时刻（阶段 391：抽屉盖着按钮，关上时按钮在鼠标底下重新露出来，那一下“移入”不算，见 addFab）
+  let hoverAt = 0;          // 悬停打开的时刻（阶段 391：抽屉铺满右侧后盖住了按钮，刚打开就在按钮原来的位置点一下算“点了按钮”，见 drawerEl）
   let hoverTimer = 0;
   let leaveTimer = 0;
   let pointer = null;       // 鼠标最后在哪儿

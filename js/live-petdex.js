@@ -270,8 +270,9 @@
     const row = document.createElement('div');
     row.className = 'dm-demo-row';
     row.setAttribute('data-demo-pets', '');
-    row.innerHTML = '<b>灵宠</b><button type="button" class="dm-demo-btn" data-demo-petdex title="在大屏上看七只灵宠的成长四态（初生、觉醒、蜕变、化境）；只在这台电脑上放">灵宠图鉴<small>（七只 · 成长四态）</small></button>'
-      + '<small style="color:#b9afa0;font-weight:600;font-size:12px">←／→、翻页笔切换，Esc 关闭</small>';
+    // 2026-12-11（阶段 391）面板重排：按钮后面的小字写成小徽标，操作提示放在下面一行（.dm-demo-hint，样式在 live-danmaku.js）
+    row.innerHTML = '<b>灵宠</b><button type="button" class="dm-demo-btn" data-demo-petdex title="在大屏上看七只灵宠的成长四态（初生、觉醒、蜕变、化境）；只在这台电脑上放">灵宠图鉴<small>七只 · 成长四态</small></button>'
+      + '<p class="dm-demo-hint">←／→、翻页笔切换，Esc 关闭。</p>';
     const gifts = panel.querySelector('[data-demo-gifts]');
     if (gifts) gifts.insertAdjacentElement('afterend', row); else panel.appendChild(row);
     const button = row.querySelector('[data-demo-petdex]');

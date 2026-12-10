@@ -254,30 +254,56 @@
   .dm-item .dm-side.is-role { background: #a77a2c; }
   .dm-bubble.is-pro { border-color: rgba(35, 101, 95, .55); background: #eef6f4; }
   .dm-bubble.is-con { border-color: rgba(164, 73, 45, .5); background: #fbefea; }
-  /* 试用特效面板：宽度随内容（境界五个一行、法宝四件一行），不超过屏幕；投屏字号档位会把这里的字号放大（live-readable.js），
-     所以标签宽、按钮内边距都按字号（em）算，放大后不会挤成竖排 */
-  .dm-demo { position: fixed; z-index: 302; left: var(--dock-left, 84px); bottom: var(--dock-top, 64px); width: max-content; max-width: calc(100vw - 130px); max-height: calc(100vh - 84px); overflow-y: auto;
-    box-sizing: border-box; padding: 14px 18px 16px; border-radius: 14px; background: rgba(24, 20, 30, .95); color: #fff4e0; box-shadow: 0 16px 40px rgba(0,0,0,.45);
-    font: 700 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  /* 试用特效面板（2026-12-11 阶段 391 重排，老师：“截图中这块你能想办法再优化一下吗，使其更美观。”）：
+     深色实底＋淡金边；标题栏、三组内容（弹幕／画面／表情，组间一条细线）；每行左边一列等宽小标签，右边内容自动换行（窄屏、大字号都不伸出面板）；
+     按钮统一成同高的圆角小按钮。投屏字号档位会把这里的字号放大（live-readable.js），所以宽度、间距、内边距都按字号（em）算 */
+  .dm-demo { position: fixed; z-index: 302; left: var(--dock-left, 84px); bottom: var(--dock-top, 64px); width: min(48em, calc(100vw - var(--dock-left, 84px) - 24px)); max-height: calc(100vh - 84px);
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 0 1.15em .8em; border: 1px solid rgba(243, 213, 140, .22); border-radius: 16px;
+    background: linear-gradient(180deg, #2a2333 0, #1d1825 3.4em, #17131e 100%); color: #fff4e0; box-shadow: 0 18px 44px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .06);
+    font: 700 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
   .dm-demo[hidden] { display: none; }
-  .dm-demo h4 { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 2px; font-size: 16px; color: #f3d58c; }
-  .dm-demo h4 button { border: 0; background: none; color: #d9cbb4; font-size: 20px; cursor: pointer; }
-  .dm-demo p { margin: 0 0 4px; color: #b9afa0; font-weight: 600; font-size: 12.5px; }
-  .dm-demo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; }
-  .dm-demo-row > b { flex: 0 0 2.8em; color: #d9cbb4; font-size: 13px; white-space: nowrap; }
-  .dm-demo-row[data-demo-realms], .dm-demo-row[data-demo-gifts] { flex-wrap: nowrap; }
-  .dm-demo-row .dm-title { margin: 0; font-size: 16px; white-space: nowrap; cursor: pointer; opacity: .55; }
-  .dm-demo-row .dm-title[aria-pressed="true"] { opacity: 1; outline: 2px solid #fff4e0; outline-offset: 2px; }
-  .dm-demo-colors button { width: 22px; height: 22px; padding: 0; border: 1px solid rgba(255,255,255,.35); border-radius: 50%; cursor: pointer; }
-  .dm-demo-colors button[aria-pressed="true"] { outline: 2px solid #fff4e0; outline-offset: 2px; }
-  .dm-demo-colors em { color: #b9afa0; font-style: normal; font-weight: 600; font-size: 12px; }
+  .dm-demo-head { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1em .9em; margin: 0 -1.15em; padding: .62em 3.2em .52em 1.15em;
+    border-bottom: 1px solid rgba(255, 255, 255, .08); background: linear-gradient(180deg, #2a2333, #241e2d); }
+  .dm-demo-head h4 { margin: 0; color: #f3d58c; font-size: 16px; font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
+  .dm-demo-head p { flex: 1 1 14em; min-width: 0; margin: 0; color: #a89f92; font-weight: 600; font-size: 12px; line-height: 1.5; }
+  .dm-demo-x { position: absolute; top: 50%; right: .8em; display: grid; place-items: center; width: 1.9em; height: 1.9em; margin-top: -.95em; padding: 0; border: 1px solid rgba(255, 255, 255, .16);
+    border-radius: 50%; background: rgba(255, 255, 255, .06); color: #d9cbb4; font: inherit; cursor: pointer; }
+  .dm-demo-x svg { width: 1em; height: 1em; }
+  .dm-demo-x:hover, .dm-demo-x:focus-visible { border-color: rgba(243, 213, 140, .6); background: rgba(255, 255, 255, .14); color: #fff; outline: none; }
+  .dm-demo-group { padding: .05em 0 .55em; }
+  .dm-demo-group + .dm-demo-group { border-top: 1px solid rgba(255, 255, 255, .08); }
+  .dm-demo-group:last-child { padding-bottom: 0; }
+  .dm-demo-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4em .5em; margin: .5em 0 0; padding-left: 3.4em; position: relative; min-height: 2.1em; }
+  .dm-demo-row > b { position: absolute; left: 0; top: 0; width: 3em; height: 2.1em; display: flex; align-items: center; color: #b3a48a; font-size: 13px; font-weight: 700; letter-spacing: .08em; white-space: nowrap; }
+  .dm-demo-row .dm-title { margin: 0; font-size: 16px; white-space: nowrap; cursor: pointer; opacity: .5; transition: opacity .15s ease, transform .15s ease; }
+  .dm-demo-row .dm-title:hover { opacity: .85; }
+  .dm-demo-row .dm-title[aria-pressed="true"] { opacity: 1; outline: 2px solid #f3d58c; outline-offset: 2px; transform: translateY(-1px); }
+  .dm-demo-colors { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4em; margin-left: .9em; }
+  .dm-demo-colors > i { margin-right: .15em; color: #b3a48a; font-size: 13px; font-style: normal; font-weight: 700; letter-spacing: .08em; }
+  .dm-demo-colors button { width: 1.5em; height: 1.5em; padding: 0; border: 2px solid rgba(255, 255, 255, .28); border-radius: 50%; cursor: pointer; transition: transform .15s ease; }
+  .dm-demo-colors button:hover { transform: scale(1.12); }
+  .dm-demo-colors button[aria-pressed="true"] { border-color: #17131e; outline: 2px solid #f3d58c; outline-offset: 1px; }
+  .dm-demo-colors em { color: #a89f92; font-style: normal; font-weight: 600; font-size: 12px; }
   .dm-demo input[type=text] { flex: 1 1 auto; min-width: 0; padding: 6px 9px; border: 1px solid rgba(255,255,255,.35); border-radius: 7px; background: rgba(255,255,255,.1); color: #fff; font: inherit; }
-  .dm-demo .dm-demo-btn { padding: .38em .8em; border: 1px solid rgba(255,255,255,.4); border-radius: 8px; color: #fff; background: rgba(255,255,255,.08); font: inherit; white-space: nowrap; cursor: pointer; }
-  .dm-demo .dm-demo-btn small { color: #b9afa0; font-size: 12px; font-weight: 600; }
-  .dm-demo .dm-demo-btn.is-main { border-color: #e0b64a; background: #a4492d; }
-  .dm-demo .dm-demo-btn:hover { background: rgba(255,255,255,.18); }
-  .dm-demo .dm-demo-btn.is-main:hover { background: #b9573a; }
-  .dm-demo label.dm-demo-check { display: inline-flex; align-items: center; gap: 5px; color: #d9cbb4; font-weight: 600; white-space: nowrap; }
+  .dm-demo .dm-demo-btn { display: inline-flex; align-items: center; gap: .45em; min-height: 2.1em; box-sizing: border-box; padding: .18em .8em; border: 1px solid rgba(255, 255, 255, .16); border-radius: .75em;
+    color: #f6ecd9; background: rgba(255, 255, 255, .06); font: inherit; line-height: 1.3; white-space: nowrap; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+  .dm-demo .dm-demo-btn small { padding: .05em .55em; border-radius: 999px; background: rgba(255, 255, 255, .1); color: #cdbfa6; font-size: 11.5px; font-weight: 700; }
+  .dm-demo .dm-demo-btn:hover, .dm-demo .dm-demo-btn:focus-visible { border-color: rgba(243, 213, 140, .6); background: rgba(255, 255, 255, .13); outline: none; }
+  .dm-demo .dm-demo-btn:active { background: rgba(255, 255, 255, .2); }
+  .dm-demo .dm-demo-btn.is-main { padding: .18em 1.05em; border-color: #e0b64a; background: linear-gradient(180deg, #b9573a, #9c4129); color: #fff; box-shadow: 0 2px 8px rgba(164, 73, 45, .45); }
+  .dm-demo .dm-demo-btn.is-main:hover, .dm-demo .dm-demo-btn.is-main:focus-visible { border-color: #f3d58c; background: linear-gradient(180deg, #c9623f, #ab4a30); }
+  .dm-demo-send .dm-demo-field { flex: 1 1 15em; }
+  .dm-demo label.dm-demo-check { display: inline-flex; align-items: center; gap: .45em; min-height: 2.1em; color: #d9cbb4; font-weight: 700; white-space: nowrap; cursor: pointer; }
+  .dm-demo label.dm-demo-check input { appearance: none; -webkit-appearance: none; flex: 0 0 auto; position: relative; width: 2.1em; height: 1.2em; margin: 0; border: 1px solid rgba(255, 255, 255, .3); border-radius: 999px;
+    background: rgba(255, 255, 255, .08); cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+  .dm-demo label.dm-demo-check input::after { content: ''; position: absolute; top: 50%; left: .14em; width: .82em; height: .82em; margin-top: -.41em; border-radius: 50%; background: #cdbfa6; transition: transform .15s ease, background .15s ease; }
+  .dm-demo label.dm-demo-check input:checked { border-color: #e0b64a; background: rgba(224, 182, 74, .35); }
+  .dm-demo label.dm-demo-check input:checked::after { transform: translateX(.9em); background: #f3d58c; }
+  .dm-demo label.dm-demo-check input:focus-visible { outline: 2px solid #f3d58c; outline-offset: 2px; }
+  .dm-demo label.dm-demo-check input:disabled { opacity: .4; cursor: default; }
+  .dm-demo label.dm-demo-check:has(input:disabled) { color: #8c8274; cursor: default; }
+  .dm-demo-hint { flex: 1 1 9em; min-width: 0; margin: 0; color: #948b7e; font-size: 12px; font-weight: 600; line-height: 1.5; }
+  @media (prefers-reduced-motion: reduce) { .dm-demo-row .dm-title, .dm-demo-colors button, .dm-demo .dm-demo-btn, .dm-demo label.dm-demo-check input, .dm-demo label.dm-demo-check input::after { transition: none; } }
   /* 内容框：与学生面板发弹幕的输入框同一个样子（live-student.js 的 .clp-dm-field），随所点的境界和字色变——
      炼气、筑基白底；结丹一道金光绕框，元婴紫霄紫、冰蓝两道电光对绕并呼吸发光，化神七彩光环旋转、外晕变色；
      选了字色就用深底预览投屏上的字色，流光色用渐变字 */
@@ -365,9 +391,8 @@
   .dm-bubble .dm-lord-star { font-size: 13px; }
   .dm-bubble .dm-lord-star.is-a { top: -9px; right: 20px; }
   .dm-bubble .dm-lord-star.is-b { top: auto; bottom: -8px; left: 22px; }
-  .dm-demo-sects .dm-demo-btn::before { content: ''; display: inline-block; width: .7em; height: .7em; margin-right: .35em; border: 1px solid rgba(255,255,255,.5); border-radius: 50%;
-    background: var(--dm-sc, transparent); vertical-align: -.05em; }
-  .dm-demo-sects .dm-demo-btn[aria-pressed="true"] { outline: 2px solid #fff4e0; outline-offset: 2px; background: rgba(255,255,255,.18); }
+  .dm-demo-sects .dm-demo-btn::before { content: ''; flex: 0 0 auto; width: .72em; height: .72em; border: 1.5px solid rgba(255,255,255,.55); border-radius: 50%; background: var(--dm-sc, transparent); }
+  .dm-demo-sects .dm-demo-btn[aria-pressed="true"] { border-color: #f3d58c; background: rgba(243, 213, 140, .16); color: #fff; box-shadow: inset 0 0 0 1px rgba(243, 213, 140, .5); }
   @media (prefers-reduced-motion: reduce) { .dm-item.is-lord::before, .dm-item.is-lord::after, .dm-bubble.is-lord, .dm-lord-star { animation: none !important; } }
   @media print { .dm-stage, .dm-bar, .dm-demo { display: none !important; } }
   `;
@@ -706,18 +731,22 @@
   ['click', 'keydown', 'keyup', 'pointerdown', 'mousedown', 'wheel'].forEach((type) => demo.addEventListener(type, (event) => event.stopPropagation()));
   const demoState = { level: 3, color: {}, sect: '' };
   let demoSeq = 0;
-  demo.innerHTML = `<h4><span>试用境界、宗门特效与法宝</span><button type="button" data-demo-close aria-label="关闭">×</button></h4>
-    <p>只在这台电脑的投屏上播放：不写入弹幕记录、不计修为，学生看不到。</p>
-    <div class="dm-demo-row" data-demo-realms><b>境界</b>${REALMS.map((realm) => `<button type="button" class="dm-title is-r${realm.level}" data-demo-level="${realm.level}">${esc(realm.name)}</button>`).join('')}</div>
-    <div class="dm-demo-row dm-demo-colors" data-demo-colors><b>字色</b></div>
-    <div class="dm-demo-row dm-demo-sects" data-demo-sects><b>宗门</b><button type="button" class="dm-demo-btn" data-demo-sect="">不入宗门</button>${SECT_LIST.map((sect) => `<button type="button" class="dm-demo-btn" data-demo-sect="${esc(sect.key)}" style="--dm-sc:${esc(toneOf(sect).color)}">${esc(sect.name)}</button>`).join('')}
-      <label class="dm-demo-check"><input type="checkbox" data-demo-lord>宗主（炫彩）</label></div>
-    <div class="dm-demo-row"><b>内容</b><span class="dm-demo-field" data-demo-field><input type="text" maxlength="40" value="发展为了人民，发展依靠人民" data-demo-text aria-label="试用弹幕内容"></span></div>
-    <div class="dm-demo-row"><b></b><button type="button" class="dm-demo-btn is-main" data-demo-send>发一条试用弹幕</button>
-      <label class="dm-demo-check"><input type="checkbox" data-demo-liked>带「师赞」朱印</label><button type="button" class="dm-demo-btn" data-demo-all>一键演示五个境界</button><button type="button" class="dm-demo-btn" data-demo-sectall>一键演示四大宗门</button></div>
-    <div class="dm-demo-row"><b>突破</b><button type="button" class="dm-demo-btn" data-demo-ascend="3">突破元婴</button><button type="button" class="dm-demo-btn" data-demo-ascend="4">突破化神</button></div>
-    <div class="dm-demo-row" data-demo-gifts><b>法宝</b>${Array.from(GIFT.values()).map((gift) => `<button type="button" class="dm-demo-btn" data-demo-gift="${esc(gift.id)}">${esc(gift.name)}<small>（${esc(realmName(gift.level))}）</small></button>`).join('')}</div>
-    ${Stickers ? `<div class="dm-demo-row"><b>表情</b><button type="button" class="dm-demo-btn" data-demo-stickers="6">试发 6 个表情</button>${(Stickers.sets || [{ id: '', name: '整套' }]).map((set) => `<button type="button" class="dm-demo-btn" data-demo-stickers="set:${set.id}">${set.name} ${Stickers.list.filter((s) => !set.id || s.set === set.id).length} 个过一遍</button>`).join('')}<small style="color:#b9afa0;font-weight:600;font-size:12px">学生在“发弹幕”旁边的“表情”里发</small></div>` : ''}`;
+  const DEMO_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  demo.innerHTML = `<header class="dm-demo-head"><h4>试用境界、宗门特效与法宝</h4><p>只在这台电脑的投屏上播放，不写入记录、不计修为，学生看不到。</p>
+      <button type="button" class="dm-demo-x" data-demo-close aria-label="关闭" title="关闭">${DEMO_X}</button></header>
+    <section class="dm-demo-group" aria-label="弹幕特效">
+      <div class="dm-demo-row" data-demo-realms><b>境界</b>${REALMS.map((realm) => `<button type="button" class="dm-title is-r${realm.level}" data-demo-level="${realm.level}">${esc(realm.name)}</button>`).join('')}<span class="dm-demo-colors" data-demo-colors><i>字色</i></span></div>
+      <div class="dm-demo-row dm-demo-sects" data-demo-sects><b>宗门</b><button type="button" class="dm-demo-btn" data-demo-sect="">不入宗门</button>${SECT_LIST.map((sect) => `<button type="button" class="dm-demo-btn" data-demo-sect="${esc(sect.key)}" style="--dm-sc:${esc(toneOf(sect).color)}">${esc(sect.name)}</button>`).join('')}
+        <label class="dm-demo-check"><input type="checkbox" data-demo-lord><span>宗主（炫彩）</span></label></div>
+      <div class="dm-demo-row dm-demo-send"><b>内容</b><span class="dm-demo-field" data-demo-field><input type="text" maxlength="40" value="发展为了人民，发展依靠人民" data-demo-text aria-label="试用弹幕内容"></span>
+        <button type="button" class="dm-demo-btn is-main" data-demo-send>发一条试用弹幕</button><label class="dm-demo-check"><input type="checkbox" data-demo-liked><span>带「师赞」朱印</span></label></div>
+      <div class="dm-demo-row"><b>连放</b><button type="button" class="dm-demo-btn" data-demo-all>一键演示五个境界</button><button type="button" class="dm-demo-btn" data-demo-sectall>一键演示四大宗门</button></div>
+    </section>
+    <section class="dm-demo-group" aria-label="画面">
+      <div class="dm-demo-row"><b>突破</b><button type="button" class="dm-demo-btn" data-demo-ascend="3">突破元婴</button><button type="button" class="dm-demo-btn" data-demo-ascend="4">突破化神</button></div>
+      <div class="dm-demo-row" data-demo-gifts><b>法宝</b>${Array.from(GIFT.values()).map((gift) => `<button type="button" class="dm-demo-btn" data-demo-gift="${esc(gift.id)}">${esc(gift.name)}<small>${esc(realmName(gift.level))}</small></button>`).join('')}</div>
+    </section>
+    ${Stickers ? `<section class="dm-demo-group" aria-label="表情"><div class="dm-demo-row"><b>表情</b><button type="button" class="dm-demo-btn" data-demo-stickers="6">试发 6 个表情</button>${(Stickers.sets || [{ id: '', name: '整套' }]).map((set) => `<button type="button" class="dm-demo-btn" data-demo-stickers="set:${set.id}">${set.name} ${Stickers.list.filter((s) => !set.id || s.set === set.id).length} 个过一遍</button>`).join('')}<p class="dm-demo-hint">学生在“发弹幕”旁边的“表情”里发。</p></div></section>` : ''}`;
   document.body.appendChild(demo);
   const demoText = demo.querySelector('[data-demo-text]');
   function paintDemo() {

@@ -530,7 +530,15 @@
   (() => {
     const pzAnchors = Array.from(document.querySelectorAll('section.ix-puzzle [data-pz-launch], section#puzzle [data-pz-launch]')).map((button) => button.parentElement).filter(Boolean);
     const wgAnchors = Array.from(document.querySelectorAll('[data-wgx-live]'));
-    if (!pzAnchors.length && !wgAnchors.length) return;
+    // PK 对决（2026-12-11 阶段 391，老师：“大屏游戏课上让学生做过的话，要能够显示获胜的学生是谁，这样也方便老师下节课知道是否有做过这个游戏。”）：
+    //   每个 PK 区块（[data-pk]）“打开 PK 大屏”那一块（.pk-launch）下面放一块；这一局在后台的编号同 pk_games.js 分组时用的 case-案例号-玩法
+    const pkBlocks = Array.from(document.querySelectorAll('[data-pk]')).map((block) => {
+      const anchor = block.querySelector('.pk-launch');
+      let D = null;
+      try { D = JSON.parse((block.querySelector('[data-pk-data]') || {}).textContent || 'null'); } catch (problem) { D = null; }
+      return anchor && D && D.case && D.type ? { anchor, key: `case-${D.case}-${D.type}`, type: D.type, name: D.name || '' } : null;
+    }).filter(Boolean);
+    if (!pzAnchors.length && !wgAnchors.length && !pkBlocks.length) return;
     const css = document.createElement('style');
     css.textContent = `
       .cl-winners { margin: 14px 0 0; padding: 12px 16px 12px 18px; border: 1px solid #e3cf9a; border-left: 5px solid #c9a35c; border-radius: 12px; background: #fffaf0; color: #4a3b22; font-size: 15px; line-height: 1.75; text-align: left; }
@@ -539,7 +547,8 @@
       .cl-winners strong { color: #7a4b00; font-weight: 800; }
       .cl-winners ul { margin: 6px 0 0; padding-left: 20px; }
       .cl-winners li { margin: 2px 0; }
-      .cl-winners small { color: #8d7b5a; font-size: .86em; }`;
+      .cl-winners small { color: #8d7b5a; font-size: .86em; }
+      .cl-winners li > b { color: #7a4b00; font: 800 1.08em/1 Georgia, "Times New Roman", serif; }`;
     document.head.appendChild(css);
     const boxAfter = (anchor, kind) => {
       let box = anchor.nextElementSibling && anchor.nextElementSibling.matches(`[data-game-winners="${kind}"]`) ? anchor.nextElementSibling : null;
@@ -564,7 +573,7 @@
       try {
         let current = null;
         try { current = await roomHere(); } catch (problem) { current = null; }
-        if (!current) { fill(pzAnchors, 'puzzle', ''); fill(wgAnchors, 'wordgame', ''); return; }
+        if (!current) { fill(pzAnchors, 'puzzle', ''); fill(wgAnchors, 'wordgame', ''); pkBlocks.forEach((block) => fill([block.anchor], `pk-${block.key}`, '')); return; }
         const id = Number(current.id) || current.id;
         if (pzAnchors.length) {
           let rows = [];
@@ -599,11 +608,45 @@
             return `<li>${several ? `<small>${esc(dayText(day.day))}</small> ` : ''}${groups}${detail ? `<small>（${esc(detail)}）</small>` : ''}</li>`;
           }).join('')}</ul>` : '');
         }
+        if (pkBlocks.length) {
+          // 全班分队：每局“看结果”时后台记一行（ck_pk_results：哪一局、比分、获胜一队的同学）。结果表启用以前的全班分队只能看加修为的记录
+          //   （ck_bonus 的 timeline／team：哪天、哪些同学）。两人上台看老师点“给胜者加修为”记下的名单（ck_bonus 的 pk，不分哪一局）
+          let results = null;
+          try { results = await backend.fetchAll('pkresults', { classroom: id }); } catch (problem) { results = null; }   // 后台还没有这张表（没执行 2026-12-11 的 SQL）：只看加修为的记录
+          let bonus = [];
+          try { bonus = (await backend.fetchAll('bonus', { classroom: id })).filter((row) => row.kind === 'pk' || row.kind === 'timeline' || row.kind === 'team'); } catch (problem) { bonus = []; }
+          const dayOf = (row) => String(row.day || row.created_at || '').slice(0, 10);
+          const names = (people) => people.map((person) => strong(person.name || person.sid)).join('、');
+          const TEAM = { red: '红队', blue: '蓝队' };
+          const byDay = (rows) => { const map = new Map(); rows.forEach((row) => map.set(dayOf(row), [...(map.get(dayOf(row)) || []), row])); return map; };
+          pkBlocks.forEach((block) => {
+            const bonusKind = block.type === 'timeline' ? 'timeline' : 'team';
+            const items = [];
+            (results || []).filter((row) => row.gkey === block.key).forEach((row) => {
+              const people = Array.isArray(row.people) ? row.people : [];
+              const score = `红队 <b>${Number(row.score_red) || 0}</b> : <b>${Number(row.score_blue) || 0}</b> 蓝队`;
+              items.push({ at: String(row.created_at || row.day), html: `<small>${esc(dayText(dayOf(row)))}</small> 全班分队 · ${score}，`
+                + (row.winner === 'tie' ? `打平，两队每人修为 +1<small>（红队 ${Number(row.size_red) || 0} 人、蓝队 ${Number(row.size_blue) || 0} 人）</small>`
+                  : `${strong(`${TEAM[row.winner] || ''}获胜`)}<small>（${people.length} 人，每人修为 +1）</small>：${names(people)}`) });
+            });
+            // 结果表启用以前的全班分队：这一天没有同一类玩法的结果记录时，按加修为的记录显示
+            const logged = new Set((results || []).filter((row) => (row.kind === 'timeline' ? 'timeline' : 'team') === bonusKind).map(dayOf));
+            byDay(bonus.filter((row) => row.kind === bonusKind && !logged.has(dayOf(row)))).forEach((rows, day) => items.push({ at: day,
+              html: `<small>${esc(dayText(day))}</small> 全班分队 · 获胜一队 ${rows.length} 人<small>（当时还没记比分）</small>：${names(rows)}` }));
+            byDay(bonus.filter((row) => row.kind === 'pk')).forEach((rows, day) => items.push({ at: `${day}~`,
+              html: `<small>${esc(dayText(day))}</small> 两人上台 · 获胜：${names(rows)}${pkBlocks.length > 1 ? '<small>（本页几局 PK 合在一起）</small>' : ''}` }));
+            items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));   // 按时间先后；同一天两人上台排在全班分队后面（不用 localeCompare：它把“~”排在字母前面）
+            fill([block.anchor], `pk-${block.key}`, items.length ? `<b class="cl-winners-title">这堂课 PK 对决${block.name ? `（${esc(block.name)}）` : ''} · 获胜的同学</b>`
+              + `<ul>${items.map((item) => `<li>${item.html}</li>`).join('')}</ul>` : '');
+          });
+        }
       } finally { busy = false; }
     }
     refresh();
     setInterval(refresh, 20000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+    // 关 PK 大屏以后马上看一次（刚比完的结果不用等 20 秒）
+    if (pkBlocks.length) document.addEventListener('click', (event) => { if (event.target.closest && event.target.closest('[data-pk-close]')) setTimeout(refresh, 900); });
   })();
 
   // 匿名建议箱（2026-11-05 用户：“教师版的匿名建议箱要跟学生版的一样，只是无法递交。”）：投屏页在学生页同样的位置放同样的建议箱

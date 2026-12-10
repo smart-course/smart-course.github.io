@@ -46,7 +46,8 @@
     puzzles: 'ck_puzzle_rounds', puzzleguesses: 'ck_puzzle_guesses', puzzlegames: 'ck_puzzle_games', practice: 'ck_practice_log', pinreqs: 'ck_pin_requests', devreqs: 'ck_device_requests', examscores: 'ck_exam_scores',
     debatemembers: 'ck_debate_members', debateposts: 'ck_debate_posts', debatelikes: 'ck_debate_likes', debatematches: 'ck_debate_matches', debatesays: 'ck_debate_says', bizgames: 'ck_biz_games', bizvotes: 'ck_biz_votes',
     teachersettings: 'ck_teacher_settings', events: 'ck_teacher_events', polls: 'ck_polls', pollvotes: 'ck_poll_votes',
-    sectmembers: 'ck_sect_members', visits: 'ck_visits', tlgames: 'ck_tl_games', tlanswers: 'ck_tl_answers', reflections: 'ck_reflections' };
+    sectmembers: 'ck_sect_members', visits: 'ck_visits', tlgames: 'ck_tl_games', tlanswers: 'ck_tl_answers', reflections: 'ck_reflections',
+    pkresults: 'ck_pk_results' };   // PK 对决·全班分队每局的结果（2026-12-11 阶段 391，教师可读）
   // 没有 id 列的表（主键是几列合起来的）：分页读取时按这一列排序。2026-10-28 查出工作台读在线状态一直按 id 排序而报错，
   // 错误又被当成“表还没建”忽略，所以小绿灯和“现在在线”人数一直不显示
   const ORDER_BY = { presence: 'sid', stops: 'item', giftuses: 'sid', teachersettings: 'key', pollvotes: 'sid', debatematches: 'case_no' };
@@ -1039,9 +1040,12 @@
           const course = String(params.p_course || '');
           const sid = sidKey(params.p_sid);
           if (!/^[a-z0-9-]{2,40}$/.test(course) || !/^[A-Z0-9]{4,20}$/.test(sid)) return { status: 'invalid' };
-          if (studentsClosed(course)) return { status: 'closed' };
+          // 2026-12-11 阶段 390：老师在课堂完整版记的笔记——页面用固定的名字 TEACHER 来问，只有教师账号能用，不看“学生登录”开关（同 cloudbase-pg-20261211-课堂完整版笔记.sql）
+          const asTeacher = sid === 'TEACHER';
+          if (asTeacher && uid !== 'teacher') return { status: 'login' };
+          if (!asTeacher && studentsClosed(course)) return { status: 'closed' };
           const classes = read('classes');
-          const bound = read('devices').some((d) => d.owner === uid && sidKey(d.sid) === sid && classes.some((k) => String(k.id) === String(d.class_id) && k.course === course
+          const bound = asTeacher || read('devices').some((d) => d.owner === uid && sidKey(d.sid) === sid && classes.some((k) => String(k.id) === String(d.class_id) && k.course === course
             && (Array.isArray(k.roster) ? k.roster : []).some((p) => sidKey(p.sid) === sid)));
           if (!bound) return { status: 'login' };
           const changes = params.p_changes == null ? [] : params.p_changes;
@@ -3770,6 +3774,13 @@
                   n += 1;
                 });
                 write('bonus', bonus);
+                // 2026-12-11 阶段 391：这一局的结果记一行（投屏页 PK 区块下面显示“这堂课 PK 对决 · 获胜的同学”），同 cloudbase-pg 的 ck_pk_results
+                const sz = sizes(game.teams);
+                write('pkresults', read('pkresults').concat({ id: `${Date.now()}-pk`, course: game.course, classroom: game.classroom, day, gkey: game.gkey || '', kind: game.kind || 'timeline',
+                  title: game.title || '', winner: win, score_red: game.score_red, score_blue: game.score_blue, size_red: sz.red, size_blue: sz.blue,
+                  people: Object.entries(game.teams).filter(([, side]) => win === 'tie' || side === win).map(([sid, side]) => ({ sid, name: game.names[sid] || '', team: side }))
+                    .sort((a, b) => a.team.localeCompare(b.team) || a.name.localeCompare(b.name, 'zh-CN')),
+                  created_at: nowIso() }));
               }
               Object.assign(game, { phase: 'over', winner: win, awarded: n, end_at: null, seen_at: nowIso(), updated_at: nowIso() });
               saveGame(game);
@@ -4941,8 +4952,14 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 2026-12-11 第六批上线（阶段 391）：笔记铺满右侧、游戏时自动收起；面板悬停展开；云间灵田导航栏“灵宠”、浮岛摆灵宠小屋
+        ['“我的笔记”铺满右侧一整条', '“我的笔记”展开时贴着页面右边、上下铺满（不再立在按钮上方）。电脑上鼠标停在右下角“笔记”按钮上就展开，移开自动收起，点一下可以一直开着（点“×”或按 Esc 关上）。'
+          + '老师开始抢答、闯关、PK 对决这类游戏，或者弹出投票的时候，笔记会自动收起，等游戏结束再出来。', '2026-12-11'],
+        ['左下角面板：鼠标移上去自动展开', '电脑上面板收起的时候，鼠标停在“展开”按钮或小圆图标上，面板自动展开，鼠标移开自动收回；点一下就一直开着。手机上照旧点一下展开。', '2026-12-11'],
+        ['云间灵田 · 导航栏新添“灵宠”', '底部导航栏最后一颗换成“灵宠”，点它打开灵宠面板（老师开放灵宠以后可见）；“仙途长卷”从左上角“今日修行”里的“仙途长卷”进。'
+          + '洞天的浮岛上现在也能摆灵宠小屋——摆在浮岛上只作摆设，想让灵宠回屋睡觉，小屋要放在主岛。', '2026-12-11'],
         // 2026-12-10 第五批上线：右下角“笔记”按钮（阶段 378 补丁 b）、方向键翻页、旁听凭课堂码（阶段 387）
-        ['右下角新添“笔记”按钮', '课堂页和理论知识点总结页的右下角多了一个“笔记”按钮。电脑上鼠标停在按钮上，就在按钮上方展开“我的笔记”，移开自动收起，点一下可以一直开着；手机上点一下打开。'
+        ['右下角新添“笔记”按钮', '课堂页和理论知识点总结页的右下角多了一个“笔记”按钮。电脑上鼠标停在按钮上，页面右侧就展开“我的笔记”，移开自动收起，点一下可以一直开着；手机上点一下打开。'
           + '选中页面上的文字可以划线、写批注，“我的笔记”里看本页和这门课的全部笔记，可以搜索、导出。本页有笔记时，按钮右上角显示条数。', '2026-12-10'],
         ['电脑上用方向键翻页', '全屏答题时，键盘 ↑ ↓ ← → 换题（这一题比一屏长时，↑ ↓ 先往下滚，到头再换题）；不全屏时，这几个键跳到上一个、下一个环节的开头。', '2026-12-10'],
         ['旁听的同学：每堂课输一次课堂码', '旁听的同学以后每堂课要在“我的课堂”里输一次这堂课的课堂码（老师在课上公布），只能看这一堂课；输过码的课堂会列在“课堂”里。本班同学不受影响，照常不用课堂码。', '2026-12-10'],

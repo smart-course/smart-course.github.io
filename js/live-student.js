@@ -3549,13 +3549,103 @@
   }
 
   // 收起 / 展开（手机等窄屏默认收起，避免挡住正文；学生展开或收起后记住选择）
+  // 2026-12-11（阶段 391）老师：“学生控制面板，鼠标移到展开按钮上的时候自动展开，跟笔记的逻辑一样。”
+  //   鼠标（不含触屏）停在收起状态的“展开”按钮或小圆图标上 150 毫秒：先展开看看（不改记住的选择）；鼠标离开面板四周 12px 以外 400 毫秒自动收回；
+  //   展开看的时候在面板里点过、输入框有了焦点、打过字，就算用上了——固定展开，不再自动收回（要收起点“收起”）；
+  //   悬停展开后 0.8 秒内在原来那颗按钮的位置上点一下，算“点了展开”（固定展开并记住），不会点到展开后正好落在那儿的别的按钮；
+  //   点“收起”以后，鼠标移出面板以前不再悬停展开。
   function setupFold() {
     const fold = panel.querySelector('[data-cl-fold]');
-    const setFolded = (value) => { panel.classList.toggle('is-folded', value); fold.textContent = value ? '展开' : '收起'; save('classlive-panel-folded', value); dodge(); };
-    fold.addEventListener('click', () => setFolded(!panel.classList.contains('is-folded')));
-    // 手机端收起后只剩境界小图标：点它展开
     const mini = panel.querySelector('[data-cl-mini]');
-    if (mini) mini.addEventListener('click', () => setFolded(false));
+    const show = (value) => { panel.classList.toggle('is-folded', value); fold.textContent = value ? '展开' : '收起'; dodge(); };
+    const HOVER = { open: 150, close: 400, pad: 12, guard: 800 };
+    let peek = false;        // 悬停展开着、还没用上（鼠标离开就收回）
+    let hoverTimer = 0;
+    let leaveTimer = 0;
+    let skipHover = false;   // 刚点“收起”：鼠标移出面板以前不再悬停展开
+    let pointer = null;      // 鼠标最后在哪儿
+    let peekAt = 0;          // 悬停展开的时刻
+    let peekSpot = null;     // 悬停展开以前那颗按钮在哪儿
+    let guardHit = false;    // 刚展开就在原位置按下了鼠标：这一下算“点了展开”
+    const inZone = () => {
+      if (!pointer) return false;
+      const r = panel.getBoundingClientRect();
+      return pointer.x >= r.left - HOVER.pad && pointer.x <= r.right + HOVER.pad && pointer.y >= r.top - HOVER.pad && pointer.y <= r.bottom + HOVER.pad;
+    };
+    function onMove(event) {
+      if (event.pointerType && event.pointerType !== 'mouse') return;
+      pointer = { x: event.clientX, y: event.clientY };
+      if (!peek) return;
+      if (inZone()) { clearTimeout(leaveTimer); leaveTimer = 0; } else if (!leaveTimer) armLeave();
+    }
+    function onOut() { pointer = null; if (peek && !leaveTimer) armLeave(); }
+    const watch = (on) => {
+      document.removeEventListener('pointermove', onMove, true);
+      document.documentElement.removeEventListener('mouseleave', onOut);
+      clearTimeout(leaveTimer);
+      leaveTimer = 0;
+      if (!on) return;
+      document.addEventListener('pointermove', onMove, true);
+      document.documentElement.addEventListener('mouseleave', onOut);
+    };
+    const endPeek = () => { peek = false; guardHit = false; watch(false); };   // 不再自动收回（固定展开了，或者已经收回）
+    function armLeave() {
+      clearTimeout(leaveTimer);
+      leaveTimer = setTimeout(() => {
+        leaveTimer = 0;
+        if (!peek || inZone()) return;
+        const a = document.activeElement;
+        const typing = Boolean(a && panel.contains(a) && a.matches('input, textarea, select'));
+        endPeek();
+        if (!typing) show(true);
+      }, HOVER.close);
+    }
+    const setFolded = (value) => { endPeek(); show(value); save('classlive-panel-folded', value); };
+    const startPeek = (button) => {
+      if (peek || !panel.classList.contains('is-folded')) return;
+      const r = button.getBoundingClientRect();
+      peekSpot = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      peekAt = Date.now();
+      peek = true;
+      show(false);
+      watch(true);
+    };
+    const inSpot = (event) => Boolean(peekSpot) && Date.now() - peekAt <= HOVER.guard
+      && event.clientX >= peekSpot.left && event.clientX <= peekSpot.right && event.clientY >= peekSpot.top && event.clientY <= peekSpot.bottom;
+    [fold, mini].filter(Boolean).forEach((button) => {
+      button.addEventListener('pointerenter', (event) => {
+        if (event.pointerType !== 'mouse') return;
+        pointer = { x: event.clientX, y: event.clientY };
+        if (skipHover || peek || !panel.classList.contains('is-folded')) return;
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => { if (!skipHover && panel.classList.contains('is-folded') && button.matches(':hover')) startPeek(button); }, HOVER.open);
+      });
+      button.addEventListener('pointerleave', () => clearTimeout(hoverTimer));
+    });
+    panel.addEventListener('pointerleave', (event) => { if (event.pointerType === 'mouse') skipHover = false; });
+    // 展开看的时候按下鼠标：刚展开、还在原来按钮的位置上——算“点了展开”（见下面的 click）；别的地方——用上了，固定展开
+    panel.addEventListener('pointerdown', (event) => {
+      if (!peek) return;
+      if (inSpot(event)) { guardHit = true; return; }
+      endPeek();
+    }, true);
+    panel.addEventListener('click', (event) => {
+      if (!guardHit) return;
+      guardHit = false;
+      event.preventDefault();
+      event.stopPropagation();
+      setFolded(false);
+    }, true);
+    panel.addEventListener('focusin', (event) => { if (peek && event.target.matches && event.target.matches('input, textarea, select')) endPeek(); });
+    panel.addEventListener('input', () => { if (peek) endPeek(); });
+    fold.addEventListener('click', () => {
+      clearTimeout(hoverTimer);
+      const folded = panel.classList.contains('is-folded');
+      if (!folded) skipHover = true;
+      setFolded(!folded);
+    });
+    // 手机端收起后只剩境界小图标：点它展开
+    if (mini) mini.addEventListener('click', () => { clearTimeout(hoverTimer); setFolded(false); });
     const savedFold = load('classlive-panel-folded', null);
     setFolded(savedFold === null ? window.innerWidth < 700 || window.innerHeight < 500 : Boolean(savedFold));
   }
@@ -7605,7 +7695,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261210e-pe' : '20261210e-xjp';   // 2026-12-10 第五批：右下角“笔记”按钮、方向键翻页、旁听凭课堂码（两门课都换；之前是 20261210c-pe／20261210d-xjp）；2026-12-10 第四批：习经第八章经营游戏 · 向新之城（阶段 386；只改习经，之前是 20261210c-xjp）；2026-12-10 第三批：首页“我的课堂”重新排版（阶段 385b；之前是 20261210b-*）；2026-12-10 下午上线：洞天扩建与浮岛、提示不挡题目、灵宠技能、灵契对话画面（阶段 379、382、384、381；之前是 20261210-*）；2026-12-10 上线：免课堂码登录与自动退出、我的笔记、云间灵田冬日礼物与冬日限定（阶段 377、378、380；之前是 20261209-378-*）；12-09 阶段 378：学生笔记（之前是 20261209-377-pe／20261209-377-xjp）；12-09 阶段 377：免课堂码登录、“我的课堂”、班级启用码（之前是 20261209b-*）；12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261211a-pe' : '20261211a-xjp';   // 2026-12-11 第六批：笔记铺满右侧、游戏时自动收起，面板悬停展开，云间灵田导航栏“灵宠”（两门课都换；之前是 20261210e）；2026-12-10 第五批：右下角“笔记”按钮、方向键翻页、旁听凭课堂码（两门课都换；之前是 20261210c-pe／20261210d-xjp）；2026-12-10 第四批：习经第八章经营游戏 · 向新之城（阶段 386；只改习经，之前是 20261210c-xjp）；2026-12-10 第三批：首页“我的课堂”重新排版（阶段 385b；之前是 20261210b-*）；2026-12-10 下午上线：洞天扩建与浮岛、提示不挡题目、灵宠技能、灵契对话画面（阶段 379、382、384、381；之前是 20261210-*）；2026-12-10 上线：免课堂码登录与自动退出、我的笔记、云间灵田冬日礼物与冬日限定（阶段 377、378、380；之前是 20261209-378-*）；12-09 阶段 378：学生笔记（之前是 20261209-377-pe／20261209-377-xjp）；12-09 阶段 377：免课堂码登录、“我的课堂”、班级启用码（之前是 20261209b-*）；12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部
