@@ -1875,6 +1875,16 @@ details.tw-up-sec > ul > li { min-width: 0; }
 .tw-lt-jade-row input { width: 84px; min-height: 38px; padding: 5px 8px; border: 1px solid rgba(70, 51, 34, .22); border-radius: 10px; background: #fff; font: inherit; text-align: right; }
 
 .tw-lt-jade-row input[data-lt-pet-s] { width: 96px; }
+/* 灵宠技能（2026-12-10 阶段 384）：框、行、输入框都沿用上面“各章要缴的灵石和悟玉”的；名称和一句说明占左边一栏，输入框对齐排在右边，
+   每轮块数四档排在一行（窄屏放不下时四档一起换行）；手机上名称占一整行，输入框在下一行；不合规的输入框标红，提示变红 */
+.tw-lt-skill .tw-lt-jade-row > span:first-child { flex: 0 0 300px; }
+.tw-lt-skill .tw-lt-jade-row > small { color: var(--muted); font-size: 12.5px; }
+.tw-lt-skill .tw-lt-jade-row input[data-lt-pet-k$="stones"] { width: 112px; }
+.tw-lt-skill .tw-lt-jade-row input[data-lt-pet-k^="water.plots"] { width: 64px; }
+.tw-lt-skill-tiers { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.tw-lt-skill input[aria-invalid="true"] { border-color: var(--rust); background: var(--rust-soft); }
+.tw-lt-skill .tw-hint.is-bad { color: var(--rust); font-weight: 700; }
+@media (max-width: 760px) { .tw-lt-skill .tw-lt-jade-row > span:first-child { flex-basis: 100%; } }
 
 /* ---------- 课堂备注（2026-12-09 阶段 375） ---------- */
 /* 课堂卡片右上角“备注”：没写过是浅色小胶囊，写过的变金色、带条数；大卡片（墨绿底）上的一枚用白色描边 */
