@@ -440,6 +440,20 @@
   .clp-ex-table { width: 100%; margin-top: 4px; border-collapse: collapse; background: #fff; font-size: 14px; }
   .clp-ex-table th, .clp-ex-table td { padding: 5px 8px; border: 1px solid rgba(70,51,34,.18); text-align: left; vertical-align: top; }
   .clp-ex-table th { background: #2f4a42; color: #eef3ea; }
+  /* 公式讲解（2026-12-11 阶段 392，learn.guide）：外框、标签、小标题、表格沿用典型题解析，这里是它自己的几样——式子、带式子的小标题、算式 */
+  .clp-ex-guide p { margin: 6px 0 0; }
+  .clp-ex-guide .clp-ex-q { margin: 8px 0 4px; }
+  .clp-ex-guide .clp-ex-h { margin-top: 12px; padding-top: 8px; border-top: 1px dashed #d6c79c; }
+  .clp-ex-guide ul { margin: 4px 0 0; padding-left: 20px; }
+  .clp-ex-gf { display: block; margin: 8px 0 2px; text-align: center; overflow-x: auto; }
+  .clp-ex-gf-line { display: inline-flex; align-items: center; gap: .25em; padding: 4px 12px; font-family: "Times New Roman", Times, "Songti SC", "Noto Serif SC", serif; font-size: 19px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
+  .clp-ex-gf.is-boxed .clp-ex-gf-line { padding: 8px 16px; border: 1.5px solid #2f4a42; border-radius: 10px; background: #fff; }
+  .clp-ex-gf-brace { display: inline-flex; align-items: stretch; gap: .1em; }
+  .clp-ex-gf-brace svg { width: .42em; min-height: 2.3em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+  .clp-ex-gf-stack { display: inline-flex; flex-direction: column; justify-content: center; font-size: .82em; line-height: 1.25; text-align: left; }
+  .clp-ex-gh { margin: 10px 0 0 !important; font-weight: 700; }
+  .clp-ex-gh span { display: inline-block; margin-left: 10px; padding: 0 10px; border-radius: 999px; background: #eef3ea; color: #23655f; }
+  .clp-ex-geq { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: #f3f6f0; text-align: center; font-weight: 700; }
   .clp-ex-book { margin-top: 10px; }
   .clp-ex-book summary { width: fit-content; color: #23655f; font-weight: 700; cursor: pointer; }
   .clp-ex-book blockquote { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid #95ac97; border-radius: 0 8px 8px 0; background: #f3f6f0; }
@@ -1799,6 +1813,20 @@
   // 讲解版投屏的“学习概念”一步——要点与定义、公式、教案板书、典型题解析、教材原文（tools/explain_bank.py 的 pe_learn）
   const exTable = (t) => (t && Array.isArray(t.head) ? `<div class="clp-ex-scroll"><table class="clp-ex-table"><thead><tr>${t.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>`
     + `<tbody>${(t.rows || []).map((r) => `<tr>${r.map((x) => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '');
+  // 公式讲解（2026-12-11 阶段 392，learn.guide）：与讲解版页面（课程生成器 concept_learning.py 的 guide_block）同源——标题、一行带花括号的式子、导语，下面分几节，
+  // 每节一串小块：p 一段话、h 小标题（可带 math）、ul 圆点列表、key 重点句、note 提醒、eq 算式、formula 带花括号的式子、table 表格；文字里的 **……** 是加粗
+  const richText = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  const guideFormula = (parts, boxed) => `<span class="clp-ex-gf${boxed ? ' is-boxed' : ''}" role="img" aria-label="${esc(parts.map((x) => (typeof x === 'string' ? x : `（${x.brace.join('、')}）`)).join(''))}">`
+    + `<span class="clp-ex-gf-line" aria-hidden="true">${parts.map((x) => (typeof x === 'string' ? `<span>${esc(x)}</span>`
+      : '<span class="clp-ex-gf-brace"><svg viewBox="0 0 14 60" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M12 2C8 2 7 5 7 10V23C7 27 5 29.5 2 30C5 30.5 7 33 7 37V50C7 55 8 58 12 58"/></svg>'
+        + `<span class="clp-ex-gf-stack">${x.brace.map((y) => `<span>${esc(y)}</span>`).join('')}</span></span>`)).join('')}</span></span>`;
+  const guideBlock = (b) => (b.p ? `<p>${richText(b.p)}</p>` : b.h ? `<p class="clp-ex-gh">${richText(b.h)}${b.math ? `<span>${esc(b.math)}</span>` : ''}</p>`
+    : b.ul ? `<ul>${b.ul.map((x) => `<li>${richText(x)}</li>`).join('')}</ul>` : b.key ? `<p class="clp-ex-tip">${richText(b.key)}</p>`
+      : b.note ? `<p class="clp-ex-case">${richText(b.note)}</p>` : b.eq ? `<p class="clp-ex-geq">${esc(b.eq)}</p>`
+        : b.formula ? guideFormula(b.formula, b.boxed) : b.table ? exTable(b.table) : '');
+  const guideHtml = (g) => (g && Array.isArray(g.sections) ? `<div class="clp-ex-example clp-ex-guide"><p class="clp-ex-tag">${esc(g.label || '公式讲解')}</p><p class="clp-ex-q">${esc(g.title || '')}</p>`
+    + `${g.formula ? guideFormula(g.formula) : ''}${(g.lead || []).map((x) => `<p>${richText(x)}</p>`).join('')}`
+    + `${g.sections.map((sec, i) => `<p class="clp-ex-h">${'一二三四五六七八'[i] || i + 1}、${esc(sec.head)}</p>${(sec.blocks || []).map(guideBlock).join('')}`).join('')}</div>` : '');
   const learnHtml = (L) => {
     if (!L || !Array.isArray(L.points)) return '';
     const points = L.points.map((p) => `<div><dt>${esc(p.term)}</dt><dd>${esc(p.text)}${(p.formula || []).length ? `<span class="clp-ex-formula">${p.formula.map(esc).join('<br>')}</span>` : ''}`
@@ -1810,7 +1838,7 @@
       + (ex.contrast ? `<p class="clp-ex-h">容易混淆的情况</p>${exTable(ex.contrast)}` : '') + (ex.tip ? `<p class="clp-ex-tip">${esc(ex.tip)}</p>` : '') + '</div>' : '';
     const book = (L.textbook || []).length ? `<details class="clp-ex-book"><summary>查看教材原文</summary>${L.textbook.map((t) => `<blockquote>${esc(t.quote)}<cite>${esc(t.cite || '')}</cite></blockquote>`).join('')}</details>` : '';
     return `<div class="clp-ex-learn"><p class="clp-ex-learn-h">概念讲解 · ${esc(L.name || '')}</p><dl>${points}</dl>`
-      + `${L.board ? `<p class="clp-ex-board"><b>${esc(L.board_label || '教案板书')}</b>${esc(L.board)}</p>` : ''}${example}${book}</div>`;
+      + `${L.board ? `<p class="clp-ex-board"><b>${esc(L.board_label || '教案板书')}</b>${esc(L.board)}</p>` : ''}${example}${guideHtml(L.guide)}${book}</div>`;
   };
   // 四步解析（解答里带 open 的，2026-11-20）：先写“本章理论抓手”，四步各占一行、步骤名加粗
   const stepsHtml = (lines) => `<ol class="clp-ex-steps">${lines.map((line) => { const cut = String(line).indexOf('：'); return cut > 0 && cut < 12
