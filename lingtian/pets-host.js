@@ -303,6 +303,9 @@
     if (seenNews.has(key)) return;
     if (seenNews.size > 60) seenNews.clear();
     seenNews.add(key);
+    // 这份消息是灵宠这边的请求带回来的（学会技能时当场干的第一轮、读灵宠时顺带结的）：灵田存档已经在云函数里改了，页面上的田还是旧的——马上重读一次灵田存档
+    // （2026-12-11 阶段 394）。不然等主人自己浇第一块田、页面拿到新存档，灵宠浇的几块一起显示出来，像是主人一次浇了三块
+    if (from === 'pets' && (news.water.length || news.steal.length)) { try { void host()?.engine?.refresh?.({ settlePending: false }); } catch (_) { /* 忽略 */ } }
     const name = String(news.petName || '灵宠'), count = list => list.reduce((n, round) => n + (round.plots || []).length, 0);
     const away = news.water.filter(round => round.late), live = news.water.filter(round => !round.late);
     if (away.length) skillToast(`你不在的时候，${name}浇了 ${away.length} 轮、共 ${count(away)} 块田`);
