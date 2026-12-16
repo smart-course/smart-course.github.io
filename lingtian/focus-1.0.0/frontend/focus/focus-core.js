@@ -28,14 +28,23 @@
   }
   function previousDay(key) { return new Date(Date.parse(key + 'T00:00:00.000Z') - DAY).toISOString().slice(0, 10); }
   function qualified(state, key) { return (state.days[key]?.focusMs || 0) >= CHECK_IN_MS; }
+  // 补签（阶段 395，2026-12-16）：补过的那一天在 state.days 那一行里记着 makeup: { at, free? }（时长仍是当天真实的时长，多半是 0；工作台的统计读的也是 days，不用另改 SQL）。
+  // 补签只把连续天数接上——数连续天数时“打过卡或补过签”的日子都算；“打卡天数”、每天的时长和奖励不变。
+  // 每月 monthly 次、只能补最近 windowDays 天里没打卡的日子（第一次打卡以前的不算断了，不提供）；freeDays 里的日子（更新造成中断的那天）不占次数，开放到写着的截止日。
+  const MAKEUP = Object.freeze({ monthly: 2, windowDays: 3, freeDays: Object.freeze({ '2026-12-10': '2026-12-31' }) });
+  function madeUp(state, key) { return record(state.days[key]?.makeup); }
+  function streakDay(state, key) { return qualified(state, key) || madeUp(state, key); }
   function currentStreak(state, today) {
     let key = qualified(state, today) ? today : previousDay(today), count = 0;
-    while (qualified(state, key)) { count++; key = previousDay(key); }
+    while (streakDay(state, key)) { count++; key = previousDay(key); }
     return count;
   }
   function validProgressMeta(meta, state, today) {
+    // makeups（阶段 395）：补签过、当天没有真打卡的天数，连续天数最多能比“打卡天数”多出这么多；没补过签的存档不带这一项。补签时（makeup）缓存作废重算，平时不必重扫日历
+    const made = record(meta) ? meta.makeups ?? 0 : 0;
     return record(meta) && meta.version === 1 && meta.day === today && meta.totalFocusMs === state.totalFocusMs && meta.todayQualified === qualified(state, today)
-      && integer(meta.dayCount, 0, DAY_LIMIT) && integer(meta.qualifiedDays, 0, meta.dayCount) && integer(meta.currentStreak, 0, meta.qualifiedDays) && integer(meta.observedBestStreak, meta.currentStreak, meta.qualifiedDays);
+      && integer(meta.dayCount, 0, DAY_LIMIT) && integer(meta.qualifiedDays, 0, meta.dayCount) && integer(made, 0, meta.dayCount)
+      && integer(meta.currentStreak, 0, meta.qualifiedDays + made) && integer(meta.observedBestStreak, meta.currentStreak, meta.qualifiedDays + made);
   }
   // 已规范化的云端账本携带轻量摘要；每个心跳无需重新扫描十年日历。
   function progressMeta(state, now) {
@@ -44,9 +53,12 @@
     const cached = progressCache.get(state);
     if (cached && cached.days === state.days && validProgressMeta(cached.meta, state, today)) return cached.meta;
     const keys = Object.keys(state.days), checked = keys.filter(key => key <= today && validDay(key) && qualified(state, key)).sort();
+    // 最长连续：补过签的日子也接在里面（阶段 395）；“打卡天数” qualifiedDays 仍只数真打卡的
+    const made = keys.filter(key => key <= today && validDay(key) && madeUp(state, key) && !qualified(state, key)), chain = made.length ? checked.concat(made).sort() : checked;
     let best = 0, run = 0, previous = '';
-    for (const key of checked) { run = previous === previousDay(key) ? run + 1 : 1; best = Math.max(best, run); previous = key; }
+    for (const key of chain) { run = previous === previousDay(key) ? run + 1 : 1; best = Math.max(best, run); previous = key; }
     const meta = { version: 1, day: today, totalFocusMs: state.totalFocusMs, dayCount: keys.length, qualifiedDays: checked.length, currentStreak: currentStreak(state, today), observedBestStreak: best, todayQualified: qualified(state, today) };
+    if (made.length) meta.makeups = made.length;
     progressCache.set(state, { days: state.days, meta }); return meta;
   }
   function progressSummary(state, now) {
@@ -141,11 +153,36 @@
     const covered = records.reduce((sum, row) => sum + row.dayFocusMs, 0), unattributedFocusMs = Math.max(0, (state.days[selectedDay]?.focusMs || 0) - covered);
     return { records, unattributedFocusMs, recordsComplete: unattributedFocusMs === 0 };
   }
+  /** 补签的情况（给修行录用，阶段 395）：本月用了几次、还剩几次、今天打卡没有、现在哪些天可以补（最近 windowDays 天里没打卡也没补过的；免费日在截止日前一直可以补）。 */
+  function makeupInfo(state, now) {
+    const today = day(now), month = today.slice(0, 7);
+    const used = Object.values(state.days).filter(row => record(row.makeup) && !row.makeup.free && day(row.makeup.at).slice(0, 7) === month).length;
+    // 第一次打卡以前的日子不提供：那时还没开始，不是“断了”（今天才第一次打卡的同学也就没有可补的）
+    const first = Object.keys(state.days).filter(key => validDay(key) && qualified(state, key)).sort()[0] || today;
+    const open = key => key > first && !streakDay(state, key), days = [];
+    for (let i = 0, key = previousDay(today); i < MAKEUP.windowDays; i++, key = previousDay(key)) if (open(key)) days.push(own(MAKEUP.freeDays, key) && today <= MAKEUP.freeDays[key] ? { day: key, free: true, until: MAKEUP.freeDays[key] } : { day: key, free: false });
+    for (const key of Object.keys(MAKEUP.freeDays)) if (key < today && today <= MAKEUP.freeDays[key] && open(key) && !days.some(entry => entry.day === key)) days.push({ day: key, free: true, until: MAKEUP.freeDays[key] });
+    days.sort((a, b) => (a.day < b.day ? 1 : -1));
+    return { monthly: MAKEUP.monthly, used, left: Math.max(0, MAKEUP.monthly - used), windowDays: MAKEUP.windowDays, todayQualified: qualified(state, today), days };
+  }
+  /** 补签：只能补 makeupInfo 里列出的日子；今天要先打卡；不是免费日的每月最多 MAKEUP.monthly 次。只接上连续天数，不记时长、不给当天的奖励。 */
+  function makeup(state, dayKey, now) {
+    const info = makeupInfo(state, now), target = typeof dayKey === 'string' ? info.days.find(entry => entry.day === dayKey) : null;
+    if (!target) fail('makeup_unavailable', '这一天不能补签：只能补最近 ' + MAKEUP.windowDays + ' 天里没有打卡的日子。');
+    if (!info.todayQualified) fail('makeup_need_today', '今天先完成 25 分钟静修、点亮打卡，再来补签。');
+    if (!target.free && info.left <= 0) fail('makeup_limit', '本月的 ' + MAKEUP.monthly + ' 次补签已经用完了。');
+    const row = state.days[dayKey] || (state.days[dayKey] = { focusMs: 0, completed: 0 });
+    row.makeup = target.free ? { at: Math.floor(now), free: true } : { at: Math.floor(now) };
+    delete state.progressMeta; progressCache.delete(state);
+    touch(state, now);
+    const unlocked = ensureProgress(state, now);
+    return { ok: true, day: dayKey, free: !!target.free, left: makeupInfo(state, now).left, currentStreak: progressMeta(state, now).currentStreak, newUnlocks: unlocked.newUnlocks };
+  }
   function progress(state, now = Date.now(), input = {}) {
     const query = progressQuery(now, input), count = new Date(Date.UTC(Number(query.month.slice(0, 4)), Number(query.month.slice(5, 7)), 0)).getUTCDate();
     const days = Array.from({ length: count }, (_, index) => {
       const key = query.month + '-' + String(index + 1).padStart(2, '0'), row = state.days[key];
-      return { day: key, focusMs: row?.focusMs || 0, completed: row?.completed || 0, qualified: (row?.focusMs || 0) >= CHECK_IN_MS, isToday: key === query.today, inFuture: key > query.today };
+      return { day: key, focusMs: row?.focusMs || 0, completed: row?.completed || 0, qualified: (row?.focusMs || 0) >= CHECK_IN_MS, madeUp: madeUp(state, key), isToday: key === query.today, inFuture: key > query.today };
     });
     const summary = progressSummary(state, now);
     const achievements = C.ACHIEVEMENTS.map(entry => ({ ...entry,
@@ -153,7 +190,7 @@
       unlocked: own(state.achievements || {}, entry.id), unlockedAt: state.achievements?.[entry.id]?.unlockedAt ?? null }));
     return { timezone: 'Asia/Shanghai', ...query, checkInMs: CHECK_IN_MS, days,
       monthFocusMs: days.reduce((sum, row) => sum + row.focusMs, 0), monthQualifiedDays: days.filter(row => row.qualified && !row.inFuture).length,
-      summary, achievements, ...progressRecords(state, query.day, now) };
+      summary, achievements, makeup: makeupInfo(state, now), ...progressRecords(state, query.day, now) };
   }
   // 智慧课堂（2026-12-02）：悟玉改为“每满 5 分钟专注得 1”（25 分钟得 5），与 pet-rules.js 的 SpiritPetRules.focusBase 同口径
   //（网页里本文件不一定在 pet-rules.js 之后加载，所以这里直接写公式；改数值时两处一起改）。新开始的专注段按新公式记下 reward。
@@ -204,6 +241,7 @@
     let totalDays = 0, totalCompletions = 0;
     for (const [key, row] of Object.entries(value.days)) {
       if (!validDay(key) || !record(row) || !integer(row.focusMs, 0, DAY) || !integer(row.completed, 0, 500)) return bad();
+      if (row.makeup !== undefined && (!record(row.makeup) || !integer(row.makeup.at, 0, 4e12) || (row.makeup.free !== undefined && row.makeup.free !== true))) return bad();   // 补签（阶段 395）
       totalDays += row.focusMs; totalCompletions += row.completed;
     }
     if (totalDays > value.totalFocusMs || totalCompletions > value.completedCount || value.pomodoroCompleted > value.completedCount) return bad();
@@ -385,5 +423,5 @@
     result.progressSummary = progressSummary(state, now);
     return result;
   }
-  global.SpiritFocusCore = Object.freeze({ VERSION, MINUTE, DAY, HISTORY_LIMIT, CHECK_IN_MS, empty, validate, normalizeSettings, normalizeIdentity, setIdentity, day, reward, touch, isLive, start, pause, resume, advance, cancel, startBreak, endBreak, setSettings, buy, equip, snapshot, ensureProgress, progress, legacyReward, knownReward, sessionReview, clone, fail, validProfile });
+  global.SpiritFocusCore = Object.freeze({ VERSION, MINUTE, DAY, HISTORY_LIMIT, CHECK_IN_MS, empty, validate, normalizeSettings, normalizeIdentity, setIdentity, day, reward, touch, isLive, start, pause, resume, advance, cancel, startBreak, endBreak, setSettings, buy, equip, snapshot, ensureProgress, progress, legacyReward, knownReward, sessionReview, clone, fail, validProfile, MAKEUP, makeupInfo, makeup });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

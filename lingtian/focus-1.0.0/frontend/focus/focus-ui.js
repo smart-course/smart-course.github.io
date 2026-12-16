@@ -213,7 +213,7 @@
       'friend-request':'正在递出邀帖…','friend-person':'正在递出邀帖…','friend-accept':'正在确认道友…',
       'friend-decline':'正在回应邀帖…','friend-remove':'正在更新道友…',
       start:'正在开始静修…',pause:'正在确认暂停…',resume:'正在继续静修…','cancel-confirm':'正在结束本段…',
-      break:'正在开始小憩…','end-break':'正在结束小憩…',buy:'正在置办…',equip:'正在穿戴…',
+      break:'正在开始小憩…','end-break':'正在结束小憩…',buy:'正在置办…',equip:'正在穿戴…','progress-makeup':'正在补签…',
       mute:'正在保存音效…','save-settings':'正在保存设置…','select-scene':'正在切换场景…',
       'import-confirm':'正在恢复存档…'
     };
@@ -667,6 +667,24 @@
       return online&&historySource!=='legacy'?'cloud:'+String(snapshot.room?.id||'')+':'+String(snapshot.connection||''):'local:'+historySource;
     }
 
+    // 补签（阶段 395）：日历下面一小块——本月还剩几次、现在哪几天可以补。只有云端修行录有（本机旧录、离线模式没有）
+    function makeupMarkup(data){
+      const info=data&&data.makeup;
+      if(!info||!Array.isArray(info.days)||typeof engine.makeup!=='function'||(online&&historySource==='legacy'))return '';
+      if(progressMonth!==String(data.today||'').slice(0,7))return '';   // 只在今天所在的月份显示：“本月还可补签几次”说的是这个月
+      const none=info.left<=0,free=info.days.filter(entry=>entry.free),waiting=progressStatus!=='ready';   // 重新读取完以前按钮不能点
+      const count=none?'本月的 '+number(info.monthly)+' 次补签已经用完了':'本月还可补签 '+number(info.left)+' 次';
+      const note='每月可补签 '+number(info.monthly)+' 次，只能补最近 '+number(info.windowDays)+' 天里没有打卡的日子；补签当天要先点亮今日打卡。补签只接上连续天数，不计时长、不得悟玉；连续打卡的成就照常算。'
+        +free.map(entry=>dayLabel(entry.day)+'因系统更新中断，'+(entry.until?'到 '+dayLabel(entry.until)+'（含当天）':'')+'都能补，不占次数。').join('');
+      if(!info.days.length)return '<section class="fx-makeup" aria-label="补签"><p class="fx-makeup-note">'+icon('leaf')+'<span>'+E(count)+'。'+E(note)+'</span></p></section>';
+      const buttons=info.days.map(entry=>{
+        const blocked=waiting||!info.todayQualified||(!entry.free&&none);
+        return actionButton('progress-makeup','补签 '+E(dayLabel(entry.day))+(entry.free?'（不占次数）':''),'data-day="'+E(entry.day)+'" aria-describedby="fx-makeup-why"'+(blocked?' disabled':''));
+      }).join('');
+      // 次数用完、又没有不占次数的日子：今天打了卡也补不了，不说“打完卡就可以补签”
+      const why=none&&!free.length?count+'。':!info.todayQualified?'今天先完成 25 分钟静修、点亮打卡，就可以补签。':count+(none?'，不占次数的那天仍可以补。':'。');
+      return '<section class="fx-makeup" aria-label="补签"><h4>'+icon('leaf')+'补签</h4><p class="fx-makeup-why" id="fx-makeup-why">'+E(why)+'</p><div class="fx-makeup-days">'+buttons+'</div><p class="fx-makeup-note"><span>'+E(note)+'</span></p></section>';
+    }
     // 记录按需读取，快速翻页合并请求；请求序号同时隔离换月、换来源与退出后的迟到响应。
     function loadProgress({delay=0,refresh=false}={}) {
       if(panelName!=='history'||!opened||destroyed)return;
@@ -741,15 +759,16 @@
       const cells=Array.from({length:offset},()=>'<span class="fx-calendar-blank" aria-hidden="true"></span>');
       days.forEach(entry=>{
         const selected=entry.day===progressDay,fill=clamp((Number(entry.focusMs)||0)/high*100,entry.focusMs>0?8:0,100);
-        const label=entry.day+'，'+(entry.isToday?'今天，':'')+(entry.inFuture?'尚未到来':'有效静修 '+duration(entry.focusMs,true)+(entry.qualified?'，已打卡':'，未满 25 分钟'));
-        cells.push('<button type="button" class="fx-calendar-day '+(entry.qualified?'is-qualified ':'')+(entry.isToday?'is-today ':'')+(entry.inFuture?'is-future ':'')+'" data-fx-action="progress-select-day" data-day="'+E(entry.day)+'" aria-pressed="'+selected+'" aria-label="'+E(label)+'" style="--fx-day-fill:'+fill+'%"><span class="fx-calendar-number">'+Number(String(entry.day).slice(-2))+'</span>'+(entry.qualified?'<span class="fx-calendar-check" aria-hidden="true">'+icon('check')+'</span>':'')+'<span class="fx-calendar-bar" aria-hidden="true"><i></i></span><small>'+E(shortDuration(entry.focusMs))+'</small></button>');
+        const label=entry.day+'，'+(entry.isToday?'今天，':'')+(entry.inFuture?'尚未到来':'有效静修 '+duration(entry.focusMs,true)+(entry.qualified?'，已打卡':entry.madeUp?'，已补签':'，未满 25 分钟'));
+        cells.push('<button type="button" class="fx-calendar-day '+(entry.qualified?'is-qualified ':'')+(entry.madeUp&&!entry.qualified?'is-madeup ':'')+(entry.isToday?'is-today ':'')+(entry.inFuture?'is-future ':'')+'" data-fx-action="progress-select-day" data-day="'+E(entry.day)+'" aria-pressed="'+selected+'" aria-label="'+E(label)+'" style="--fx-day-fill:'+fill+'%"><span class="fx-calendar-number">'+Number(String(entry.day).slice(-2))+'</span>'+(entry.qualified?'<span class="fx-calendar-check" aria-hidden="true">'+icon('check')+'</span>':entry.madeUp?'<span class="fx-calendar-check fx-calendar-makeup" aria-hidden="true">补</span>':'')+'<span class="fx-calendar-bar" aria-hidden="true"><i></i></span><small>'+E(shortDuration(entry.focusMs))+'</small></button>');
       });
       while(cells.length%7)cells.push('<span class="fx-calendar-blank" aria-hidden="true"></span>');
       const qualified=!!summary.todayQualified,remaining=Math.max(0,(data.checkInMs||1500000)-Number(summary.todayFocusMs||0));
       markup+='<div class="fx-calendar-summary"><div><span>本月静修</span><strong>'+E(duration(data.monthFocusMs))+'</strong></div><div><span>本月打卡</span><strong>'+number(data.monthQualifiedDays)+'<small> 天</small></strong></div><div class="fx-streak-badge">'+icon('leaf')+'<span>连续 <strong>'+number(summary.currentStreak)+'</strong> 天</span></div></div>'+
         '<div class="fx-calendar-weekdays" aria-hidden="true">'+['一','二','三','四','五','六','日'].map(label=>'<span>'+label+'</span>').join('')+'</div><div class="fx-calendar-grid" role="group" aria-label="'+E(monthLabel(progressMonth))+'的每日静修">'+cells.join('')+'</div>'+
-        '<div class="fx-calendar-legend"><span><i></i>有效静修时长</span><span>'+icon('check')+'满 25 分钟，点亮打卡</span></div>'+
+        '<div class="fx-calendar-legend"><span><i></i>有效静修时长</span><span>'+icon('check')+'满 25 分钟，点亮打卡</span>'+(days.some(entry=>entry.madeUp&&!entry.qualified)?'<span><b class="fx-legend-makeup" aria-hidden="true">补</b>补签过的日子（接上连续天数）</span>':'')+'</div>'+
         '<p class="fx-checkin-note '+(qualified?'is-qualified':'')+'">'+icon(qualified?'check':'leaf')+(qualified?'今日已点亮，点滴积累皆有回响。':'今日再静修 '+E(duration(remaining,true))+'，即可点亮打卡。')+'</p>';
+      markup+=makeupMarkup(data);   // 补签（阶段 395）
       markup+='<section class="fx-calendar-detail" aria-label="所选日期的修习记录"><header><div><span class="fx-eyebrow">这一日的修行</span><h3>'+E(dayLabel(progressDay))+'</h3></div>'+actionButton('progress-tab','查看明细','data-tab="records"','quiet')+'</header>'+(progressStatus==='loading'||data.day!==progressDay?'<p class="fx-inline-loading" role="status">正在读取这一天的记录…</p>':dayRecordsMarkup(data,true))+'</section>';
       return markup;
     }
@@ -815,7 +834,7 @@
       const list=Array.isArray(data.records)?data.records:[],day=(data.days||[]).find(entry=>entry.day===progressDay);
       const pageSize=12,maxPage=Math.max(0,Math.ceil(list.length/pageSize)-1);historyPage=Math.min(historyPage,maxPage);
       const page=compact?list.slice(0,3):list.slice(historyPage*pageSize,(historyPage+1)*pageSize);
-      let markup='<div class="fx-day-totals"><strong>'+E(duration(day?.focusMs))+'</strong><span>有效静修</span>'+(day?.qualified?'<span class="fx-day-qualified">'+icon('check')+'已打卡</span>':'')+'</div>';
+      let markup='<div class="fx-day-totals"><strong>'+E(duration(day?.focusMs))+'</strong><span>有效静修</span>'+(day?.qualified?'<span class="fx-day-qualified">'+icon('check')+'已打卡</span>':day?.madeUp?'<span class="fx-day-qualified">'+icon('leaf')+'已补签</span>':'')+'</div>';
       if(data.recordsComplete===false||Number(data.unattributedFocusMs)>0)markup+='<p class="fx-record-note fx-archive-note">'+icon('info')+'<span>早期或较久的记录仅保留每日总量，以下明细未覆盖全部时长。'+(data.unattributedFocusMs>0?'另有 '+E(duration(data.unattributedFocusMs,true))+' 未关联到具体专注段。':'')+'</span></p>';
       markup+=page.length?(compact?'<div class="fx-history-list">'+page.map(record=>recordRowMarkup(record,true)).join('')+'</div>':sessionReviewMarkup(page)):'<div class="fx-empty fx-empty-small">'+icon('book')+'<h3>'+(day?.inFuture?'这一页，留待未来落笔':day?.focusMs?'当天时长已留存':'这一日尚无静修记录')+'</h3><p>'+(day?.inFuture?'等到这一天，静心读过的每一分钟都会留下痕迹。':day?.focusMs?'较早的学习记录可能只保留了每日累计时长，暂时无法绘制每次进修图表。':'入席立愿，开始一段静修。实际进修与暂停时间会在这里留下记录。')+'</p></div>';
       if(compact&&list.length>3)markup+='<p class="fx-more-records">另有 '+number(list.length-3)+' 段记录，可在“查看明细”中翻阅。</p>';
@@ -836,9 +855,9 @@
         const actual=Math.max(0,Number(achievement.progress)||0),threshold=Math.max(1,Number(achievement.threshold)||1),ratio=clamp(actual/threshold*100,0,100);
         const value=achievement.kind==='hours'?(unlocked?threshold:Math.floor(actual*10)/10).toLocaleString('zh-CN'):number(actual);
         const wearing=reward&&snapshot.equipped?.[reward.slot]===reward.id,canEquip=reward&&!legacy&&owned.has(reward.id);
-        return '<article class="fx-achievement '+(unlocked?'is-unlocked ':'')+(achievementFocus===achievement.id?'is-highlighted':'')+'" data-fx-achievement="'+E(achievement.id)+'"><div class="fx-achievement-heading"><span class="fx-achievement-mark">'+icon(unlocked?'check':achievement.kind==='hours'?'book':'leaf')+'</span><div><h3>'+E(achievement.name)+'</h3><p>'+E(achievement.description)+'</p></div><span class="fx-achievement-state">'+(unlocked?'已达成':'修习中')+'</span></div><div class="fx-achievement-meter" role="progressbar" aria-label="'+E(achievement.name)+'" aria-valuemin="0" aria-valuemax="'+threshold+'" aria-valuenow="'+Math.min(actual,threshold)+'" aria-valuetext="'+E(value+' / '+threshold+' '+unit)+'"><i style="width:'+ratio+'%"></i></div><div class="fx-achievement-progress"><span>'+E(value)+' / '+number(threshold)+' '+unit+'</span><small>'+(unlocked?(achievement.unlockedAt?'于 '+E(dateLabel(achievement.unlockedAt))+' 达成':'已经达成'):achievement.kind==='streak'?'每日有效静修满 25 分钟':'只累计有效专注时长')+'</small></div>'+(reward?'<div class="fx-achievement-reward">'+clothingArt(reward)+'<div><span>限定衣装</span><strong>'+E(reward.name)+'</strong><small>'+E(C.SLOTS.find(slot=>slot.id===reward.slot)?.name||'衣装')+' · '+(unlocked?'已解锁':'达成后解锁')+'</small></div><div class="fx-achievement-actions">'+actionButton('achievement-preview','试穿','data-item="'+E(reward.id)+'"','quiet')+(canEquip?actionButton('equip',wearing?'已穿戴':'穿戴','data-item="'+E(reward.id)+'"'+(wearing?' disabled':''),'secondary'):'')+'</div></div>':'')+'</article>';
+        return '<article class="fx-achievement '+(unlocked?'is-unlocked ':'')+(achievementFocus===achievement.id?'is-highlighted':'')+'" data-fx-achievement="'+E(achievement.id)+'"><div class="fx-achievement-heading"><span class="fx-achievement-mark">'+icon(unlocked?'check':achievement.kind==='hours'?'book':'leaf')+'</span><div><h3>'+E(achievement.name)+'</h3><p>'+E(achievement.description)+'</p></div><span class="fx-achievement-state">'+(unlocked?'已达成':'修习中')+'</span></div><div class="fx-achievement-meter" role="progressbar" aria-label="'+E(achievement.name)+'" aria-valuemin="0" aria-valuemax="'+threshold+'" aria-valuenow="'+Math.min(actual,threshold)+'" aria-valuetext="'+E(value+' / '+threshold+' '+unit)+'"><i style="width:'+ratio+'%"></i></div><div class="fx-achievement-progress"><span>'+E(value)+' / '+number(threshold)+' '+unit+'</span><small>'+(unlocked?(achievement.unlockedAt?'于 '+E(dateLabel(achievement.unlockedAt))+' 达成':'已经达成'):achievement.kind==='streak'?'每日有效静修满 25 分钟，或已补签':'只累计有效专注时长')+'</small></div>'+(reward?'<div class="fx-achievement-reward">'+clothingArt(reward)+'<div><span>限定衣装</span><strong>'+E(reward.name)+'</strong><small>'+E(C.SLOTS.find(slot=>slot.id===reward.slot)?.name||'衣装')+' · '+(unlocked?'已解锁':'达成后解锁')+'</small></div><div class="fx-achievement-actions">'+actionButton('achievement-preview','试穿','data-item="'+E(reward.id)+'"','quiet')+(canEquip?actionButton('equip',wearing?'已穿戴':'穿戴','data-item="'+E(reward.id)+'"'+(wearing?' disabled':''),'secondary'):'')+'</div></div>':'')+'</article>';
       }).join('');
-      return markup+'</div><p class="fx-record-note">'+icon('info')+'<span>每天累计有效专注满 25 分钟记为一次打卡；今天尚未打卡时，连续天数承接昨天。成就按最长连续记录判定，已获得的衣装会一直保留。</span></p>';
+      return markup+'</div><p class="fx-record-note">'+icon('info')+'<span>每天累计有效专注满 25 分钟记为一次打卡；今天尚未打卡时，连续天数承接昨天；补签过的日子也接在连续天数里。成就按最长连续记录判定，已获得的衣装会一直保留。</span></p>';
     }
 
     function leaderboardMarkup(data) {
@@ -1051,7 +1070,7 @@
       const button=event.target.closest('[data-fx-action]');
       if(!button || !root.contains(button) || button.disabled)return;
       const action=button.dataset.fxAction;
-      const match=Object.fromEntries(['item','room','person','friend','seat'].filter(key=>button.dataset[key]!==undefined).map(key=>[key,button.dataset[key]]));
+      const match=Object.fromEntries(['item','room','person','friend','seat','day'].filter(key=>button.dataset[key]!==undefined).map(key=>[key,button.dataset[key]]));
       const run=(operation,message='')=>perform(operation,message,{action,button,match});
       const intent=panelIntent,samePanel=()=>opened&&!destroyed&&panelIntent===intent;
       if(action==='close'){await close();options.onClose?.();return;}
@@ -1117,6 +1136,27 @@
       }
       if(action==='progress-today'){
         progressDay=progressData?.today||beijingDay();progressMonth=progressDay.slice(0,7);historyPage=0;loadProgress({delay:320});return;
+      }
+      if(action==='progress-makeup'){   // 补签（阶段 395）
+        const target=button.dataset.day;const result=await run(()=>engine.makeup(target));
+        if(superseded(result)||destroyed)return;
+        if(!result.ok){   // 没补成：多半是页面上的日子、次数已经旧了（别处补过、过了零点），重新读一次
+          if(String(result.code||'').startsWith('makeup_')){progressCache.clear();loadProgress({refresh:true});}
+          return;
+        }
+        // 提示只有一条：报出现在连续几天（补的那天不一定接得上今天），因此达成的成就也一并说
+        const done=result.result||{},streak=Number(done.currentStreak)||0,got=(Array.isArray(done.newUnlocks)?done.newUnlocks:[]).map(id=>C.ACHIEVEMENTS.find(entry=>entry.id===id)).filter(Boolean);
+        sound('click');
+        showToast('已补签 '+dayLabel(target)+(streak?'，现在连续 '+number(streak)+' 天':'')+'。'
+          +(got.length?'修行有成！'+got.map(entry=>'“'+entry.name+'”达成，'+(item(entry.rewardItemId)?.name||'衣装')+'已收入衣橱').join('；')+'。':''),'success');
+        progressCache.clear();   // 别的日期、月份 30 秒内读过的也都是补签以前的样子
+        // 先把这一页改成补签以后的样子再重读：不然重读的那一两秒还是旧样子，学生会以为没补上、又点一次
+        if(progressData?.makeup)progressData={...progressData,days:progressData.days.map(entry=>entry.day===target?{...entry,madeUp:true}:entry),
+          summary:{...progressData.summary,currentStreak:streak,bestStreak:Math.max(Number(progressData.summary?.bestStreak)||0,streak)},
+          makeup:{...progressData.makeup,left:Number.isFinite(done.left)?done.left:progressData.makeup.left,days:progressData.makeup.days.filter(entry=>entry.day!==target)}};
+        loadProgress({refresh:true});
+        refs['panel-content'].querySelector('.fx-calendar-day[data-day="'+target+'"]')?.focus({preventScroll:true});
+        return;
       }
       if(action==='progress-retry'){loadProgress({refresh:true,delay:320});return;}
       if(action==='view-achievement'){

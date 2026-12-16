@@ -2693,7 +2693,7 @@
   }
   // ---------- 静修数据统计（2026-11-23 用户：“在工作台里加一个静修数据统计”） ----------
   // 学生在云间灵田底栏“静修”里用番茄钟专注学习（2026-11-22 接入）。数据：lt_focus_stats，只读静修自己的账本——
-  //   每天专注了多久（北京时间；一天满 25 分钟算“打卡”，与静修修行录相同）、已经结束的每一段（到时完成的、中途结束的、立愿写了什么）、
+  //   每天专注了多久（北京时间；一天满 25 分钟算“打卡”，与静修修行录相同；补签过的日子带 makeup，只接进连续天数，阶段 395）、已经结束的每一段（到时完成的、中途结束的、立愿写了什么）、
   //   悟玉进账（完成一段的悟玉、和道友同室专注的加成）、衣装坊置办的衣装、成就、道友、在哪间雅室、一周里各时段专注了多久。
   // 时长只算服务器确认过的专注：暂停、切出页面、断线的时间都不算。静修不计入课程修为，这里只看学习习惯。
   const LT_FOCUS_AVATAR = { jade: '玉衣书生', peach: '桃衣剑修', cloud: '云岚丹师', ink: '墨衣游侠' };
@@ -2720,15 +2720,16 @@
   // 一位同学（p：lt_focus_stats 的一行；at：统计时刻）
   function ltFocusRow(p, at) {
     const days = Object.entries(p.days && typeof p.days === 'object' ? p.days : {})
-      .map(([day, d]) => ({ day, ms: ltNum(d && d.focusMs), done: ltNum(d && d.completed) }))
+      .map(([day, d]) => ({ day, ms: ltNum(d && d.focusMs), done: ltNum(d && d.completed), makeup: !!(d && d.makeup && typeof d.makeup === 'object') }))
       .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.day)).sort((a, b) => a.day.localeCompare(b.day));
     const today = ltBjDay(at);
     const byDay = new Map(days.map((d) => [d.day, d]));
     const checked = (key) => ((byDay.get(key) || {}).ms || 0) >= LT_FOCUS_CHECKIN;
+    const linked = (key) => checked(key) || !!(byDay.get(key) || {}).makeup;   // 补签过的日子也接在连续天数里（阶段 395，与静修修行录相同）
     let streak = 0;   // 现在连续打卡几天（今天还没满 25 分钟时从昨天往前数，与静修相同）
-    for (let key = checked(today) ? today : ltPrevDay(today); checked(key); key = ltPrevDay(key)) streak += 1;
+    for (let key = checked(today) ? today : ltPrevDay(today); linked(key); key = ltPrevDay(key)) streak += 1;
     let best = 0, run = 0, prev = '';
-    days.filter((d) => d.ms >= LT_FOCUS_CHECKIN).forEach((d) => { run = prev && ltPrevDay(d.day) === prev ? run + 1 : 1; best = Math.max(best, run); prev = d.day; });
+    days.filter((d) => linked(d.day)).forEach((d) => { run = prev && ltPrevDay(d.day) === prev ? run + 1 : 1; best = Math.max(best, run); prev = d.day; });
     const weekFrom = ltBjDay(at - 6 * 86400000);
     const ended = ltNum(p.done) + ltNum(p.cancelled);
     const purchases = Object.entries(p.purchases && typeof p.purchases === 'object' ? p.purchases : {})
@@ -2743,7 +2744,7 @@
     return {
       actor: p.actor_id, sid: String(p.sid || ''), name: String(p.name || p.sid || ''), classId: p.class_id, banned: !!p.banned, aliasText: alias,
       avatar: LT_FOCUS_AVATAR[p.avatar] || '', created: ltNum(p.created_at), last: Math.max(ltNum(p.last_focus_at), ltNum(p.last_session_at)),
-      totalMs: ltNum(p.total_ms), days, activeDays: days.filter((d) => d.ms > 0).length, checkDays: days.filter((d) => d.ms >= LT_FOCUS_CHECKIN).length,
+      totalMs: ltNum(p.total_ms), days, activeDays: days.filter((d) => d.ms > 0).length, checkDays: days.filter((d) => d.ms >= LT_FOCUS_CHECKIN).length, makeupDays: days.filter((d) => d.makeup && d.ms < LT_FOCUS_CHECKIN).length,
       streak, best: Math.max(best, ltNum(p.best_streak)), weekMs: days.filter((d) => d.day >= weekFrom && d.day <= today).reduce((t, d) => t + d.ms, 0), todayMs: (byDay.get(today) || {}).ms || 0,
       sessions: ltNum(p.sessions), done: ltNum(p.done), cancelled: ltNum(p.cancelled), ended, doneRate: ended ? ltNum(p.done) / ended : -1,
       pomodoroSessions: ltNum(p.pomodoro_sessions), doneMs: ltNum(p.done_ms), cancelMs: ltNum(p.cancel_ms),
@@ -2817,7 +2818,7 @@
   function ltFocusInsight(p, ctx) {
     const lines = [];
     const rank = (key) => 1 + ctx.live.filter((q) => q[key] > p[key]).length;
-    lines.push(`累计专注 ${ltDur(p.totalMs)}（本班第 ${rank('totalMs')}），近 7 天 ${ltDur(p.weekMs)}；来了 ${p.activeDays} 天，其中 ${p.checkDays} 天满 25 分钟（打卡）${p.best ? `，最长连续打卡 ${p.best} 天` : ''}${p.streak ? `，现在已连续 ${p.streak} 天` : ''}。`);
+    lines.push(`累计专注 ${ltDur(p.totalMs)}（本班第 ${rank('totalMs')}），近 7 天 ${ltDur(p.weekMs)}；来了 ${p.activeDays} 天，其中 ${p.checkDays} 天满 25 分钟（打卡）${p.makeupDays ? `，另补签 ${p.makeupDays} 天（只接上连续天数）` : ''}${p.best ? `，最长连续打卡 ${p.best} 天` : ''}${p.streak ? `，现在已连续 ${p.streak} 天` : ''}。`);
     if (p.ended) {
       lines.push(`结束的 ${p.ended} 段里到时完成 ${p.done} 段，完成率 ${ltRate(p.doneRate)}（全班中位数 ${ltRate(ctx.medDone)}）${p.cancelled ? `；中途结束的 ${p.cancelled} 段里专注了 ${ltDur(p.cancelMs)}，也都记进了累计` : ''}。`);
     }
@@ -2907,7 +2908,7 @@
     const bins = [['还没打卡', 0, 0], ['1—2 天', 1, 2], ['3—6 天', 3, 6], ['7—13 天', 7, 13], ['14 天以上', 14, Infinity]]
       .map(([label, lo, hi], i) => ({ label, value: live.filter((p) => p.checkDays >= lo && p.checkDays <= hi).length, color: i === 0 ? T.neutral : (I.ramps.online || [])[i] || T.blue }));
     const longest = live.slice().sort((a, b) => b.best - a.best || b.checkDays - a.checkDays)[0];
-    const [c6, h6] = add('打卡了几天', `一天专注满 25 分钟算一次打卡（与静修修行录相同），颜色越深打卡越多${longest && longest.best ? `；最长连续打卡是 ${longest.name} 的 ${longest.best} 天` : ''}。`);
+    const [c6, h6] = add('打卡了几天', `一天专注满 25 分钟算一次打卡（与静修修行录相同），颜色越深打卡越多${longest && longest.best ? `；最长连续打卡是 ${longest.name} 的 ${longest.best} 天` : ''}${live.some((p) => p.makeupDays) ? '；补签过的日子接进连续天数，不算打卡天数' : ''}。`);
     I.segmented(h6, c6, bins.map((d) => ({ ...d, lines: [d.label, `${d.value} 人`] })), { unit: ' 人', aria: '打卡天数分段条' });
     I.tableView(c6, ['打卡天数', '人数'], bins.map((d) => [d.label, d.value]));
     // 7 在哪间雅室静修
@@ -3005,7 +3006,7 @@
       const two = document.createElement('div');
       two.className = 'tw-lt-beh-two';
       hostK.appendChild(two);
-      const own = ltFocusDays([p]).map((d) => ({ key: d.day, label: `${Number(d.day.slice(5, 7))}/${Number(d.day.slice(8, 10))}`, value: ltMin(d.ms), lines: [`${ltDayText(d.day)} ${ltWeekOf(d.day)}`, d.ms >= LT_FOCUS_CHECKIN ? '满 25 分钟（打卡）' : '不满 25 分钟', `到时完成 ${d.done} 段`] }));
+      const own = ltFocusDays([p]).map((d) => ({ key: d.day, label: `${Number(d.day.slice(5, 7))}/${Number(d.day.slice(8, 10))}`, value: ltMin(d.ms), lines: [`${ltDayText(d.day)} ${ltWeekOf(d.day)}`, d.ms >= LT_FOCUS_CHECKIN ? '满 25 分钟（打卡）' : p.days.some((x) => x.day === d.day && x.makeup) ? '不满 25 分钟（已补签）' : '不满 25 分钟', `到时完成 ${d.done} 段`] }));
       const [wDay, hDay] = block('每天静修多少分钟', `来了 ${p.activeDays} 天、打卡 ${p.checkDays} 天${own.length > WIN ? '；拖动图下的滑块看更早的' : ''}`);
       two.appendChild(wDay);
       const ownMax = own.reduce((m, d) => Math.max(m, d.value), 0);
@@ -3052,11 +3053,11 @@
     const rows = ltFocusRows().sort((a, b) => a.sid.localeCompare(b.sid));
     const full = (ms) => (ms ? new Date(ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '');
     const summary = [['项目', '数值', '说明']].concat(ltFocusTiles(rows).map((tile) => [tile.label, tile.value, tile.note]));
-    const detail = [['学号', '姓名', '道号', '已销号', '化身', '累计专注（分钟）', '近 7 天（分钟）', '今天（分钟）', '来的天数', '打卡天数', '最长连续打卡', '现在连续打卡',
+    const detail = [['学号', '姓名', '道号', '已销号', '化身', '累计专注（分钟）', '近 7 天（分钟）', '今天（分钟）', '来的天数', '打卡天数', '补签天数', '最长连续打卡', '现在连续打卡',
       '结束的段', '到时完成', '中途结束', '完成率', '番茄静修的段', '中途结束的段里专注（分钟）', '专注占比', '平均每段专注（分钟）',
       '现有悟玉', '累计得到悟玉', '其中道友加成', '衣装坊花掉', '置办的衣装', '成就', '道友', '待回应的道友邀请', '和道友同室专注（分钟）', '自建静室',
       '此刻', '常写的立愿', '第一次打开静修', '最近专注']]
-      .concat(rows.map((p) => [p.sid, p.name, p.aliasText, p.banned ? '是' : '', p.avatar, ltMin(p.totalMs), ltMin(p.weekMs), ltMin(p.todayMs), p.activeDays, p.checkDays, p.best, p.streak,
+      .concat(rows.map((p) => [p.sid, p.name, p.aliasText, p.banned ? '是' : '', p.avatar, ltMin(p.totalMs), ltMin(p.weekMs), ltMin(p.todayMs), p.activeDays, p.checkDays, p.makeupDays, p.best, p.streak,
         p.ended, p.done, p.cancelled, ltRate(p.doneRate), p.pomodoroSessions, ltMin(p.cancelMs), ltRate(p.share), Math.round(p.avgMs / 6000) / 10,
         p.jade, p.earned, p.bonus, p.spent, p.purchases.map((x) => x.name).join('、'), p.achievements.map((x) => x.name).join('、'), p.friends, p.friendRequests, ltMin(p.friendMs), p.roomsOwned,
         p.now ? `${p.roomTitle ? `${p.roomTitle} · ` : ''}${p.now}` : '', p.targets.slice(0, 5).map((t) => `${t.text}（${t.n}）`).join('；'), full(p.created), full(p.last)]));
@@ -3068,7 +3069,7 @@
     const scope = state.klass ? safeName(state.klass.name) : '全部班级';
     O.save(O.xlsxBook([
       { name: '汇总', rows: summary, widths: [16, 16, 60] },
-      { name: '学生明细', rows: detail, widths: [14, 10, 16, 8, 10].concat(Array(26).fill(11), [30, 18, 18]) },
+      { name: '学生明细', rows: detail, widths: [14, 10, 16, 8, 10].concat(Array(27).fill(11), [30, 18, 18]) },
       { name: '每天', rows: daily, widths: [12, 8, 14, 14, 14] },
       { name: '静修记录', rows: records, widths: [14, 10, 16, 20, 20, 30, 10, 14, 12, 10, 8, 12, 18] },
     ]), `${course.title}_${scope}_静修数据_${window.ClassLive.today()}.xlsx`);

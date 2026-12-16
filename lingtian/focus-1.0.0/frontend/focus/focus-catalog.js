@@ -52,9 +52,9 @@
     { id: 'hours_50', name: '云笺有成', description: '累计有效专注达到 50 小时。', kind: 'hours', threshold: 50, rewardItemId: 'robe_cloudink' },
     { id: 'hours_100', name: '百时观星', description: '累计有效专注达到 100 小时。', kind: 'hours', threshold: 100, rewardItemId: 'head_stargaze' },
     { id: 'hours_500', name: '太初问道', description: '累计有效专注达到 500 小时。', kind: 'hours', threshold: 500, rewardItemId: 'robe_eternal' },
-    { id: 'streak_7', name: '七日持心', description: '曾连续 7 日，每日有效专注至少 25 分钟。', kind: 'streak', threshold: 7, rewardItemId: 'head_dew' },
-    { id: 'streak_30', name: '月满不辍', description: '曾连续 30 日，每日有效专注至少 25 分钟。', kind: 'streak', threshold: 30, rewardItemId: 'bottom_dawn' },
-    { id: 'streak_100', name: '百日长明', description: '曾连续 100 日，每日有效专注至少 25 分钟。', kind: 'streak', threshold: 100, rewardItemId: 'accessory_everlight' }
+    { id: 'streak_7', name: '七日持心', description: '曾连续 7 日打卡：每日有效专注至少 25 分钟，补签的日子也算。', kind: 'streak', threshold: 7, rewardItemId: 'head_dew' },
+    { id: 'streak_30', name: '月满不辍', description: '曾连续 30 日打卡：每日有效专注至少 25 分钟，补签的日子也算。', kind: 'streak', threshold: 30, rewardItemId: 'bottom_dawn' },
+    { id: 'streak_100', name: '百日长明', description: '曾连续 100 日打卡：每日有效专注至少 25 分钟，补签的日子也算。', kind: 'streak', threshold: 100, rewardItemId: 'accessory_everlight' }
   ];
   // 目录只认显式衣装编号，不能把 Object 原型属性误当成零价商品。
   const ITEM_MAP = Object.assign(Object.create(null), Object.fromEntries(ITEMS.map(item => [item.id, Object.freeze(item)])));

@@ -406,6 +406,7 @@
       setSettings(patch) { return perform('setSettings', { patch }); },
       buy(itemId) { return pauseAndPerform('panel', 'buy', { itemId }); },
       equip(itemId) { return pauseAndPerform('panel', 'equip', { itemId }); },
+      makeup(day) { return pauseAndPerform('panel', 'makeup', { day }); },   // 补签（阶段 395）
       refreshRooms() { return perform('refreshRooms'); },
       // 头像只从灵田服务端资料刷新，不接收客户端对静修账户的直接覆盖。
       syncIdentity() { return perform('refreshRooms'); },
