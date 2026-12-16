@@ -2004,3 +2004,33 @@ details.tw-up-sec > ul > li { min-width: 0; }
   .tw-rooms-title h2 { font-size: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .tw-kit-card { transition: none; } }
+
+/* 学生可见章节（2026-12-17 阶段 396）：工具与资料里两张卡的按钮、选章对话框（电脑两组并排，手机上下排） */
+.tw-kit-card.is-ref { cursor: default; }
+.tw-kit-open { grid-column: 1 / 3; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; min-width: 0; color: inherit; text-decoration: none; }
+.tw-kit-open:focus-visible { outline: 2px solid var(--tone); outline-offset: 3px; border-radius: 8px; }
+.tw-kit-card.is-ref .tw-kit-sub { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.tw-ref-dialog { width: min(860px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; }
+.tw-ref-class { display: flex !important; align-items: center; gap: 10px; }
+.tw-ref-class select { flex: 1 1 auto; width: auto; min-width: 0; margin-top: 0; }
+.tw-ref-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 14px 0 4px; }
+.tw-ref-group { min-width: 0; margin: 0; padding: 4px 14px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fffdf8; }
+.tw-ref-group legend { padding: 0 6px; font-weight: 800; font-size: 16px; }
+.tw-ref-group legend small { margin-left: 8px; color: var(--teal); font-size: 13px; }
+.tw-ref-group .tw-scope-presets button { padding: 5px 11px; font-size: 13px; }
+.tw-ref-list { max-height: min(44vh, 430px); padding: 2px; overflow: auto; }
+.tw-dialog .tw-ref-list label { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 4px 0; font-weight: 500; font-size: 15px; line-height: 1.5; cursor: pointer; }
+.tw-dialog .tw-ref-list input { flex: 0 0 auto; width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--teal); }
+.tw-ref-confirm { margin: 10px 0; padding: 10px 14px; border: 1px solid #e2b9a8; border-radius: 10px; background: #fdf3ee; font-size: 14.5px; }
+.tw-ref-confirm ul { margin: 6px 0 10px; padding-left: 1.2em; }
+.tw-ref-confirm li { margin: 3px 0; line-height: 1.6; }
+.tw-ref-confirm li b { margin-right: 6px; }
+.tw-ref-result { margin: 8px 0; color: #1f5a50; font-weight: 700; line-height: 1.65; }
+.tw-ref-result:empty, .tw-ref-peek:empty { display: none; }
+.tw-ref-peek a { margin-right: 14px; color: var(--teal); font-weight: 700; white-space: nowrap; }
+@media (max-width: 560px) {
+  .tw-ref-dialog { padding: 18px 16px; }
+  .tw-ref-cols { grid-template-columns: minmax(0, 1fr); }
+  .tw-ref-list { max-height: 34vh; }
+  .tw-kit-open { gap: 10px; }
+}
