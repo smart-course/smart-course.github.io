@@ -19,6 +19,7 @@
     // 挑一张放进陈列架（2026-11-19 用户：“点击‘去卡册挑选’后，点击相应的卡牌，直接弹出是否放入陈列架的选项，而不是进入查看卡牌”）：
     // pickDisplay＝从参悟页陈列架空位进来的挑选模式；pickPrompt＝点了哪张卡、正在问要不要放入
     let pickDisplay=false,pickPrompt=null,pickBusy=false,pickError='';
+    let marketView=global.SpiritCardMarket?.DEFAULT_VIEW?.()||{},tradeSide='buy',tradeError=false,marketCache=null,listScroll=0,reviewedAt=0,wantedCard=null,composing=false;   // 道藏坊市（阶段 398）：品级、排序、筛选；求购还是卖出
     let listingDraft={cardId:'',price:'',quantity:'1'},confirmation=null,marketCard='',marketPage=0,marketInterval='1h',marketSelectedTime=null,chartDispose=null;
     let titleFitFrame=0,packEntrance=null,pageTurnPhase='idle',inspectionOnly=false,exhibit=null,inspectReturn='',initialMarketCard=options.initialCardId||'',renderedDetailKey='',fullscreenDraw=false;
     let cardSnapshot,cardSnapshotMarket,cardSnapshotKey='',cardSnapshotVersion=0,detailMarkup='';
@@ -112,7 +113,8 @@
     function statusNotices() {
       const errors=[localError,engine.cardsError].filter(Boolean);
       let s=errors.length?`<div class="dz-notice dz-notice-error" role="alert">${E(errors[0])}${button('reload','重试')}</div>`:'';
-      if(engine.pending)s+=`<div class="dz-notice" role="status">这次操作的结果正在等待确认。同步会确认原操作，不会重新抽取。${button('sync','同步进度')}</div>`;
+      if(embeddedMarket&&engine.authRequired)s+='<div class="dz-notice dz-notice-error" role="alert">登录已过期：请关掉坊市，按画面上的提示重新登录。没有确认的操作会保留。</div>';
+      else if(engine.pending)s+=`<div class="dz-notice" role="status">这次操作的结果正在等待确认。同步会确认原操作，不会重新抽取。${button('sync','同步进度')}</div>`;
       else if(pendingNotice)s+=`<div class="dz-notice" role="status">${E(pendingNotice)}</div>`;
       if(!engine.online&&available()){
         const choices=current()?.practiceCourses||[],edition=document.querySelector?.('meta[name="game-offline-edition"]')?.content||'离线练习';
@@ -192,41 +194,37 @@
       else{text=`把《${name}》放入陈列架？`;actions=button('pick-yes',pickBusy?'正在放入…':'放入陈列架','',pickBusy,'primary')+button('pick-view','先看看这张卡','',pickBusy)+button('pick-no','取消','',pickBusy,'quiet');}
       return `<div class="dz-pick-layer" data-cards-action="pick-no" aria-hidden="true"></div><section class="dz-pick-dialog" role="dialog" aria-modal="true" aria-labelledby="dz-pick-title"><span class="dz-eyebrow">放入陈列架</span><h4 id="dz-pick-title">${name}</h4><p>${text}</p>${pickError?`<p class="dz-pick-error" role="alert">${E(pickError)}</p>`:''}<div class="dz-pick-actions">${actions}</div></section>`;
     }
-    function listingName(listing) {return getCard(listing.cardId)?.title||'未知道藏';}
     // 集市日（2026-11-26）：云端返回 market.marketDay 时以它为准，否则按校准过的时钟算（economy-ui.js 的 SpiritMarketDay）
     function marketDayToday(){const server=current()?.market?.marketDay;if(server&&typeof server.today==='boolean')return server.today;try{return !!window.SpiritMarketDay?.info(engine.now?engine.now():Date.now()).today;}catch{return false;}}
     function timeLabel(value) {try{return new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value));}catch{return '—';}}
-    function inlineConfirmation() {
-      if(!confirmation)return '';
-      const {type}=confirmation;
-      if(type==='list') {
-        const card=getCard(confirmation.cardId);if(!card)return '';
-        const q=confirmation.quantity,price=confirmation.price,fee=Math.max(trading().minimumFee||1,Math.ceil(q*price*(trading().feePercent||3)/100)),freeToday=marketDayToday();
-        return `<section class="dz-confirm" role="region" aria-label="确认挂牌"><h4>确认挂牌 · ${E(card.title)}</h4><p>${q} 张，每张 <strong>${money(price)}</strong> 灵石。挂牌一直有效，直到成交或你自己撤回；卡牌暂存在坊市，未成交可撤回。</p><small>若本次数量一次成交：总额 ${money(q*price)}，${freeToday?'今天是集市日，今天成交免手续费（别的日子成交照常收约 '+money(fee)+' 灵石）':'卖家手续费约 '+money(fee)+' 灵石；周一、三、五集市日成交免手续费'}；分次成交分别计费。</small><div class="dz-actions">${button('confirm-list','确认挂牌','',busy(),'primary')}${button('dismiss-confirm','返回修改','',busy())}</div></section>`;
-      }
-      const listing=[...(current()?.market?.listings||[]),...(current()?.market?.myListings||[])].find(x=>x.id===confirmation.id);
-      if(!listing)return '';
-      if(type==='cancel')return `<section class="dz-confirm" role="region" aria-label="确认撤回"><h4>撤回 ${E(listingName(listing))}</h4><p>未成交的 ${listing.remaining} 张卡牌将回到卡册。</p><div class="dz-actions">${button('confirm-cancel','确认撤回','',busy(),'primary')}${button('dismiss-confirm','保留挂牌','',busy())}</div></section>`;
-      return `<section class="dz-confirm" role="region" aria-label="确认购入"><h4>购入 ${E(listingName(listing))}</h4><p>来自 ${E(listing.sellerAlias||'道友')} · 每张 ${money(listing.price)} 灵石</p><label class="dz-buy-quantity">购入数量 <input type="number" min="1" max="${listing.remaining}" step="1" inputmode="numeric" data-cards-draft="buyQuantity" value="${E(confirmation.quantity)}" aria-label="购入数量"></label><p class="dz-confirm-total">合计 <strong data-cards-buy-total>${money(listing.price*Number(confirmation.quantity))}</strong> 灵石</p><div class="dz-actions">${button('confirm-buy','确认购入','',busy(),'primary')}${button('dismiss-confirm','再看看','',busy())}</div></section>`;
-    }
     function marketHistory() {
       const h=current()?.market?.history;
       return engine.online&&marketCard&&h?.cardId===marketCard&&h?.courseId===current()?.courseId&&h?.interval===marketInterval?h:null;
     }
-    function marketChartOptions() {return {title:marketCard?(getCard(marketCard)?.title||'当前道藏')+' · 成交走势':'道藏成交走势',interval:marketInterval,unit:'张',selectedTime:marketSelectedTime,loading:!!marketCard&&!!(engine.cardsLoading||localLoading),disabled:!marketCard||!engine.online,
+    function marketChartOptions() {return {title:marketCard?(getCard(marketCard)?.title||'当前道藏')+' · 成交走势':'道藏成交走势',interval:marketInterval,unit:'张',selectedTime:marketSelectedTime,loading:!!marketCard&&engine.online&&!marketHistory()&&!engine.cardsError&&!localError,disabled:!marketCard||!engine.online,
       emptyTitle:!engine.online?'离线练习不连接行情':!marketCard?'先选择一张道藏':'尚未形成成交K线',
       emptyMessage:!engine.online?'在线课程坊市成交后，才会形成这张卡牌的价格走势。':!marketCard?'每张卡牌单独记录价格。请在上方选择卡牌，查看它的真实成交走势。':'这张卡牌成交后会生成K线；挂牌和撤回不改变成交走势。'};}
     function marketChartMarkup() {return global.SpiritMarketChart?`<div data-cards-chart>${global.SpiritMarketChart.markup(marketHistory(),marketChartOptions())}</div>`:'';}
     function bindMarketChart() {const node=host.querySelector('[data-cards-chart]');if(!node||!global.SpiritMarketChart)return;chartDispose=global.SpiritMarketChart.bind(node,marketHistory(),{...marketChartOptions(),onSelect:value=>{marketSelectedTime=value;},onInterval:value=>{if(value===marketInterval)return;marketInterval=value;marketSelectedTime=null;void load({cardId:marketCard||undefined,page:marketPage});}});}
-    function marketScreen() {
-      const d=current(),m=d.market||{},ownCards=teachingCards().filter(c=>own(c.id)>0),tr=trading();
-      const mine=(m.myListings||[]).filter(l=>l.status==='open');
-      const row=listing=>{const card=getCard(listing.cardId);return `<article class="dz-market-item"><button type="button" class="dz-market-portrait" data-cards-action="detail" data-card-id="${E(listing.cardId)}" aria-label="研读${E(card?.title||'卡牌')}">${global.spiritCardArt?.(card)||glyph('book')}</button><div class="dz-market-name"><span class="dz-rarity-chip" data-rarity="${E(card?.rarity||'C')}"><b>${E(card?.rarity||'C')}</b> ${E(rarity(card?.rarity||'C').name)}</span><h4>${E(card?.title||'道藏')}</h4><small>${E(listing.sellerAlias||'道友')} · 余 ${listing.remaining} 张</small></div><div class="dz-market-price"><strong>${money(listing.price)}</strong><small>灵石 / 张</small></div>${listing.mine?`<span class="dz-own-label">我的挂牌</span>`:button('prepare-buy','购入',attr('listing-id',listing.id),busy()||!engine.online||listing.remaining<1)}</article>`;};
-      return `<section class="dz-market"><div class="dz-section-title"><div><span class="dz-eyebrow">道友结缘 · 珍藏流转</span><h3>${embeddedMarket?'道藏':'道藏坊市'}</h3></div>${button('refresh-market','刷新挂牌','',!!engine.cardsLoading)}</div>${!engine.online?'<div class="dz-notice">离线练习不连接道友。联网并关联课程后，可用灵石交易卡牌。</div>':''}<div class="dz-market-layout"><div class="dz-market-main"><div class="dz-market-toolbar"><label>寻找道藏 <select data-cards-market-filter aria-label="按卡牌筛选坊市"><option value="">全部卡牌</option>${teachingCards().map(c=>`<option value="${E(c.id)}"${marketCard===c.id?' selected':''}>${E(c.title)}</option>`).join('')}</select></label><span>${asCount(m.total)} 笔挂牌</span></div>${marketChartMarkup()}${confirmation?.type!=='list'?inlineConfirmation():''}<div class="dz-market-list">${(m.listings||[]).length?m.listings.map(row).join(''):`<div class="dz-empty dz-empty-small"><div class="dz-seal-orbit">${glyph('gem')}</div><h3>静候道友挂出珍藏</h3><p>暂时没有${marketCard?'这张卡牌的':'可购入的'}挂牌。你也可以把手中的重复卡放到坊市。</p></div>`}</div>${marketPage||m.hasMore?`<nav class="dz-pagination" aria-label="坊市分页">${button('market-prev','上一页','',marketPage===0||!!engine.cardsLoading)}<span>第 ${marketPage+1} 页</span>${button('market-next','下一页','',!m.hasMore||!!engine.cardsLoading)}</nav>`:''}</div><aside class="dz-market-side"><section class="dz-listing-form"><h4>挂出我的道藏</h4><label>选择卡牌<select data-cards-draft="cardId" aria-label="选择要挂牌的卡牌"${!ownCards.length?' disabled':''}>${ownCards.length?ownCards.map(c=>`<option value="${E(c.id)}"${listingDraft.cardId===c.id?' selected':''}>${E(c.title)} · 可用 ${own(c.id)} 张</option>`).join(''):'<option>还没有可挂牌的卡牌</option>'}</select></label><div class="dz-form-row"><label>单价<input type="number" min="${tr.minimumPrice||1}" max="${tr.maximumPrice||1000000}" step="1" inputmode="numeric" data-cards-draft="price" value="${E(listingDraft.price)}" placeholder="灵石 / 张" aria-label="挂牌单价"></label><label>数量<input type="number" min="1" max="${Math.min(own(listingDraft.cardId),tr.maximumQuantity||99)}" step="1" inputmode="numeric" data-cards-draft="quantity" value="${E(listingDraft.quantity)}" aria-label="挂牌数量"></label></div><small>可用 ${own(listingDraft.cardId)} 张 · 当前 ${mine.length} / ${tr.maximumOpenListings||10} 笔挂牌</small>${button('prepare-list','确认价格并挂牌','',busy()||!engine.online||!ownCards.length,'primary')}${confirmation?.type==='list'?inlineConfirmation():''}<p class="dz-market-rules">挂牌一直有效，直到成交或你自己撤回；每人最多同时挂 ${tr.maximumOpenListings||10} 笔 · 卖家手续费 ${tr.feePercent||3}%（每笔至少 ${tr.minimumFee||1} 灵石）${marketDayToday()?' · 今天是集市日：成交免手续费':' · 周一、三、五集市日成交免手续费'}</p></section><section class="dz-my-listings"><h4>我的在售 <span>${mine.length}</span></h4>${mine.length?mine.map(l=>`<article><div><strong>${E(listingName(l))}</strong><span>${money(l.price)} 灵石 · 余 ${l.remaining} 张</span><small>${E(timeLabel(l.createdAt))} 挂出 · 一直有效</small></div>${button('prepare-cancel','撤回',attr('listing-id',l.id),busy()||!engine.online)}</article>`).join(''):'<p class="dz-muted">尚无在售道藏</p>'}</section></aside></div></section>`;
+    /** 行情数据：刚操作完的回包里没有行情一块，先用上一次的垫着（换了卡就只留一览），等重新读到再换 */
+    function marketData() {
+      const d=current(),m=d?.market||{};
+      if(m.summary){marketCache={courseId:d.courseId,card:m.filterCardId||'',summary:m.summary,myBids:m.myBids||[],book:m.book,stats:m.stats,trades:m.trades};return m.filterCardId&&m.filterCardId!==marketCard?{...m,book:null,stats:null,trades:[]}:m;}
+      if(!marketCache||marketCache.courseId!==d?.courseId)return {...m,unread:engine.online?(engine.cardsError||localError?'failed':'loading'):'',summary:{},myBids:[],book:null,stats:null,trades:[]};
+      const same=marketCache.card===marketCard;
+      return {...m,summary:marketCache.summary,myBids:marketCache.myBids,book:same?marketCache.book:null,stats:same?marketCache.stats:null,trades:same?marketCache.trades:[]};
     }
+    function marketContext() {
+      const card=marketCard?getCard(marketCard):null;
+      return {E,money,button,attr,online:!!engine.online,loading:!!engine.cardsLoading,busy:busy(),submitting:busyAction==='bid'||busyAction==='list',cards:teachingCards(),own,rarity,cardId:card?marketCard:'',card,
+        chapterName:c=>{const chapter=courseOfCard(c)?.chapters?.find(ch=>ch.id===c.chapterId);return chapter?.short||chapter?.name||chapter?.title||'';},cardTitle:id=>getCard(id)?.title||'未知道藏',
+        art:c=>global.spiritCardArt?.(c)||glyph('book'),timeLabel,market:marketData(),view:marketView,side:tradeSide,draft:listingDraft,confirmation,tradeError,rules:trading(),marketDay:marketDayToday(),
+        stones:asCount(engine.state?.stones),chart:card?marketChartMarkup():''};
+    }
+    function marketScreen() {return global.SpiritCardMarket?global.SpiritCardMarket.markup(marketContext()):'<div class="dz-notice">道藏坊市没有载入完整，请刷新页面。</div>';}
     function guideScreen() {
       const r=rules(),grades=catalogue().rarities||[],odds=r.rarityOdds||{};
-      return `<section class="dz-guide"><div class="dz-section-title"><div><span class="dz-eyebrow">开卷有益 · 收藏有序</span><h3>道藏修习手册</h3></div></div><div class="dz-guide-grid"><article><b>一</b><h4>每日启封</h4><p>每天可免费启封 ${asCount(r.dailyPacks)} 卷，每卷 ${asCount(r.cardsPerPack)} 张卡。额度在北京时间早上 6:00 恢复，不消耗灵石。</p></article><article><b>二</b><h4>翻牌研读</h4><p>点按卡牌可读定义、要点、例子与教材出处。卡册中的所有理论均开放阅读，尚未收藏也可学习。</p></article><article><b>三</b><h4>珍藏流转</h4><p>卡牌可在同一课程的坊市挂牌，以灵石向道友购入。未成交卡牌可撤回，卡牌交易不增加游戏修为。</p></article></div><section class="dz-odds"><h4>五阶道藏 · 公开概率</h4><div>${grades.map(g=>`<article data-rarity="${E(g.id)}"><i>✦</i><strong>${E(g.name)}</strong><span>${E(g.id)}</span><b>${Number.isFinite(odds[g.id])?odds[g.id]+'%':'—'}</b></article>`).join('')}</div><p>${drawEnabled()?`${r.selectionAdjusted?'本期只按已启用品阶重新计算概率；':'普通卡位按以上概率抽取；'}每第 ${asCount(r.guaranteeEvery)} 卷至少一张${E(rarity(r.guaranteeMinimumRarity||'SR').name)}以上卡牌。保底卡位在符合品阶的本期卡池中抽取。${r.selectionAdjusted?'若本期未选玄品及以上卡牌，保底为当前已启用的最高品阶。':''}`:'当前卡池为空，拆封暂停且不消耗次数；启用卡牌后将按本期品阶公布概率和保底。'}</p></section><section class="dz-guide-principle"><h4>品阶如何设定？</h4><p>依据教材中的理论地位、章节贯通程度与复习重点，为卡牌设置收藏品阶。这是游戏的教学编辑评级，不代表考试分值，也不表示基础概念不重要。</p><p>卡牌正文以本课程教材与“理论知识点总结”为依据。修仙名称与插图用于收藏展示，不替代原有概念。</p></section>${studyUI?'<section class="dz-guide-principle"><h4>参悟如何成长？</h4><p>在“参悟”中每天最多完成三张藏真小问，本期卡池不足三张时按实际数量安排；也可以从本期卡背自由练习。读过是初识；独立作答形成明辨；在不同日期理解并应用后进入会用；经过至少七天的再次独立温习，才会留下巩固记录。</p><p>每张卡每天至多记一次独立进步。看过提示或依据后的重试用于练习，不直接提升独立掌握。收藏品级、交易库存与个人参悟分别记录。</p><h4>长卷与庭院纪念</h4><p>一个专题全部达到会用，会点亮对应纪念；一周任选三天完成当日参悟，可获得温习明灯。到“我的珍藏”选择纪念或三张陈列卡，回到灵田即可看见。错过一天不会清空已有记录。</p><h4>与课堂相连</h4><p>课堂回响集中展示本周核心卡与个人复习册。在线宗门每人每周贡献一盏灯；授权教师可设置任课班级的核心卡并查看汇总。</p></section>':''}</section>`;
+      return `<section class="dz-guide"><div class="dz-section-title"><div><span class="dz-eyebrow">开卷有益 · 收藏有序</span><h3>道藏修习手册</h3></div></div><div class="dz-guide-grid"><article><b>一</b><h4>每日启封</h4><p>每天可免费启封 ${asCount(r.dailyPacks)} 卷，每卷 ${asCount(r.cardsPerPack)} 张卡。额度在北京时间早上 6:00 恢复，不消耗灵石。</p></article><article><b>二</b><h4>翻牌研读</h4><p>点按卡牌可读定义、要点、例子与教材出处。卡册中的所有理论均开放阅读，尚未收藏也可学习。</p></article><article><b>三</b><h4>珍藏流转</h4><p>在坊市的“道藏”里，可以把重复的卡挂出来卖，也可以出价求购想要的卡；求购先冻结灵石，没成交随时能撤回。卡牌交易不增加游戏修为。</p></article></div><section class="dz-odds"><h4>五阶道藏 · 公开概率</h4><div>${grades.map(g=>`<article data-rarity="${E(g.id)}"><i>✦</i><strong>${E(g.name)}</strong><span>${E(g.id)}</span><b>${Number.isFinite(odds[g.id])?odds[g.id]+'%':'—'}</b></article>`).join('')}</div><p>${drawEnabled()?`${r.selectionAdjusted?'本期只按已启用品阶重新计算概率；':'普通卡位按以上概率抽取；'}每第 ${asCount(r.guaranteeEvery)} 卷至少一张${E(rarity(r.guaranteeMinimumRarity||'SR').name)}以上卡牌。保底卡位在符合品阶的本期卡池中抽取。${r.selectionAdjusted?'若本期未选玄品及以上卡牌，保底为当前已启用的最高品阶。':''}`:'当前卡池为空，拆封暂停且不消耗次数；启用卡牌后将按本期品阶公布概率和保底。'}</p></section><section class="dz-guide-principle"><h4>品阶如何设定？</h4><p>依据教材中的理论地位、章节贯通程度与复习重点，为卡牌设置收藏品阶。这是游戏的教学编辑评级，不代表考试分值，也不表示基础概念不重要。</p><p>卡牌正文以本课程教材与“理论知识点总结”为依据。修仙名称与插图用于收藏展示，不替代原有概念。</p></section>${studyUI?'<section class="dz-guide-principle"><h4>参悟如何成长？</h4><p>在“参悟”中每天最多完成三张藏真小问，本期卡池不足三张时按实际数量安排；也可以从本期卡背自由练习。读过是初识；独立作答形成明辨；在不同日期理解并应用后进入会用；经过至少七天的再次独立温习，才会留下巩固记录。</p><p>每张卡每天至多记一次独立进步。看过提示或依据后的重试用于练习，不直接提升独立掌握。收藏品级、交易库存与个人参悟分别记录。</p><h4>长卷与庭院纪念</h4><p>一个专题全部达到会用，会点亮对应纪念；一周任选三天完成当日参悟，可获得温习明灯。到“我的珍藏”选择纪念或三张陈列卡，回到灵田即可看见。错过一天不会清空已有记录。</p><h4>与课堂相连</h4><p>课堂回响集中展示本周核心卡与个人复习册。在线宗门每人每周贡献一盏灯；授权教师可设置任课班级的核心卡并查看汇总。</p></section>':''}</section>`;
     }
     function detailScreen() {
       const card=getCard(detailId),shown=showingExhibit();if(!card||card.courseId!==current()?.courseId&&!shown){detailId=null;return collectionScreen();}
@@ -251,8 +249,8 @@
         const note=!sameCourse?'《'+(courseOfCard(card)?.name||'另一门课程')+'》的卡牌':mine?'你的卡册里也有 '+mine+' 张':'卡册里的理论都开放研读';
         return `<div class="dz-inspect-controls"><span class="dz-inspect-ownership">${E(exhibit.owner)} 陈列 · 参悟${E(stageName)}</span>${flip}<span class="dz-inspect-counter">${back?'02 / 02':'01 / 02'}</span><small class="dz-inspect-market-note">${E(note)}</small><p class="dz-inspect-caption">${back?'上下滑动可阅读全文':'轻触翻面 · 研读藏真'}</p></div>`;
       }
-      const canSell=engine.online&&enabled(card.id)&&own(card.id)>0&&!busy(),note=message||(!engine.online?'离线练习不支持交易':!enabled(card.id)?'本期未启用 · 可继续阅读旧藏':!own(card.id)?'持有可用卡牌后可上架':'');
-      return `<div class="dz-inspect-controls"><span class="dz-inspect-ownership">${own(card.id)?'珍藏 · 可用 '+own(card.id)+' 张':known(card.id)?'已收录 · 当前暂无可用':'尚未收藏 · 知识已开放'}</span>${flip}${inspectionOnly?'<span class="dz-inspect-counter">'+(back?'02 / 02':'01 / 02')+'</span>':button('sell-card','上架坊市',attr('card-id',card.id),locked||!canSell,'secondary','dz-inspect-sell')}${(!inspectionOnly||message)&&note?`<small class="dz-inspect-market-note"${message?' role="status"':''}>${E(note)}</small>`:''}<p class="dz-inspect-caption">${back?'上下滑动可阅读全文':'轻触翻面 · 研读藏真'}</p></div>`;
+      const canSell=engine.online&&enabled(card.id)&&own(card.id)>0&&!busy(),note=message||(!engine.online?'离线练习不支持交易':!enabled(card.id)?'本期未启用 · 可继续阅读旧藏':'');
+      return `<div class="dz-inspect-controls"><span class="dz-inspect-ownership">${own(card.id)?'珍藏 · 可用 '+own(card.id)+' 张':known(card.id)?'已收录 · 当前暂无可用':'尚未收藏 · 知识已开放'}</span>${flip}${inspectionOnly?'<span class="dz-inspect-counter">'+(back?'02 / 02':'01 / 02')+'</span>':!own(card.id)&&engine.online&&enabled(card.id)&&available()?button('want-card','挂单求购',attr('card-id',card.id),locked||busy(),'secondary','dz-inspect-sell'):button('sell-card','上架坊市',attr('card-id',card.id),locked||!canSell,'secondary','dz-inspect-sell')}${(!inspectionOnly||message)&&note?`<small class="dz-inspect-market-note"${message?' role="status"':''}>${E(note)}</small>`:''}<p class="dz-inspect-caption">${back?'上下滑动可阅读全文':'轻触翻面 · 研读藏真'}</p></div>`;
     }
     function fitCardTitles() {
       titleFitFrame=0;
@@ -309,27 +307,28 @@
     }
     function render(force=false) {
       if(!opened||destroyed)return;
+      if(composing&&tab==='market')return;
       const d=current();
       if(d?.courseId!==lastCourseId){
         const initialDaily=lastCourseId===undefined&&fullscreenDraw;
         lastCourseId=d?.courseId;clearAnimations();clearDetailTurn();if(!showingExhibit())detailId=null;packResult=null;packIndex=0;packSummary=false;revealed=0;packPhase='idle';confirmation=null;fullscreenDraw=initialDaily;packEntrance=initialDaily?{rect:null,started:Date.now()}:null;
-        filter={search:'',chapter:'all',rarity:'all',owned:'all',page:0};scrollPositions={};listingDraft={cardId:'',price:'',quantity:'1'};marketCard='';marketPage=0;marketSelectedTime=null;
+        filter={search:'',chapter:'all',rarity:'all',owned:'all',page:0};scrollPositions={};listingDraft={cardId:'',price:'',quantity:'1'};marketCard='';marketPage=0;marketSelectedTime=null;marketCache=null;marketView=global.SpiritCardMarket?.DEFAULT_VIEW?.()||{};
         collectionScopeInitialized=false;
       }
       if(!collectionScopeInitialized&&d){if(curriculum()?.source==='configured')filter.owned='teaching';collectionScopeInitialized=true;}
       if(filter.owned==='teaching'&&filter.chapter!=='all'&&!curriculum()?.enabledChapterIds?.includes(filter.chapter))filter.chapter='all';
-      if(initialMarketCard&&available()){const card=getCard(initialMarketCard);if(card?.courseId===d.courseId){marketCard=card.id;listingDraft.cardId=card.id;marketPage=0;}initialMarketCard='';}
+      if(initialMarketCard&&available()){const want=/^want!/.test(initialMarketCard),card=getCard(initialMarketCard.replace(/^want!/,''));if(card?.courseId===d.courseId)openTrade(card.id,want||!own(card.id)?'buy':'sell');initialMarketCard='';}
       if(detailId&&getCard(detailId)?.courseId!==d?.courseId&&!showingExhibit())detailId=null;
       if(packResult&&packResult.courseId!==d?.courseId){packResult=null;clearAnimations();packPhase='idle';}
-      if(tab==='market'&&available())reconcileListingDraft();
-      const key=JSON.stringify([tab,detailId,detailSide,detailTurning,detailPhase,filter,cardsSignature(d,force),(tab==='market'||!d)&&!!engine.cardsLoading,!d&&localLoading,engine.cardsError,engine.pending,engine.busy,engine.authRequired,engine.accountChanged,engine.state?.stones,busyAction,packResult,revealed,revealing,packPhase,packIndex,packSummary,pageTurning,pageTurnPhase,pageDirection,animateIndex,confirmation,listingDraft,marketCard,marketPage,marketInterval,localError,pendingNotice,fullscreenDraw,studyUI?.signature(force)]);
+      if(tab==='market'&&available()){reconcileTrade();if(marketCard&&engine.online&&wantedCard!==marketCard&&current()?.market?.filterCardId!==marketCard&&!engine.cardsLoading){const id=marketCard;global.setTimeout(()=>{if(opened&&!destroyed&&marketCard===id&&wantedCard!==id)void load({cardId:id}).then(fillPrice);},0);}}
+      const key=JSON.stringify([tab,detailId,detailSide,detailTurning,detailPhase,filter,cardsSignature(d,force),(tab==='market'||!d)&&!!engine.cardsLoading,!d&&localLoading,engine.cardsError,engine.pending,engine.busy,engine.authRequired,engine.accountChanged,engine.state?.stones,busyAction,packResult,revealed,revealing,packPhase,packIndex,packSummary,pageTurning,pageTurnPhase,pageDirection,animateIndex,confirmation,listingDraft,marketCard,marketPage,marketInterval,marketView,tradeSide,tradeError,localError,pendingNotice,fullscreenDraw,studyUI?.signature(force)]);
       if(!force&&signature===key)return;signature=key;
       const activeStudyOverlay=host.querySelector('[data-study-overlay]');
       if(activeStudyOverlay&&studyUI?.isActive()){
         studyUI.updateOverlay(activeStudyOverlay);
         return;
       }
-      const active=document.activeElement,focusAttribute=host.contains(active)?['data-cards-filter','data-cards-draft','data-cards-market-filter'].find(name=>active?.hasAttribute?.(name)):null;
+      const active=document.activeElement,focusAttribute=host.contains(active)?['data-cards-filter','data-cards-draft','data-dzm-search','data-dzm-sort'].find(name=>active?.hasAttribute?.(name)):null;
       const studySearchFocused=host.contains(active)&&active?.hasAttribute?.('data-study-search'),studySearchSelection=studySearchFocused?[active.selectionStart,active.selectionEnd]:null;
       const studyField=host.contains(active)?['data-study-teacher-card','data-study-teacher-class','data-study-filter'].find(name=>active?.hasAttribute?.(name)):null,studyFieldValue=active?.value;
       const focusKey=focusAttribute?active.getAttribute(focusAttribute):null,selection=focusAttribute&&typeof active.selectionStart==='number'?[active.selectionStart,active.selectionEnd]:null;
@@ -365,6 +364,12 @@
       if(embeddedMarket){host.removeAttribute('aria-labelledby');host.setAttribute('aria-label','云间坊市 · 道藏');}
       else if(detailId){host.removeAttribute('aria-labelledby');host.setAttribute('aria-label',getCard(detailId)?.title+' · 道藏赏鉴');}
       else {host.removeAttribute('aria-label');host.setAttribute('aria-labelledby',immersive?'daozang-cinema-title':'daozang-title');}
+      if(embeddedMarket&&!detailId&&host.firstElementChild?.classList.contains('dz-body')&&host.childElementCount===1){
+        const next=document.createElement('div');next.innerHTML=`<div class="dz-body" tabindex="-1">${statusNotices()}${content}</div>`;
+        const tabsLeft=host.querySelector('.dzm-tabs')?.scrollLeft||0;morph(host.firstElementChild,next.firstElementChild);
+        const strip=host.querySelector('.dzm-tabs');if(strip&&tabsLeft)strip.scrollLeft=tabsLeft;
+        bindMarketChart();return;
+      }
       host.innerHTML=embeddedMarket?`<div class="dz-body" tabindex="-1">${statusNotices()}${content}</div>`:`<div class="dz-backdrop" data-cards-action="close"></div><div class="daozang-window" data-cards-view="${showingExhibit()?'detail':available()?(detailId?'detail':tab):'closed'}" data-pack-immersive="${immersive}" data-pack-reading="${isPackDetail()}">${banner()}${available()?tabs():''}${immersive?packCinemaHeader():''}<div class="dz-body" tabindex="-1">${detailId||immersive?'':statusNotices()}${content}</div><div class="dz-live dz-sr-only" role="status" aria-live="polite">${busyAction==='open'?'正在启封，等待确认':revealing?'封印缓缓解开，首张即将揭晓':''}</div></div>`;
       if(studyUI?.isActive()){
         host.querySelector('.daozang-window')?.setAttribute('inert','');
@@ -392,12 +397,28 @@
       else if(studyFocusAction){const control=[...host.querySelectorAll('[data-study-action]')].find(el=>el.dataset.studyAction===studyFocusAction&&(!studyFocusCard||el.dataset.cardId===studyFocusCard)&&!el.disabled&&!el.closest('[inert]'));control?.focus?.({preventScroll:true});}
       if(focusAttribute){const input=host.querySelector(`[${focusAttribute}="${focusKey}"]`);input?.focus({preventScroll:true});if(selection&&typeof input?.setSelectionRange==='function')try{input.setSelectionRange(...selection);}catch{}}
     }
+    /** 把 next 的样子搬到 node 上，能留的节点都留着：正在打字的框不动它的字，展开着的 details 不收起 */
+    function morph(node,next) {
+      if(node.nodeType!==next.nodeType||node.nodeName!==next.nodeName){node.replaceWith(next);return;}
+      if(node.nodeType===3){if(node.data!==next.data)node.data=next.data;return;}
+      if(node.nodeType!==1)return;
+      for(const a of [...node.attributes])if(!next.hasAttribute(a.name)&&!(a.name==='open'&&node.nodeName==='DETAILS'))node.removeAttribute(a.name);
+      for(const a of [...next.attributes])if(node.getAttribute(a.name)!==a.value)node.setAttribute(a.name,a.value);
+      if(node.nodeName==='INPUT'){const value=next.getAttribute('value')||'';if(document.activeElement!==node&&node.value!==value)node.value=value;return;}
+      const from=[...node.childNodes],to=[...next.childNodes];
+      to.forEach((child,i)=>{if(from[i])morph(from[i],child);else node.appendChild(child);});
+      for(const extra of from.slice(to.length))extra.remove();
+      if(node.nodeName==='SELECT'){const chosen=[...node.options].findIndex(o=>o.hasAttribute('selected'));if(chosen>=0&&node.selectedIndex!==chosen)node.selectedIndex=chosen;}
+    }
+    /** 坊市嵌在“云间坊市”对话框里，真正滚动的是对话框的内容区 */
+    const scroller=()=>embeddedMarket?host.closest?.('#dialog-content')||host.querySelector('.dz-body'):host.querySelector('.dz-body');
+    function showTop(){const box=scroller(),top=host.querySelector('.dzm-back');if(box&&top)box.scrollTop+=top.getBoundingClientRect().top-box.getBoundingClientRect().top-10;}
     function restoreScroll(value=0){const body=host.querySelector('.dz-body');if(body)body.scrollTop=value;}
     function moveTab(value,{owned}={}) {if(value!=='collection'){pickDisplay=false;pickPrompt=null;pickError='';}if(value==='market'&&!embeddedMarket&&typeof options.onOpenMarket==='function'){options.onOpenMarket();return;}if(!TABS.some(x=>x[0]===value))return;rememberScroll();if(value!=='draw'&&(revealing||pageTurning))finishReveal();clearDetailTurn();detailId=null;confirmation=null;fullscreenDraw=false;tab=value;if(owned)filter.owned=owned;render(true);restoreScroll(scrollPositions[tab]||0);if(tab==='market')void load({cardId:marketCard||undefined,page:marketPage});if(tab==='study')void studyUI?.load();}
     async function load(parameters={}) {
       if(destroyed)return;
-      localError='';localLoading=true;const request=++session;render();
-      try{await engine.loadCards({...parameters,interval:marketInterval});}catch(error){if(request===session)localError=error?.message||'道藏暂未连接，请重试。';}
+      localError='';localLoading=true;const request=++session;if(tab==='market')wantedCard=parameters.cardId||'';render();
+      try{await engine.loadCards({...parameters,interval:marketInterval,...(tab==='market'?{market:true}:{})});}catch(error){if(request===session)localError=error?.message||'道藏暂未连接，请重试。';}
       if(!destroyed&&request===session){localLoading=false;render();}
     }
     function clearAnimations(){animationEpoch++;animationTimers.forEach(global.clearTimeout);animationTimers=[];revealing=false;pageTurning=false;pageTurnPhase='idle';animateIndex=-1;}
@@ -503,36 +524,16 @@
       else if(result&&result.ok===false)localError=result.message||'操作未能完成，请重新检查。';
       render();return result;
     }
-    function validateListing(draft=listingDraft) {
-      const quantity=Number(draft.quantity),price=Number(draft.price),tr=trading(),card=getCard(draft.cardId);
-      if(!engine.online||!available())return '课程或连接状态已变更，请重新确认挂牌。';
-      if(!card||card.courseId!==current()?.courseId||own(draft.cardId)<1)return '请先选择一张自己持有的卡牌。';
-      if(!enabled(draft.cardId))return '这张卡本期未启用，请重新选择可挂牌的卡牌并确认价格与数量。';
-      if(!Number.isSafeInteger(price)||price<(tr.minimumPrice||1)||price>(tr.maximumPrice||1000000))return `单价应为 ${tr.minimumPrice||1} 至 ${(tr.maximumPrice||1000000).toLocaleString('zh-CN')} 的整数灵石。`;
-      if(!Number.isSafeInteger(quantity)||quantity<1||quantity>Math.min(own(draft.cardId),tr.maximumQuantity||99))return '挂牌数量应为正整数，且不能超过可用卡牌数量。';
-      return '';
+    /** 卡池换了、课程换了：这张卡不能再买卖，就退回行情页；核对框只认核对时的那一笔 */
+    function reconcileTrade() {
+      if(marketCard&&(!enabled(marketCard)||getCard(marketCard)?.courseId!==current()?.courseId)){marketCard='';confirmation=null;}
+      if(marketCard)listingDraft.cardId=marketCard;
+      if(confirmation?.type==='trade'&&(confirmation.cardId!==marketCard||confirmation.side!==tradeSide))confirmation=null;
     }
-    function listingReviewContext(cardId) {return JSON.stringify([current()?.courseId,own(cardId),curriculum()||null,trading()]);}
-    function validateListingConfirmation(snapshot) {
-      if(confirmation!==snapshot||snapshot.cardId!==listingDraft.cardId||snapshot.price!==Number(listingDraft.price)||snapshot.quantity!==Number(listingDraft.quantity))return '挂牌内容已变更，请重新确认卡牌、价格与数量。';
-      const message=validateListing(snapshot);if(message)return message;
-      return snapshot.context!==listingReviewContext(snapshot.cardId)?'卡池、库存或交易规则已更新，请重新确认挂牌。':'';
-    }
-    function reconcileListingDraft() {
-      const ownCards=teachingCards().filter(card=>own(card.id)>0);
-      if(!ownCards.some(card=>card.id===listingDraft.cardId)){
-        const invalidated=!!listingDraft.cardId;
-        if(confirmation?.type==='list')confirmation=null;
-        listingDraft={cardId:ownCards[0]?.id||'',price:'',quantity:'1'};
-        if(invalidated)localError='可挂牌卡牌已更新，请重新选择卡牌、填写价格与数量并确认挂牌。';
-        return;
-      }
-      if(confirmation?.type!=='list')return;
-      const message=validateListingConfirmation(confirmation);if(!message)return;
-      confirmation=null;localError=message;
-      const tr=trading(),price=Number(listingDraft.price),quantity=Number(listingDraft.quantity);
-      if(!Number.isSafeInteger(price)||price<(tr.minimumPrice||1)||price>(tr.maximumPrice||1000000))listingDraft.price='';
-      if(!Number.isSafeInteger(quantity)||quantity<1||quantity>Math.min(own(listingDraft.cardId),tr.maximumQuantity||99))listingDraft.quantity='1';
+    /** 打开一张卡的买卖页：求购先填最低卖价，卖出先填最高求购价；没有就空着让他自己定 */
+    function openTrade(id,side) {
+      tradeSide=side||'buy';tradeError=false;marketCard=id;marketPage=0;marketSelectedTime=null;confirmation=null;listingDraft={cardId:id,price:'',quantity:'1'};
+      listingDraft.price=String(global.SpiritCardMarket.suggest(marketContext())??'');
     }
     function openDetail(id,source) {
       if(pageTurning)return;
@@ -571,8 +572,8 @@
       if(action==='close'){close();return;}
       if(action==='detail-back'){backDetail();return;}
       if(action==='tab'){moveTab(target.dataset.tab);return;}
-      if(action==='reload'){await load();return;}
-      if(action==='sync'){await run('sync',()=>engine.refresh?.(),{allowPending:true});await load({cardId:marketCard||undefined,page:marketPage});return;}
+      if(action==='reload'){await load(tab==='market'?{cardId:marketCard||undefined}:{});return;}
+      if(action==='sync'){confirmation=null;await run('sync',()=>engine.refresh?.(),{allowPending:true});await load({cardId:marketCard||undefined,page:marketPage});return;}
       if(!available()&&!showingExhibit())return;
       if(action==='detail'&&pickDisplay&&tab==='collection'&&!detailId&&!embeddedMarket){pickPrompt={id:target.dataset.cardId};pickError='';render(true);host.querySelector('.dz-pick-dialog .dz-button-primary, .dz-pick-dialog button')?.focus({preventScroll:true});return;}
       if(action==='pick-no'){if(pickBusy)return;const id=pickPrompt?.id;pickPrompt=null;pickError='';render(true);if(id)host.querySelector(`[data-cards-action="detail"][data-card-id="${id}"]`)?.focus({preventScroll:true});return;}
@@ -610,36 +611,34 @@
       if(action==='owned-filter'){filter.owned=target.dataset.value;filter.page=0;render(true);restoreScroll();return;}
       if(action==='reset-filter'){filter={search:'',chapter:'all',rarity:'all',owned:'all',page:0};render(true);return;}
       if(action==='collection-prev'||action==='collection-next'){filter.page=Math.max(0,filter.page+(action.endsWith('prev')?-1:1));render(true);restoreScroll();return;}
-      if(action==='sell-card'){if(!engine.online||!enabled(target.dataset.cardId)||busy()||!own(target.dataset.cardId)||detailTurning||detailPhase!=='ready'||inspectionOnly||isPackDetail())return;if(!embeddedMarket&&typeof options.onOpenMarket==='function'){options.onOpenMarket(target.dataset.cardId);return;}listingDraft.cardId=target.dataset.cardId;listingDraft.quantity='1';moveTab('market');return;}
-      if(action==='refresh-market'){await load({cardId:marketCard||undefined,page:marketPage});return;}
-      if(action==='market-prev'||action==='market-next'){marketPage=Math.max(0,marketPage+(action.endsWith('prev')?-1:1));await load({cardId:marketCard||undefined,page:marketPage});restoreScroll();return;}
+      if(action==='sell-card'){if(!engine.online||!enabled(target.dataset.cardId)||busy()||!own(target.dataset.cardId)||detailTurning||detailPhase!=='ready'||inspectionOnly||isPackDetail())return;if(!embeddedMarket&&typeof options.onOpenMarket==='function'){options.onOpenMarket(target.dataset.cardId);return;}openTrade(target.dataset.cardId,'sell');moveTab('market');return;}
+      if(action==='want-card'){if(!engine.online||!enabled(target.dataset.cardId)||busy()||detailTurning||detailPhase!=='ready'||isPackDetail())return;if(!embeddedMarket&&typeof options.onOpenMarket==='function'){options.onOpenMarket(target.dataset.cardId,'buy');return;}openTrade(target.dataset.cardId,'buy');moveTab('market');return;}
+      if(action==='refresh-market'){await load({cardId:marketCard||undefined});return;}
+      // ---- 道藏坊市（阶段 398） ----
+      if(action==='market-rarity'){marketView.rarity=target.dataset.rarity||'all';render(true);host.querySelector('.dzm-tab[aria-pressed="true"]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});return;}
+      if(action==='market-show'){marketView.show=target.dataset.show||'all';render(true);return;}
+      if(action==='market-more'){marketView.open={...marketView.open,[target.dataset.rarity]:!marketView.open?.[target.dataset.rarity]};render(true);return;}
+      if(action==='market-open'){const card=getCard(target.dataset.cardId);if(!card||!enabled(card.id))return;listScroll=scroller()?.scrollTop||0;openTrade(card.id,marketView.show==='bid'||marketView.show==='mine'?'sell':'buy');render(true);showTop();await load({cardId:marketCard});fillPrice();return;}
+      if(action==='market-back'){marketCard='';confirmation=null;tradeError=false;render(true);const box=scroller();if(box)box.scrollTop=listScroll;await load({});return;}
+      if(action==='trade-side'){tradeSide=target.dataset.side==='sell'?'sell':'buy';confirmation=null;tradeError=false;listingDraft.price='';fillPrice();render(true);return;}
+      if(action==='market-quote'){tradeSide=target.dataset.side==='sell'?'sell':'buy';listingDraft.price=String(target.dataset.price||'');confirmation=null;tradeError=false;render(true);return;}
       if(action==='dismiss-confirm'){confirmation=null;localError='';render(true);return;}
       if(!engine.online||busy())return;
-      if(action==='prepare-list'){confirmation=null;localError=validateListing();if(!localError)confirmation=Object.freeze({type:'list',cardId:listingDraft.cardId,price:Number(listingDraft.price),quantity:Number(listingDraft.quantity),context:listingReviewContext(listingDraft.cardId)});render(true);host.querySelector('.dz-confirm')?.scrollIntoView?.({block:'nearest',behavior:reduced()?'auto':'smooth'});return;}
-      if(action==='prepare-buy'){const l=current().market?.listings?.find(l=>l.id===target.dataset.listingId);if(l&&!l.mine&&l.remaining>0){confirmation={type:'buy',id:l.id,quantity:'1'};render(true);host.querySelector('.dz-confirm')?.scrollIntoView?.({block:'nearest',behavior:reduced()?'auto':'smooth'});}return;}
-      if(action==='prepare-cancel'){confirmation={type:'cancel',id:target.dataset.listingId};render(true);host.querySelector('.dz-confirm')?.scrollIntoView?.({block:'nearest',behavior:reduced()?'auto':'smooth'});return;}
-      if(action==='confirm-list'&&confirmation?.type==='list'){
-        const snapshot=confirmation,{cardId,price,quantity}=snapshot;
-        localError=validateListingConfirmation(snapshot);
-        if(localError){reconcileListingDraft();confirmation=null;render(true);return;}
-        const result=await run('list',()=>{
-          // run() renders its busy state before this callback. Refreshes may
-          // revoke the review, but cannot replace or submit the reviewed offer.
-          const message=validateListingConfirmation(snapshot);
-          return message?{ok:false,message}:engine.listCard(cardId,price,quantity);
-        });
-        if(result?.ok){confirmation=null;localError='';await load({cardId:marketCard||undefined,page:marketPage});render(true);}return;
-      }
-      if(action==='confirm-buy'&&confirmation?.type==='buy'){
-        const l=current().market?.listings?.find(l=>l.id===confirmation.id),quantity=Number(confirmation.quantity);
-        if(!l||!Number.isSafeInteger(quantity)||quantity<1||quantity>l.remaining){localError='购入数量应为正整数，且不能超过剩余挂牌数量。';render();return;}
-        if(quantity*l.price>asCount(engine.state?.stones)){localError='可用灵石不足，请调整购入数量。';render();return;}
-        const result=await run('buy',()=>engine.buyCard(l.id,quantity));if(result?.ok){confirmation=null;await load({cardId:marketCard||undefined,page:marketPage});render(true);}return;
+      if(action==='prepare-trade'){const issue=global.SpiritCardMarket.problem(marketContext());tradeError=!!issue;reviewedAt=Date.now();confirmation=issue?null:Object.freeze({type:'trade',side:tradeSide,cardId:marketCard,price:Number(listingDraft.price),quantity:Number(listingDraft.quantity)});render(true);host.querySelector(issue?'.dzm-issue':'.dz-confirm')?.scrollIntoView?.({block:'nearest',behavior:reduced()?'auto':'smooth'});return;}
+      if(action==='prepare-cancel'){confirmation={type:'cancel',id:target.dataset.orderId,side:target.dataset.side};render(true);host.querySelector('.dz-confirm')?.scrollIntoView?.({block:'nearest',behavior:reduced()?'auto':'smooth'});return;}
+      if(action==='confirm-trade'&&confirmation?.type==='trade'){
+        if(Date.now()-reviewedAt<600)return;   // 连点两下“核对”不能直接跳过核对
+        const {side,cardId,price,quantity}=confirmation;confirmation=null;tradeError=false;
+        const result=await run(side==='buy'?'bid':'list',()=>side==='buy'?engine.bidCard(cardId,price,quantity):engine.listCard(cardId,price,quantity));
+        if(result?.ok){listingDraft.quantity='1';await load({cardId:marketCard||undefined});}render(true);return;
       }
       if(action==='confirm-cancel'&&confirmation?.type==='cancel'){
-        const result=await run('cancel',()=>engine.cancelCard(confirmation.id));if(result?.ok){confirmation=null;await load({cardId:marketCard||undefined,page:marketPage});render(true);}return;
+        const {id,side}=confirmation,result=await run('cancel',()=>side==='buy'?engine.cancelBid(id):engine.cancelCard(id));if(result?.ok){confirmation=null;await load({cardId:marketCard||undefined});render(true);}return;
       }
     }
+    /** 刚进来、刚换边，单价还空着：按盘口填一个（求购填最低卖价，卖出填最高求购价） */
+    function fillPrice(){if(!marketCard||listingDraft.price!=='')return;const price=global.SpiritCardMarket.suggest(marketContext());if(price!=null){listingDraft.price=String(price);render(true);}}
+    function onCompose(event){composing=event.type==='compositionstart';if(!composing)onInput(event);}
     function onInput(event) {
       if(studyUI?.handleInput(event))return;
       const target=event.target;if(!host.contains(target))return;
@@ -655,8 +654,9 @@
       const name=target.dataset?.cardsFilter;
       if(name){filter[name]=target.value;filter.page=0;render(true);return;}
       const draft=target.dataset?.cardsDraft;
-      if(draft){if(draft==='buyQuantity'&&confirmation?.type==='buy'){confirmation.quantity=target.value;const l=current()?.market?.listings?.find(l=>l.id===confirmation.id),node=host.querySelector('[data-cards-buy-total]');if(node)node.textContent=money((l?.price||0)*Number(target.value));}else if(Object.hasOwn(listingDraft,draft)){const reviewed=confirmation?.type==='list';if(draft==='cardId'&&target.value!==listingDraft.cardId)listingDraft={cardId:target.value,price:'',quantity:'1'};else listingDraft[draft]=target.value;if(reviewed)confirmation=null;if(draft==='cardId'||reviewed)render(true);}signature='';return;}
-      if(target.hasAttribute?.('data-cards-market-filter')){marketCard=target.value;marketPage=0;marketSelectedTime=null;void load({cardId:marketCard||undefined,page:0});}
+      if(draft){if(Object.hasOwn(listingDraft,draft)){const reviewed=confirmation?.type==='trade',clean=target.value.replace(/\D+/g,'').slice(0,7);if(clean!==target.value)target.value=clean;listingDraft[draft]=clean;if(reviewed||tradeError){confirmation=reviewed?null:confirmation;tradeError=false;render(true);}else{const node=host.querySelector('[data-dzm-estimate]');if(node)node.innerHTML=global.SpiritCardMarket.estimateMarkup(marketContext());}}signature='';return;}
+      if(target.hasAttribute?.('data-dzm-sort')){if(event.type==='change'){marketView.sort=target.value;render(true);}return;}
+      if(target.hasAttribute?.('data-dzm-search')){if(event.isComposing)return;if(marketView.search!==target.value){marketView.search=target.value;render(true);}return;}   // 拼音还没选字时先不搜
     }
     function onKey(event) {if(studyUI?.handleKey(event))return;if(!opened||event.defaultPrevented||document.querySelector?.('#fullscreen-orientation[open],#game-dialog[open]'))return;if(pickPrompt&&event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!pickBusy){pickPrompt=null;pickError='';render(true);}return;}if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(detailId)backDetail();else if(confirmation){confirmation=null;render(true);}else close();return;}if((!detailId||isPackDetail())&&tab==='draw'&&packResult&&!packSummary&&!/^(INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName||'')&&!event.target?.closest?.('.dz-back-scroll')&&['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();event.stopPropagation();turnPack(event.key==='ArrowRight'?1:-1);}}
     function onPointerDown(event){
@@ -692,8 +692,8 @@
       if(!detailId)host.querySelector(packImmersive()?'.dz-cinema-close':'[data-cards-close]')?.focus({preventScroll:true});if(!preserveMarket)void load(tab==='market'?{cardId:marketCard||undefined,page:marketPage}:{});
     }
     function close({silent=false}={}) {if(!opened)return;exhibit=null;inspectReturn='';pickDisplay=false;pickPrompt=null;pickError='';studyUI?.clear();rememberScroll();opened=false;fullscreenDraw=false;packEntrance=null;cancelTitleFit();host.hidden=true;session++;finishReveal();clearDetailTurn();onPointerCancel();chartDispose?.();chartDispose=null;if(silent)return;if(typeof options.onClose==='function')options.onClose();else if(lastFocus?.isConnected!==false)lastFocus?.focus?.({preventScroll:true});}
-    function dispose(){if(destroyed)return;close({silent:true});destroyed=true;session++;cancelTitleFit();titleResizeObserver?.disconnect();global.removeEventListener?.('resize',scheduleTitleFit);clearAnimations();clearDetailTurn();host.removeEventListener('click',onClick);host.removeEventListener('input',onInput);host.removeEventListener('change',onInput);host.removeEventListener('keydown',onKey);host.removeEventListener('pointerdown',onPointerDown);host.removeEventListener('pointerup',onPointerUp);host.removeEventListener('pointermove',onPointerMove);host.removeEventListener('pointercancel',onPointerCancel);host.removeEventListener('animationiteration',onSparkleLoop);host.innerHTML='';}
-    host.classList.add('cards-host');host.hidden=true;host.addEventListener('click',onClick);host.addEventListener('input',onInput);host.addEventListener('change',onInput);host.addEventListener('keydown',onKey);host.addEventListener('pointerdown',onPointerDown);host.addEventListener('pointerup',onPointerUp);host.addEventListener('pointermove',onPointerMove);host.addEventListener('pointercancel',onPointerCancel);host.addEventListener('animationiteration',onSparkleLoop);
+    function dispose(){if(destroyed)return;close({silent:true});destroyed=true;session++;cancelTitleFit();titleResizeObserver?.disconnect();global.removeEventListener?.('resize',scheduleTitleFit);clearAnimations();clearDetailTurn();host.removeEventListener('click',onClick);host.removeEventListener('input',onInput);host.removeEventListener('change',onInput);host.removeEventListener('compositionstart',onCompose);host.removeEventListener('compositionend',onCompose);host.removeEventListener('keydown',onKey);host.removeEventListener('pointerdown',onPointerDown);host.removeEventListener('pointerup',onPointerUp);host.removeEventListener('pointermove',onPointerMove);host.removeEventListener('pointercancel',onPointerCancel);host.removeEventListener('animationiteration',onSparkleLoop);host.innerHTML='';}
+    host.classList.add('cards-host');host.hidden=true;host.addEventListener('click',onClick);host.addEventListener('input',onInput);host.addEventListener('change',onInput);host.addEventListener('compositionstart',onCompose);host.addEventListener('compositionend',onCompose);host.addEventListener('keydown',onKey);host.addEventListener('pointerdown',onPointerDown);host.addEventListener('pointerup',onPointerUp);host.addEventListener('pointermove',onPointerMove);host.addEventListener('pointercancel',onPointerCancel);host.addEventListener('animationiteration',onSparkleLoop);
     const titleResizeObserver=typeof global.ResizeObserver==='function'?new global.ResizeObserver(scheduleTitleFit):null;
     titleResizeObserver?.observe(host);global.addEventListener?.('resize',scheduleTitleFit);document.fonts?.ready?.then(scheduleTitleFit);
     function inspectCard(id,{exhibit:info=null,returnTo=''}={}){
@@ -705,7 +705,7 @@
       openDetail(id);
       if(detailId!==id&&exhibit){exhibit=null;inspectReturn='';inspectionOnly=false;close();}
     }
-    function selectMarketCard(id){if(busy())return false;const card=getCard(id);if(!card||card.courseId!==current()?.courseId)return false;marketCard=id;marketPage=0;marketSelectedTime=null;listingDraft.cardId=id;listingDraft.quantity='1';confirmation=null;render(true);if(opened)void load({cardId:id,page:0});return true;}
+    function selectMarketCard(value){if(busy())return false;const want=/^want!/.test(value),card=getCard(String(value).replace(/^want!/,''));if(!card||card.courseId!==current()?.courseId)return false;openTrade(card.id,want||!own(card.id)?'buy':'sell');render(true);if(opened)void load({cardId:card.id}).then(fillPrice);return true;}
     return {open,close,isOpen:()=>opened,isBusy:busy,render,dispose,inspectCard,selectMarketCard,presentPack};
   }
   global.createSpiritCardsUI=create;

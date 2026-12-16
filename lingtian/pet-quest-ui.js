@@ -381,7 +381,7 @@
         '<li><b>开启一章</b>要缴灵石、草药、丹药，后四章另缴悟玉；缴了不退。一章四关，每关每天能试 ' + num((ext().questRules || {}).triesPerDay || 3) + ' 次，没过可以再试，不再收费。</li>' +
         '<li><b>问心</b>：读故事，读到题目时作答。第一次答对得 2 点灵契值；答错会换一题再答，答对得 1 点。灵契值到满分的 ' + num((ext().questRules || {}).storyPassPct || 60) + '% 过关。</li>' +
         '<li><b>论道</b>：出阵图里的道藏卡，每出一张答一道这张卡的题。答对削去灵障（卡的品阶越高、参悟得越深，削得越多），答错掉一颗定力；灵障削空过关，定力用完或卡出完没过。每张卡最多出两次。</li>' +
-        '<li><b>阵图</b>是随机抽给你的几张本章道藏卡，要收藏到手、参悟到要求的阶段才能上场，卡不会被用掉；每轮可以花灵石换两张。缺的卡可以去卡牌坊市找同学换。</li>' +
+        '<li><b>阵图</b>是随机抽给你的几张本章道藏卡，要收藏到手、参悟到要求的阶段才能上场，卡不会被用掉；每轮可以花灵石换两张。缺的卡可以去坊市的“道藏”里求购，或买同学挂出来的。</li>' +
         '<li><b>完成一章</b>：第一次完成给修为（3—10 点）。' + (giftDeer() ? '狐、虎完成后用悟玉召唤' : '鹿、狐、虎完成后用悟玉召唤') + '；后四只四章都完成后开宝箱，得其中一只，每人最多两只、最多开两轮。</li>' +
         (giftDeer() ? '<li><b>冬日礼物</b>：从 12 月 11 日起，瑶光鹿送给每位同学，以前为它付出的都原样退回；《瑶林寻踪》成了入门故事，不用缴、不用召唤，第一次走完照样给修为。</li>' : '') +
         '<li><b>悟玉</b>靠静修得：每满 5 分钟专注得 1，每天最多 ' + num((ext().focusRules || {}).dailyCap || 21) + '；也可以用灵石换。</li>' +
@@ -442,7 +442,7 @@
       const intro = item.gift && !rows.length;   // 冬日礼物以后的鹿：入门故事，什么都不用缴（阶段 380）
       return '<section class="pq-card"><h3>开启这一章</h3>' + (intro ? '<p class="pq-note">入门故事：不用缴灵石、草药和丹药，走完也不用召唤。某一关没过可以再试。</p>' :
         '<p class="pq-note">' + (free ? '同学开启这一章要缴下面这些；试玩身份不扣，直接开启：' : '要缴的东西（缴了不退；某一关没过可以再试，不再收费）：') + '</p>' + feeTable(rows, free)) +
-        '<p class="pq-note">阵图：随机给 ' + num(spec.high) + ' 张玄品以上、' + num(spec.low) + ' 张凡品灵品的道藏卡，斗法前要收藏到手，' + (spec.needHighName === spec.needLowName ? '都参悟到“' + E(spec.needHighName) + '”' : '玄品以上的参悟到“' + E(spec.needHighName) + '”、凡品灵品的参悟到“' + E(spec.needLowName) + '”') + '。' + (spec.requireSSR ? '其中至少一张地品以上。' : '') + '每位同学抽到的卡不一样，缺的卡可以去卡牌坊市找同学换。' + (free ? '试玩身份的阵图自动备齐。' : '') + '</p>' +
+        '<p class="pq-note">阵图：随机给 ' + num(spec.high) + ' 张玄品以上、' + num(spec.low) + ' 张凡品灵品的道藏卡，斗法前要收藏到手，' + (spec.needHighName === spec.needLowName ? '都参悟到“' + E(spec.needHighName) + '”' : '玄品以上的参悟到“' + E(spec.needHighName) + '”、凡品灵品的参悟到“' + E(spec.needLowName) + '”') + '。' + (spec.requireSSR ? '其中至少一张地品以上。' : '') + '每位同学抽到的卡不一样，缺的卡可以去坊市的“道藏”里求购，或买同学挂出来的。' + (free ? '试玩身份的阵图自动备齐。' : '') + '</p>' +
         '<div class="pq-actions">' + btn('start-quest', '开启这一章', { data: { species: item.speciesId }, cls: 'pq-btn-gold pq-btn-wide', disabled: short.length > 0 }) + '</div>' +
         (short.length ? '<p class="pq-warn">还差：' + short.map(r => E(r.label) + ' ' + fmt(r.need - r.have)).join('，') + '。</p>' : '') + '</section>';
     }

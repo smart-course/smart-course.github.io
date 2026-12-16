@@ -1248,9 +1248,9 @@
     openCards('draw',null,{fullscreenDraw:true});
     return !!cardsUI?.isOpen();
   }
-  function openCardsMarket(cardId) {
+  function openCardsMarket(cardId, side) {
     if(cardsUI?.isOpen()){cardsReturnWindow=null;cardsReturnTrigger=null;cardsUI.close();}
-    economy.openMarket(cardId?'card:'+cardId:'cards');
+    economy.openMarket(cardId?'card:'+(side==='buy'?'want!':'')+cardId:'cards');   // want!：进去就是“求购”那一边（阶段 398）
     engine.setCardsActive?.(!!economy.isCardsMarketVisible?.());
   }
   function returnFromCards() {

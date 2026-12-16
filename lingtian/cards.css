@@ -1340,3 +1340,76 @@
 @media (prefers-reduced-motion:reduce) {
   .cards-host .dz-card-sparkle>b { display:none; }
 }
+
+/* ---------- 道藏坊市（2026-12-17 阶段 398）：按品级分类的行情页、单张卡的买卖页、我的挂单。买（求购）用赭红、卖用青绿，同丹药坊市 ---------- */
+.cards-host .dzm { --buy:#ad5436; --sell:#2f7a68; --ink:#4d6847; --soft:#7c8c69; }
+.cards-host .dzm button { font-family:inherit; }
+.cards-host.is-market-embedded>.dz-body { width:100%; min-width:0; }
+.cards-host .dzm-layout { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:24px; align-items:start; }
+.cards-host .dzm-main { min-width:0; }
+.cards-host .dzm-mine { margin-top:0; padding:16px 17px 6px; border:1px solid #d7dec3; border-radius:13px; background:#edf1df; }
+.cards-host .dzm-mine article { flex-wrap:wrap; }
+.cards-host .dzm-mine article>div { flex:1 1 130px; min-width:0; }
+.cards-host .dzm-mine article .dz-confirm { flex:1 1 100%; margin:0; }
+.cards-host .dzm-mine details { margin:10px 0; }
+.cards-host .dzm-mine summary { color:var(--soft); font-size:11px; line-height:30px; cursor:pointer; }
+.cards-host .dzm-side { display:inline-block; margin-right:6px; padding:0 6px; border-radius:4px; font:500 10px/18px var(--sans,system-ui); font-style:normal; vertical-align:1px; }
+.cards-host .dzm-side.is-buy { color:var(--buy); background:#f7e6dc; } .cards-host .dzm-side.is-sell { color:var(--sell); background:#dfeee7; }
+
+/* 品级分类、筛选、排序 */
+.cards-host .dzm-tabs { display:flex; flex-wrap:wrap; gap:7px; }
+.cards-host .dzm-tab { display:inline-flex; align-items:center; gap:5px; min-height:38px; padding:0 13px; border:1px solid var(--foil,#cfd8ba); border-radius:19px; background:#fffdf5; color:var(--grade,var(--ink)); font-size:12px; cursor:pointer; }
+.cards-host .dzm-tab[data-rarity="all"] { color:var(--ink); border-color:#cfd8ba; }
+.cards-host .dzm-tab b { font-weight:700; letter-spacing:.02em; }
+.cards-host .dzm-tab i { min-width:17px; padding:0 4px; border-radius:9px; background:#0000000d; font:500 10px/17px var(--sans,system-ui); font-style:normal; text-align:center; }
+.cards-host .dzm-tab[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:#fffdf5; } .cards-host .dzm-tab[aria-pressed="true"] i { background:#ffffff2e; }
+.cards-host .dzm-tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin:12px 0 4px; padding-bottom:12px; border-bottom:1px solid var(--dz-line); }
+.cards-host .dzm-shows { display:inline-flex; border:1px solid #cfd8ba; border-radius:9px; overflow:hidden; background:#fffdf5; }
+.cards-host .dzm-shows button { min-height:34px; padding:0 11px; border:0; border-right:1px solid #e0e5d0; background:none; color:var(--soft); font-size:11.5px; cursor:pointer; } .cards-host .dzm-shows button:last-child { border-right:0; }
+.cards-host .dzm-shows button[aria-pressed="true"] { background:#dfe8cc; color:#3f5a3a; font-weight:600; }
+.cards-host .dzm-sort { display:inline-flex; align-items:center; gap:7px; color:var(--soft); font-size:11.5px; }
+.cards-host .dzm-sort select { width:auto; min-height:34px; font-size:11.5px; }
+.cards-host .dzm-search { flex:1 1 130px; min-width:110px; } .cards-host .dzm-search input { width:100%; min-height:34px; font-size:12px; }
+
+/* 一张卡一行 */
+.cards-host .dzm-group { margin-top:16px; }
+.cards-host .dzm-group>h4 { display:flex; align-items:center; gap:9px; margin:0 0 4px; } .cards-host .dzm-group>h4 .dz-rarity-chip { margin:0; padding:1px 9px; font-size:12px; line-height:1.8; } .cards-host .dzm-group>h4 small { color:#8c977b; font:400 11px/1.5 var(--sans,system-ui); }
+.cards-host .dzm-row { display:grid; grid-template-columns:46px minmax(0,1fr) 84px 84px 76px 10px; align-items:center; gap:12px; width:100%; min-height:66px; padding:8px 8px 8px 4px; border:0; border-bottom:1px solid #e0e5d0; border-radius:8px; background:none; text-align:left; color:inherit; cursor:pointer; transition:background .15s ease; }
+.cards-host .dzm-row:hover { background:#eef3df; } .cards-host .dzm-row:focus-visible, .cards-host .dzm-tab:focus-visible, .cards-host .dzm-level:focus-visible { outline:2px solid #5f8a5a; outline-offset:2px; }
+.cards-host .dzm-art { display:block; width:46px; height:52px; padding:0; border:1px solid var(--foil,#c9b278); border-radius:12px 12px 5px 5px; background:#e4ead3; overflow:hidden; } .cards-host .dzm-art :is(svg,img) { display:block; width:100%; height:100%; object-fit:cover; }
+.cards-host .dzm-name { min-width:0; } .cards-host .dzm-name strong { display:block; color:var(--ink); font:500 15px/1.45 var(--serif,serif); overflow-wrap:anywhere; } .cards-host .dzm-name small { display:block; margin-top:2px; color:#8c977b; font-size:11px; }
+.cards-host .dzm-cell { display:grid; justify-items:end; line-height:1.35; } .cards-host .dzm-cell small { color:#8c977b; font-size:10px; } .cards-host .dzm-cell b { color:#6b6a52; font:600 15px/1.35 var(--sans,system-ui); font-variant-numeric:tabular-nums; } .cards-host .dzm-cell em { color:#8c977b; font-size:10px; font-style:normal; }
+.cards-host .dzm-cell.is-ask b { color:var(--sell); } .cards-host .dzm-cell.is-bid b { color:var(--buy); }
+.cards-host .dzm-go, .cards-host .dzm-back::before { width:7px; height:7px; border-right:1.6px solid #9aa784; border-bottom:1.6px solid #9aa784; transform:rotate(-45deg); }
+.cards-host .dzm-more { width:100%; min-height:40px; border:0; background:none; color:#6d8159; font-size:11.5px; text-decoration:underline; text-decoration-color:#6d815955; text-underline-offset:4px; cursor:pointer; }
+.cards-host .dzm-quiet { margin:0; padding:10px; color:#8c977b; font-size:11.5px; text-align:center; }
+
+/* 买卖页 */
+.cards-host .dzm-back { display:inline-flex; align-items:center; gap:9px; min-height:38px; padding:0 12px 0 6px; border:0; background:none; color:#5d7a52; font-size:12.5px; cursor:pointer; } .cards-host .dzm-back::before { content:''; transform:rotate(135deg); border-color:currentColor; }
+.cards-host .dzm-card { display:flex; align-items:center; gap:15px; margin:4px 0 14px; } .cards-host .dzm-card .dzm-art { flex:0 0 62px; width:62px; height:72px; cursor:pointer; } .cards-host .dzm-card h4 { margin:0; color:var(--ink); font:500 20px/1.4 var(--serif,serif); } .cards-host .dzm-card small { color:#7f8c6c; font-size:12px; }
+.cards-host .dzm-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; margin-bottom:14px; }
+.cards-host .dzm-stat { display:grid; gap:2px; padding:10px 12px; border:1px solid #d9dfcb; border-radius:11px; background:#fffdf5; } .cards-host .dzm-stat span { color:#7f8a6c; font-size:11px; } .cards-host .dzm-stat strong { color:#56734f; font:500 20px/1.35 var(--sans,system-ui); font-variant-numeric:tabular-nums; } .cards-host .dzm-stat small { color:#8f977e; font-size:10px; }
+.cards-host .dzm-trade { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:16px; margin-top:16px; align-items:start; }
+.cards-host .dzm-order, .cards-host .dzm-book { padding:15px 16px; border:1px solid #d7dec3; border-radius:13px; background:#f6f7ea; min-width:0; }
+.cards-host .dzm-sides { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-bottom:13px; } .cards-host .dzm-sides button { min-height:42px; border:1px solid #cfd8ba; border-radius:9px; background:#fffdf5; color:#75856a; font-size:14px; cursor:pointer; }
+.cards-host .dzm-sides [data-side="buy"][aria-pressed="true"] { background:var(--buy); border-color:var(--buy); color:#fff; font-weight:600; } .cards-host .dzm-sides [data-side="sell"][aria-pressed="true"] { background:var(--sell); border-color:var(--sell); color:#fff; font-weight:600; }
+.cards-host .dzm-order label { display:grid; gap:5px; min-width:0; color:#6f7f60; font-size:12px; } .cards-host .dzm-order input { width:100%; min-height:42px; font-size:15px; font-variant-numeric:tabular-nums; }
+.cards-host .dzm-estimate { margin:11px 0!important; color:#5f6e52; font-size:12px; line-height:1.75; } .cards-host .dzm-estimate b { color:#4d6847; font-weight:600; }
+.cards-host .dzm-order>.dz-button { width:100%; min-height:44px; } .cards-host .dzm-issue { margin:9px 0 0!important; color:#a13c1c; font-size:12px; line-height:1.6; }
+.cards-host .dzm-book h5 { display:flex; justify-content:space-between; align-items:baseline; margin:0 0 7px; color:#627b54; font:500 15px/1.6 var(--serif,serif); } .cards-host .dzm-book h5 small { color:#8c977b; font:400 10.5px/1.5 var(--sans,system-ui); }
+.cards-host .dzm-level { display:grid; grid-template-columns:34px 1fr 1fr; align-items:center; width:100%; min-height:36px; padding:3px 9px; border:0; border-radius:6px; background:none; text-align:right; font-size:12px; font-variant-numeric:tabular-nums; cursor:pointer; } .cards-host .dzm-level span { text-align:left; font-size:11px; } .cards-host .dzm-level b { font-weight:600; font-size:13.5px; } .cards-host .dzm-level em { color:#7f8a6c; font-style:normal; }
+.cards-host .dzm-book .is-ask .dzm-level { color:var(--sell); } .cards-host .dzm-book .is-bid .dzm-level { color:var(--buy); } .cards-host .dzm-level:hover { background:#e7edd8; }
+.cards-host .dzm-spread { margin:6px 0!important; padding:6px 0; border-block:1px solid #dfe5cf; color:#8c977b; font-size:11px; text-align:center; }
+.cards-host .dzm-deals { margin-top:14px; } .cards-host .dzm-deals summary { color:#6d8159; font-size:12px; line-height:36px; cursor:pointer; } .cards-host .dzm-deals table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; } .cards-host .dzm-deals th { color:#8c977b; font-weight:500; text-align:left; } .cards-host .dzm-deals :is(td,th) { padding:7px 6px; border-bottom:1px solid #e0e5d0; } .cards-host .dzm-deals :is(td,th):not(:first-child) { text-align:right; }
+
+@media (max-width:900px) { .cards-host .dzm-layout { grid-template-columns:minmax(0,1fr); gap:20px; } }
+@media (max-width:620px) {
+  .cards-host .dzm-tabs { flex-wrap:nowrap; margin:0 -4px; padding:2px 4px 6px; overflow-x:auto; scrollbar-width:none; } .cards-host .dzm-tab { flex:0 0 auto; }
+  .cards-host .dzm-shows { width:100%; } .cards-host .dzm-shows button { flex:1; padding:0 4px; min-height:38px; } .cards-host .dzm-sort { flex:1 1 170px; } .cards-host .dzm-sort select { flex:1; min-height:38px; } .cards-host .dzm-search input { min-height:38px; font-size:16px; }
+  .cards-host .dzm-row { grid-template-columns:44px repeat(3,minmax(0,1fr)); gap:4px 10px; padding:10px 4px; } .cards-host .dzm-row .dzm-art { grid-row:1 / span 2; } .cards-host .dzm-name { grid-column:2 / -1; } .cards-host .dzm-cell { justify-items:start; } .cards-host .dzm-go { display:none; }
+  .cards-host .dzm-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .cards-host .dzm-trade { grid-template-columns:minmax(0,1fr); } .cards-host .dzm-level { min-height:42px; } .cards-host .dzm-order input { font-size:16px; }
+}
+/* 核对框刚出来的 0.6 秒里“确认”还不能点（防连点），按钮跟着慢慢亮起来 */
+.cards-host .dzm-order .dz-confirm .dz-button-primary { animation:dzm-ready .6s ease-in; }
+@keyframes dzm-ready { from { opacity:.35; } }
+@media (prefers-reduced-motion:reduce) { .cards-host .dzm-row { transition:none; } }

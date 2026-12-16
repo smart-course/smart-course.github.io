@@ -111,7 +111,7 @@
         return {ok:true,cards:drawn,courseId:course.id,guaranteed,message:active.memoryOnly?'道藏已收入本次练习；当前浏览器未能保存，关闭后可能丢失。':'三张道藏已收入离线卡册。',cardState:view()};
       } finally { busy = false; change(); }
     };
-    engine.listCard = refuseTrade; engine.buyCard = refuseTrade; engine.cancelCard = refuseTrade;
+    engine.listCard = refuseTrade; engine.buyCard = refuseTrade; engine.cancelCard = refuseTrade; engine.bidCard = refuseTrade; engine.cancelBid = refuseTrade;
     // The version-2 archive carries each course independently. Version-1 PE
     // archives continue to import into PE without touching the other collection.
     const baseExport=engine.exportSave?.bind(engine),baseImport=engine.importSave?.bind(engine),baseReset=engine.reset?.bind(engine);

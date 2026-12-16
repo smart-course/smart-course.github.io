@@ -44,6 +44,7 @@
     }
     function describeFill(item) {
       const n = Math.floor(Number(item.quantity)||0), p = Math.floor(Number(item.price)||0), F = v => Math.floor(Number(v)||0).toLocaleString('zh-CN');
+      if (item.kind === 'card' && item.side === 'buy') return '求购的道藏「'+(global.SpiritCards?.getCard?.(item.cardId)?.title || '卡牌')+'」买到 '+n+' 张，单价 '+F(p)+'，支出 '+F(item.gross)+' 灵石';   // 阶段 398
       if (item.kind === 'card') return '道藏「'+(global.SpiritCards?.getCard?.(item.cardId)?.title || '卡牌')+'」×'+n+'，单价 '+F(p)+'，实收 '+F(item.net)+' 灵石';
       return (item.side === 'sell' ? '卖出' : '买到')+(item.name || '货品')+' ×'+n+'，单价 '+F(p)+'，'+(item.side === 'sell' ? '实收 '+F(item.net) : '实付 '+F(item.gross))+' 灵石';
     }
@@ -312,9 +313,15 @@
       if (typeof query.cardId === 'string' && query.cardId) { parameters.set('cardId',query.cardId); nextQuery.cardId = query.cardId; }
       if (Number.isSafeInteger(query.page) && query.page > 0) { parameters.set('page',String(query.page)); nextQuery.page = query.page; }
       if (['15m','1h','1d'].includes(query.interval)) { parameters.set('interval',query.interval); nextQuery.interval = query.interval; }
+      if (query.market) { parameters.set('market','1'); nextQuery.market = true; }   // 阶段 398：打开道藏坊市时顺带要行情、买卖盘、我的求购
       const path = '/api/cards'+(parameters.size?'?'+parameters.toString():'');
       cardsQuery = nextQuery; cardsReadPath = path;
-      if (cardReads.has(path)) { cardsLoading = true; changed(); return cardReads.get(path); }
+      if (cardReads.has(path)) {
+        cardsLoading = true; changed(); const inflight = cardReads.get(path);
+        if (inflight.startRevision === revision) return inflight;
+        await inflight; if (cardReads.has(path)) return cardReads.get(path);   // 那一次是旧的：等它回来，再读一次新的
+        if (accountChanged || authRequired || cardsReadPath !== path) return null;
+      }
       cardsLoading = true; cardsError = ''; changed();
       const operation = (async () => {
         try {
@@ -328,7 +335,7 @@
           return null;
         } finally { cardReads.delete(path); cardsLoading = cardReads.has(cardsReadPath); changed(); }
       })();
-      cardReads.set(path,operation); return operation;
+      operation.startRevision = revision; cardReads.set(path,operation); return operation;
     }
     async function readStudy(query={}) {
       if(accountChanged||authRequired)return null;
@@ -365,6 +372,8 @@
       listCard(cardId,price,quantity){return write('/api/cards',{action:'listCard',args:[cardId,price,quantity]});},
       buyCard(listingId,quantity){return write('/api/cards',{action:'buyCard',args:[listingId,quantity]});},
       cancelCard(listingId){return write('/api/cards',{action:'cancelCard',args:[listingId]});},
+      bidCard(cardId,price,quantity){return write('/api/cards',{action:'bidCard',args:[cardId,price,quantity]});},   // 求购（阶段 398）
+      cancelBid(orderId){return write('/api/cards',{action:'cancelBid',args:[orderId]});},
       get study(){return study;},
       get studyLoading(){return studyLoading;},
       get studyError(){return studyError;},

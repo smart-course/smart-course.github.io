@@ -258,6 +258,7 @@
     if (window.ClassLivePlanner) window.ClassLivePlanner.ready(backend, DATA.courses);
     // 云间笔记（2026-12-09 阶段 376）：登录后先把这台电脑上的笔记读进来、和云端对一次（live-memo.js）；顶栏“笔记”和“我的课堂”的卡片打开
     if (window.ClassLiveMemo) window.ClassLiveMemo.ready(backend, { courses: DATA.courses });
+    syncRefKeys();   // 知识图谱、理论知识点总结各章的钥匙（2026-12-17 阶段 396）：几门课一起同步，不等它
     if (mustPick) { showPicker(); return; }
     await enterClass();
   }
@@ -638,6 +639,7 @@
       + (window.ClassJoinCode ? window.ClassJoinCode.chip(klass) : '');   // 班级启用码（2026-12-09 阶段 377，live-joincode.js）
     $('[data-class-rooms]').textContent = state.rooms.length;
     $('[data-class-scope]').textContent = scopeText(klass);
+    paintRefLine();
     $('[data-class-schedule]').textContent = (window.ClassLivePlanner && window.ClassLivePlanner.summary(klass.schedule)) || '未填写';
     updateNav();
     const roster = rosterOf();
@@ -5204,10 +5206,10 @@
       + (course.tools || []).map((tool) => card({ href: `/${tool.file}${classQuery}`, cls: ' is-notes', badge: pickSvg('users', 20), label: '教师工具', title: tool.title, sub: esc(tool.note) })).join('')
       // 知识图谱（2026-12-03，排在理论知识点总结前面）：全书知识点连成一张图；政经教师版多画各案例“概念串联”的先后
       + (course.graph ? card({ href: `/${course.graph.file}`, cls: ' is-notes', badge: pickSvg('graph', 20), label: '复习资料', title: course.graph.title,
-        sub: `全书${CONCEPT ? '概念' : '知识点'}连成一张图。学生在每个${CONCEPT ? '案例' : '章节'}页最后的“资料与延伸阅读”里也能打开（在理论知识点总结前面）${CONCEPT ? '；这里是教师版，多画了各案例“概念串联”的先后' : ''}。` }) : '')
+        sub: `全书${CONCEPT ? '概念' : '知识点'}连成一张图。学生在每个${CONCEPT ? '案例' : '章节'}页最后的“资料与延伸阅读”里也能打开（在理论知识点总结前面）${CONCEPT ? '；这里是教师版，多画了各案例“概念串联”的先后' : ''}。${REF_KINDS.includes('graph') ? `<br>本班学生看到：${esc(refText(state.klass, 'graph'))}` : ''}` }) : '')
       // 复习资料（政经“理论知识点总结（前七章）”、习经“理论知识点总结”）：学生在每个案例页／章节页的“资料与延伸阅读”里也能打开
       + (course.notes ? card({ href: `/${course.notes.file}`, cls: ' is-notes', badge: pickSvg('book', 20), label: '复习资料', title: course.notes.title,
-        sub: `学生在每个${CONCEPT ? '案例' : '章节'}页最后的“资料与延伸阅读”里都能打开，可导出 PDF。` }) : '');
+        sub: `学生在每个${CONCEPT ? '案例' : '章节'}页最后的“资料与延伸阅读”里都能打开，可导出 PDF。${REF_KINDS.includes('notes') ? `<br>本班学生看到：${esc(refText(state.klass, 'notes'))}` : ''}` }) : '');
   }
 
   // ---------------- “我的课堂”入口卡片（2026-12-09 阶段 376） ----------------
@@ -5238,8 +5240,13 @@
       + `<span class="tw-kit-sub tw-hub-sub" title="${esc(sub)}">${esc(sub)}</span></span>`;
     const linkCard = (href, label, title, sub, ico) => `<a class="tw-kit-card tw-hub-card"${toneAttr} href="${esc(href)}" target="_blank" rel="noopener" title="在新标签页打开">`
       + `<span class="tw-kit-ico" aria-hidden="true">${ico}</span>${middle(label, title, sub, true)}</a>`;
-    if (course.graph) cards.push(linkCard(`/${course.graph.file}`, '复习资料', course.graph.title, `全书${CONCEPT ? '概念' : '知识点'}连成一张图（教师版）`, pickSvg('graph', 20)));
-    if (course.notes) cards.push(linkCard(`/${course.notes.file}`, '复习资料', course.notes.title, '各章核心知识点，可导出 PDF', pickSvg('book', 20)));
+    // 2026-12-17 阶段 396：这两张卡右边加“学生可见章节”（按班级选学生能看到哪几章），说明行写学生现在能看到什么；点卡片照旧打开全部章节
+    const refCard = (kind, sub, ico) => (!REF_KINDS.includes(kind) ? linkCard(`/${course[kind].file}`, '复习资料', course[kind].title, sub, ico)
+      : `<div class="tw-kit-card tw-hub-card is-ref"${toneAttr}><a class="tw-kit-open" href="/${esc(course[kind].file)}" target="_blank" rel="noopener" title="在新标签页打开，这里始终是全部章节">`
+        + `<span class="tw-kit-ico" aria-hidden="true">${ico}</span>${middle('复习资料', course[kind].title, refNote || `学生看到${refSet(state.klass, kind).length === refAll(kind).length ? '全部章节' : refText(state.klass, kind)}`, false)}</a>`
+        + `<span class="tw-kit-acts tw-hub-acts"><button type="button" class="tw-hub-btn" data-ref-open="${kind}" title="选择本班学生能看到哪几章">学生可见章节</button></span></div>`);
+    if (course.graph) cards.push(refCard('graph', `全书${CONCEPT ? '概念' : '知识点'}连成一张图（教师版）`, pickSvg('graph', 20)));
+    if (course.notes) cards.push(refCard('notes', '各章核心知识点，可导出 PDF', pickSvg('book', 20)));
     if (!PLAIN) {
       const manage = !$('[data-room-area]').hidden;
       cards.push(`<div class="tw-kit-card tw-hub-card is-lt"${toneAttr}><span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.lingtian)}</span>`
@@ -5402,6 +5409,156 @@
         ? '保存失败：后台还没有“上课范围”功能（数据库语句尚未执行）。' : `保存失败：${problem.message || problem}`;
     }
   });
+
+  // ---------------- 学生可见章节（2026-12-17 阶段 396） ----------------
+  // 老师：“在教师控制台设置一个按钮可以选择显示给学生的“知识图谱”和“理论知识点总结”的章节，这样教师可以根据每学期设置不同的内容。”
+  //   按班级存在 ck_classes.ref_scope（ck_set_class_ref）：某一项没有＝全部，空数组＝一章都不开放。两张卡、“导出与清理 → 班级”里都能打开同一个对话框；
+  //   先选班级，两组并排勾选，每组有“全选”“全不选”“和本班上课范围一致”；“同时用到本课程其他班级”要再确认一次，列出会改哪些班。
+  //   只管学生页：工作台、课堂完整版打开的始终是全部章节。学生那边最迟 10 分钟，或者重新打开页面后生效（见 live-ref.js）。
+  const REF_KINDS = ['graph', 'notes'].filter((kind) => (course.refs || {})[kind] && course[kind]);
+  const refAll = (kind) => course.refs[kind].chapters.map(([no]) => no);
+  const refSet = (klass, kind) => { const set = klass && klass.ref_scope && klass.ref_scope[kind]; return Array.isArray(set) ? refAll(kind).filter((no) => set.includes(no)) : refAll(kind); };
+  const refWords = (kind, list) => (!list.length ? '一章都没有' : `${list.length === refAll(kind).length ? '全部，' : ''}${window.ClassLive.chapterRange(list)}`);
+  const refText = (klass, kind) => refWords(kind, refSet(klass, kind));
+  const refDialog = $('[data-ref-dialog]');
+  let refKlass = null;
+  const refChecked = (kind) => $$(`[data-ref-group="${kind}"] input:checked`, refDialog).map((box) => Number(box.value));
+  const refDirty = () => Boolean(refKlass) && REF_KINDS.some((kind) => refChecked(kind).join() !== refSet(refKlass, kind).join());
+  // 本班上课范围对应的章：政经按案例所在的章，习经按章；习经的导论没有单独的课，一起带上
+  function refByUnits(kind, klass) {
+    const ids = scopeIds(klass);
+    if (!ids) return refAll(kind);
+    const all = scopeUnits();
+    const has = new Set(all.filter((u) => ids.includes(u.id)).map((u) => chapterNo(u.chapter)));
+    const taught = new Set(all.map((u) => chapterNo(u.chapter)));
+    return refAll(kind).filter((no) => has.has(no) || (no === 0 && !taught.has(0)));
+  }
+  function refCount(kind) {
+    const list = refChecked(kind);
+    $(`[data-ref-group="${kind}"] [data-ref-count]`, refDialog).textContent = `${list.length}/${refAll(kind).length} 章`;
+  }
+  function paintRefDialog() {
+    const klass = refKlass;
+    $('[data-ref-class]', refDialog).innerHTML = state.classes.map((k) => `<option value="${esc(k.id)}"${String(k.id) === String(klass.id) ? ' selected' : ''}>${esc(k.name)}</option>`).join('');
+    $('[data-ref-cols]', refDialog).innerHTML = REF_KINDS.map((kind) => {
+      const on = refSet(klass, kind);
+      return `<fieldset class="tw-ref-group" data-ref-group="${kind}"><legend>${esc(course[kind].title)}<small data-ref-count></small></legend>
+        <div class="tw-scope-presets"><button type="button" class="tw-secondary" data-ref-preset="all">全选</button><button type="button" class="tw-secondary" data-ref-preset="none">全不选</button><button type="button" class="tw-secondary" data-ref-preset="units" title="本班上课范围：${esc(scopeText(klass))}">和本班上课范围一致</button></div>
+        <div class="tw-ref-list">${course.refs[kind].chapters.map(([no, name]) => `<label><input type="checkbox" value="${no}"${on.includes(no) ? ' checked' : ''}><span>${esc(name)}</span></label>`).join('')}</div></fieldset>`;
+    }).join('');
+    REF_KINDS.forEach(refCount);
+    const others = state.classes.filter((k) => String(k.id) !== String(klass.id));
+    const button = $('[data-ref-others]', refDialog);
+    button.disabled = !others.length;
+    button.title = others.length ? '把上面的勾选同时用到别的班' : '这门课没有别的班级';
+    $('[data-ref-confirm]', refDialog).hidden = true;
+    const room = String(klass.id) === String((state.klass || {}).id) ? (state.rooms || []).find((r) => !/^exam/.test(r.chapter)) : null;
+    const key = room && ((window.CLASS_PREVIEW_KEYS || {})[course.slug] || {})[room.chapter];
+    $('[data-ref-peek]', refDialog).innerHTML = room ? `按学生的样子打开看看（先保存）：${REF_KINDS.map((kind) => `<a href="/${course.slug}/cases/${room.chapter}-${kind}.html?preview=${encodeURIComponent(room.id)}${key ? `&staticrypt_pwd=${key}` : ''}" target="_blank" rel="noopener">${esc(course[kind].title)} ↗</a>`).join('')}` : '';
+  }
+  function openRefDialog(kind) {
+    if (!REF_KINDS.length || !state.klass) return;
+    refKlass = state.classes.find((k) => String(k.id) === String(state.klass.id)) || state.klass;
+    paintRefDialog();
+    $('[data-ref-result]', refDialog).textContent = refNote;
+    if (typeof refDialog.showModal === 'function') { if (!refDialog.open) refDialog.showModal(); } else refDialog.setAttribute('open', '');
+    const group = kind && $(`[data-ref-group="${kind}"]`, refDialog);
+    if (group && group.scrollIntoView) group.scrollIntoView({ block: 'nearest' });
+  }
+  async function saveRef(classes) {
+    const out = $('[data-ref-result]', refDialog);
+    const pick = (kind) => { if (!REF_KINDS.includes(kind)) return null; const list = refChecked(kind); return list.length === refAll(kind).length ? null : list; };
+    const buttons = $$('button', refDialog);
+    buttons.forEach((b) => { b.disabled = true; });
+    out.textContent = '正在保存……';
+    try {
+      const raw = await backend.rpc('ck_set_class_ref', { p_classes: classes.map((k) => Number(k.id) || k.id), p_graph: pick('graph'), p_notes: pick('notes') });
+      (Array.isArray(raw) ? raw : [raw]).forEach((row) => state.classes.filter((k) => String(k.id) === String(row.id)).forEach((k) => { k.ref_scope = row.ref_scope; }));
+      state.klass = state.classes.find((k) => String(k.id) === String(state.klass.id)) || state.klass;
+      refKlass = state.classes.find((k) => String(k.id) === String(refKlass.id)) || refKlass;
+      paintRefDialog();
+      renderPages();
+      paintRefLine();
+      out.textContent = `已保存到${classes.map((k) => `“${k.name}”`).join('、')}。学生现在能看到——${REF_KINDS.map((kind) => `${course[kind].title}：${refText(refKlass, kind)}`).join('；')}。学生那边最迟 10 分钟，或者重新打开页面后生效。`;
+    } catch (problem) {
+      console.error(problem);
+      out.textContent = missingFunction(problem) || /未知的后台函数/.test(String(problem && problem.message)) ? '保存失败：后台还没有这个功能（数据库语句尚未执行）。' : `保存失败：${failReason(problem)}`;
+    } finally {
+      $$('button', refDialog).forEach((b) => { b.disabled = false; });
+      $('[data-ref-others]', refDialog).disabled = state.classes.length < 2;
+    }
+  }
+  function paintRefLine() {
+    const line = $('[data-class-ref-line]');
+    if (!line) return;
+    line.hidden = !REF_KINDS.length;
+    if (REF_KINDS.length && state.klass) $('[data-class-ref]').textContent = REF_KINDS.map((kind) => `${course[kind].title}——${refText(state.klass, kind)}`).join('；');
+  }
+  document.addEventListener('click', (event) => {
+    const b = event.target.closest && event.target.closest('[data-ref-open]');
+    if (b) { event.preventDefault(); openRefDialog(b.dataset.refOpen); }
+  });
+  if (refDialog) {
+    refDialog.addEventListener('change', (event) => {
+      if (event.target.matches('[data-ref-class]')) {
+        const next = state.classes.find((k) => String(k.id) === event.target.value);
+        if (refDirty() && !window.confirm(`“${refKlass.name}”的改动还没有保存，换班级就不要了。确定换吗？`)) { event.target.value = refKlass.id; return; }
+        refKlass = next;
+        paintRefDialog();
+        $('[data-ref-result]', refDialog).textContent = '';
+        return;
+      }
+      const group = event.target.closest('[data-ref-group]');
+      if (group) { refCount(group.dataset.refGroup); $('[data-ref-confirm]', refDialog).hidden = true; $('[data-ref-result]', refDialog).textContent = '改动还没有保存。'; }
+    });
+    refDialog.addEventListener('click', (event) => {
+      const b = event.target.closest('button');
+      if (!b) return;
+      if (b.dataset.refPreset) {
+        const kind = b.closest('[data-ref-group]').dataset.refGroup;
+        const list = b.dataset.refPreset === 'all' ? refAll(kind) : b.dataset.refPreset === 'none' ? [] : refByUnits(kind, refKlass);
+        $$(`[data-ref-group="${kind}"] input`, refDialog).forEach((box) => { box.checked = list.includes(Number(box.value)); });
+        refCount(kind);
+        $('[data-ref-confirm]', refDialog).hidden = true;
+        $('[data-ref-result]', refDialog).textContent = refDirty() ? '改动还没有保存。' : '';
+      } else if (b.hasAttribute('data-ref-save')) saveRef([refKlass]);
+      else if (b.hasAttribute('data-ref-others')) {
+        const others = state.classes.filter((k) => String(k.id) !== String(refKlass.id));
+        const box = $('[data-ref-confirm]', refDialog);
+        box.innerHTML = `<b>会把上面的勾选存到“${esc(refKlass.name)}”，并且改掉下面 ${others.length} 个班级原来的设置：</b>
+          <ul>${others.map((k) => `<li><b>${esc(k.name)}</b>现在是：${REF_KINDS.map((kind) => `${esc(course[kind].title)}——${esc(refText(k, kind))}`).join('；')}</li>`).join('')}</ul>
+          <div class="tw-actions"><button type="button" class="tw-primary" data-ref-sure>确定，一共 ${others.length + 1} 个班级</button><button type="button" class="tw-secondary" data-ref-unsure>不改了</button></div>`;
+        box.hidden = false;
+        box.scrollIntoView({ block: 'nearest' });
+      } else if (b.hasAttribute('data-ref-sure')) saveRef([refKlass, ...state.classes.filter((k) => String(k.id) !== String(refKlass.id))]);
+      else if (b.hasAttribute('data-ref-unsure')) $('[data-ref-confirm]', refDialog).hidden = true;
+      else if (b.hasAttribute('data-ref-close')) {
+        if (refDirty() && !window.confirm('改动还没有保存，关掉就不要了。确定关掉吗？')) return;
+        if (refDialog.close) refDialog.close(); else refDialog.removeAttribute('open');
+      }
+    });
+  }
+  // 各章钥匙：随工作台加密发布，登录以后和后台对一次版本，不一样就同步（几门课一起；后台更新的不覆盖）。没同步以前学生打开那两页会看到“老师正在更新这部分内容”
+  let refNote = '';
+  async function syncRefKeys() {
+    try {
+      for (const item of DATA.courses) {
+        const refs = item.refs || {};
+        if (!Object.keys(refs).length) continue;
+        const have = (await backend.rpc('ck_ref_versions', { p_course: item.slug })) || {};
+        for (const kind of Object.keys(refs)) {
+          if (!(have[kind] && have[kind] >= refs[kind].version)) {
+            await backend.rpc('ck_ref_load', { p_course: item.slug, p_kind: kind, p_version: refs[kind].version, p_items: refs[kind].items });
+          }
+        }
+      }
+      refNote = '';
+    } catch (problem) {
+      console.warn('[学生可见章节] 各章钥匙没有同步：', problem);
+      refNote = missingFunction(problem) ? '后台还没有这个功能（数据库语句尚未执行），学生暂时打不开知识图谱和理论知识点总结。' : '各章内容没有同步到后台，学生可能打不开知识图谱和理论知识点总结：请刷新工作台再试。';
+      renderHub();
+    }
+  }
 
   // ---------------- 班级：上课时间与教室（2026-10-28 工作台“课表”“日程”）----------------
   $('[data-class-schedule-edit]').addEventListener('click', () => {
