@@ -189,6 +189,16 @@ body { accent-color: var(--teal); }
 .join-terms-acts .join-submit { flex: 1; margin: 0; padding: 12px; font-size: 16px; }
 .join-terms-acts .join-quiet { padding: 10px 18px; font-size: 15px; }
 
+/* 电脑（2026-12-17 阶段 401，老师看中 1440×820 那张的布局：“电脑端也要这样的布局，你可能需要截下图”）：不管屏幕多大都保持那张图的构图——
+   背景靠右、宽度是窗口的 116.6%（左边裁掉一截，主楼右端在 61% 处），登录框和站标离两边各 6.94%，登录框始终落在主楼右边；屏幕大时框也按比例放大 */
+@media (min-width: 861px) {
+  .is-home:not(.hub-signed-in):not(.hub-nav-wait) body::before { background-size: auto, max(116.6vw, 204.7vh) auto; background-position: 0 0, right 0 top 42%; }
+  .is-home:not(.hub-signed-in):not(.hub-nav-wait) .site-header .wrap, .is-home:not(.hub-signed-in):not(.hub-nav-wait) main.wrap { width: 86.1vw; width: calc(100% - 13.9vw); }
+}
+@media (min-width: 861px) and (max-height: 720px) { .join:not(.is-hub) > .join-card { zoom: .88; } .join:not(.is-hub) { grid-template-columns: minmax(0, 356px); } .is-home:not(.hub-signed-in):not(.hub-nav-wait) main.wrap { padding: 0 0 16px; } }
+@media (min-width: 1640px) and (min-height: 820px) { .is-home:not(.hub-signed-in):not(.hub-nav-wait) .brand, .join:not(.is-hub) > .join-card { zoom: 1.12; } .join:not(.is-hub) { grid-template-columns: minmax(0, 452px); } }
+@media (min-width: 1860px) and (min-height: 900px) { .is-home:not(.hub-signed-in):not(.hub-nav-wait) .brand, .join:not(.is-hub) > .join-card { zoom: 1.22; } .join:not(.is-hub) { grid-template-columns: minmax(0, 494px); } }
+@media (min-width: 2300px) and (min-height: 1120px) { .is-home:not(.hub-signed-in):not(.hub-nav-wait) .brand, .join:not(.is-hub) > .join-card { zoom: 1.5; } .join:not(.is-hub) { grid-template-columns: minmax(0, 606px); } }
 @media (max-width: 860px) {
   .is-home:not(.hub-signed-in):not(.hub-nav-wait) body { --band: clamp(218px, 44vw, 380px); background: #eef2ee; }
   .is-home:not(.hub-signed-in):not(.hub-nav-wait) body::before { position: absolute; bottom: auto; height: var(--band); background: linear-gradient(180deg, rgba(233, 243, 244, .7), rgba(233, 243, 244, 0) 84px), url(/images/campus-phone.webp?v=1) 50% 0 / cover no-repeat #9db58f; }
