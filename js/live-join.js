@@ -84,13 +84,13 @@
     } catch (error) { /* 读不到为空 */ }
     return env;
   };
-  // 微信里打开：登录记录常常保存不住，每次都算新设备——提示改用手机浏览器；按钮下面一句“只限本人”，完整的规矩在《数据使用说明》里（2026-12-17 阶段 397）
+  // 微信里打开：登录记录常常保存不住，每次都算新设备——提示改用手机浏览器（“只限本人登录”那句 2026-12-17 起只写在《数据使用说明》里）
   (() => {
     const tip = document.createElement('p');
     tip.className = 'join-rules';
     tip.innerHTML = (/MicroMessenger/i.test(navigator.userAgent || '') ? '<b>你正在微信里打开。</b>微信里的登录记录常常保存不住，每次都会算成一台新设备；建议点右上角“…”，选“在浏览器打开”后再登录。<br>' : '')
-      + '只限本人登录，请不要让他人、AI 或脚本代登。';
-    button.insertAdjacentElement('afterend', tip);
+      + '';
+    if (tip.innerHTML) button.insertAdjacentElement('afterend', tip);
   })();
   const hhmm = (value) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
