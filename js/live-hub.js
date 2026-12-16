@@ -15,6 +15,8 @@
  * 2026-12-11 阶段 387 旁听凭课堂码（老师：“为什么旁听的同学能看到所有的？以后旁听的同学也要输入课程码，只能看到该门课的。”——“课程码”就是课堂码，
  *   “该门课”就是那一堂课）：旁听的班（后台给 audit_code）不再自动列出课堂，画一张“旁听”卡片——输这堂课的课堂码（ck_audit_unlock），对上就进这堂课；
  *   输过码的课堂才出现在“课堂”里（结束以后在往期课堂，只能查看）。只旁听的班没有知识图谱、理论知识点总结、云间灵田、我的笔记这些入口。
+ * 2026-12-17（阶段 396）：老师在工作台按班级选了学生能看到哪几章的（refs），“知识图谱”“理论知识点总结”卡片写明开放了哪几章，一章都没开放的变灰；
+ *   没设置过的和以前一样。这份设置同时记在本机 classlive-refs，课堂页最后“复习资料”两个链接的说明照它写（不另问后台）。
  * 课程名、配色、各章编号和标题来自首页内嵌的 window.CLASS_HUB_COURSES（layout.ejs）。
  * 退出登录：ck_logout（后台忘掉这台设备）＋清掉本机的课堂身份和记住的章节钥匙＋退出这次匿名登录；公用电脑一定要退出。
  */
@@ -26,9 +28,22 @@
   // 页面根上的类名 hub-signed-in＝藏（电脑上 visibility，顶栏高度不变；手机上那一行不占位置，见 site.css）。layout.ejs 的 <head> 里一行小脚本按本机登录记号
   // 先加上（同时加 hub-nav-wait：4 秒内这里没运行就恢复显示）；这里一运行就接管：有记号先藏着，核对下来没登录（live-join.js 关掉“我的课堂”）再显示
   const ROOT = document.documentElement;
+  // “第一次来，先看三件事”（2026-12-17 阶段 397，老师：这些话登录以后再显示）：点“知道了”收起，记在本机；以后从右上“怎么用”打开
+  const GUIDE_KEY = 'classlive-hub-guide';
+  let guideNow = null;
+  const guideOpen = () => { if (guideNow === null) { try { guideNow = !localStorage.getItem(GUIDE_KEY); } catch (error) { guideNow = true; } } return guideNow; };
+  function toggleGuide(on) {
+    guideNow = Boolean(on);
+    if (!guideNow) { try { localStorage.setItem(GUIDE_KEY, '1'); } catch (error) { /* 忽略 */ } }
+    const box = document.querySelector('[data-hub-guide-box]');
+    if (box) box.hidden = !guideNow;
+    const button = document.querySelector('[data-hub-guide]');
+    if (button) button.setAttribute('aria-expanded', String(guideNow));
+  }
   const navSignedIn = (on) => { ROOT.classList.toggle('hub-signed-in', on); ROOT.classList.remove('hub-nav-wait'); };
   let marked = false;
   try { marked = Boolean(localStorage.getItem('classlive-hub-me') || localStorage.getItem('classlive-student')); } catch (error) { marked = false; }
+  if (window.ClassIdle && window.ClassIdle.expired) marked = false;   // 公用电脑超时：马上要退出，直接按登录页的样子画（2026-12-17 阶段 397）
   navSignedIn(marked);
   const COURSES = window.CLASS_HUB_COURSES || {};
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -104,7 +119,7 @@
       <span class="hub-body"><small>${esc(courseOf(klass.course).title)} · ${esc(klass.class_name)}${chips.join('')}</small>
         <strong>${esc(unit.cn)}${unit.title ? `<span class="hub-sep"> · </span>${esc(unit.title)}` : ''}</strong>
         <span>课堂：${esc(room.name)}${note ? `<br>${note}` : ''}</span></span>
-      <span class="hub-cta">${room.makeup ? '去补做' : '进入课堂'}<b aria-hidden="true">→</b></span></button>`;
+      <span class="hub-cta">${room.makeup ? '去补做' : '进入课程'}<b aria-hidden="true">→</b></span></button>`;
   }
   // 未启用的班：课程、班级名称，“未启用”，输班级启用码
   function waitCard(klass) {
@@ -158,16 +173,20 @@
       seen.add(klass.course);
       const course = courseOf(klass.course);
       const tone = toneOf(klass.course);
-      const ref = (kit.find((k) => k.course === klass.course && k.ref) || {}).ref;
+      const from = kit.find((k) => k.course === klass.course && k.ref) || {};
+      const ref = from.ref;
+      const refs = from.refs || {};
+      const part = (kind) => (Array.isArray(refs[kind]) ? refs[kind] : null);   // 老师选过的章；空＝全部
+      const shut = (kind) => Boolean(ref && part(kind) && !part(kind).length);
+      const say = (kind, text) => (!ref ? '老师开过课以后才能打开。' : shut(kind) ? '老师还没有开放。' : part(kind) ? `已开放${window.ClassLive.chapterRange(part(kind))}。${text}` : '');
       if (withReview(klass.course)) {
         const concept = course.kind === 'concept-html';
-        const wait = '老师开过课以后才能打开。';
         review.push(linkCard({ tone, icon: 'graph', label: course.title, title: '知识图谱',
-          text: ref ? `全书${concept ? '概念' : '知识点'}连成一张图：按章看结构，点开看教材原文和易错提醒。` : wait,
-          attrs: ref ? `data-hub-key="graph" data-hub-room="${esc(ref.classroom)}"` : '', off: !ref }));
-        review.push(linkCard({ tone, icon: 'notes', label: course.title, title: concept ? '理论知识点总结（前七章）' : '理论知识点总结',
-          text: ref ? `教材原文、要点、${concept ? '易错提醒' : '记忆口诀和易错判断'}，复习考试用，可以导出 PDF。` : wait,
-          attrs: ref ? `data-hub-key="notes" data-hub-room="${esc(ref.classroom)}"` : '', off: !ref }));
+          text: say('graph', '按章看结构，点开看教材原文和易错提醒。') || `全书${concept ? '概念' : '知识点'}连成一张图：按章看结构，点开看教材原文和易错提醒。`,
+          attrs: ref ? `data-hub-key="graph" data-hub-room="${esc(ref.classroom)}"` : '', off: !ref || shut('graph') }));
+        review.push(linkCard({ tone, icon: 'notes', label: course.title, title: '理论知识点总结',
+          text: say('notes', '可以导出 PDF。') || `教材原文、要点、${concept ? '易错提醒' : '记忆口诀和易错判断'}，复习考试用，可以导出 PDF。`,
+          attrs: ref ? `data-hub-key="notes" data-hub-room="${esc(ref.classroom)}"` : '', off: !ref || shut('notes') }));
       }
       // 云间灵田：老师开放了这门课才显示；要凭这台设备正式进过的课堂换凭证（旁听进不去）
       const lt = kit.find((k) => k.course === klass.course && k.lingtian && k.mine) || kit.find((k) => k.course === klass.course && k.lingtian);
@@ -194,16 +213,25 @@
         <div class="hub-me">
           <span class="hub-seal" aria-hidden="true">${esc(String(hub.name || '').slice(0, 1))}</span>
           <div class="hub-me-text">
-            <p class="eyebrow">互动课堂 · 我的课堂</p>
             <h1>我的课堂</h1>
             <p class="hub-id"><b>${esc(hub.name)}</b><span>学号 ${esc(hub.sid)}</span>${all.map(chip).join('')}</p>
           </div>
         </div>
         <div class="hub-tools">
           ${leaveIds.length && window.ClassLeave ? `<button type="button" class="hub-btn" data-hub-leave title="选择请假日期、写明原因，老师在加入名单里能看到">${svg('calendar', 18)}请假</button>` : ''}
+          <button type="button" class="hub-btn is-quiet" data-hub-guide aria-expanded="${guideOpen()}">怎么用</button>
           <button type="button" class="hub-btn is-quiet" data-hub-logout title="后台忘掉这台设备，以后在这台设备上要重新输口令">${svg('door', 18)}退出登录</button>
         </div>
       </header>
+      <section class="hub-guide" data-hub-guide-box${guideOpen() ? '' : ' hidden'}>
+        <h2>第一次来，先看三件事</h2>
+        <ul>
+          <li><b>进课堂</b>${kit.length ? `点开老师开放的课堂就能作答${review.length ? '；知识图谱、理论知识点总结、云间灵田的入口在下面“复习与拓展”' : ''}。` : '旁听的同学每堂课要输一次这堂课的课堂码（老师在课上公布），只能看这一堂课。'}</li>
+          ${kit.length || waiting.length ? '<li><b>启用班级</b>新的班级显示“未启用”时，输一次老师在课上公布的班级启用码。</li>' : ''}
+          <li><b>${kit.length ? '递交' : '答题'}</b>${kit.length ? '每道题选好或写好后，点题目下方的“递交”交给老师；每题只能递交一次，递交后不能修改。' : '旁听的答案只存在你自己的设备上，不交给老师、不计入统计。'}“我的备注”只存在你自己的设备上。</li>
+        </ul>
+        <button type="button" class="hub-btn is-solid" data-hub-guide-ok>知道了</button> <button type="button" class="hub-btn is-quiet" data-hub-terms>数据使用说明</button>
+      </section>
       <p class="hub-public">${svg('shield', 18)}<span>${window.ClassIdle && !window.ClassIdle.keep
         ? `这台设备没有选“保持登录”：${window.ClassIdle.idleMinutes}分钟没有操作会自动退出；用完也请点“退出登录”。退出时会清掉这台电脑上你写的“我的备注”，要留请先在章节页左下角面板里导出。`
         : '公用电脑用完一定要点“退出登录”：不退出的话，别人在这台电脑上打开首页，看到的就是你的“我的课堂”。'}</span></p>
@@ -219,7 +247,7 @@
         <p class="hub-h-note">进入开着的课堂就算这次课登录（签到），同一天只记一次</p>
         ${rooms.length ? `<div class="hub-grid is-rooms">${rooms.join('')}</div>`
           : `<p class="hub-empty">${svg('clock', 22)}<span>${classes.length && !kit.length ? '旁听的同学：在上面输入这堂课的课堂码，进过的课堂会出现在这里。'
-            : classes.length ? '现在没有开放的课堂。老师上课时打开课堂以后，这里会出现“进入课堂”的卡片；也可以先看下面的往期课堂和复习资料。'
+            : classes.length ? '现在没有开放的课堂。老师上课时打开课堂以后，这里会出现“进入课程”的卡片；也可以先看下面的往期课堂和复习资料。'
             : '先在上面输入班级启用码。启用以后，老师开放的课堂会出现在这里。'}</span></p>`}
         ${past.length ? `<details class="hub-past"><summary>${svg('clock', 16)}<span>往期课堂</span><small>· ${past.length} 个 · 只能查看，不能递交</small><b class="hub-past-line" aria-hidden="true"></b><em class="hub-past-toggle" aria-hidden="true"></em></summary><ul>
         ${past.map((room) => { const unit = unitOf(room.klass.course, room.chapter, room.case_no); return `<li><button type="button" class="hub-past-row" data-tone="${toneOf(room.klass.course)}" data-hub-enter="${esc(room.classroom)}">
@@ -287,7 +315,7 @@
       console.error(problem);
     }
     if (res && res.status === 'key') {
-      location.href = `/${res.course}/cases/${res.chapter}-${purpose}.html` + (res.pwd_hash ? `#staticrypt_pwd=${res.pwd_hash}&remember_me` : '');
+      location.href = `/${res.course}/cases/${res.chapter}-${purpose}.html?room=${encodeURIComponent(res.classroom)}` + (res.pwd_hash ? `#staticrypt_pwd=${res.pwd_hash}&remember_me` : '');
       return;
     }
     busy = false;
@@ -414,6 +442,9 @@
   }
 
   host.addEventListener('click', (event) => {
+    const guide = event.target.closest('[data-hub-guide],[data-hub-guide-ok]');
+    if (guide) { toggleGuide(guide.hasAttribute('data-hub-guide-ok') ? false : !guideOpen()); return; }
+    if (event.target.closest('[data-hub-terms]')) { J().showTerms(); return; }
     const target = event.target.closest('[data-hub-enter],[data-hub-key],[data-hub-leave],[data-hub-logout],[data-hub-direct]');
     if (!target) return;
     if (target.matches('[data-hub-enter]')) enterRoom(target.dataset.hubEnter);
@@ -444,6 +475,11 @@
     busy = false;
     refreshedAt = Date.now();
     try { J().save({ name: hub.name, sid: hub.sid, agreed: true }, J().ME_STORE); } catch (error) { /* 忽略 */ }
+    try {
+      const refs = {};
+      (hub.classes || []).forEach((k) => { if (k.ref && !(k.course in refs)) refs[k.course] = k.refs || {}; });
+      localStorage.setItem('classlive-refs', JSON.stringify(refs));
+    } catch (error) { /* 忽略 */ }
     navSignedIn(true);
     render();
     autoAttach();

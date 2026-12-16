@@ -35,7 +35,7 @@
   const checking = document.querySelector('[data-join-checking]');
   const STORE = 'classlive-student';          // 最近一次进入的课堂身份（章节页认它）
   const ME_STORE = 'classlive-hub-me';        // 最近一次登录的姓名、学号（只用来预填表单、选“我的课堂”里显示哪一位）
-  const SUBMIT_TEXT = '登录 →';
+  const SUBMIT_TEXT = '进入课程';
   const load = (key) => { try { return JSON.parse(localStorage.getItem(key || STORE) || 'null') || {}; } catch (error) { return {}; } };
   const save = (value, key) => { try { localStorage.setItem(key || STORE, JSON.stringify(value)); } catch (error) { /* 无痕模式等情况下忽略 */ } };
   // 请假用：每门课最近一次进入的身份（STORE 只记最后一次，两门课都上的同学会互相覆盖）
@@ -84,13 +84,12 @@
     } catch (error) { /* 读不到为空 */ }
     return env;
   };
-  // 微信里打开：登录记录常常保存不住，每次都算新设备——提示改用手机浏览器；表单下写明账号只能本人使用
+  // 微信里打开：登录记录常常保存不住，每次都算新设备——提示改用手机浏览器；按钮下面一句“只限本人”，完整的规矩在《数据使用说明》里（2026-12-17 阶段 397）
   (() => {
     const tip = document.createElement('p');
     tip.className = 'join-rules';
     tip.innerHTML = (/MicroMessenger/i.test(navigator.userAgent || '') ? '<b>你正在微信里打开。</b>微信里的登录记录常常保存不住，每次都会算成一台新设备；建议点右上角“…”，选“在浏览器打开”后再登录。<br>' : '')
-      + '账号只能本人登录使用，不得交给 AI、脚本或他人代为登录、代为操作；发现后云间灵田销号、修为视情况扣除。';
-    tip.style.cssText = 'margin:12px 0 0;color:#7a6a5a;font-size:12.5px;line-height:1.6';
+      + '只限本人登录，请不要让他人、AI 或脚本代登。';
     button.insertAdjacentElement('afterend', tip);
   })();
   const hhmm = (value) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
@@ -121,9 +120,9 @@
   const prefill = () => {
     const me = load(ME_STORE);
     const last = load();
-    field('name').value = me.name || last.name || '';
-    field('sid').value = me.sid || last.sid || '';
-    field('agree').checked = Boolean(me.agreed || last.agreed);
+    // 网慢时学生可能在脚本载完以前就打好了姓名、学号：已经有字的不动（2026-12-17 阶段 399，原来会被清空）
+    if (!field('name').value) field('name').value = me.name || last.name || '';
+    if (!field('sid').value) field('sid').value = me.sid || last.sid || '';
   };
   // 公用电脑超时（live-idle.js）：先退出、再画页面——不预填上一位同学的姓名学号
   const IDLE = window.ClassIdle || null;
@@ -235,7 +234,7 @@
     clearTimeout(waitTimer);
     if (Date.now() > waitUntil) {
       stopWaiting();
-      showError('老师暂时还没有处理你的旁听申请。请告诉老师，老师允许后再点“登录”。');
+      showError('老师暂时还没有处理你的旁听申请。请告诉老师，老师允许后再点“进入课程”。');
       return;
     }
     // 凭班级启用码申请的（新班级）：只查申请状态；凭课堂码申请的（老班级）：照旧用 ck_join 等
@@ -292,7 +291,6 @@
       request.className = legacy ? field('legacy_class').value.trim() : '';
       if (legacy && !request.className) return showError('请填写班级', field('legacy_class'));
     }
-    if (!field('agree').checked) return showError('请先阅读并勾选数据使用说明');
     if (what !== 'login') return request;
     if (pinMode === 'set') {
       const first = field('new_pin').value;
@@ -305,6 +303,46 @@
       request.pin = typed;
     }
     return request;
+  }
+  // 《数据使用说明》（2026-12-17 阶段 397，老师：“数据使用说明那个页面，在登录后再显示吧，学生同意了再进入我的课程页面，不同意就返回登录页面。”）：
+  //   登录核对通过以后、进“我的课堂”或课堂以前显示；同意过的（这台设备记着这位同学看过哪一版）不再问；不同意＝退出登录、回到登录页。说明改了内容就把 TERMS_V 换掉，大家重新看一次
+  const terms = root.querySelector('[data-join-terms]');
+  const TERMS_STORE = 'classlive-terms';
+  const TERMS_V = '20261217';
+  const agreedBy = (sid) => { const mark = load(TERMS_STORE); return mark.v === TERMS_V && String(mark.sid || '') === String(sid || ''); };
+  let answer = null;   // 正在等他选：函数；平时（只是看看）：null
+  function openTerms(ask, name) {
+    const hi = terms.querySelector('[data-terms-hi]');
+    hi.hidden = !ask;
+    hi.textContent = ask ? `${name ? `${name}同学，` : ''}登录成功。进入课程以前，请先看完下面的说明。` : '';
+    terms.querySelector('[data-terms-agree]').hidden = !ask;
+    terms.querySelector('[data-terms-close]').textContent = ask ? '不同意' : '关闭';
+    if (typeof terms.showModal === 'function') { if (!terms.open) terms.showModal(); } else { terms.setAttribute('open', ''); terms.classList.add('is-plain'); }   // 旧浏览器没有原生弹窗
+    const body = terms.querySelector('.join-terms-body');
+    body.scrollTop = 0;
+    try { body.focus({ preventScroll: true }); } catch (error) { /* 忽略 */ }
+  }
+  const closeTerms = () => { if (terms.close) terms.close(); else terms.removeAttribute('open'); };
+  const settle = (yes) => { const done = answer; answer = null; closeTerms(); if (done) done(yes); };
+  terms.addEventListener('cancel', (event) => { if (answer) event.preventDefault(); });   // 等他选的时候按 Esc 不算
+  terms.addEventListener('close', () => { if (answer) settle(false); });
+  let pressedOutside = false;   // 只是看看时：在弹窗里拖选文字、松手落在外面的不算“点空白处”
+  terms.addEventListener('pointerdown', (event) => { pressedOutside = event.target === terms; });
+  terms.addEventListener('click', (event) => {
+    if (event.target.closest('[data-terms-agree]')) settle(true);
+    else if (event.target.closest('[data-terms-close]') || (!answer && event.target === terms && pressedOutside)) settle(false);
+  });
+  /** 登录以后问一次。返回 true＝可以进；不同意的这里就退出登录、回到登录页，返回 false */
+  async function consent(who) {
+    if (agreedBy(who.sid)) return true;
+    root.classList.add('is-terms');
+    const yes = await new Promise((done) => { answer = done; openTerms(true, who.name); });
+    root.classList.remove('is-terms');
+    if (yes) { save({ sid: String(who.sid || ''), v: TERMS_V }, TERMS_STORE); return true; }
+    try { await backend.rpc('ck_logout', {}); } catch (problem) { console.warn('[退出登录]', problem); }
+    await signOutLocal();
+    showForm({ clear: true, notice: '你没有同意《数据使用说明》，已退出登录。要进入课程，请重新登录并同意。' });
+    return false;
   }
   const COMMON_ERRORS = {
     bad_code: ['课堂码或班级启用码不正确（老师换过的话，旧码就不能用了）。请核对老师给的最新的码。'],
@@ -341,9 +379,9 @@
         applyState.textContent = '已向老师申请旁听。';
         startWaiting(request);
       } else if (status === 'listed') {
-        applyState.textContent = '这个学号在这个班的点名册上，不用申请：核对姓名后直接点上面的“登录”。';
+        applyState.textContent = '这个学号在这个班的点名册上，不用申请：核对姓名后直接点上面的“进入课程”。';
       } else if (status === 'audit') {
-        applyState.textContent = '老师已经允许你旁听：直接点上面的“登录”即可（第一次登录要设 4 位口令）；登录以后，在“我的课堂”里输这堂课的课堂码进入。';
+        applyState.textContent = '老师已经允许你旁听：直接点上面的“进入课程”即可（第一次登录要设 4 位口令）；登录以后，在“我的课堂”里输这堂课的课堂码进入。';
       } else if (status === 'bad_code' && request.byJoinCode) {
         applyState.textContent = '班级启用码不正确：请核对老师给的 6 位启用码（老师换过的话，旧码就不能用了）。';
       } else {
@@ -392,7 +430,7 @@
         watchForgot(request);
       } else if (status === 'no_pin' || status === 'no_need') {
         forgotState.textContent = '';
-        showError(status === 'no_pin' ? '这个学号现在不用输旧口令：直接点“登录”，设置新口令。' : '这台设备登录过这个学号，不用口令：直接点“登录”。');
+        showError(status === 'no_pin' ? '这个学号现在不用输旧口令：直接点“进入课程”，设置新口令。' : '这台设备登录过这个学号，不用口令：直接点“进入课程”。');
         setPinMode('');
         clearPins();
       } else if (status === 'not_listed') {
@@ -467,13 +505,13 @@
     let kind = 'login';
     const step = (key) => box.querySelector(`[data-jl-step="${key}"]`);
     const secs = () => `${((Date.now() - started) / 1000).toFixed(1)} 秒`;
-    const busyTip = () => (kind === 'enter' ? '正在进入课堂，请稍候；网络慢时可能要等几秒。' : '正在登录，请稍候；网络慢时可能要等几秒，请不要重复点“登录”。');
+    const busyTip = () => (kind === 'enter' ? '正在进入课程，请稍候；网络慢时可能要等几秒。' : '正在登录，请稍候；网络慢时可能要等几秒，请不要重复点“进入课程”。');
     return {
       open(mode) {
         kind = STEPS[mode] ? mode : 'login';
         started = Date.now();
         box.querySelector('.jl-card').classList.remove('is-ok');
-        box.querySelector('[data-jl-title]').textContent = kind === 'enter' ? '正在进入课堂' : '正在登录';
+        box.querySelector('[data-jl-title]').textContent = kind === 'enter' ? '正在进入课程' : '正在登录';
         box.querySelectorAll('[data-jl-step]').forEach((li, index) => { li.className = ''; li.querySelector('span').textContent = STEPS[kind][index]; li.querySelector('em').textContent = ''; });
         box.querySelector('[data-jl-who]').hidden = true;
         const tip = box.querySelector('[data-jl-tip]');
@@ -572,6 +610,12 @@
           loader.done('check');
           clearPins();
           setPinMode('');
+          if (!agreedBy(result.sid || request.sid)) {   // 还没看过说明：收起加载页，看完再往下走（2026-12-17）
+            loader.close();
+            if (!(await consent({ name: result.name || request.name, sid: result.sid || request.sid }))) return;
+            if (directRoom) await goRoom(result, false); else if (directCode) await goDirect(result, false); else { openHub(result, { fresh: true }); resetButton(); }
+            return;
+          }
           if (directRoom) { loader.relabel('enter'); loader.now('record'); await goRoom(result, true); return; }
           if (directCode) { loader.relabel('join'); loader.now('record'); await goDirect(result, true); return; }
           loader.done('record', '登录本身不算签到：在“我的课堂”里进入开着的课堂才记这次课');
@@ -627,8 +671,8 @@
           setPinMode(pinMode || 'need');
           clearPins();
           showError(result.reason === 'server'
-            ? '这个浏览器像是在云端服务器上运行的（比如交给 AI 代为操作的网页代理），不能直接登录。请本人用自己的手机或电脑登录；如果你确实是在自己的设备上，请告诉老师，老师在工作台“登录安全”里允许以后，在本页再点一次登录即可。'
-            : '这个学号 7 天内已经在 5 台以上的新设备上登录过，这台新设备要等老师在工作台“登录安全”里允许以后才能登录。请优先用自己常用的手机或电脑登录；老师允许以后，在本页再点一次登录即可。');
+            ? '这个浏览器像是在云端服务器上运行的（比如交给 AI 代为操作的网页代理），不能直接登录。请本人用自己的手机或电脑登录；如果你确实是在自己的设备上，请告诉老师，老师在工作台“登录安全”里允许以后，在本页再点一次“进入课程”即可。'
+            : '这个学号 7 天内已经在 5 台以上的新设备上登录过，这台新设备要等老师在工作台“登录安全”里允许以后才能登录。请优先用自己常用的手机或电脑登录；老师允许以后，在本页再点一次“进入课程”即可。');
           return;
         case 'device_rejected':
           setPinMode('need');
@@ -785,7 +829,7 @@
       if (quiet === true && !legacy && status !== 'pending' && status !== 'ok' && status !== 'view') {
         applyState.textContent = status === 'not_listed' ? '老师没有允许这次旁听申请。如有疑问，请当面找老师。' : '';
         if (status !== 'not_listed') {
-          showError('老师已经处理了你的旁听申请：请点上面的“登录”（第一次登录要设 4 位口令）。');
+          showError('老师已经处理了你的旁听申请：请点上面的“进入课程”（第一次登录要设 4 位口令）。');
           if (status === 'set_pin') { setPinMode('set'); field('new_pin').focus(); }
           else if (status === 'need_pin') setPinMode('need');
         }
@@ -795,6 +839,7 @@
         case 'ok':
           leaving = true;
           markKeep();
+          if (!agreedBy(result.sid || request.sid)) { loader.close(); if (await consent({ name: result.name || request.name, sid: result.sid || request.sid })) enter(request, result); return; }
           loader.done('check', result.audit ? '你在本课堂是旁听' : result.makeup ? '这次课你请过假' : '');
           loader.done('record', result.makeup ? '请假补做：记下登录，可以补交这次课的题目' : '');
           loader.now('open');
@@ -804,6 +849,7 @@
         case 'view':
           leaving = true;
           markKeep();
+          if (!agreedBy(result.sid || request.sid)) { loader.close(); if (await consent({ name: result.name || request.name, sid: result.sid || request.sid })) enterView(result); return; }
           loader.done('check', '');
           loader.done('record', '历史课堂只查看，不记录登录', true);
           loader.now('open');
@@ -858,8 +904,8 @@
           setPinMode('need');
           clearPins();
           showError(result.reason === 'server'
-            ? '这个浏览器像是在云端服务器上运行的（比如交给 AI 代为操作的网页代理），不能直接登录。请本人用自己的手机或电脑登录；如果你确实是在自己的设备上，请告诉老师，老师在工作台“登录安全”里允许以后，在本页再点一次登录即可。'
-            : '这个学号 7 天内已经在 5 台以上的新设备上登录过，这台新设备要等老师在工作台“登录安全”里允许以后才能登录。请优先用自己常用的手机或电脑登录；老师允许以后，在本页再点一次登录即可。');
+            ? '这个浏览器像是在云端服务器上运行的（比如交给 AI 代为操作的网页代理），不能直接登录。请本人用自己的手机或电脑登录；如果你确实是在自己的设备上，请告诉老师，老师在工作台“登录安全”里允许以后，在本页再点一次“进入课程”即可。'
+            : '这个学号 7 天内已经在 5 台以上的新设备上登录过，这台新设备要等老师在工作台“登录安全”里允许以后才能登录。请优先用自己常用的手机或电脑登录；老师允许以后，在本页再点一次“进入课程”即可。');
           return;
         case 'device_rejected':
           setPinMode('need');
@@ -905,7 +951,7 @@
     } else rememberId(identity);
     clearPins();
     button.disabled = true;
-    button.textContent = '正在进入课堂……';
+    button.textContent = '正在进入课程……';
     location.href = `/${room.course}/cases/${room.chapter}.html` + (room.pwd_hash ? `#staticrypt_pwd=${room.pwd_hash}&remember_me` : '');
   }
 
@@ -936,7 +982,7 @@
     setCodeFirst(false);
     if (options.clear) {
       // 退出登录（公用电脑）：连“申请旁听”里填过的启用码或课堂码、等老师的提示一起清掉
-      field('name').value = ''; field('sid').value = ''; field('agree').checked = false;
+      field('name').value = ''; field('sid').value = '';
       field('apply_code').value = '';
       if (applyFold) { applyFold.open = false; applyFold.classList.remove('is-hint'); }
       applyState.textContent = '';
@@ -954,12 +1000,12 @@
     // 先通知别的模块（如阶段 378 的笔记缓存）清掉这台设备上自己的东西；章节页“注销登录”也发同一个事件
     try { window.dispatchEvent(new CustomEvent('classlive:signout')); } catch (error) { /* 忽略 */ }
     try {
-      Object.keys(localStorage).filter((key) => key === STORE || key.startsWith(`${STORE}:`) || key === IDS_STORE || key === ME_STORE
+      Object.keys(localStorage).filter((key) => key === STORE || key.startsWith(`${STORE}:`) || key === IDS_STORE || key === ME_STORE || key === 'classlive-terms'
         || key.startsWith('classlive-view:') || key.startsWith('classlive-checkin:') || key.startsWith('staticrypt_')).forEach((key) => localStorage.removeItem(key));
     } catch (error) { /* 忽略 */ }
     try { if (backend.signOutStudent) await backend.signOutStudent(); } catch (error) { /* 忽略 */ }
   };
-  window.ClassJoin = { backend, loader, enter, enterView, goDirect, showForm, openHub, signOutLocal, directCode, rememberId, save, load, ME_STORE, missingFn,
+  window.ClassJoin = { showTerms: () => openTerms(false), backend, loader, enter, enterView, goDirect, showForm, openHub, signOutLocal, directCode, rememberId, save, load, ME_STORE, missingFn,
     automated, uaKind, envInfo };
 
   // 打开课堂后按“返回”回到首页（浏览器从缓存恢复本页）：收起加载页、恢复按钮，“我的课堂”重新读一次
@@ -970,8 +1016,11 @@
     if (root.classList.contains('is-hub') && window.ClassHub) window.ClassHub.refresh();
   });
 
+  const early = window.ClassJoinEarly || {};   // 脚本没到以前点过“进入课程”没有（home.ejs 表单后面那一小段记的）
+  early.ready = true;
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    early.tapped = false;
     const request = readForm('login');
     if (!request) return;
     showError('');
@@ -1008,6 +1057,7 @@
       if (checking) checking.hidden = true;
     }
     if (hub && hub.status === 'ok') {
+      if (!(await consent(hub))) return;   // 已登录的设备：没看过这一版说明的也先看
       // 学生入口链接：这台设备已登录，直接进那个课堂（老师后来加进的班这台设备还没登记的，先接上）
       if (directRoom) {
         if (hub.attach && window.ClassHub) hub = (await window.ClassHub.attach(hub)) || hub;
@@ -1020,6 +1070,7 @@
     if (window.ClassHub) window.ClassHub.close();   // 核对下来没登录：顶栏的“学生登录”“教师入口”显示出来（见 live-hub.js）
     if (hub && hub.status === 'closed') commonError('closed');
     const first = !field('name').value ? field('name') : !field('sid').value ? field('sid') : null;
-    if (first) setTimeout(() => first.focus({ preventScroll: true }), 50);
+    if (early.tapped) { button.textContent = SUBMIT_TEXT; if (form.requestSubmit) form.requestSubmit(); else button.click(); return; }   // 早就点过了：现在接着登录
+    if (first && (!document.activeElement || document.activeElement === document.body)) setTimeout(() => first.focus({ preventScroll: true }), 50);
   })();
 })();

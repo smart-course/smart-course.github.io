@@ -31,6 +31,7 @@
  *       ck_exam_progress（期中考查作业：本班已递交人数／点名册人数，学生页倒计时旁显示，2026-11-12）
  *       ck_poll_open / ck_poll_close（投屏页课堂工具“投票器”发起、结束投票；教师读 ck_polls、ck_poll_votes）、ck_poll_live / ck_poll_vote（学生页弹出投票、投票）
  *       ck_set_class_schedule（班级的上课时间、教室，工作台“课表”）、ck_save_teacher_setting（课表设置：学期、第 1 周、各节时间；校历 calendar）、ck_save_event（“日程”里的安排；教师读、删 ck_teacher_events）
+ *       ck_ref_open（学生打开知识图谱、理论知识点总结：按班级的设置只给开放的章的钥匙）、ck_set_class_ref（工作台“学生可见章节”）、ck_ref_versions／ck_ref_load（工作台同步各章钥匙）；2026-12-17 阶段 396，见 live-ref.js、tools/ref_site.py
  *       ck_snotes_sync（学生笔记：划线、批注、板块笔记；一次调用既推本机的改动、又取别的设备的改动，以改动时刻晚的为准，删除只做标记；只有本人能读写，老师也读不到；2026-12-09 阶段 378，见 live-snotes.js）
  *       ck_room_reset_games（投屏页“复原”：这个课堂的大屏游戏、辩论流程、老师开始的门等回到还没开始，学生数据不删；2026-12-04）、
  *       ck_tnote_save／ck_tnote_list（老师在投屏页每道题下面记的备注，只有教师账号能读写；2026-12-04。工作台课堂卡片上的“课堂备注”也存在这里，页面名 room00，见 live-rnotes.js；2026-12-09）
@@ -577,6 +578,21 @@
   // 课堂码：4 个字母＋4 位数字，不区分大小写
   const normalizeCode = (value) => String(value || '').replace(/\s+/g, '').toUpperCase();
 
+  // 几章的简短写法（2026-12-17 阶段 396，0＝导论）：[0,1,2,3,5] → 导论、第一至三章、第五章
+  function chapterRange(list) {
+    const num = (n) => (n < 10 ? '零一二三四五六七八九'[n] : `${n < 20 ? '' : '零一二三四五六七八九'[Math.floor(n / 10)]}十${n % 10 ? '零一二三四五六七八九'[n % 10] : ''}`);
+    const rest = Array.from(new Set((list || []).map(Number))).sort((a, b) => a - b);
+    const out = [];
+    if (rest[0] === 0) { out.push('导论'); rest.shift(); }
+    while (rest.length) {
+      const from = rest.shift();
+      let to = from;
+      while (rest.length && rest[0] === to + 1) to = rest.shift();
+      out.push(from === to ? `第${num(from)}章` : `第${num(from)}${to === from + 1 ? '、' : '至'}${num(to)}章`);
+    }
+    return out.join('、');
+  }
+
   // 页面所属单位：章节页 chNN、案例页 caseNN
   const unitOf = (path) => ((path || location.pathname).match(/([a-z]+\d{2})\.html$/) || [])[1];
 
@@ -1032,9 +1048,82 @@
           if (out && out.error) throw new Error(out.error);
           return out;
         }
+        // 图谱总结选章（2026-12-17 阶段 396，规则同 tools/cloudbase-pg-20261217-图谱总结选章.sql）：本机表 refkeys（课程、种类、章、钥匙、units、版本），班级的设置在 classes 的 ref_scope
+        if (name === 'ck_ref_open') {
+          const teacher = Boolean(localStorage.getItem(prefix + 'teacher'));
+          const uid = teacher ? 'teacher' : localStorage.getItem(prefix + 'uid');
+          if (!uid) return { status: 'login' };
+          const course = String(params.p_course || '');
+          if (!/^[a-z0-9-]{2,40}$/.test(course) || !['graph', 'notes'].includes(params.p_kind)) return { status: 'invalid' };
+          const rooms = read('classrooms');
+          const classes = read('classes');
+          const wanted = rooms.find((r) => String(r.id) === String(params.p_classroom));
+          let klass = null;
+          let audit = false;
+          let seen = null;
+          if (teacher) klass = wanted ? classes.find((k) => String(k.id) === String(wanted.class_id) && k.course === course) || null : null;
+          else {
+            if (studentsClosed(course)) return { status: 'closed' };
+            const sid = sidKey(params.p_sid || '');
+            const at = (id) => Math.max(0, ...rooms.filter((r) => String(r.class_id) === String(id)).map((r) => Date.parse(r.created_at || 0) || 0));
+            const mine = read('devices').filter((d) => d.owner === uid && (!sid || d.sid === sid)).map((d) => {
+              const k = classes.find((x) => String(x.id) === String(d.class_id) && x.course === course);
+              if (!k) return null;
+              const formal = (Array.isArray(k.roster) ? k.roster : []).some((p) => sidKey(p.sid) === d.sid);
+              const asks = read('requests').filter((r) => String(r.class_id) === String(k.id) && r.sid === d.sid);
+              const active = !String(k.join_code || '').trim() || read('activations').some((a) => String(a.class_id) === String(k.id) && a.sid === d.sid) || asks.some((r) => ['audit', 'approved'].includes(r.status));
+              return { k, sid: d.sid, member: formal || asks.some((r) => r.status === 'audit'), audit: !formal, active };
+            }).filter(Boolean).sort((a, b) => Number(b.member && b.active) - Number(a.member && a.active) || Number(b.member) - Number(a.member) || Number(a.audit) - Number(b.audit)
+              || Number(Boolean(wanted) && String(b.k.id) === String(wanted.class_id)) - Number(Boolean(wanted) && String(a.k.id) === String(wanted.class_id)) || at(b.k.id) - at(a.k.id) || Number(b.k.id) - Number(a.k.id))[0];
+            if (!mine) return { status: 'login' };
+            if (!mine.member) return { status: 'not_member' };
+            if (!mine.active) return { status: 'need_activation', class_id: mine.k.id };
+            klass = mine.k;
+            audit = mine.audit;
+            if (audit) {
+              const ids = read('checkins').filter((c) => c.verified && c.auditor && sidKey(c.sid) === mine.sid).map((c) => String(c.classroom));
+              seen = rooms.filter((r) => String(r.class_id) === String(klass.id) && ids.includes(String(r.id))).map((r) => r.chapter);
+            }
+          }
+          const rows = (kind) => {
+            const all = read('refkeys').filter((r) => r.course === course && r.kind === kind);
+            const version = all.map((r) => r.version).sort().pop();
+            const set = klass && klass.ref_scope && klass.ref_scope[kind];
+            return all.filter((r) => r.version === version && (!Array.isArray(set) || set.includes(r.chapter)) && (!seen || r.units.some((u) => seen.includes(u)))).sort((a, b) => a.chapter - b.chapter);
+          };
+          const version = read('refkeys').filter((r) => r.course === course && r.kind === params.p_kind).map((r) => r.version).sort().pop();
+          if (!version) return { status: 'nokeys' };
+          return { status: 'ok', kind: params.p_kind, class_id: klass ? klass.id : null, class_name: klass ? klass.name : null, audit, teacher, version,
+            keys: Object.fromEntries(rows(params.p_kind).map((r) => [String(r.chapter), r.key])), open: { graph: rows('graph').map((r) => r.chapter), notes: rows('notes').map((r) => r.chapter) } };
+        }
+        if (name === 'ck_ref_versions' || name === 'ck_ref_load' || name === 'ck_set_class_ref') {
+          if (!localStorage.getItem(prefix + 'teacher')) throw new Error('只有教师账号可以设置');
+          const keys = read('refkeys');
+          const newest = (kind) => keys.filter((r) => r.course === params.p_course && r.kind === kind).map((r) => r.version).sort().pop();
+          if (name === 'ck_ref_versions') return Object.fromEntries(['graph', 'notes'].map((kind) => [kind, newest(kind)]).filter(([, v]) => v));
+          if (name === 'ck_ref_load') {
+            if (!['graph', 'notes'].includes(params.p_kind) || !/^\d{14}-[0-9a-f]{8}$/.test(params.p_version || '') || !Array.isArray(params.p_items) || !params.p_items.length || params.p_items.length > 100) throw new Error('数据不正确');
+            if (newest(params.p_kind) && newest(params.p_kind) > params.p_version) return { status: 'old', version: newest(params.p_kind) };
+            const fresh = params.p_items.map((i) => ({ course: params.p_course, kind: params.p_kind, chapter: Number(i.chapter), key: i.key, units: i.units || [], version: params.p_version }));
+            write('refkeys', keys.filter((r) => !(r.course === params.p_course && r.kind === params.p_kind && fresh.some((f) => f.chapter === r.chapter))).concat(fresh));
+            return { status: 'ok', n: fresh.length, version: params.p_version };
+          }
+          const ids = Array.from(new Set((params.p_classes || []).map(String)));
+          const classes = read('classes');
+          const chosen = classes.filter((k) => ids.includes(String(k.id)));
+          if (!ids.length) throw new Error('请先选择班级');
+          if (chosen.length !== ids.length) throw new Error('班级不存在');
+          if (new Set(chosen.map((k) => k.course)).size > 1) throw new Error('一次只能设置同一门课的班级');
+          const tidy = (list) => Array.from(new Set(list.map(Number))).sort((a, b) => a - b);
+          const scope = { ...(params.p_graph ? { graph: tidy(params.p_graph) } : {}), ...(params.p_notes ? { notes: tidy(params.p_notes) } : {}) };
+          if (Object.values(scope).some((list) => list.some((c) => !(c >= 0 && c <= 99)))) throw new Error('章节不正确');
+          chosen.forEach((k) => { k.ref_scope = Object.keys(scope).length ? scope : null; k.updated_at = new Date().toISOString(); });
+          write('classes', classes);
+          return chosen.map((k) => ({ id: k.id, name: k.name, ref_scope: k.ref_scope }));
+        }
         // 学生笔记（2026-12-09 阶段 378，规则同 tools/cloudbase-pg-20261209-学生笔记.sql 的 ck_snotes_sync）：本机表 snotes（每条笔记一行）、snotecalls（每人每门课每分钟调用几次）。
         // 只有本人：这台设备在这门课某个班绑定着这个学号、学号在那个班的点名册上（旁听不算）；课程“学生登录”关着时 closed；以改动时刻晚的为准；删除只做标记
-        if (name === 'ck_snotes_sync') {
+        if (name === 'ck_snotes_sync') {   // 2026-12-17 阶段 396：page 多收一个 graph
           const uid = localStorage.getItem(prefix + 'teacher') ? 'teacher' : localStorage.getItem(prefix + 'uid');
           if (!uid) return { status: 'login' };
           const course = String(params.p_course || '');
@@ -1084,7 +1173,7 @@
             const quote = c.quote == null ? '' : String(c.quote);
             const body = c.body == null ? '' : String(c.body);
             const data = c.data && typeof c.data === 'object' && !Array.isArray(c.data) ? c.data : {};
-            if (!/^([a-z]{2,8}[0-9]{2})?$/.test(unit) || !['class', 'review'].includes(page) || !['mark', 'note'].includes(kind) || !/^[a-z]{0,10}$/.test(color)) { rejected.push({ id, why: 'bad' }); return; }
+            if (!/^([a-z]{2,8}[0-9]{2})?$/.test(unit) || !['class', 'review', 'graph'].includes(page) || !['mark', 'note'].includes(kind) || !/^[a-z]{0,10}$/.test(color)) { rejected.push({ id, why: 'bad' }); return; }
             if (Array.from(quote).length > 1000) { rejected.push({ id, why: 'quote' }); return; }
             if (Array.from(body).length > 2000) { rejected.push({ id, why: 'body' }); return; }
             if (new TextEncoder().encode(JSON.stringify(data)).length > 8000) { rejected.push({ id, why: 'data' }); return; }
@@ -1373,7 +1462,7 @@
                   .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 const lt = read('ltopen').some((row) => row.course === k.course && row.enabled);
                 list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: true, open, past,
-                  ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit, audit_code: audit });
+                  ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit, audit_code: audit, refs: audit ? null : k.ref_scope || null });
               });
             const attach = Boolean(who) && personClasses(sid, who).some((pc) => !studentsClosed(pc.course)
               && !devices.some((d) => String(d.class_id) === String(pc.class_id) && d.sid === sid && d.owner === uid));
@@ -4952,6 +5041,11 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 2026-12-17（阶段 398）：道藏坊市按品级分类、求购
+        ['云间灵田 · 坊市可以求购道藏了', '坊市的“道藏”按品级从高到低排好，每张卡写着最低卖价、最高求购价和最近成交价。点开一张卡，能看成交 K 线和买卖盘口，也能出价求购：灵石先冻结，有人按这个价卖就成交，比别人的卖价高时先买便宜的、差价退回；没成交随时能撤回。', '2026-12-17'],
+        // 2026-12-17（阶段 396）：知识图谱页也能做笔记（理论知识点总结页 12-09 起就能）
+        ['知识图谱和知识点总结可以划线做笔记', '在知识图谱里点开一个知识点，选中卡片上的字就能划线、写批注；标题下面的四个颜色给整个知识点标重点，图上会显示你的标记，“我的标记”只看自己标过、记过的。'
+          + `${config.course === 'political-economy' ? '理论知识点总结补全了导论和第八至十七章，' : '理论知识点总结'}同样能划线、写批注。记下的都在“我的笔记”里，点一条回到原处。`, '2026-12-17'],
         // 2026-12-16（阶段 395）：静修“修行录”补签
         ['云间灵田 · 静修可以补签了', '静修“修行录”的日历下面多了“补签”：漏了打卡，最近 3 天里的可以补，每月 2 次；补签当天要先静修满 25 分钟、点亮打卡。补签只接上连续天数，不计时长、不得悟玉；连续打卡的成就照常算。'
           + '12 月 10 日因为系统更新断了的同学，到 12 月 31 日（含当天）都能补这一天，不占次数。', '2026-12-16'],
@@ -4982,7 +5076,7 @@
         ['云间灵田 · 灵契对话画面', '灵契挑战改成对话的样子：问心关由灵宠在气泡里问你，论道关由守关者发问；答案做成答题牌，旁白融进了画面，答对时灵宠会开心地跳一下（老师开放灵宠以后可见）。', '2026-12-10'],
         // 阶段 377（2026-12-10 上线）：免课堂码登录、“我的课堂”、班级启用码、公用电脑自动退出
         ['登录不用课堂码，新添“我的课堂”', '登录不用再填课堂码：在首页填姓名、学号和个人口令就能登录（用过的手机、电脑不用再输口令）；还没设过口令的同学，第一次登录时仍要填一次课堂码。'
-          + '登录以后先到“我的课堂”：老师开放的课堂点“进入课堂”（进入开着的课堂就算这次课登录）；往期课堂、知识图谱、理论知识点总结和云间灵田的入口也在这里，还能请假。'
+          + '登录以后先到“我的课堂”：老师开放的课堂点“进入课程”（进入开着的课堂就算这次课登录）；往期课堂、知识图谱、理论知识点总结和云间灵田的入口也在这里，还能请假。'
           + '新的班级显示“未启用”时，输一次老师在课上公布的班级启用码。'
           + '在公用电脑上登录不要勾“保持登录”：30 分钟没有操作，或者关掉页面几分钟以后，会自动退出；用完也可以直接点“退出登录”。', '2026-12-10'],
         // 阶段 378（2026-12-10 上线）：学生笔记——划线、批注、板块笔记、导出
@@ -5691,6 +5785,7 @@
     isStopped,
     stopList,
     normalizeCode,
+    chapterRange,
     unitOf,
     create(config, options) {
       if (!config || config.provider === 'off') return null;

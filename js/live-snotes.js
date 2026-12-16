@@ -3,7 +3,12 @@
  *   你思考一下如何实现，可以参照一下网上的一些做法。”
  * 在哪里：政经、习经两门课的学生课堂页（caseNN.html、chNN.html）和理论知识点总结页（caseNN-notes.html、chNN-notes.html）；
  *   首页“我的课堂”（阶段 377，有 live-hub.js 时）“复习与拓展”一栏末尾一张“我的笔记”卡片，打开看这位同学各门课的全部笔记。
- *   教师页、知识图谱页（同样带“notes”那一组脚本，这里认出来就不做）、期中考查作业页、两门研究生课、云间灵田都不加载或不启用。
+ *   期中考查作业页、两门研究生课、云间灵田都不加载或不启用。
+ *   2026-12-17 阶段 396（老师：“把笔记功能也加入到这两部分，学生可以自行标记重点。”）：知识图谱页（caseNN-graph.html、chNN-graph.html）也启用——
+ *     正文是右边（手机上是底部）的卡片：卡片上的字能划线、批注，标题旁“＋笔记”；知识点的卡片多一行“标为重点”（四种颜色），给整个知识点上色，
+ *     图上带颜色的圈和小星，工具栏“我的标记”只亮出自己标过、记过的。图谱上的笔记 page＝graph，data 里多记 node（知识点）、ch（第几章）、whole（标的是整个知识点）。
+ *     这两页的正文由 live-ref.js 放好（老师按班级选开放哪几章），这里等它放好再开始；老师后来收起的章，笔记和原文照样留在“我的笔记”里，
+ *     标“老师现在没有开放这一章”，不到别的章里乱找，重新开放后自动回到原处。教师端的图谱、总结两页也启用，记在 TEACHER 名下（同课堂完整版）。
  *   2026-12-11 阶段 390（老师：“课堂完整版中也要有笔记功能”）：课堂完整版（投屏页，/teacher/课程/章.html）也启用，同一套划线、批注、板块笔记、右下角“笔记”按钮和导出；
  *     笔记是老师自己的——记在固定的名下 TEACHER，登录着教师工作台时同步到课程后台（ck_snotes_sync 认教师账号，tools/cloudbase-pg-20261211-课堂完整版笔记.sql），
  *     换电脑登录教师工作台也能看到；试讲中（live-trial.js）不连云端，先存这台电脑，退出试讲后自动同步。学生看不到老师的笔记。
@@ -44,19 +49,23 @@
   const Live = window.ClassLive;
   if (!Live || !config.provider || config.provider === 'off' || config.provider === 'offline') return;
   const COURSES = {
-    'political-economy': { short: '政治经济学', title: '马克思主义政治经济学', review: '理论知识点总结（前七章）', unitWord: '案例' },
+    'political-economy': { short: '政治经济学', title: '马克思主义政治经济学', review: '理论知识点总结', unitWord: '案例' },
     'xjp-economy': { short: '习近平经济思想概论', title: '习近平经济思想概论', review: '理论知识点总结', unitWord: '章' },
   };
   const HOME = !config.course && Boolean(document.querySelector('[data-hub]'));
   const course = HOME ? '' : config.course;
   if (!HOME && !COURSES[course]) return;
   const unit = HOME ? '' : String(config.unit || (Live.unitOf && Live.unitOf()) || '');
-  const REVIEW = !HOME && !config.kind && Boolean(document.querySelector('.nt-chapter'));   // 理论知识点总结页（知识图谱页也带这一组脚本，但没有 .nt-chapter）
+  const REF = HOME || config.kind ? null : window.ClassRef || null;                           // 阶段 396：知识图谱、理论知识点总结两页（live-ref.js 放正文）
+  const GRAPH = Boolean(REF && REF.kind === 'graph');                                        // 知识图谱页
+  const REVIEW = !HOME && !config.kind && !GRAPH && (Boolean(REF) || Boolean(document.querySelector('.nt-chapter')));   // 理论知识点总结页
   const CLASS = !HOME && Boolean(config.kind) && /^(ch|case)\d\d$/.test(unit);                // 学生课堂页（期中考查作业页 examNN 不做）
-  if (!HOME && !REVIEW && !CLASS) return;
+  if (!HOME && !REVIEW && !GRAPH && !CLASS) return;
+  const PAGE = GRAPH ? 'graph' : REVIEW ? 'review' : 'class';   // 笔记上的 page
+  const titleOf = (page, c) => (page === 'graph' ? '知识图谱' : (COURSES[c] || {}).review || '');
   const PE = course === 'political-economy';
-  const PREVIEW = CLASS && Number(new URLSearchParams(location.search).get('preview')) > 0;   // 学生版测试页（老师以“王不凡”身份看）
-  const OVERLAY = CLASS && /^\/teacher\//.test(location.pathname);   // 课堂完整版（投屏页）：老师自己的笔记（阶段 390）
+  const PREVIEW = !HOME && Number(new URLSearchParams(location.search).get('preview')) > 0;   // 学生版测试页（老师以“王不凡”身份看）
+  const OVERLAY = !HOME && /^\/teacher\//.test(location.pathname);   // 课堂完整版（投屏页）、教师端的图谱和总结：老师自己的笔记（阶段 390、396）
   const TRIAL = OVERLAY && Boolean(window.ClassTrial && window.ClassTrial.on);   // 试讲中：不连云端
 
   // ---------------- 小工具 ----------------
@@ -209,7 +218,7 @@
     }
     const viewing = Boolean(view && view.classroom && (!id.joined_at || Number(view.at) > Number(id.joined_at)));
     // 记在笔记上的课堂（以后从别的页面跳回来时凭它取钥匙）：只查看的那个课堂，或这一章登录的课堂；复习资料页各章是同一份，这门课的哪个课堂都行
-    const room = viewing ? Number(view.classroom) || 0 : id.course === course && (REVIEW || id.chapter === unit) ? Number(id.classroom) || 0 : 0;
+    const room = viewing ? Number(view.classroom) || 0 : id.course === course && (PAGE !== 'class' || id.chapter === unit) ? Number(id.classroom) || 0 : 0;
     return { sid: String(id.sid || '').replace(/\s+/g, '').toUpperCase(), name: id.name || '', mode: id.audit ? 'audit' : id.sid ? 'sync' : 'guest', classroom: room, chapter: id.chapter || '' };
   }
 
@@ -457,6 +466,14 @@
   .sn-card-list li small { display: block; color: #8a7f74; font-size: 11.5px; }
   .sn-card-list li button { margin: 4px 6px 0 0; padding: 2px 9px; border: 1px solid rgba(35,101,95,.35); border-radius: 999px; background: #fff; color: #23655f; font: 700 12px/1.6 inherit; font-family: inherit; cursor: pointer; }
   .sn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+  .sn-mine { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 2px 0 10px; padding: 3px 6px 3px 11px; border: 1px solid rgba(70,51,34,.14); border-radius: 999px; width: fit-content;
+    background: #fbf6ea; color: #5d5347; font: 700 13.5px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; user-select: none; -webkit-user-select: none; }
+  .sn-mine span { margin-right: 5px; }
+  .sn-mine .sn-dot { display: grid; place-items: center; width: 32px; height: 32px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+  .sn-mine .sn-dot i { border-color: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+  .sn-mine .sn-dot[aria-pressed="true"] i { box-shadow: 0 0 0 2.5px #201c18; }
+  .sn-mine-note { margin: 0 2px 0 4px; padding: 5px 11px; border: 1px solid rgba(35,101,95,.4); border-radius: 999px; background: #fff; color: #23655f; font: 700 13px/1.3 inherit; font-family: inherit; cursor: pointer; }
+  @media print { .sn-mine { display: none !important; } }
   .sn-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; margin: 0; padding: 0 12px; border: 1px solid rgba(35,101,95,.45); border-radius: 999px; background: #fff;
     color: #23655f; font: 700 13px/1 inherit; font-family: inherit; cursor: pointer; text-decoration: none; }
   .sn-btn:hover, .sn-btn:focus-visible { background: #eef6f2; outline: none; }
@@ -644,7 +661,7 @@
   let pageBook = null;
   let who = null;
   const pageBookMode = () => (pageBook ? pageBook.mode : 'sync');
-  const ROOT = HOME ? null : ($('main') || $('.nt-wrap') || document.body);
+  const ROOT = HOME ? null : ((GRAPH && $('.kg-card')) || $('main') || $('.nt-wrap') || document.body);
   // 不算正文的：脚本样式、表单控件、按钮、导航、对话框、面板、递交条、备注框、弹幕和聊天室、表情盘、使用说明、课堂工具、状态提示……
   const EXCLUDE = ['script', 'style', 'noscript', 'template', 'textarea', 'input', 'select', 'option', 'button', 'svg', 'canvas', 'iframe', 'video', 'audio', 'object', 'nav', 'dialog',
     '[contenteditable]:not([contenteditable="false"])', '[role="dialog"]', '[aria-live]', '[role="status"]', '[aria-hidden="true"]', '[data-sn-ui]',
@@ -654,7 +671,7 @@
     '.mq-full', '.clp-act', '.clp-tl', '.wgx-pop'].join(', ');   // 学生页上的游戏弹层：机制图闯关全屏、抢答与闯关、PK 答题框、猜词（阶段 391：笔记不和游戏同时显示）
   const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
   const NO_BAR = `${FIELD}, button, .clp-panel, .dbr, .dm-slot, .dmq-card, .clp-stk-box, .clp-poll, .clp-pzd, .tn-note, .clp-note, [data-sn-ui], .peg-modal, .guide-modal, .reader-modal, .classroom-toolbox, .ctb-box, .rm-bar, .dm-bar, .cl-st-bar, .mq-full, .clp-act, .clp-tl, .wgx-pop, dialog`;
-  const SCOPE = 'article.nt-point[id], section.nt-chapter[id], .nt-wrap > section[id], section.page[id], section.page-section[id]';
+  const SCOPE = 'article.kg-doc[id], article.nt-point[id], section.nt-chapter[id], .nt-wrap > section[id], section.page[id], section.page-section[id]';
   const isExcluded = (el) => Boolean(el && el.closest && el.closest(EXCLUDE));
 
   // ---------- 正文的字（一块一块地算，缓存到下一次页面变动） ----------
@@ -714,7 +731,45 @@
   const scopeOf = (node) => { const el = node.nodeType === 1 ? node : node.parentElement; return (el && el.closest(SCOPE)) || ROOT; };
   const scopeId = (scope) => (scope && scope !== ROOT && scope.id) || '';
   let scopeOrder = null;
-  const orderOf = (scope) => { if (!scopeOrder) { scopeOrder = new Map(); $$(SCOPE, ROOT).forEach((el, i) => scopeOrder.set(el, i + 1)); } return scopeOrder.get(scope) || 0; };
+  const orderOf = (scope) => { if (GRAPH) return graphAt(scope.id).order; if (!scopeOrder) { scopeOrder = new Map(); $$(SCOPE, ROOT).forEach((el, i) => scopeOrder.set(el, i + 1)); } return scopeOrder.get(scope) || 0; };
+
+  // ---------- 知识图谱：卡片编号（kgn-知识点、kgg-章-组、kgc-章）→ 第几章、叫什么、排在第几 ----------
+  const KG = () => window.KnowledgeGraph || null;
+  function graphAt(id) {
+    const out = { ch: null, node: '', chapter: '', name: '', group: null, order: 0 };
+    const G = KG();
+    const m = String(id || '').match(/^kg([ngc])-(.+)$/);
+    if (!G || !m) return out;
+    const node = m[1] === 'n' ? G.node(m[2]) : null;
+    if (m[1] === 'n' && !node) return out;
+    out.ch = node ? node.ch : Number(m[2].split('-')[0]);
+    const chapter = G.graph.chapters.find((c) => c.no === out.ch);
+    if (!chapter) return { ...out, ch: null };
+    out.chapter = G.chapterName(chapter);
+    if (node) { out.node = node.id; out.name = node.name; out.order = 100 + G.graph.nodes.indexOf(node); }
+    else if (m[1] === 'g') { out.group = Number(m[2].split('-')[1]); const g = chapter.groups[out.group]; out.name = g ? `${g.tag} ${g.name}` : ''; }
+    out.order += out.ch * 1000;
+    return out;
+  }
+  const spotOf = (aid) => { if (!GRAPH) return {}; const at = graphAt(aid); return { ch: at.ch, ...(at.node ? { node: at.node } : {}) }; };
+  const docId = () => { const doc = ROOT && $('article.kg-doc', ROOT); return doc ? doc.id : ''; };   // 现在显示的是哪张卡片
+
+  // ---------- 老师收起了的章：笔记留着，不标“原文有改动”，也不到别的章里去找 ----------
+  function shut(n) {
+    const d = n.data || {};
+    let kind = '';
+    let ch = null;
+    if (n.page === 'graph') { kind = 'graph'; ch = d.ch; } else if (n.page === 'review') {
+      const m = String(d.aid || ((d.seg || [])[0] || {}).s || '').match(/^(?:p(\d+)-\d+|ch(\d+))$/);
+      kind = 'notes'; ch = m ? Number(m[1] || m[2]) : null;
+    }
+    if (!kind || ch == null) return false;
+    if (REF) return !REF.isOpen(kind, ch);
+    if (!HOME || !hubData) return false;
+    const sets = (hubData.classes || []).filter((k) => k.course === n.course && k.active !== false && !k.audit).map((k) => (k.refs || {})[kind]);
+    return sets.length > 0 && sets.every((list) => Array.isArray(list) && !list.includes(Number(ch)));
+  }
+  const SHUT_TEXT = '老师现在没有开放这一章';
 
   // ---------- 看得见吗 ----------
   // 这个节点此刻有没有画出来：收起的 <details>（新版 Chrome 收起时内容还有布局框，getClientRects 量得出来，不能只看框）、display:none、
@@ -945,6 +1000,14 @@
     if (!el) return out;
     const holder = el.closest('[id]');
     out.aid = holder && ROOT.contains(holder) ? holder.id : '';
+    if (GRAPH) {
+      const doc = el.closest('article.kg-doc');
+      const at = graphAt(doc ? doc.id : '');
+      Object.assign(out, { u: titleOf(PAGE, course), ut: '', aid: doc ? doc.id : '', b: at.chapter, k: at.name });
+      const h = doc && $$('h3', doc).filter((x) => x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+      if (h) out.q = textOf(h).replace(/（\d.*$/, '');
+      return out;
+    }
     if (REVIEW) {
       out.u = info.review;
       out.ut = '';
@@ -1026,8 +1089,8 @@
   }
   function sourceText(n, withCourse = true) {
     const s = (n.data && n.data.src) || {};
-    const review = n.page === 'review';
-    return [withCourse ? s.c || (COURSES[n.course || course] || {}).short : '', review ? s.u || (COURSES[n.course || course] || {}).review : s.u || unitName(n.unit), s.cs,
+    const review = n.page !== 'class';
+    return [withCourse ? s.c || (COURSES[n.course || course] || {}).short : '', review ? titleOf(n.page, n.course || course) || s.u : s.u || unitName(n.unit), s.cs,
       review ? s.b : '', s.k || (review ? '' : s.b), s.k && !review ? s.b : '', s.q].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
   }
 
@@ -1091,6 +1154,8 @@
     const html = [];
     const ox = -origin.left;
     const oy = -origin.top;
+    const clip = GRAPH ? ROOT.getBoundingClientRect() : null;
+    const gone = (r) => Boolean(clip) && (r.top < clip.top - 3 || r.bottom > clip.bottom + 3);
     placed.forEach((p, id) => {
       const n = pageBook.notes.get(id);
       if (!n || n.del || n.kind !== 'mark') return;
@@ -1099,7 +1164,7 @@
       let last = null;
       p.ranges.forEach((r) => {
         if (!rendered(r.startContainer) && !rendered(r.endContainer)) return;   // 收起来的：不画色块、不放小记号
-        const rects = Array.from(r.getClientRects()).filter((x) => x.width > 0.5 && x.height > 0.5);
+        const rects = Array.from(r.getClientRects()).filter((x) => x.width > 0.5 && x.height > 0.5 && !gone(x));
         if (!HL_OK) rects.forEach((x) => html.push(`<i class="sn-block${id === activeId ? ' is-act' : ''}" style="left:${(x.left + ox).toFixed(1)}px;top:${(x.top + oy).toFixed(1)}px;width:${x.width.toFixed(1)}px;height:${x.height.toFixed(1)}px;background:${col.bg}"></i>`));
         if (rects.length) last = rects[rects.length - 1];
       });
@@ -1112,7 +1177,7 @@
     heads.forEach((h) => {
       if (!h.el.isConnected || !rendered(h.el)) return;
       const rects = (() => { const r = document.createRange(); r.selectNodeContents(h.el); return Array.from(r.getClientRects()).filter((x) => x.width > 0.5 && x.height > 0.5); })();
-      if (!rects.length) return;
+      if (!rects.length || gone(rects[rects.length - 1])) return;
       // 最后一行：按位置算（标题里的“重点”“难点”小标签带内边距，range 给的最后一块不一定是最靠下、最靠右的那块；2026-12-10 补丁 b：
       //   “＋笔记”改成不透明以后，原来放到标题下面时压着小标签下沿 2px 看得出来）
       const bottom = Math.max(...rects.map((q) => q.bottom));
@@ -1136,7 +1201,7 @@
 
   // ---------- “＋笔记”：板块标题 ----------
   let heads = [];
-  const HEAD_SEL = REVIEW ? '.nt-wrap > section[id] > h2, article.nt-point > h4'
+  const HEAD_SEL = GRAPH ? 'article.kg-doc:not(#kg-all) > h2' : REVIEW ? '.nt-wrap > section[id] > h2, article.nt-point > h4'
     : PE ? 'section.page[id] header.page-head h2, section.page[id] header.cl-unit-head > h2'
       : 'section.page-section[id] header.section-heading h2, .ix-step .ix-step-title';
   function collectHeads() {
@@ -1147,17 +1212,19 @@
       return { el, aid: holder ? holder.id : '', h: text, key: `${holder ? holder.id : ''}#${text}` };
     }).filter((h) => h.aid && h.h);
   }
-  const headNotes = (h) => (pageBook ? liveNotes(pageBook).filter((n) => n.kind === 'note' && n.page === (REVIEW ? 'review' : 'class') && (REVIEW || n.unit === unit)
+  const headNotes = (h) => (pageBook ? liveNotes(pageBook).filter((n) => n.kind === 'note' && n.page === PAGE && (PAGE !== 'class' || n.unit === unit)
     && (n.data || {}).aid === h.aid && (n.data || {}).h === h.h) : []);
 
   // ---------- 安放：把本页的笔记对到页面上 ----------
-  const onThisPage = (n) => !n.del && (REVIEW ? n.page === 'review' : n.page === 'class' && n.unit === unit);
+  const onThisPage = (n) => !n.del && n.page === PAGE && (PAGE !== 'class' || n.unit === unit);
   function place(ids) {
     if (!pageBook) return;
     const t0 = performance.now();
     const list = ids ? ids.map((id) => pageBook.notes.get(id)).filter(Boolean) : Array.from(pageBook.notes.values());
     list.forEach((n) => {
       if (!onThisPage(n) || n.kind !== 'mark') { placed.delete(n.id); return; }
+      if (shut(n)) { placed.set(n.id, { ranges: [], how: 'shut' }); return; }
+      if (GRAPH && ((n.data || {}).whole || (n.data || {}).aid !== docId())) { placed.set(n.id, { ranges: [], how: 'away' }); return; }   // 标的是整个知识点；或者在别的卡片上（图谱一次只有一张卡片）
       const segs = ((n.data || {}).seg || []);
       const ranges = [];
       let how = 'pos';
@@ -1184,6 +1251,7 @@
     placed.forEach((p, id) => {
       const n = pageBook.notes.get(id);
       if (!n) return;
+      if (p.how === 'shut' || p.how === 'away') return;
       if (p.how === 'lost' || p.how === 'part') { bad.push(id); return; }
       const ok = p.ranges.every((r) => r.startContainer.isConnected && r.endContainer.isConnected && !r.collapsed)
         && p.ranges.map((r) => noWs(r.toString())).join('') === p.xs;
@@ -1202,8 +1270,8 @@
     if (Array.from(quote).length > LIMIT.quote) { toast(`一次最多划 ${LIMIT.quote} 字：请分几段划。`); return null; }
     const src = sourceOf(segs[0].node);
     const note = {
-      id: newId(), unit, page: REVIEW ? 'review' : 'class', kind: 'mark', color, quote, body: '', made: Date.now(), del: false,
-      data: { seg: segs.map((s) => { const ctx = context(s); return { s: scopeId(s.scope), a: s.a, b: s.b, x: s.x, p: ctx.p, f: ctx.f }; }), src, aid: src.aid,
+      id: newId(), unit, page: PAGE, kind: 'mark', color, quote, body: '', made: Date.now(), del: false,
+      data: { seg: segs.map((s) => { const ctx = context(s); return { s: scopeId(s.scope), a: s.a, b: s.b, x: s.x, p: ctx.p, f: ctx.f }; }), src, aid: src.aid, ...spotOf(src.aid),
         o: orderOf(segs[0].scope) * 1e6 + segs[0].a, room: currentRoom() },
     };
     const rec = await upsert(pageBook, note);
@@ -1469,8 +1537,8 @@
     if (!old.length) {
       if (liveNotes(pageBook).length >= LIMIT.notes) { toast(`这门课的笔记已经有 ${LIMIT.notes} 条了：先删掉一些不要的再记。`); return; }
       const src = sourceOf(h.el);
-      const rec = await upsert(pageBook, { id: newId(), unit, page: REVIEW ? 'review' : 'class', kind: 'note', color: '', quote: '', body: '', made: Date.now(), del: false,
-        data: { aid: h.aid, h: h.h, src, o: orderOf(scopeOf(h.el)) * 1e6, room: currentRoom() } }, { delay: 4000 });
+      const rec = await upsert(pageBook, { id: newId(), unit, page: PAGE, kind: 'note', color: '', quote: '', body: '', made: Date.now(), del: false,
+        data: { ...spotOf(h.aid), aid: h.aid, h: h.h, src, o: orderOf(scopeOf(h.el)) * 1e6, room: currentRoom() } }, { delay: 4000 });
       relayout(true);
       openCard(rec.id, rect, true);
       introOnce();
@@ -1493,8 +1561,8 @@
       else if (b.dataset.snRm) removeNote(pageBook, b.dataset.snRm);
       else if (b.hasAttribute('data-sn-new')) {
         const src = sourceOf(h.el);
-        const rec = await upsert(pageBook, { id: newId(), unit, page: REVIEW ? 'review' : 'class', kind: 'note', color: '', quote: '', body: '', made: Date.now(), del: false,
-          data: { aid: h.aid, h: h.h, src, o: orderOf(scopeOf(h.el)) * 1e6, room: currentRoom() } }, { delay: 4000 });
+        const rec = await upsert(pageBook, { id: newId(), unit, page: PAGE, kind: 'note', color: '', quote: '', body: '', made: Date.now(), del: false,
+          data: { ...spotOf(h.aid), aid: h.aid, h: h.h, src, o: orderOf(scopeOf(h.el)) * 1e6, room: currentRoom() } }, { delay: 4000 });
         relayout(true);
         openCard(rec.id, rect, true);
       }
@@ -1508,6 +1576,7 @@
     setTimeout(() => { flashRanges = []; paint(); }, 1700);
   }
   function scrollToRect(rect) {
+    if (GRAPH) { const box = ROOT.getBoundingClientRect(); ROOT.scrollTop += rect.top - box.top - box.height * 0.3; return; }
     const html = document.documentElement;
     const old = html.style.scrollBehavior;
     html.style.scrollBehavior = 'auto';
@@ -1517,7 +1586,24 @@
   function openDetailsAround(node) {
     for (let p = node.nodeType === 1 ? node : node.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS' && !p.open) p.open = true;
   }
-  function revealNote(n) {
+  // 图谱：先到那张卡片，等卡片出来（手机上从底部升起）再找
+  function revealOnGraph(n) {
+    const G = KG();
+    const d = n.data || {};
+    const node = G && d.node ? G.node(d.node) || G.graph.nodes.find((x) => x.name === (d.src || {}).k) : null;
+    const m = String(d.aid || '').match(/^kg[gc]-(\d+)(?:-(\d+))?$/);
+    if (!G || !(node || (m && G.graph.chapters.some((c) => c.no === Number(m[1]))))) { toast('找不到这条笔记所在的知识点了（图谱改过）。'); return false; }
+    if (node) G.go(node.ch, node.id, { sheet: true }); else G.go(Number(m[1]), null, { sheet: true, group: m[2] == null ? null : Number(m[2]) });
+    setTimeout(() => {
+      const h2 = $('article.kg-doc > h2', ROOT);
+      if (!d.whole) { revealNote(n, true); return; }
+      if (h2) { const r = document.createRange(); r.selectNodeContents(h2); flash([r]); openCard(n.id, h2.getBoundingClientRect()); }
+    }, 280);
+    return true;
+  }
+  function revealNote(n, there) {
+    if (shut(n)) { toast(`${SHUT_TEXT}：笔记和划的原文都还留着，开放以后能跳回去。`, null, 5000); return false; }
+    if (GRAPH && !there) return revealOnGraph(n);
     const p = placed.get(n.id);
     if (n.kind === 'mark' && p && p.ranges.length) {
       openDetailsAround(p.ranges[0].startContainer);
@@ -1579,7 +1665,7 @@
         area.timer = setTimeout(() => { const b = bookOfItem(area.dataset.snBook); if (b) updateNote(b, area.dataset.snEditArea, { body: area.value.slice(0, LIMIT.body) }); }, 600);
       }
     });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && drawer && !drawer.hidden && (!card || card.hidden)) closeDrawer(true); }, true);
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && drawer && !drawer.hidden && (!card || card.hidden)) { if (GRAPH) event.stopPropagation(); closeDrawer(true); } }, true);
     return drawer;
   }
   const bookOfItem = (owner) => books.get(owner) || null;
@@ -1619,11 +1705,11 @@
   function grouped(list) {
     const units = new Map();
     list.forEach((n) => {
-      const review = n.page === 'review';
-      const ukey = review ? '~review' : n.unit;
+      const review = n.page !== 'class';
+      const ukey = review ? `~${n.page}` : n.unit;
       if (!units.has(ukey)) {
         const s = (n.data || {}).src || {};
-        units.set(ukey, { key: ukey, title: review ? (COURSES[n.course || course] || {}).review : `${s.u || unitName(n.unit)}${s.ut ? ` · ${s.ut}` : ''}`, order: review ? 9999 : unitOrder(n.unit), ks: new Map() });
+        units.set(ukey, { key: ukey, title: review ? titleOf(n.page, n.course || course) : `${s.u || unitName(n.unit)}${s.ut ? ` · ${s.ut}` : ''}`, order: review ? (n.page === 'graph' ? 9998 : 9999) : unitOrder(n.unit), ks: new Map() });
       }
       const g = units.get(ukey);
       const s = (n.data || {}).src || {};
@@ -1643,7 +1729,7 @@
     }
     const p = placed.get(n.id);
     const here = book === pageBook && onThisPage(n);
-    const warn = here && n.kind === 'mark' && p ? (p.how === 'lost' ? '原文有改动，找不到位置' : p.how === 'fuzzy' ? '原文有改动，已按前后文找到' : p.how === 'part' ? '原文有改动，只找到一部分' : '') : '';
+    const warn = shut(n) ? SHUT_TEXT : here && n.kind === 'mark' && p ? (p.how === 'lost' ? '原文有改动，找不到位置' : p.how === 'fuzzy' ? '原文有改动，已按前后文找到' : p.how === 'part' ? '原文有改动，只找到一部分' : '') : '';
     const col = colorOf(n.color);
     return `<article class="sn-item${n.kind === 'note' ? ' is-note' : ''}" style="--sn-c:${col.solid}" data-sn-item="${esc(n.id)}">`
       + (n.kind === 'mark' ? `<blockquote>${esc(n.quote)}</blockquote>` : '')
@@ -1673,7 +1759,7 @@
       : `<button type="button" data-sn-tab="page" aria-pressed="${view.tab === 'page'}">本页 <em>${pageBook ? liveNotes(pageBook).filter(onThisPage).length + memoItems().length : 0}</em></button>`
         + `<button type="button" data-sn-tab="all" aria-pressed="${view.tab === 'all'}">这门课全部 <em>${pageBook ? liveNotes(pageBook).length : 0}</em></button>`;
     const intro = load(KEY.intro + '-drawer', 0) ? '' : `<p class="sn-intro">${esc(introText(book))}<button type="button" data-sn-intro-ok>知道了</button></p>`;
-    const subtitle = HOME ? '各门课的划线、批注和笔记' : `${COURSES[course].short} · ${REVIEW ? COURSES[course].review : `${docTitle().u}${docTitle().ut ? ` ${docTitle().ut}` : ''}`}`;
+    const subtitle = HOME ? '各门课的划线、批注和笔记' : `${COURSES[course].short} · ${PAGE !== 'class' ? titleOf(PAGE, course) : `${docTitle().u}${docTitle().ut ? ` ${docTitle().ut}` : ''}`}`;
     d.innerHTML = `<header class="sn-dr-head"><h2>我的笔记<small>${esc(subtitle)}</small></h2><span class="sn-dr-state" data-sn-head-state></span>
         <button type="button" class="sn-icon" data-sn-close title="关闭" aria-label="关闭我的笔记">${ICON.close}</button></header>
       <div class="sn-dr-body">${intro}
@@ -1700,7 +1786,7 @@
     if (!book) { box.innerHTML = '<p class="sn-empty">这里还没有笔记。</p>'; return; }
     const list = filtered(book);
     if (!list.length) {
-      box.innerHTML = `<p class="sn-empty">${view.q || view.color ? '没有找到对得上的笔记。' : HOME ? '这门课还没有笔记：在课堂页或理论知识点总结页选中文字，就能划线、写批注。' : view.tab === 'page' ? '本页还没有笔记：选中一段文字试试划线、写批注；或者点板块标题旁的“＋笔记”。' : '这门课还没有笔记。'}</p>`;
+      box.innerHTML = `<p class="sn-empty">${view.q || view.color ? '没有找到对得上的笔记。' : HOME ? '这门课还没有笔记：在课堂页、知识图谱或理论知识点总结页选中文字，就能划线、写批注。' : view.tab === 'page' && GRAPH ? '知识图谱上还没有笔记：点开一个知识点，选中卡片上的字就能划线、写批注，点颜色给它标重点。' : view.tab === 'page' ? '本页还没有笔记：选中一段文字试试划线、写批注；或者点板块标题旁的“＋笔记”。' : '这门课还没有笔记。'}</p>`;
       return;
     }
     let shown = 0;
@@ -1819,25 +1905,29 @@
     const list = [];
     const add = (id) => { const v = Number(id) || 0; if (v && !list.includes(v)) list.push(v); };
     (hubData && hubData.classes ? hubData.classes : []).filter((k) => k.course === book.course && k.active !== false).forEach((k) => {
-      if (n.page === 'review') { if (k.ref) add(k.ref.classroom); (k.open || []).forEach((r) => add(r.classroom)); (k.past || []).forEach((r) => add(r.classroom)); }
+      if (n.page !== 'class') { if (k.ref) add(k.ref.classroom); (k.open || []).forEach((r) => add(r.classroom)); (k.past || []).forEach((r) => add(r.classroom)); }
       else { (k.open || []).concat(k.past || []).filter((r) => r.chapter === n.unit).forEach((r) => add(r.classroom)); if (k.ref && k.ref.chapter === n.unit) add(k.ref.classroom); }
     });
     add((n.data || {}).room);
     return list;
   }
+  const SUFFIX = { class: '', review: '-notes', graph: '-graph' };
   async function goTo(book, id) {
     const n = book.notes.get(id);
     if (!n) return;
     if (!HOME && book === pageBook && onThisPage(n)) { closeDrawer(); revealNote(n); return; }
-    if (OVERLAY) { setGoto(book, n); location.href = `/teacher/${book.course}/${n.unit}.html`; return; }   // 课堂完整版各章都用教师密码，直接跳到那一章的课堂完整版
+    if (shut(n)) { toast(`${SHUT_TEXT}：笔记和划的原文都还留着，开放以后能跳回去。`, null, 5000); return; }
+    if (OVERLAY) { setGoto(book, n); location.href = `/teacher/${book.course}/${n.page === 'class' ? n.unit : n.page === 'graph' ? 'graph' : 'notes'}.html`; return; }   // 课堂完整版各章都用教师密码，直接跳到那一章的课堂完整版
     // 同一章（案例）的课堂页和复习资料页同一把钥匙：直接跳；复习资料页各章是同一份，从任何一章的复习资料页都能看
-    if (!HOME && book === pageBook && (n.unit === unit || n.page === 'review')) {
+    if (!HOME && book === pageBook && (n.unit === unit || n.page !== 'class')) {
       setGoto(book, n);
-      location.href = n.page === 'review' ? `${unit}-notes.html` : `${n.unit}.html`;
+      const from = new URLSearchParams(location.search);   // 学生版测试页的参数、从哪个课堂来的，带过去
+      const keep = ['preview', 'staticrypt_pwd', 'room'].filter((k) => from.get(k)).map((k) => `${k}=${encodeURIComponent(from.get(k))}`).join('&');
+      location.href = `${n.page === 'class' ? n.unit : `${unit}${SUFFIX[n.page]}`}.html${keep ? `?${keep}` : ''}`;
       return;
     }
     const api = backend();
-    const where = `${n.page === 'review' ? (COURSES[book.course] || {}).review : unitName(n.unit)}`;
+    const where = n.page === 'class' ? unitName(n.unit) : titleOf(n.page, book.course);
     const fallback = `这条笔记在${where}：请从“我的课堂”进入那一课，再在“我的笔记”里点它回到原文。`;
     if (!api) { toast(fallback, null, 6000); return; }
     toast('正在打开……', null, 8000);
@@ -1850,8 +1940,8 @@
         if (hub && hub.status === 'ok') { hubData = hub; rooms = roomsFor(book, n); }
       }
       for (const room of rooms) {
-        res = one(await api.rpc('ck_enter', { p_classroom: room, p_purpose: 'notes', p_sid: book.sid || null }));
-        if (res.status === 'key' && (n.page === 'review' || res.chapter === n.unit)) break;
+        res = one(await api.rpc('ck_enter', { p_classroom: room, p_purpose: n.page === 'graph' ? 'graph' : 'notes', p_sid: book.sid || null }));
+        if (res.status === 'key' && (n.page !== 'class' || res.chapter === n.unit)) break;
         if (res.status === 'key') res = { status: 'invalid' };
       }
     } catch (problem) {
@@ -1860,7 +1950,7 @@
     }
     if (res && res.status === 'key' && res.course && res.chapter) {
       setGoto(book, n);
-      location.href = `/${res.course}/cases/${res.chapter}${n.page === 'review' ? '-notes' : ''}.html${res.pwd_hash ? `#staticrypt_pwd=${res.pwd_hash}&remember_me` : ''}`;
+      location.href = `/${res.course}/cases/${res.chapter}${SUFFIX[n.page]}.html${n.page === 'class' ? '' : `?room=${encodeURIComponent(res.classroom)}`}${res.pwd_hash ? `#staticrypt_pwd=${res.pwd_hash}&remember_me` : ''}`;
       return;
     }
     toast(res && ENTER_TEXT[res.status] ? ENTER_TEXT[res.status] : !rooms.length ? fallback : '没能打开那一课，请检查网络后再试一次。', null, 6000);
@@ -1871,7 +1961,7 @@
     if (!g) return;
     try { sessionStorage.removeItem(KEY.goto); } catch (error) { /* 忽略 */ }
     if (!pageBook || g.course !== course || Date.now() - Number(g.t) > 300000) return;
-    if (REVIEW ? g.page !== 'review' : g.page !== 'class' || g.unit !== unit) return;
+    if (g.page !== PAGE || (PAGE === 'class' && g.unit !== unit)) return;
     const n = pageBook.notes.get(g.id);
     if (n) setTimeout(() => revealNote(n), 400);
   }
@@ -1886,7 +1976,7 @@
   }
   function exportHead(book, scope) {
     const info = COURSES[book.course];
-    const where = HOME || scope === 'all' ? '全部笔记' : REVIEW ? info.review : `${docTitle().u}${docTitle().ut ? ` ${docTitle().ut}` : ''}`;
+    const where = HOME || scope === 'all' ? '全部笔记' : PAGE !== 'class' ? titleOf(PAGE, course) : `${docTitle().u}${docTitle().ut ? ` ${docTitle().ut}` : ''}`;
     const person = HOME ? hubData && hubData.name ? `${hubData.name} ${hubData.sid || ''}`.trim() : '' : who && who.name ? `${who.name} ${who.sid}`.trim() : '';
     return { info, where, person };
   }
@@ -1984,7 +2074,7 @@
   }
   function addEntry() {
     addFab();
-    if (REVIEW) return;
+    if (PAGE !== 'class') return;
     const panel = $('.clp-panel');
     if (!panel) return;
     const put = () => {
@@ -2091,9 +2181,27 @@
   // 摆到右下角：先试那一摞最上面一颗的上方（右边对齐、隔 10px，高度和要不要收成圆钮照着那一颗）；那里碰到别的固定元素
   //   （比如政经页右边的目录栏，在 1366×860 这类屏幕上一直排到 680 左右）就试每一颗的左边（从下往上，先收成圆钮、再带图标的胶囊）。
   //   第一轮还要求不压正文那一栏（电脑上右边留白够的时候），都不行再放宽；全都不行就照第一种摆。
+  // 图谱页：按钮放在右下角“放大、缩小”那一摞上面（卡片左边）；手机上卡片升起来时，放到卡片上沿的上面
+  function placeFabOnGraph(vw, vh) {
+    const narrow = vw < 900;
+    const panel = $('.kg-panel');
+    const zoom = $('.kg-zoom');
+    const sheet = narrow && panel && panel.classList.contains('is-open');
+    const z = zoom ? zoom.getBoundingClientRect() : null;
+    const h = narrow ? 40 : 42;
+    const base = sheet ? vh - (vh - Math.min(panel.offsetHeight, vh * 0.8)) : z && z.height ? vh - z.top : 60;
+    const right = sheet || !z || !z.width ? 10 : Math.max(8, vw - z.right);
+    Object.entries({ r: `${Math.round(right)}px`, b: `${Math.round(base + 10)}px`, h: `${h}px`, i: `${h - 14}px`, w: `${h + 4}px`, rad: '999px', f: '15px', cf: '12px' })
+      .forEach(([k, v]) => { if (fab.style.getPropertyValue(`--sn-fab-${k}`) !== v) fab.style.setProperty(`--sn-fab-${k}`, v); });
+    fab.classList.toggle('is-compact', narrow);
+    stackBox = null;
+    const real = fab.getBoundingClientRect();
+    fabGeo = { left: real.left, right: real.right, top: real.top, bottom: real.bottom };
+  }
   function placeFab() {
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
+    if (GRAPH) { placeFabOnGraph(vw, vh); return; }
     const pool = new Set($$(`${STACK}, .rail, .section-rail`));
     Array.from(document.body.children).forEach((el) => pool.add(el));
     const stack = [];
@@ -2329,14 +2437,86 @@
     tip.style.bottom = `${Math.max(6, Math.round(window.innerHeight - r.bottom + (r.height - tip.offsetHeight) / 2))}px`;
   }
 
+  // ---------- 知识图谱：标为重点、图上的“我的标记” ----------
+  const wholeMark = (node) => liveNotes(pageBook).find((n) => n.page === 'graph' && n.kind === 'mark' && (n.data || {}).whole && (n.data || {}).node === node);
+  function paintMine() {
+    const doc = $('article.kg-doc', ROOT);
+    if (!pageBook || !doc || !/^kgn-/.test(doc.id)) return;
+    let row = $('.sn-mine', doc);
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'sn-mine';
+      row.setAttribute('data-sn-ui', '');
+      const h2 = $(':scope > h2', doc);
+      if (h2) h2.insertAdjacentElement('afterend', row); else doc.prepend(row);
+      row.addEventListener('click', onMine);
+    }
+    const mine = wholeMark(graphAt(doc.id).node);
+    const on = mine ? colorOf(mine.color).id : '';
+    row.innerHTML = `<span>${on ? '我标的重点' : '标为重点'}</span>`
+      + COLORS.map((c) => `<button type="button" class="sn-dot" data-sn-mine="${c.id}" aria-pressed="${c.id === on}" title="${c.id === on ? '再点一下取消' : `标为重点（${c.name}）`}" aria-label="标为重点（${c.name}）" style="--sn-c:${c.solid}"><i></i></button>`).join('')
+      + (mine ? `<button type="button" class="sn-mine-note" data-sn-mine-note>${noWs(mine.body) ? '看批注' : '写批注'}</button>` : '');
+  }
+  async function onMine(event) {
+    const b = event.target.closest('button');
+    const doc = b && b.closest('article.kg-doc');
+    if (!doc) return;
+    event.stopPropagation();
+    await pageBook.ready;
+    const at = graphAt(doc.id);
+    const mine = wholeMark(at.node);
+    if (b.hasAttribute('data-sn-mine-note')) { if (mine) openCard(mine.id, b.getBoundingClientRect(), true); return; }
+    const color = b.dataset.snMine;
+    if (mine && colorOf(mine.color).id === color) { removeNote(pageBook, mine.id); return; }   // 再点一下同一个颜色：取消（能撤销）
+    save(KEY.color, color);
+    if (mine) { updateNote(pageBook, mine.id, { color }); return; }
+    if (liveNotes(pageBook).length >= LIMIT.notes) { toast(`这门课的笔记已经有 ${LIMIT.notes} 条了：先删掉一些不要的再记。`); return; }
+    const h2 = $(':scope > h2', doc);
+    const src = { ...sourceOf(h2), q: '' };
+    await upsert(pageBook, { id: newId(), unit, page: PAGE, kind: 'mark', color, quote: at.name, body: '', made: Date.now(), del: false,
+      data: { whole: 1, node: at.node, ch: at.ch, aid: doc.id, seg: [], src, o: at.order * 1e6 - 1, room: currentRoom() } });
+    introOnce();
+  }
+  function syncMarks() {
+    const G = KG();
+    if (!G || !pageBook) return;
+    const map = {};
+    liveNotes(pageBook).forEach((n) => {
+      const d = n.data || {};
+      if (n.page !== 'graph' || !d.node) return;
+      if (d.whole) map[d.node] = { color: colorOf(n.color).solid, star: true };
+      else if (!map[d.node]) map[d.node] = { color: '#23655f', star: false };
+    });
+    G.setMarks(map);
+  }
+  function onGraphCard() {   // 换了一张卡片
+    version += 1;
+    scopeOrder = null;
+    if (card && !card.hidden) closeCard();
+    hideBar();
+    paintMine();
+    collectHeads();
+    place();
+    queueSync();
+  }
+
   // ---------- 课堂页、复习资料页的初始化（页面显示以后、空闲时） ----------
   async function initPage() {
     who = pageIdentity();
     const mode = PREVIEW ? 'preview' : who.mode;
     pageBook = getBook(course, mode === 'guest' ? '' : (mode === 'preview' ? 'PREVIEW' : who.sid), mode === 'guest' ? 'guest' : mode);
     addStyle();
+    if (REF) await REF.ready;   // 阶段 396：等正文放好（打不开的也会有个了结，“我的笔记”照样能看）
     addEntry();
     await pageBook.ready;
+    if (GRAPH && KG()) {
+      document.addEventListener('kg:card', onGraphCard);
+      listeners.add((book) => { if (book === pageBook) { paintMine(); syncMarks(); } });
+      ROOT.addEventListener('scroll', () => relayout(true), { passive: true });
+      KG().panel.addEventListener('transitionend', () => { relayout(true); queueSync(); });
+      paintMine();
+      syncMarks();
+    }
     collectHeads();
     place();
     takeGoto();
