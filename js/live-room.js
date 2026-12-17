@@ -492,17 +492,20 @@
   // 学生在自己页面的面板里抢答，后台核对，第一个猜中的自动加修为；投屏页每隔几秒读这一轮，有人猜中就显示恭喜；揭晓或关闭大屏时结束
   const winnerOf = (row) => (row && row.winner_sid ? { sid: row.winner_sid, name: row.winner_name, at: row.won_at } : null);
   window.ClassLivePuzzle = {
-    points: (window.ClassLive.PUZZLE || {}).points || 5,
+    points: (window.ClassLive.PUZZLE || {}).points || 1,
     tries: (window.ClassLive.PUZZLE || {}).tries || 3,
-    delay: (window.ClassLive.PUZZLE || {}).delay || 10,
-    // 出题：后台开一轮，并把游戏状态改为 ask、从后台现在起倒计时 delay 秒（goAt、now 都是后台时钟的毫秒，投屏页据此显示倒计时）
+    // 出题：后台开一轮，并把游戏状态改为 ask，马上可以抢答（2026-12-17 老师：“取消情景猜谜的倒计时”）。surface 只交已经出来的几段
     async open({ key, label, surface, answer, accept }) {
       const current = await roomHere();
-      const t0 = Date.now();
       const result = await backend.rpc('ck_puzzle_open', { p_classroom: Number(current.id), p_key: String(key).slice(0, 60), p_label: label || '',
         p_surface: surface || '', p_answer: answer, p_accept: accept || [], p_points: this.points });
       const row = Array.isArray(result) ? result[0] : result;
-      return { id: row.id, points: row.points, winner: winnerOf(row), goAt: Number(row.go_at) || null, now: Number(row.now) || null, sent: t0, got: Date.now() };
+      return { id: row.id, points: row.points, winner: winnerOf(row) };
+    },
+    // 题面又出来一段（2026-12-17，大屏上一句一句出题）：告诉后台现在看得到的题面，同学页面的“看题面”照这个显示
+    async show(text) {
+      const current = await roomHere();
+      return backend.rpc('ck_puzzle_game', { p_classroom: Number(current.id), p_action: `show:${String(text || '').slice(0, 240)}` });
     },
     // 大屏的游戏状态（2026-11-05）：rules 讲玩法、reveal 揭晓、end 关闭、beat 大屏打开期间报到；学生端据此显示或关掉抢答对话框
     async stage(action) {
@@ -694,12 +697,12 @@
     anchor.insertAdjacentElement('afterend', card);
   })();
 
-  // 笑脸那一行跟着学生页放在“课后心得”最上面（2026-12-09 阶段 375，投屏页只展示、不能点）：一章两个案例、课堂只上一个时，放在看得见的那个案例的
+  // 笑脸那一行跟着学生页放在“课后心得”里（2026-12-09 阶段 375，投屏页只展示、不能点；2026-12-17 起在标题和说明下面）：一章两个案例、课堂只上一个时，放在看得见的那个案例的
   function moodHostOf() { return Array.from(document.querySelectorAll('[data-reflect-teacher]')).find((block) => !block.hidden) || null; }
   function placeMood() {
     const row = document.querySelector('.clp-mood.is-reflect');
     const host = moodHostOf();
-    if (row && host && row.parentElement !== host) host.insertAdjacentElement('afterbegin', row);
+    if (row && host && row.parentElement !== host) window.ClassLive.feedbackBox.placeMood(host, row);
   }
   const fbCard = (() => {
     const box = window.ClassLive.feedbackBox;
@@ -716,7 +719,7 @@
     card.className = 'clp-fb';
     const moodHost = box.mood ? moodHostOf() : null;
     card.innerHTML = box.html(FB, true, { mood: !moodHost });
-    if (moodHost) moodHost.insertAdjacentHTML('afterbegin', box.mood(true));
+    if (moodHost) box.placeMood(moodHost, box.moodRow());
     card.querySelector('form').addEventListener('submit', (event) => event.preventDefault());
     const pager = worksheet && page ? page.querySelector('.case-sequence') || page.querySelector('.closing') : null;
     if (old) old.replaceWith(card);

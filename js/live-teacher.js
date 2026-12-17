@@ -1447,7 +1447,7 @@
       return `<div class="tw-mood-row"><span class="tw-mood-room">${esc(roomName.get(id) || '这堂课')}</span>`
         + `<span class="tw-mood-bar" role="img" aria-label="笑脸 ${up} 人次，不高兴 ${down} 人次"><i class="is-up" style="width:${share}%"></i><i class="is-down" style="width:${n ? 100 - share : 0}%"></i></span>`
         + `<span class="tw-mood-num">😊 ${up} 人次 · ☹️ ${down} 人次${n ? `<small>笑脸 ${share}%</small>` : ''}</span></div>`;
-    }).join('') || `<small>还没有同学选。学生在${PLAIN ? '建议箱上方' : '“课后心得”最上面'}点笑脸或不高兴的脸，每人每堂课一票、选了不能改。</small>`);   // 2026-12-09 起两门课挪到课后心得
+    }).join('') || `<small>还没有同学选。学生在${PLAIN ? '建议箱上方' : '“课后心得”的 ① 前面'}点笑脸或不高兴的脸，每人每堂课一票、选了不能改。</small>`);   // 2026-12-09 起两门课挪到课后心得
   }
   // 建议是针对一堂课的：习经一个案例（两课时）就是一次课，政经一个案例一次课，用案例标明是哪次课
   const sessionLabel = (caseNo) => {
@@ -3236,6 +3236,54 @@
   const LT_PET_NAMES = { deer: '瑶光鹿', cloudfox: '青岚狐', tiger: '紫霄虎', moonhare: '丹霞鸾', sproutdeer: '玄岳麟', dragon: '沧澜蛟', rabbit: '桂影兔' };
   const LT_PET_SHORT = { deer: '鹿', cloudfox: '狐', tiger: '虎', moonhare: '凤', sproutdeer: '麟', dragon: '龙', rabbit: '兔' };
   const LT_PET_STAGES = ['', '初生', '觉醒', '蜕变', '化境'];
+  // ---------- 限时活动（2026-12-17 阶段 402） ----------
+  // 老师：“做任务不需要灵石，召唤的时候需要灵石和悟玉……同时截止到12月30号召唤需要的灵石价格和悟玉价格减半”；同日更正：“闯关只是暂时不收灵石，其它还是要的”“换阵图卡也还是要收的”。
+  // 三项存在 config.promo（lt_pet_admin_set 原样收，不用改 SQL）：until 到哪一天（“2026-12-30”这样的文字，北京时间这一天 24:00 结束；空串＝没有活动）、
+  //   pct 按原价的百分之几收（50＝半价，面板上写“5 折”）、questStones 活动里开章还收不收灵石（0 先不收、召唤时再收，1 照收）。
+  //   默认值、取整照游戏 pet-rules.js 的 promo；在不在活动里由云函数按服务器时间判断，这里只在提示里用老师电脑的时间说一句。
+  const LT_PET_PROMO = { until: '2026-12-30', pct: 50, questStones: 0 };
+  /** “2026-12-30” → 那一天 24:00（北京时间）的毫秒数；空的、不是真日期的返回 0 */
+  function ltPetPromoEnds(text) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || '')), at = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : 0;
+    return at > 0 && new Date(at).toISOString().slice(0, 10) === text ? at + 16 * 3600000 : 0;
+  }
+  /** 后台存的 config.promo → 游戏实际用的值（同 pet-rules.js 的 config()） */
+  function ltPetPromoOf(cfg) {
+    const raw = ltPetObj(cfg) && ltPetObj(cfg.promo) ? cfg.promo : {}, D = LT_PET_PROMO, num = (v, d) => (Number.isFinite(v) && v >= 0 && v <= 1e7 ? v : d);
+    const until = typeof raw.until === 'string' ? raw.until : D.until;
+    return { until: until === '' || ltPetPromoEnds(until) ? until : D.until, pct: Math.min(100, Math.max(10, Math.round(num(raw.pct, D.pct)))), questStones: num(raw.questStones, D.questStones) ? 1 : 0 };
+  }
+  const ltPetPromoInput = (key) => $(`[data-lt-pet-p="${key}"]`);
+  function ltPetPromoFill(promo) {
+    if (!$('[data-lt-pet-promo-box]')) return;
+    ltPetPromoInput('until').value = promo.until;
+    ltPetPromoInput('pct').value = String(promo.pct / 10);
+    ltPetPromoInput('questStones').value = String(promo.questStones);
+    ltPetPromoCheck();
+  }
+  /** 读面板上的三项：{ promo, bad }；不合规的标红，悬停看原因 */
+  function ltPetPromoRead() {
+    const until = ltPetPromoInput('until'), pct = ltPetPromoInput('pct'), bad = [], day = until.value, fold = Number(String(pct.value).trim());
+    const dayWhy = (until.validity && until.validity.badInput) || (day !== '' && !ltPetPromoEnds(day)) ? '活动日期没有填完整' : '';
+    const foldWhy = String(pct.value).trim() === '' ? '几折没填' : !Number.isFinite(fold) || fold < 1 || fold > 10 ? '几折要在 1 到 10 之间' : '';
+    [[until, dayWhy], [pct, foldWhy]].forEach(([input, why]) => { if (why) { bad.push(why); input.setAttribute('aria-invalid', 'true'); input.title = why; } else { input.removeAttribute('aria-invalid'); input.title = ''; } });
+    return { promo: { until: day, pct: Math.round(fold * 10), questStones: ltPetPromoInput('questStones').value === '1' ? 1 : 0 }, bad };
+  }
+  /** 核对三项，并把学生现在会看到的价写在下面（按面板上现在填的数算，还没保存也先算给老师看） */
+  function ltPetPromoCheck() {
+    const note = $('[data-lt-pet-promo-note]');
+    if (!note) return [];
+    const { promo, bad } = ltPetPromoRead(), n = (v) => Number(v).toLocaleString('zh-CN'), ends = ltPetPromoEnds(promo.until);
+    note.classList.toggle('is-bad', bad.length > 0);
+    if (bad.length) { note.textContent = `${bad.join('；')}。改好才能保存。`; return bad; }
+    const day = ends ? `${Number(promo.until.slice(5, 7))} 月 ${Number(promo.until.slice(8, 10))} 日` : '', cut = (v) => Math.ceil(v * promo.pct / 100), plain = '开章收灵石、草药、丹药，后四章另收悟玉；狐、虎召唤只收悟玉，开宝箱不另收，都是原价。';
+    if (!ends) { note.textContent = `没有活动：${plain}`; return bad; }
+    if (Date.now() >= ends) { note.textContent = `活动到 ${day}为止，已经结束：${plain}活动里开的、还没召唤的章，灵石召唤时按原价补收。`; return bad; }
+    const s = ltPetStonesRead(), j = ltPetJadeRead(), fold = promo.pct === 50 ? '半价' : promo.pct >= 100 ? '不打折' : `${promo.pct / 10} 折`;
+    const one = (id) => `${LT_PET_SHORT[id]}召唤要${promo.questStones ? '' : `灵石 ${n(cut(s[id]))}（原价 ${n(s[id])}）、`}悟玉 ${n(cut(j[id]))}（原价 ${n(j[id])}）`;
+    note.textContent = `活动到 ${day}晚上 12 点：${promo.questStones ? `开章的灵石照收、${fold}` : '开章先不收灵石，召唤、开宝箱时再收（每一章只收一次）'}，灵石和悟玉${fold}。${one('cloudfox')}；${one('tiger')}。草药、丹药照收，换阵图卡照收原价。到期自动回到原价。`;
+    return bad;
+  }
   const ltPet = { data: null, loading: false, dirty: false, ready: false, touched: new Set() };   // touched：面板上动过哪几项（阶段 384：保存时只改这些）
   // 悟玉数（2026-12-02 夜 用户：“在控制台可以调整召唤需要的悟玉数量”）：原定的数，和按本学期剩下的时间折算的建议值
   //（悟玉每天最多 21：建议值后四章入场合计 378，是 18 个满额天；原定合计 1,260，要 60 个满额天，本学期够不着）
@@ -3374,6 +3422,7 @@
     if ($('[data-lt-pet-market]')) $('[data-lt-pet-market]').checked = !(cfg.jadeMarket && Number(cfg.jadeMarket.enabled) === 0);   // 默认开
     ltPetSelect('[data-lt-pet-daily]', [[0, '不开放兑换'], [5, '5 枚'], [10, '10 枚'], [20, '20 枚'], [50, '50 枚']].map(([v, text]) => [String(v), text]), (cfg.exchange && cfg.exchange.dailyBuy) ?? 10);
     if ($('[data-lt-pet-skill-box]')) ltPetSkillsFill(ltPetSkillsOf(cfg));
+    ltPetPromoFill(ltPetPromoOf(cfg));   // 限时活动（阶段 402）
     ltPetNote();
   }
   function ltPetNote() {
@@ -3441,6 +3490,12 @@
       status.textContent = `没有保存：灵宠技能里${bad.length > 1 ? `有 ${bad.length} 处` : ''}不合规（${bad[0]}）。改好再点“保存灵宠设置”。`;
       return 'invalid';
     }
+    const promoNow = $('[data-lt-pet-promo-box]') ? ltPetPromoRead() : { promo: null, bad: [] };   // 限时活动（阶段 402）：同样先核对
+    if (promoNow.bad.length) {
+      ltPetPromoCheck();
+      status.textContent = `没有保存：限时活动里${promoNow.bad[0]}。改好再点“保存灵宠设置”。`;
+      return 'invalid';
+    }
     status.textContent = '正在保存……';
     try {
       let base = ltPet.data && ltPet.data.settings ? ltPet.data.settings.config : null;
@@ -3464,6 +3519,7 @@
         else if (key.startsWith('jade.')) put(key, jade[key.slice(5)]);
         else if (key.startsWith('stones.')) put(key, stones[key.slice(7)]);
         else if (key.startsWith('skills.') && skills) put(key, ltPetPath(skills, key.slice(7)));
+        else if (key.startsWith('promo.') && promoNow.promo) put(key, promoNow.promo[key.slice(6)]);
       });
       put('exchange.dailySell', 0);   // 兑换是单向的：只能用灵石换悟玉（dailySell 固定 0，同原来）
       const saved = await backend.rpc('lt_pet_admin_set', { p_course: course.slug, p_enabled: box.checked, p_config: config });
@@ -3552,6 +3608,15 @@
           $('[data-lt-pet-status]').textContent = '灵宠技能已恢复默认值，点“保存灵宠设置”才生效。';
         });
       }
+      // 限时活动（阶段 402）：一改就核对、把学生会看到的价写在下面；改了各章的灵石、悟玉也跟着重算
+      if ($('[data-lt-pet-promo-box]')) {
+        $$('[data-lt-pet-p]').forEach((input) => ['input', 'change'].forEach((type) => input.addEventListener(type, () => { ltPetTouch(`promo.${input.dataset.ltPetP}`); ltPetPromoCheck(); })));
+        $$('[data-lt-pet-j], [data-lt-pet-s]').forEach((input) => input.addEventListener('input', ltPetPromoCheck));
+        ['[data-lt-pet-jade-term]', '[data-lt-pet-jade-default]'].forEach((sel) => $(sel).addEventListener('click', ltPetPromoCheck));
+        const promoSet = (promo, text) => { ltPetPromoFill(promo); ltPetTouch('promo.until', 'promo.pct', 'promo.questStones'); $('[data-lt-pet-status]').textContent = text; };
+        $('[data-lt-pet-promo-default]').addEventListener('click', () => promoSet(LT_PET_PROMO, '限时活动已恢复默认（到 12 月 30 日、5 折、开章先不收灵石），点“保存灵宠设置”才生效。'));
+        $('[data-lt-pet-promo-off]').addEventListener('click', () => promoSet({ ...ltPetPromoRead().promo, pct: ltPetPromoRead().bad.length ? LT_PET_PROMO.pct : ltPetPromoRead().promo.pct, until: '' }, '已改成没有活动，点“保存灵宠设置”才生效。'));
+      }
       $('[data-lt-pet-rate-set]').addEventListener('click', ltPetRateSet);
       $('[data-lt-pet-enabled]').addEventListener('change', () => {
         const box = $('[data-lt-pet-enabled]');
@@ -3563,7 +3628,7 @@
           box.checked = !box.checked;
           ltPetNote();
           const note = $('[data-lt-pet-note]');
-          if (note) note.textContent = '开关没有改：下面“灵宠技能”里有标红的项，改好再拨。';
+          if (note) note.textContent = '开关没有改：下面有标红的项，改好再拨。';
         });
       });
       $('[data-lt-pet-save]').addEventListener('click', ltPetSave);
@@ -5839,6 +5904,7 @@
       Promise.all(kinds.map((kind) => classData.get(kind, rooms))),
       // 额外修为：ck_bonus 各类（猜词第一 wordgame、猜谜抢答 puzzle、PK、辩论 debate、经营沙盘 biz、匿名建议 feedback、
       // 2026-11-05 起：建议被点赞采纳 adopt、点笑脸 mood、一周登录满 3 天 week；时间轴排排站 timeline、分组讨论 discuss、随机抢答 rush、小资料闯关 quest；
+      // 2026-12-17 起课后心得 reflect（每堂课第一次交上写好的心得 +5，后台 ck_reflect_save）；
       // 2026-12-03 起 PK 对决·全班分队的擂台、因果链、数据猜猜猜 team，名称见 BONUS_KIND_NAME）；后台还没有这张表时按 0 算
       classData.get('bonus', rooms).catch(orNone([])),
       // 修炼场（2026-10-22）：本班每人在本课程修炼场累计得到的修为（后台已按每天上限、每题一次核对；还没建表时按 0 算）
@@ -6262,7 +6328,7 @@
   const BONUS_KIND_NAME = {
     wordgame: '猜词游戏第一', puzzle: '情境猜谜第一个猜中', pk: 'PK 对决·两人上台胜者', timeline: 'PK 对决·时间轴排排站（全班分队胜队）',
     team: 'PK 对决·全班分队胜队（擂台抢答、因果链拼图赛、数据猜猜猜）', debate: '辩论赛', biz: '经营沙盘', discuss: '分组讨论', rush: '随机抢答',
-    quest: '小资料分析闯关', feedback: '匿名建议（2026-11-24 以前）', adopt: '匿名建议被采纳', mood: '点笑脸', week: '一周登录满 3 天',
+    quest: '小资料分析闯关', feedback: '匿名建议（2026-11-24 以前）', adopt: '匿名建议被采纳', mood: '点笑脸', week: '一周登录满 3 天', reflect: '课后心得',
   };
   const bonusText = (kinds, sep) => Object.entries(kinds || {}).filter(([, pts]) => Number(pts)).sort((a, b) => b[1] - a[1])
     .map(([kind, pts]) => `${BONUS_KIND_NAME[kind] || kind} ${Math.round(pts * 10) / 10}`).join(sep || '；');
@@ -6277,12 +6343,14 @@
     const meetings = realmUnits().reduce((s, u) => s + u.meetings, 0);
     const counts = realmResult ? REALMS.map((realm) => realmResult.rows.filter((row) => row.inRoster && row.realm === realm.level).length) : null;
     const rosterN = realmResult ? realmResult.rows.filter((row) => row.inRoster).length : 0;
+    const scale = window.ClassLive.realmScale ? window.ClassLive.realmScale(max, course.slug) : null;   // 2026-12-17：各境界、小层次从多少修为起
     $('[data-realm-legend]').innerHTML = REALMS.map((realm, i) => {
       const n = counts ? counts[i] : null;
       const share = counts && rosterN ? Math.round((n / rosterN) * 100) : 0;
       return `<div class="tw-rm-step is-r${realm.level}" style="--h:${realm.level}">${realmChip(realm.level)}
         <b>${n == null ? '—' : n}<small>人</small></b>
-        <span>${realm.min ? `≥ ${Math.ceil(realm.min * max)} 修为 · ${Math.round(realm.min * 100)}%` : '起步'}</span>
+        <span>${realm.min ? `≥ ${scale ? scale[i].from : Math.ceil(realm.min * max)} 修为 · ${Math.round(realm.min * 100)}%` : '起步'}</span>
+        ${scale ? `<span class="tw-rm-sub">${scale[i].stages.slice(1).map((s) => `<i style="font-style:normal;white-space:nowrap">${esc(s.stage === 3 ? s.title : s.name)} ${s.from}</i>`).join(' · ')}</span>` : ''}
         <span>${esc(realm.look || '')}${counts ? ` · 占 ${share}%` : ''}</span>
         <span class="tw-rm-share" title="占本班点名册 ${share}%"><i style="width:${share}%"></i></span></div>`;
     }).join('');
@@ -6290,7 +6358,7 @@
     const lastText = last ? `上次结算 <b>${esc(`${isoDay(last).slice(5)} ${clock(last).slice(0, 5)}`)}</b>` : '还没有在这台电脑上结算过';
     $('[data-realm-summary]').innerHTML = `本班上课范围：<b>${esc(scopeText(state.klass))}</b>（在“导出与清理 → 班级”里设置） · 共 <b>${meetings}</b> 次课 · 满分 <b>${max}</b> 修为`
       + `${realmResult && !realmResult.saved ? ` · 已上过 <b>${realmResult.units}/${realmResult.total}</b> 个${UNIT}` : ''} · ${lastText}。`
-      + `<br>每次课 100：签到 20、作答完成 35、作答正确 35、弹幕最多 10；请假的课计 ${POINTS.leave}（请假的同学之后用那次课的课堂码登录可以补交题目，作答照常计修为），没登录也没请假的课不得修为；老师点赞、猜词、猜谜、PK、辩论、经营沙盘、匿名建议、修炼场是额外奖励（见下方规则）。${esc(realmSaved)}`;
+      + `<br>每次课 100：签到 20、作答完成 35、作答正确 35、弹幕最多 10；请假的课计 ${POINTS.leave}（请假的同学之后用那次课的课堂码登录可以补交题目，作答照常计修为），没登录也没请假的课不得修为；老师点赞、猜词、猜谜、PK、辩论、经营沙盘、课后心得、匿名建议、修炼场是额外奖励（见下方规则）。${esc(realmSaved)}`;
     const countBox = $('[data-realm-count]');
     if (!realmResult) {
       if (countBox) countBox.textContent = '点“重新计算”查看本班修为。';
@@ -6394,7 +6462,7 @@
       row.detail.right, row.detail.danmaku, row.detail.like || 0, row.detail.game || 0, bonusText(row.gameKinds), row.detail.practice || 0, row.detail.lingtian || 0, row.flags.join('；')]);
     download(`${course.title}_${safeName(state.klass.name)}_修为境界_${window.ClassLive.today()}.csv`,
       csv([['名次', '学号', '姓名', '境界', '宗门', '修为', '满分', '签到', '请假', '作答完成', '作答正确', '弹幕', '点赞（额外）',
-        '额外加分：猜词第一、猜谜抢答、PK 对决（两人上台胜者、全班分队胜队）、辩论、经营沙盘、分组讨论、随机抢答、小资料闯关、匿名建议（含点赞采纳）、点笑脸、每周登录（额外）',
+        '额外加分：猜词第一、猜谜抢答、PK 对决（两人上台胜者、全班分队胜队）、辩论、经营沙盘、分组讨论、随机抢答、小资料闯关、课后心得、匿名建议（含点赞采纳）、点笑脸、每周登录（额外）',
         '额外加分明细（按种类）', '修炼场（额外）', '云间灵田服丹（额外）', '提示'], ...rows]));
   });
   // ---------------- 修炼场题库（2026-10-22）：工作台里带着本课程题库（gzip＋base64），按单元版本号同步到后台 ----------------
@@ -7021,7 +7089,7 @@
         ['学习行为明细', '每个动作一行：登录方式、签到（每个课堂每天第一次进入）、选择递交、文字作答、作业递交（政治经济学）、发弹幕或祭出法宝（撤回的不算）、修炼场答题（含课后自修）、情境猜谜抢答、聊天室发言。时间都是北京时间；“小时”可用来看一天里什么时候在学。'],
         ['每日概况', '每人每天一行，把上面的明细按天汇总；“签到”1＝当天进过课堂。'],
         ['学生汇总', '每人一行；点名册上一直没有活动的同学也列出（全是 0）。'],
-        ['额外加分', '每条额外加分记录一行（老师结算修为时计入“额外加分”，不计入满分）：种类有猜词游戏第一、情境猜谜第一个猜中、PK 对决（两人上台胜者；全班分队胜队——时间轴排排站记“时间轴排排站”，擂台抢答、因果链拼图赛、数据猜猜猜记“全班分队胜队”）、辩论赛、经营沙盘、分组讨论、随机抢答、小资料分析闯关、匿名建议被采纳、点笑脸、一周登录满 3 天等。同一人同一课堂同一天同一种合成一行；“日期”是加分那天。'],
+        ['额外加分', '每条额外加分记录一行（老师结算修为时计入“额外加分”，不计入满分）：种类有猜词游戏第一、情境猜谜第一个猜中、PK 对决（两人上台胜者；全班分队胜队——时间轴排排站记“时间轴排排站”，擂台抢答、因果链拼图赛、数据猜猜猜记“全班分队胜队”）、辩论赛、经营沙盘、分组讨论、随机抢答、小资料分析闯关、课后心得、匿名建议被采纳、点笑脸、一周登录满 3 天等。同一人同一课堂同一天同一种合成一行；“日期”是加分那天。'],
         ['做图建议', '工作台“学情分析”已经画好常用的图；也可以用 Excel“插入 → 数据透视表”自己做：按日期统计在线分钟和人数看学习趋势；按星期和小时看学习时段分布；按学号看个人投入；按行为类型看各种活动的比例。']];
       const O = window.ClassLive.office;
       O.save(O.xlsxBook([
@@ -7336,7 +7404,7 @@
     }
     I.tableView(cA, ['日期', '课堂', '到课', '到课率', '请假', '没来也没请假'], attendRows.map((r) => [r.l.day, r.l.room.name, r.n, `${r.rate}%`, r.leave, Math.max(0, total - r.n - r.leave)]));
     // 1b 课堂感受（笑脸）
-    const cB = card(grid, '课堂感受', `${PLAIN ? '建议箱上方' : '课后心得最上面'}“上完这堂课，你感觉怎么样？”：右边是开心、左边是不开心的人数（匿名，只有人数）。`);
+    const cB = card(grid, '课堂感受', `${PLAIN ? '建议箱上方' : '课后心得的 ① 前面'}“上完这堂课，你感觉怎么样？”：右边是开心、左边是不开心的人数（匿名，只有人数）。`);
     const hostB = document.createElement('div'); cB.appendChild(hostB);
     const moodRows = lessons.map((l) => {
       const rows = L.moods.filter((m) => String(m.classroom) === String(l.room.id));

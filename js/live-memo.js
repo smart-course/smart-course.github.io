@@ -7,7 +7,7 @@
  * 入口：顶栏“笔记”（[data-memo-open]）、“我的课堂”的“云间笔记”卡片（live-teacher.js 的 renderHub）、“日程”某一天详情里列出的笔记条目。
  *
  * 编辑器（自己写的分块编辑器，不用外部库）：一个可编辑的大框（contenteditable）里一段一块：一级／二级／三级标题、正文、核对清单、项目符号、编号、分隔线；
- *   行内有加粗、斜体、高亮、链接。打字、中文输入法交给浏览器；回车拆块、退格并块、跨块选中后删除或输入、粘贴（只按纯文本）、剪切由这里接管，改的是数据，再画出来。
+ *   行内有加粗、斜体、下划线、删除线、高亮、链接。打字、中文输入法交给浏览器；回车拆块、退格并块、跨块选中后删除或输入、粘贴（只按纯文本）、剪切由这里接管，改的是数据，再画出来。
  *   输入法正在拼写时绝不重画；浏览器自己改出不认识的结构时，按“读回”的规则把字一个不落地收进数据（宁可少做功能也不丢字、不乱序）。
  *   勾选框、复制、拖动把手、“展开全部”、日期和班级小牌画在正文上面一层（不在可编辑框里），点它们不会把光标弄乱。
  * 核对清单：勾上＝已完成，沉到同一组未完成的下面，已完成的按完成时间从新到旧；取消勾选回到未完成的末尾；一项可以多行（⇧回车换行，粘贴的多行留在一项里），
@@ -19,11 +19,19 @@
  *   两台设备同时改同一篇（2026-12-09 下午老师：“两台设备同时改同一篇时，以最新改动的版本为准。”）：后台比改动时刻，新的留下，没采用的、被盖掉的那一份进“旧版本”可以找回，
  *   页面轻提示一句；正在打字、输入法拼写中先不换正文，等这一下输入结束再换，光标留在原来那一段。只改了置顶、文件夹的一边和另一边合在一起（不算改动时刻）。
  *   关页面前把没存的先存进 localStorage（下次打开补上），再尽量同步；离线照常写，联网后补传。后台还没执行这份 SQL 时只存在这台电脑上，页面写明。
- * 和课表、日程、校历联动（live-planner.js 的只读接口 ClassLivePlanner.peek）：插入“日期标题”“班级标题”；“按课表生成下周备课”；日期小牌显示教学周和节假日，
+ * 和课表、日程、校历联动（live-planner.js 的只读接口 ClassLivePlanner.peek）：插入“日期标题”“班级标题”；“按课表生成备课”；日期小牌显示教学周和节假日，
  *   点它打开“日程”的这一天；班级小牌显示下次上课时间；“日程”某一天的详情里列出笔记里这一天标题下的条目（classlive:planner-day 事件），点了回到笔记对应位置。
  * 其他：置顶、文件夹、删除进“最近删除”（30 天后不再显示）、后台每篇留最近 20 个旧版本可回看恢复、导出 Markdown／Word（ClassLive.office）、打印。
  * 字数（2026-12-09 下午，老师：“云间笔记要能够统计每篇笔记的字数”）：口径同 Word 的“字数”（wordStats 纯函数）；编辑区顶上那行时间后面“共N字”，选中时“已选N字／共M字”，
  *   点开是“字数统计”小面板（字数、字符数、段落数、核对清单、各一级标题下的字数）；列表每篇的时间后面也写字数。只在网页上算，不存后台；按段、按篇缓存，不拖慢打字。
+ * 2026-12-17（阶段 401）老师：“云间笔记再设置一个隐私模式，可以对里面的每篇笔记（右上角可以上锁，可以再加一层密码），需要输入4位或6位数密码才能打开并看到这篇笔记。
+ *   加入下划线和删除线选项，插入班级标题可以设置想要的周数，而不是只有下一周。笔记本为什么有时候不能用回车键插入标记内容？创建新笔记的时候分几种类型……”
+ *   · 单独上锁：见“每篇笔记单独上锁”一段（后台 ck_memo_open／ck_memo_lock，tools/cloudbase-pg-20261217-云间笔记上锁.sql）；这台电脑上只存密文，锁着的时候内存里也没有正文；
+ *     标题锁着也看得见，所以没写标题的（平时拿第一行字当标题）锁上以后写“没写标题的笔记”（headTitle、titleOf；后台 ck_memo_titled 同一个规矩）；
+ *   · 三种笔记：prompt 清单、上课内容、普通笔记（KINDS、fitKind），记在正文 JSON 的 kind 里；以前写的没有 kind，照旧；一组清单全用完收起来了，上面出一行“＋ 写一条”（addLine、addOpen）；
+ *   · 班级标题可以指定第几周（段落上的 w、wm；见“第几周”一段）；
+ *   · 回车（sticky、nextType、splitAtSel）和输入法拼写的收尾（finishComp、settleComp、endIme）；
+ *   · 同一台电脑几个标签页共用一份本机存储：每一条记着是哪一页写的、包含了哪几页的内容（wb、wt、seen；holds、setAside、settleAside），都断着网改了同一篇也不互相盖掉。
  * 对外：window.ClassLiveMemo = { ready(backend, { courses }), open({ memo, block, day }), close(), leave(), paintSummary(), summary(), dayItems(day), debug }。
  * “我的课堂”入口卡片的补充样式也写在这里（.tw-hub，卡片本身照“课堂网页”的 .tw-page）。
  */
@@ -48,12 +56,14 @@
   let bcTimer = 0;
   try {
     bc = new BroadcastChannel('classlive-memo');
-    bc.onmessage = () => { clearTimeout(bcTimer); bcTimer = setTimeout(() => { if (S.loaded) pull(); }, 1200); };
+    // 那边刚给一篇上了锁、换了密码（'lock'）：不等，马上读一次云端，把这边的明文清掉
+    bc.onmessage = (event) => { clearTimeout(bcTimer); bcTimer = setTimeout(() => { if (S.loaded) pull(); }, event.data === 'lock' ? 0 : 1200); };
   } catch (error) { bc = null; }
-  const shout = () => { try { if (bc) bc.postMessage('saved'); } catch (error) { /* 忽略 */ } };
+  const shout = (what = 'saved') => { try { if (bc) bc.postMessage(what); } catch (error) { /* 忽略 */ } };
 
   // ---------------- 常量与小工具 ----------------
   const SQL = 'tools/cloudbase-pg-20261209-云间笔记.sql';
+  const LOCK_SQL = 'tools/cloudbase-pg-20261217-云间笔记上锁.sql';
   const MAX_BYTES = 512 * 1024;
   const WARN_BYTES = 480 * 1024;
   const HISTORY_MAX = 500;
@@ -64,6 +74,7 @@
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const one = (value) => (Array.isArray(value) ? value[0] : value) || {};
   const IS_MAC = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || '') || /Mac OS X/.test(navigator.userAgent || '');
+  const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (/Mac/.test(navigator.platform || '') && navigator.maxTouchPoints > 1);
   const MOD = IS_MAC ? '⌘' : 'Ctrl+';
   const SHIFT_MOD = IS_MAC ? '⇧⌘' : 'Ctrl+Shift+';
   const pad = (n) => String(n).padStart(2, '0');
@@ -95,6 +106,112 @@
       return h.toString(16).padStart(8, '0').repeat(4);
     }
   }
+  // ---- 本机加密（纯函数；测试/gcm401.test.cjs 按这两行标记截出来，和系统自带的 AES-GCM 对着测）开始 ----
+  // 上了锁的笔记存在这台电脑上的是密文：AES-256-GCM，钥匙由密码派生（PBKDF2-SHA256）。解密用浏览器自带的 crypto.subtle；
+  // 加密自己算一份同步的：关页面那一刻（pagehide）等不到异步的 crypto.subtle，最后一两秒打的字也要存得下来，又不能存明文
+  const AES = (() => {
+    const S = new Uint8Array(256);
+    const T = new Uint32Array(256);
+    const rotl8 = (x, n) => ((x << n) | (x >>> (8 - n))) & 255;
+    let p = 1;
+    let q = 1;
+    do {
+      p = (p ^ (p << 1) ^ (p & 128 ? 0x11b : 0)) & 255;
+      q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255;
+      if (q & 128) q ^= 9;
+      S[p] = q ^ rotl8(q, 1) ^ rotl8(q, 2) ^ rotl8(q, 3) ^ rotl8(q, 4) ^ 0x63;
+    } while (p !== 1);
+    S[0] = 0x63;
+    for (let i = 0; i < 256; i += 1) { const s = S[i]; const s2 = ((s << 1) ^ (s & 128 ? 0x11b : 0)) & 255; T[i] = ((s2 << 24) | (s << 16) | (s << 8) | (s2 ^ s)) >>> 0; }
+    const sub = (w) => ((S[w >>> 24] << 24) | (S[(w >>> 16) & 255] << 16) | (S[(w >>> 8) & 255] << 8) | S[w & 255]) >>> 0;
+    const ror = (x, n) => ((x >>> n) | (x << (32 - n))) >>> 0;
+    function expand(raw) {
+      const w = new Uint32Array(60);
+      for (let i = 0; i < 8; i += 1) w[i] = ((raw[4 * i] << 24) | (raw[4 * i + 1] << 16) | (raw[4 * i + 2] << 8) | raw[4 * i + 3]) >>> 0;
+      let rc = 1;
+      for (let i = 8; i < 60; i += 1) {
+        let t = w[i - 1];
+        if (i % 8 === 0) { t = (sub(ror(t, 24)) ^ (rc << 24)) >>> 0; rc <<= 1; } else if (i % 8 === 4) t = sub(t);
+        w[i] = (w[i - 8] ^ t) >>> 0;
+      }
+      return w;
+    }
+    // 加密一个 16 字节的块（四个 32 位数，大端），结果写进 out
+    function block(w, a, b, c, d, out) {
+      let s0 = a ^ w[0]; let s1 = b ^ w[1]; let s2 = c ^ w[2]; let s3 = d ^ w[3];
+      for (let r = 4; r < 56; r += 4) {
+        const t0 = T[s0 >>> 24] ^ ror(T[(s1 >>> 16) & 255], 8) ^ ror(T[(s2 >>> 8) & 255], 16) ^ ror(T[s3 & 255], 24) ^ w[r];
+        const t1 = T[s1 >>> 24] ^ ror(T[(s2 >>> 16) & 255], 8) ^ ror(T[(s3 >>> 8) & 255], 16) ^ ror(T[s0 & 255], 24) ^ w[r + 1];
+        const t2 = T[s2 >>> 24] ^ ror(T[(s3 >>> 16) & 255], 8) ^ ror(T[(s0 >>> 8) & 255], 16) ^ ror(T[s1 & 255], 24) ^ w[r + 2];
+        const t3 = T[s3 >>> 24] ^ ror(T[(s0 >>> 16) & 255], 8) ^ ror(T[(s1 >>> 8) & 255], 16) ^ ror(T[s2 & 255], 24) ^ w[r + 3];
+        s0 = t0; s1 = t1; s2 = t2; s3 = t3;
+      }
+      out[0] = (((S[s0 >>> 24] << 24) | (S[(s1 >>> 16) & 255] << 16) | (S[(s2 >>> 8) & 255] << 8) | S[s3 & 255]) ^ w[56]) >>> 0;
+      out[1] = (((S[s1 >>> 24] << 24) | (S[(s2 >>> 16) & 255] << 16) | (S[(s3 >>> 8) & 255] << 8) | S[s0 & 255]) ^ w[57]) >>> 0;
+      out[2] = (((S[s2 >>> 24] << 24) | (S[(s3 >>> 16) & 255] << 16) | (S[(s0 >>> 8) & 255] << 8) | S[s1 & 255]) ^ w[58]) >>> 0;
+      out[3] = (((S[s3 >>> 24] << 24) | (S[(s0 >>> 16) & 255] << 16) | (S[(s1 >>> 8) & 255] << 8) | S[s2 & 255]) ^ w[59]) >>> 0;
+    }
+    // GHASH 的表：第 j 个半字节取值 n 时要异或进来的 128 位数
+    function table(h) {
+      const M = new Uint32Array(32 * 16 * 4);
+      let v0 = h[0]; let v1 = h[1]; let v2 = h[2]; let v3 = h[3];
+      for (let i = 0; i < 128; i += 1) {
+        const j = i >> 2;
+        const bit = 8 >> (i & 3);
+        for (let n = 0; n < 16; n += 1) if (n & bit) { const k = (j * 16 + n) * 4; M[k] ^= v0; M[k + 1] ^= v1; M[k + 2] ^= v2; M[k + 3] ^= v3; }
+        const low = v3 & 1;
+        v3 = ((v3 >>> 1) | (v2 << 31)) >>> 0; v2 = ((v2 >>> 1) | (v1 << 31)) >>> 0; v1 = ((v1 >>> 1) | (v0 << 31)) >>> 0; v0 = v0 >>> 1;
+        if (low) v0 = (v0 ^ 0xe1000000) >>> 0;
+      }
+      return M;
+    }
+    function key(raw) {
+      const w = expand(raw);
+      const h = new Uint32Array(4);
+      block(w, 0, 0, 0, 0, h);
+      return { w, M: table(h) };
+    }
+    // 加密：iv 12 字节；返回 密文＋16 字节校验（和 crypto.subtle.encrypt 的 AES-GCM 一样的排法）
+    function seal(k, iv, data) {
+      const n = data.length;
+      const out = new Uint8Array(n + 16);
+      const { w, M } = k;
+      const i0 = ((iv[0] << 24) | (iv[1] << 16) | (iv[2] << 8) | iv[3]) >>> 0;
+      const i1 = ((iv[4] << 24) | (iv[5] << 16) | (iv[6] << 8) | iv[7]) >>> 0;
+      const i2 = ((iv[8] << 24) | (iv[9] << 16) | (iv[10] << 8) | iv[11]) >>> 0;
+      const ks = new Uint32Array(4);
+      let y0 = 0; let y1 = 0; let y2 = 0; let y3 = 0;
+      const mul = () => {
+        let z0 = 0; let z1 = 0; let z2 = 0; let z3 = 0;
+        for (let j = 0; j < 32; j += 1) {
+          const word = j < 8 ? y0 : j < 16 ? y1 : j < 24 ? y2 : y3;
+          const at = (j * 16 + ((word >>> (28 - 4 * (j & 7))) & 15)) * 4;
+          z0 ^= M[at]; z1 ^= M[at + 1]; z2 ^= M[at + 2]; z3 ^= M[at + 3];
+        }
+        y0 = z0 >>> 0; y1 = z1 >>> 0; y2 = z2 >>> 0; y3 = z3 >>> 0;
+      };
+      let ctr = 2;
+      for (let pos = 0; pos < n; pos += 16, ctr += 1) {
+        block(w, i0, i1, i2, ctr >>> 0, ks);
+        const m = Math.min(16, n - pos);
+        for (let j = 0; j < m; j += 1) out[pos + j] = data[pos + j] ^ ((ks[j >> 2] >>> (24 - 8 * (j & 3))) & 255);
+        let c0 = 0; let c1 = 0; let c2 = 0; let c3 = 0;
+        for (let j = 0; j < m; j += 1) { const b = out[pos + j] << (24 - 8 * (j & 3)); if (j < 4) c0 |= b; else if (j < 8) c1 |= b; else if (j < 12) c2 |= b; else c3 |= b; }
+        y0 = (y0 ^ c0) >>> 0; y1 = (y1 ^ c1) >>> 0; y2 = (y2 ^ c2) >>> 0; y3 = (y3 ^ c3) >>> 0;
+        mul();
+      }
+      y2 = (y2 ^ Math.floor(n / 0x20000000)) >>> 0;   // 长度（按位数）：高 32 位、低 32 位
+      y3 = (y3 ^ (n << 3)) >>> 0;
+      mul();
+      block(w, i0, i1, i2, 1, ks);
+      [y0 ^ ks[0], y1 ^ ks[1], y2 ^ ks[2], y3 ^ ks[3]].forEach((x, i) => { for (let j = 0; j < 4; j += 1) out[n + 4 * i + j] = (x >>> (24 - 8 * j)) & 255; });
+      return out;
+    }
+    return { key, seal };
+  })();
+  const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = (text) => Uint8Array.from(atob(String(text || '')), (c) => c.charCodeAt(0));
+  // ---- 本机加密（纯函数）结束 ----
   function deviceId() {
     try {
       let id = localStorage.getItem('cloud-memo-device');
@@ -136,19 +253,23 @@
       up: svg('<path d="m6 14 6-6 6 6"/>'),
       down: svg('<path d="m6 10 6 6 6-6"/>'),
       next: svg('<path d="m9.5 5 7 7-7 7"/>'),
+      lock: svg('<rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.2 10.5V7.8a3.8 3.8 0 0 1 7.6 0v2.7"/>'),
+      unlock: svg('<rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.2 10.5V7.6a3.8 3.8 0 0 1 7.3-1.5"/>'),
+      prompt: svg('<circle cx="6" cy="7" r="2.6"/><path d="m4.9 7 .9.9 1.5-1.7" stroke-width="1.3"/><circle cx="6" cy="17" r="2.6"/><path d="M12 7h8.5M12 17h8.5"/>'),
+      lesson: svg('<rect x="3.5" y="4.5" width="17" height="11.5" rx="1.8"/><path d="M8 20l2.4-4M16 20l-2.4-4"/><path d="M7.5 8.5h6M7.5 12h9"/>'),
     };
   })();
 
-  // ---------------- 行内文字（runs）：[{ t 文字（换行写 \n）, b 加粗, i 斜体, m 高亮, a 链接 }] ----------------
-  // 数据里每段存成规范的小段 HTML（h）：只有 <b> <i> <mark> <a href> <br> 和转义过的文字；读的时候按自己的规则解析，不认识的标签一律当文字
-  const sameMarks = (x, y) => !x.b === !y.b && !x.i === !y.i && !x.m === !y.m && (x.a || '') === (y.a || '');
+  // ---------------- 行内文字（runs）：[{ t 文字（换行写 \n）, b 加粗, i 斜体, u 下划线, s 删除线, m 高亮, a 链接 }] ----------------
+  // 数据里每段存成规范的小段 HTML（h）：只有 <b> <i> <u> <s> <mark> <a href> <br> 和转义过的文字；读的时候按自己的规则解析，不认识的标签一律当文字
+  const sameMarks = (x, y) => !x.b === !y.b && !x.i === !y.i && !x.u === !y.u && !x.s === !y.s && !x.m === !y.m && (x.a || '') === (y.a || '');
   function normRuns(list) {
     const out = [];
     list.forEach((r) => {
       if (!r || !r.t) return;
       const last = out[out.length - 1];
       if (last && sameMarks(last, r)) last.t += r.t;
-      else { const n = { t: r.t }; if (r.b) n.b = 1; if (r.i) n.i = 1; if (r.m) n.m = 1; if (r.a) n.a = r.a; out.push(n); }
+      else { const n = { t: r.t }; if (r.b) n.b = 1; if (r.i) n.i = 1; if (r.u) n.u = 1; if (r.s) n.s = 1; if (r.m) n.m = 1; if (r.a) n.a = r.a; out.push(n); }
     });
     return out;
   }
@@ -156,15 +277,15 @@
   const decode = (s) => s.replace(/&(lt|gt|quot|#39|nbsp|amp);/g, (m, e) => ({ lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ', amp: '&' }[e]));
   const escText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const escAttr = (s) => escText(s).replace(/"/g, '&quot;');
-  const TAG_RE = /<(\/?)(b|i|mark|a|br)\b([^>]*)>/gi;
+  const TAG_RE = /<(\/?)(b|i|u|s|mark|a|br)\b([^>]*)>/gi;
   const runsCache = new Map();
   function runsOf(h) {
     const key = String(h || '');
     const hit = runsCache.get(key);
     if (hit) return hit;
     const out = [];
-    const st = { b: 0, i: 0, m: 0, a: [] };
-    const marks = () => ({ b: st.b > 0, i: st.i > 0, m: st.m > 0, a: st.a[st.a.length - 1] || '' });
+    const st = { b: 0, i: 0, u: 0, s: 0, m: 0, a: [] };
+    const marks = () => ({ b: st.b > 0, i: st.i > 0, u: st.u > 0, s: st.s > 0, m: st.m > 0, a: st.a[st.a.length - 1] || '' });
     const text = (raw) => { if (raw) out.push({ t: decode(raw), ...marks() }); };
     let last = 0;
     let m;
@@ -184,7 +305,7 @@
       st[k] = Math.max(0, st[k] + (close ? -1 : 1));
     }
     text(key.slice(last));
-    const runs = normRuns(out.map((r) => ({ t: r.t, b: r.b, i: r.i, m: r.m, a: r.a })));
+    const runs = normRuns(out.map((r) => ({ t: r.t, b: r.b, i: r.i, u: r.u, s: r.s, m: r.m, a: r.a })));
     if (runsCache.size > 4000) runsCache.clear();
     runsCache.set(key, runs);
     return runs;
@@ -193,6 +314,8 @@
     return runs.map((r) => {
       let s = r.t.split('\n').map(escText).join('<br>');
       if (r.m) s = `<mark>${s}</mark>`;
+      if (r.s) s = `<s>${s}</s>`;
+      if (r.u) s = `<u>${s}</u>`;
       if (r.i) s = `<i>${s}</i>`;
       if (r.b) s = `<b>${s}</b>`;
       if (r.a) s = `<a href="${escAttr(r.a)}">${s}</a>`;
@@ -262,6 +385,9 @@
         const style = n.style || {};
         if (tag === 'B' || tag === 'STRONG' || /^(bold|bolder|[6-9]00)$/.test(style.fontWeight || '')) s2.b = 1;
         if (tag === 'I' || tag === 'EM' || style.fontStyle === 'italic') s2.i = 1;
+        const line = tag === 'A' ? '' : `${style.textDecorationLine || ''} ${style.textDecoration || ''}`;
+        if (tag === 'U' || tag === 'INS' || /underline/.test(line)) s2.u = 1;
+        if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL' || /line-through/.test(line)) s2.s = 1;
         if (tag === 'MARK') s2.m = 1;
         if (tag === 'A' && n.getAttribute('href')) s2.a = safeHref(n.getAttribute('href'));
         if (BLOCKISH.test(tag) && out.length && !/\n$/.test(out[out.length - 1].t)) out.push({ t: '\n', ...st });
@@ -276,7 +402,7 @@
     return normRuns(out);
   }
 
-  // ---------------- 段落（block）：{ id, t 种类, h 文字, c 已完成, d 完成时刻, f 已完成一组收起, date 日期标题, k 班级标题 } ----------------
+  // ---------------- 段落（block）：{ id, t 种类, h 文字, c 已完成, d 完成时刻, f 已完成一组收起, date 日期标题, k 班级标题, w 班级标题指定第几周, wm 那一周的第一天 } ----------------
   const TYPES = ['p', 'h1', 'h2', 'h3', 'todo', 'ul', 'ol', 'hr'];
   const TYPE_NAMES = { p: '正文', h1: '一级标题', h2: '二级标题', h3: '三级标题', todo: '核对清单', ul: '项目符号', ol: '编号', hr: '分隔线' };
   const isList = (t) => t === 'todo' || t === 'ul' || t === 'ol';
@@ -292,11 +418,28 @@
     if (t === 'todo' && b.c) { out.c = 1; out.d = Number(b.d) || Date.now(); if (b.f) out.f = 1; }
     if (isHead(t) && /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) out.date = b.date;
     if (isHead(t) && b.k != null && String(b.k) && String(b.k).length <= 40) out.k = String(b.k);
+    if (out.k && Number(b.w) >= 1 && Number(b.w) <= 40 && /^\d{4}-\d{2}-\d{2}$/.test(String(b.wm || ''))) { out.w = Math.floor(Number(b.w)); out.wm = String(b.wm); }
     return out;
   }
   const cleanBlocks = (list) => { const seen = new Set(); const out = (Array.isArray(list) ? list : []).slice(0, 5000).map((b) => cleanBlock(b, seen)); return out.length ? out : [newBlock('h1')]; };
-  // 比两份正文是不是一样（键的先后不同也算一样）；m.base 存的就是这个
-  const canon = (blocks) => JSON.stringify((blocks || []).map((b) => [b.id, b.t, b.h || '', b.c ? 1 : 0, b.c ? Number(b.d) || 0 : 0, b.f ? 1 : 0, b.date || '', b.k == null ? '' : String(b.k)]));
+  // 比两份正文是不是一样（键的先后不同也算一样）；m.base 存的就是这个。2026-12-17 加的“第几周”只在有的时候才排进来，笔记的类型（kind）接在最后：旧笔记算出来和以前一模一样
+  const canon = (blocks, kind) => JSON.stringify((blocks || []).map((b) => [b.id, b.t, b.h || '', b.c ? 1 : 0, b.c ? Number(b.d) || 0 : 0, b.f ? 1 : 0, b.date || '', b.k == null ? '' : String(b.k)].concat(b.w ? [b.w, b.wm] : []))) + (kind ? `|${kind}` : '');
+  const canonOf = (m) => canon(m.blocks, m.kind);
+  // ---- 笔记的类型（2026-12-17 阶段 401）：记在正文 JSON 的 kind 里；以前的笔记没有，样子和行为照旧 ----
+  // 老师：“创建新笔记的时候分几种类型，一种是记录prompt的，里面都是标记内容，点击前面的标记自动归入已完成并隐藏。一种是记录上课班级要讲的内容。
+  //   还有一种就是目前没有的正常的笔记功能（就是什么都没有，跟mac的笔记一样，第一行是大号标题，下面是正文，中间有分割线。）”
+  const KINDS = { prompt: 'prompt 清单', class: '上课内容', note: '普通笔记' };
+  const cleanKind = (k) => (Object.prototype.hasOwnProperty.call(KINDS, String(k || '')) ? String(k) : '');
+  // prompt 清单：第一行是标题，下面每一段都带标记（标题、分隔线除外）；普通笔记：第一行是标题。不合的改过来（字一个不动），本来就合的原样返回
+  function fitKind(blocks, kind) {
+    if (kind !== 'prompt' && kind !== 'note') return blocks;
+    let out = blocks;
+    const put = (i, b) => { if (out === blocks) out = blocks.slice(); out[i] = b; };
+    if (!out.length || out[0].t === 'hr' || isList(out[0].t)) out = [newBlock('h1')].concat(out);
+    if (out[0].t !== 'h1') put(0, { id: out[0].id, t: 'h1', h: out[0].h, ...(out[0].date ? { date: out[0].date } : {}), ...(out[0].k ? { k: out[0].k } : {}), ...(out[0].w ? { w: out[0].w, wm: out[0].wm } : {}) });
+    if (kind === 'prompt') for (let i = 1; i < out.length; i += 1) if (out[i].t === 'p' || out[i].t === 'ul' || out[i].t === 'ol') put(i, { id: out[i].id, t: 'todo', h: out[i].h });
+    return out;
+  }
   // 字数：一段一个缓存（段落对象改了就是新对象，同一段不重算），一篇一个缓存（这一篇改了才是新的段落数组，才重新加）
   const WC_ZERO = Object.freeze({ words: 0, chars: 0, charsAll: 0 });
   const wcBlocks = new WeakMap();
@@ -339,6 +482,10 @@
     for (const b of blocks) { const line = textOf(b).split('\n').map((s) => s.trim()).find(Boolean); if (line) return line.slice(0, 120); }
     return '';
   }
+  // 上了锁的一篇，标题锁着也看得见（列表、“已上锁”的画面、云端标题那一栏），所以只认真正的标题：第一行有字的是正文、清单（没写标题）就不拿它当，免得从这里漏出一行正文来
+  const headTitle = (blocks) => { const b = (blocks || []).find((x) => textOf(x).trim()); return b && isHead(b.t) ? memoTitle([b]) : ''; };
+  const titleOf = (m, blocks = m.blocks) => (m.lock ? headTitle(blocks) : memoTitle(blocks));
+  const nameOf = (m) => m.title || (m.lock ? '没写标题的笔记' : '新笔记');
   function memoSnippet(blocks) {
     let seenTitle = false;
     for (const b of blocks) {
@@ -363,6 +510,19 @@
     const done = items.map((b, k) => ({ b, k })).filter((x) => x.b.c).sort((x, y) => (Number(y.b.d) || 0) - (Number(x.b.d) || 0) || x.k - y.k).map((x) => x.b);
     return blocks.slice(0, s).concat(open, done, blocks.slice(e + 1));
   }
+  // from 到 to 这几段所在的各组清单：有未完成的排在已完成后面的就重排（本来就对的原样返回）
+  function tidyGroups(blocks, from = 0, to = blocks.length - 1) {
+    let out = blocks;
+    for (let i = Math.max(0, from); i <= Math.min(to, out.length - 1); i += 1) {
+      const g = groupRange(out, i);
+      if (!g) continue;
+      let done = false;
+      if (out.slice(g[0], g[1] + 1).some((b) => { if (b.c) done = true; return done && !b.c; })) out = sortGroup(out, g[0], g[1]);
+      i = g[1];
+    }
+    return out;
+  }
+  const sinks = (kind) => kind === 'prompt' || kind === 'class';   // 这两类笔记，已完成的一直在未完成下面
   // 标题下面的一节：到下一个同级或更高级的标题为止
   function sectionEnd(blocks, i) {
     const lv = levelOf(blocks[i].t);
@@ -385,6 +545,14 @@
     deferred: new Map(),   // 输入法拼写时到的云端新版本，拼完再合
     switching: new Map(),  // 后台说另一台设备的改动更新（superseded）、等这一下输入结束再换成后台那一份的笔记
     pushQueued: false,
+    canLock: false,        // 后台执行过上锁那份 SQL（ck_memo_list 带回 locks）
+    relist: false,         // 输入法拼写时得知正开着的这篇在别处上了锁：拼完再读一次
+    fullAt: 0,             // 上一次为了补齐而整个重读的时刻
+    held: new Set(),       // 本机那一条写着有锁、这边没有锁，先没写的：读一次云端，真没有锁再写
+    rewrite: [],           // 旧脚本写的本机记录，读好云端以后改写一遍
+    scrubbed: false,       // 这次打开页面以后，关页面前的备份收拾过了没有（scrubBackups）
+    aside: false,          // 有放在一边的：另一个标签页断着网改的、这边没有包含的那一份（setAside），联上网交给后台
+    alien: new Set(),      // 放在一边的密文里，试过、不是用现在这个密码锁的（要老师输原来的密码）
   };
   const liveMemos = () => Array.from(S.memos.values()).filter((m) => !m.gone && !m.trashed);
   const trashMemos = () => Array.from(S.memos.values()).filter((m) => !m.gone && m.trashed && Date.now() - m.trashed < TRASH_DAYS * 86400000);
@@ -419,7 +587,22 @@
       kind: 'idb',
       ready: () => open().then(() => true),
       all: () => tx('memos', 'readonly', (s) => s.getAll()),
+      get: (id) => tx('memos', 'readonly', (s) => s.get(id)),
       put: (m) => tx('memos', 'readwrite', (s) => s.put(m)),
+      // 先读出现在的一条交给 fn，它返回要写的（不返回就不写）：读和写在同一个事务里
+      swap: async (id, fn) => {
+        const db = await open();
+        return new Promise((resolve, reject) => {
+          const t = db.transaction('memos', 'readwrite');
+          const s = t.objectStore('memos');
+          let failed = null;
+          const req = s.get(id);
+          req.onsuccess = () => { try { const row = fn(req.result || null); if (row) s.put(row); } catch (error) { failed = error; t.abort(); } };
+          t.oncomplete = () => resolve();
+          t.onerror = () => reject(failed || t.error || new Error('IndexedDB 写不进去'));
+          t.onabort = () => reject(failed || t.error || new Error('IndexedDB 写不进去'));
+        });
+      },
       del: (id) => tx('memos', 'readwrite', (s) => s.delete(id)),
       getMeta: (k) => tx('meta', 'readonly', (s) => s.get(k)).then((r) => (r ? r.v : undefined)),
       setMeta: (k, v) => tx('meta', 'readwrite', (s) => s.put({ k, v })),
@@ -429,11 +612,14 @@
     const P = `${name}:`;
     const get = (k) => { try { return JSON.parse(localStorage.getItem(P + k) || 'null'); } catch (error) { return null; } };
     const set = (k, v) => localStorage.setItem(P + k, JSON.stringify(v));
+    const put = (m) => { set(`m:${m.id}`, m); const ids = new Set(get('ids') || []); ids.add(m.id); set('ids', Array.from(ids)); };
     return {
       kind: 'ls',
       ready: async () => true,
       all: async () => (get('ids') || []).map((id) => get(`m:${id}`)).filter(Boolean),
-      put: async (m) => { set(`m:${m.id}`, m); const ids = new Set(get('ids') || []); ids.add(m.id); set('ids', Array.from(ids)); },
+      get: async (id) => get(`m:${id}`),
+      put: async (m) => put(m),
+      swap: async (id, fn) => { const row = fn(get(`m:${id}`)); if (row) put(row); },
       del: async (id) => { localStorage.removeItem(`${P}m:${id}`); set('ids', (get('ids') || []).filter((x) => x !== id)); },
       getMeta: async (k) => get(`meta:${k}`) || undefined,
       setMeta: async (k, v) => set(`meta:${k}`, v),
@@ -445,23 +631,105 @@
     }
     return lsStore(name);
   }
-  const fixMemo = (m) => ({
-    id: String(m.id), folder: String(m.folder || ''), pinned: Boolean(m.pinned), blocks: cleanBlocks(m.blocks),
-    title: String(m.title || ''), created: Number(m.created) || Date.now(), edited: Number(m.edited) || Date.now(), changed: Number(m.changed) || Number(m.edited) || 0,
-    ver: Number(m.ver) || 0, base: m.base == null ? null : String(m.base), baseMeta: m.baseMeta || null,
-    dirty: Boolean(m.dirty), trashed: m.trashed ? Number(m.trashed) : null, op: m.op || '', gone: Boolean(m.gone), tag: String(m.tag || ''), err: '', snap: Boolean(m.snap),
-  });
-  const backupKey = () => `cloud-memo-pending:${S.key}`;
-  async function persist(m) {
+  // 上了锁的（lock）：内存里只有打开着的时候才有 blocks／base／kind，存进这台电脑的一律是密文（seal）；
+  //   stale＝放在一边的、还没传到云端的密文：换密码以前锁着的（记得原来的密码可以取回）、另一个标签页断着网写的（打开的时候自动合）
+  // wb、wt、seen：这一条是哪个标签页、什么时候写的，里面已经包含了哪几个标签页写到什么时候的内容（见下面 holds）
+  const fixMemo = (m) => {
+    const lock = lockInfo(m.lock);
+    return {
+      id: String(m.id), folder: String(m.folder || ''), pinned: Boolean(m.pinned), blocks: lock ? [] : cleanBlocks(m.blocks), kind: lock ? '' : cleanKind(m.kind),
+      title: String(m.title || ''), created: Number(m.created) || Date.now(), edited: Number(m.edited) || Date.now(), changed: Number(m.changed) || Number(m.edited) || 0,
+      ver: Number(m.ver) || 0, base: lock || m.base == null ? null : String(m.base), baseMeta: m.baseMeta || null,
+      dirty: Boolean(m.dirty), trashed: m.trashed ? Number(m.trashed) : null, op: m.op || '', gone: Boolean(m.gone), tag: String(m.tag || ''), err: '', snap: Boolean(m.snap),
+      lock, seal: lock && m.seal && m.seal.ct ? m.seal : null, stale: (Array.isArray(m.stale) ? m.stale : []).filter((x) => x && x.ct).slice(-8), md: Boolean(lock && m.md), tries: (lock && m.tries) || null,
+      wb: String(m.wb || ''), wt: Number(m.wt) || 0, seen: m.seen && typeof m.seen === 'object' && !Array.isArray(m.seen) ? m.seen : {},
+    };
+  };
+  // 关页面前的备份：一个标签页一份（工作台标签页和笔记标签页各写各的，免得一边没有要备份的就把另一边刚写的去掉），下次打开时全部补上
+  const BACKUP_ID = rand(6);
+  const backupRoot = () => `cloud-memo-pending:${S.key}`;
+  const backupKey = () => `${backupRoot()}:${BACKUP_ID}`;
+  const backupKeys = () => { const root = backupRoot(); try { return Object.keys(localStorage).filter((k) => k === root || k.startsWith(`${root}:`)); } catch (error) { return []; } };
+  const readBackup = (key) => { try { const d = JSON.parse(localStorage.getItem(key) || 'null'); return d && Array.isArray(d.memos) ? d : null; } catch (error) { return null; } };
+  // ---- 这台电脑上几个标签页共用一份本机存储 ----
+  // 两个标签页都断着网改了同一篇：后写的发现上面那一条是对方写的、有没传上去的改动、自己又没有包含，就把那一份放到一边（明文的 setAside，密文的放进 stale），
+  //   联上网交给后台，按改动时刻的老规矩合（更新的换上、更旧的进“旧版本”），不直接盖掉。
+  let wroteAt = 0;
+  const tick = () => { wroteAt = Math.max(wroteAt + 1, Date.now()); return wroteAt; };
+  const holds = (seen, row) => !row || !row.wb || Number((seen || {})[row.wb]) >= Number(row.wt);   // 旧脚本写的没有记号：当已经包含了
+  function learn(m, row) {
+    if (!row || !row.wb) return;
+    const s = { ...(m.seen || {}) };
+    Object.entries({ ...(row.seen || {}), [row.wb]: row.wt }).forEach(([k, t]) => { s[k] = Math.max(Number(s[k]) || 0, Number(t) || 0); });
+    m.seen = Object.fromEntries(Object.entries(s).sort((a, b) => b[1] - a[1]).slice(0, 8));
+  }
+  const addStale = (list, seal) => (!seal || !seal.ct || list.some((x) => x.iv === seal.iv) ? list : list.concat(seal).slice(-8));
+  const unsent = (row) => Boolean(row && (row.dirty || (row.seal && row.seal.dirty)));
+  function setAside(row) {
+    localStorage.setItem(`${backupRoot()}:a${row.wb || rand(6)}${row.wt || ''}`, JSON.stringify({ at: Date.now(), aside: 1, memos: [row], folders: null }));
+    S.aside = true;
+    schedulePush(500);
+  }
+  // 没打开着的一篇，另一个标签页存过的密文（同一把锁）：手里的已经包含它就不动；它包含手里的、或者手里的没有没传的改动，就换成它；两边各有各的，留改得晚的，另一份放一边
+  function adoptSeal(m, cur) {
+    if (!m.lock || vault.has(m.id) || !cur || !cur.seal || cur.seal.at !== m.lock.at || holds(m.seen, cur)) return;
+    const mine = m.seal;
+    if (mine && mine.dirty && mine.iv !== cur.seal.iv && !holds(cur.seen, m)) {
+      if (!cur.seal.dirty) { learn(m, cur); return; }
+      if (Number(mine.edited) > Number(cur.seal.edited)) { m.stale = addStale(m.stale, cur.seal); learn(m, cur); return; }
+      m.stale = addStale(m.stale, mine);
+    }
+    m.seal = cur.seal;
+    m.dirty = Boolean(cur.seal.dirty);
+    learn(m, cur);
+  }
+  // 从这台电脑上去掉一条：上面要是有别的标签页没传上去的改动，就留着
+  async function dropRow(m) {
     if (!S.store) return;
-    try { await S.store.put(JSON.parse(JSON.stringify(m))); } catch (error) { console.warn('[云间笔记] 存本机没有成功', error); backupNow(); }
+    const cur = await S.store.get(m.id).catch(() => null);
+    if (cur && (unsent(cur) || cur.op) && !holds(m.seen, cur)) return;
+    await S.store.del(m.id).catch(() => {});
+  }
+  // 存进这台电脑（IndexedDB、关页面前的备份）的样子：上了锁的去掉正文，只留密文和标题、文件夹、时间这些
+  function storable(m) {
+    if (m.lock && vault.has(m.id)) sealMemo(m);
+    m.wb = BACKUP_ID;
+    m.wt = tick();
+    learn(m, m);
+    const row = { ...m };
+    delete row.closing;
+    if (m.lock) { delete row.blocks; delete row.base; delete row.kind; }
+    return JSON.parse(JSON.stringify(row));
+  }
+  // force＝刚取消了上锁（本机那一条还写着有锁，照样换成明文）
+  async function persist(m, force) {
+    const listed = () => S.memos.get(m.id) === m;   // 已经不在册的（彻底删除了、另存成新的一篇）不再写回本机
+    if (!S.store || !listed()) return;
+    const again = () => { S.since = null; setTimeout(pull, 0); };
+    try {
+      await S.store.swap(m.id, (cur) => {
+        if (!listed()) return null;
+        if (cur && cur.lock && !m.lock && !force) { S.held.add(m.id); again(); return null; }   // 这台电脑的另一个标签页刚给它上了锁：不拿明文盖回去，重读一次云端就知道了
+        if (cur && cur.lock && m.lock && Number(cur.lock.at) > Number(m.lock.at)) { again(); return null; }   // 另一个标签页已经换了密码：同上
+        if (cur && !holds(m.seen, cur)) {   // 上面这一条是别的标签页写的，这边还没有包含它的内容
+          if (m.lock && !vault.has(m.id)) adoptSeal(m, cur);
+          else if (unsent(cur)) {
+            if (!m.dirty && !m.op && !m.md && !m.lock && !cur.lock) return null;   // 这边没有要存的：不拿云端的样子盖掉它没传上去的字
+            if (cur.lock) m.stale = addStale(m.stale, cur.seal); else setAside(cur);
+          }
+          (Array.isArray(cur.stale) ? cur.stale : []).forEach((x) => { m.stale = addStale(m.stale, x); });
+          learn(m, cur);
+        }
+        return storable(m);
+      });
+    } catch (error) { console.warn('[云间笔记] 存本机没有成功', error); backupNow(); }
   }
   function touch(m) {
     m.edited = Date.now();
     m.changed = m.edited;
     m.dirty = true;
     m.err = '';
-    m.title = memoTitle(m.blocks);
+    m.title = titleOf(m);
     S.unwritten.add(m.id);
     clearTimeout(S.writeTimer);
     S.writeTimer = setTimeout(flushWrite, 1000);
@@ -472,7 +740,7 @@
   // 只改了置顶、文件夹：不算“改动时刻”（两台设备比新旧只看正文的改动；列表也不因此挪位置），照样存这台电脑、同步到云端
   function touchMeta(m) {
     m.changed = Date.now();
-    m.dirty = true;
+    if (shut(m)) m.md = true; else m.dirty = true;
     m.err = '';
     S.unwritten.add(m.id);
     clearTimeout(S.writeTimer);
@@ -493,7 +761,7 @@
     if (!S.key) return;
     try {
       if (ed.memo && ed.root) syncDom('type');
-      const list = Array.from(S.memos.values()).filter((m) => m.dirty || m.op || S.unwritten.has(m.id));
+      const list = Array.from(S.memos.values()).filter((m) => m.dirty || m.op || m.md || S.unwritten.has(m.id)).map(storable);   // 上了锁的写进来的是密文
       if (!list.length && !S.folders.dirty) { localStorage.removeItem(backupKey()); return; }
       let json = JSON.stringify({ at: Date.now(), memos: list, folders: S.folders.dirty ? S.folders : null });
       if (json.length > 4500000 && ed.memo) json = JSON.stringify({ at: Date.now(), memos: list.filter((m) => m.id === ed.memo.id), folders: null });
@@ -501,16 +769,78 @@
     } catch (error) { console.warn('[云间笔记] 关页面前没能备份', error); }
   }
   async function restoreBackup() {
-    let data = null;
-    try { data = JSON.parse(localStorage.getItem(backupKey()) || 'null'); } catch (error) { data = null; }
-    if (!data) return;
-    for (const raw of data.memos || []) {
-      const m = fixMemo(raw);
-      const local = S.memos.get(m.id);
-      if (!local || m.edited > local.edited || (m.changed || 0) > (local.changed || 0) || (m.op && !local.op)) { S.memos.set(m.id, m); await persist(m); }
+    for (const key of backupKeys()) {
+      const data = readBackup(key);
+      if (data && data.aside) { S.aside = true; continue; }   // 早就放在一边的：等联上网交给后台
+      const left = [];   // 先不拿出来的，联上网交给后台（settleAside）：两个标签页都断着网改过、改得早的那一份；已经上了锁、备份里却是明文的（上锁以前关掉的标签页留下的，也不显示）
+      if (data) {
+        for (const raw of data.memos || []) {
+          const m = fixMemo(raw);
+          const local = S.memos.get(m.id);
+          if (local && local.lock && !m.lock) { left.push(raw); continue; }
+          if (local && raw.wb && holds(local.seen, raw)) continue;   // 本机那一条里已经有了
+          if (!local || m.edited > local.edited || (m.changed || 0) > (local.changed || 0) || (m.op && !local.op)) { S.memos.set(m.id, m); await persist(m); continue; }   // 本机那一条里有它没包含的改动时，persist 会先放到一边
+          if (!raw.wb || !m.dirty) continue;
+          if (!m.lock) left.push(raw); else if (m.seal && m.seal.dirty) { local.stale = addStale(local.stale, m.seal); await persist(local); }
+        }
+        if (data.folders && data.folders.dirty) { S.folders = { ...S.folders, ...data.folders }; await S.store.setMeta('folders', S.folders); }
+      }
+      if (left.length) S.aside = true;
+      try { if (left.length) localStorage.setItem(key, JSON.stringify({ at: data.at, aside: 1, memos: left, folders: null })); else localStorage.removeItem(key); } catch (error) { /* 忽略 */ }
     }
-    if (data.folders && data.folders.dirty) { S.folders = { ...S.folders, ...data.folders }; await S.store.setMeta('folders', S.folders); }
-    try { localStorage.removeItem(backupKey()); } catch (error) { /* 忽略 */ }
+  }
+  // 已经在别处彻底删除了的一篇，这台电脑上还有没传过的一份：另存成一篇新的（没有上锁）
+  async function saveAsNew(old) {
+    const copy = fixMemo({ ...old, id: newMemoId(), ver: 0, base: null, dirty: true, op: '', trashed: null, lock: null, seal: null, stale: [], tag: '这篇在另一台设备上已彻底删除，这是这台电脑上改过的一份' });
+    S.memos.set(copy.id, copy);
+    await persist(copy);
+    listSoon();
+  }
+  // 放在一边的（明文）交给后台：更新的换上、更旧的进“旧版本”；已经彻底删除了的另存成一篇。在 exclusive 里调用
+  async function settleAside() {
+    S.aside = false;
+    let did = false;
+    for (const key of backupKeys()) {
+      const data = readBackup(key);
+      if (!data || !data.aside) continue;
+      try {
+        for (const raw of data.memos) {
+          const old = fixMemo(raw);
+          if (old.lock || !(old.ver || hasText(old))) continue;
+          const m = S.memos.get(old.id);
+          if (m && pushable(m) && !S.switching.has(m.id)) await pushMemo(m);   // 这边自己的先存上
+          const payload = { ...savePayload(old, old.edited), ...(m && m.lock ? { p_title: headTitle(old.blocks).slice(0, 200) } : {}), p_folder: m ? m.folder || '' : old.folder, p_pinned: Boolean(m ? m.pinned : old.pinned), p_snap: true };
+          let st = 'locked';
+          if (!(m && m.lock && !vault.has(m.id))) st = one(await S.backend.rpc('ck_memo_save', payload)).status;
+          if (st === 'locked') st = await handOver(old, payload);
+          if (st === 'gone') await saveAsNew(old); else if (!['ok', 'superseded', 'current', 'version'].includes(st)) throw new Error(`没有存上（${st || '没有回应'}）`);
+        }
+        localStorage.removeItem(key);
+        did = true;
+      } catch (error) {
+        if (globalErr(error)) { S.aside = true; throw error; }
+        console.warn('[云间笔记] 放在一边的一份没有存上，下次打开页面再试', error);
+      }
+    }
+    if (did) setTimeout(pull, 0);   // 换上了的，读回来
+  }
+  // 上了锁的，各个标签页（有的早关掉了）留下的关页面前的备份里不能还有明文：还没传过的字先交给后台（更新的换上、更旧的进“旧版本”），再从备份里去掉。没连上就留到下次
+  async function scrubBackups() {
+    const bare = (x) => { const m = x && !x.lock ? S.memos.get(String(x.id)) : null; return Boolean(m && m.lock); };
+    for (const key of backupKeys()) {
+      try {
+        const data = readBackup(key);
+        const keep = new Set();
+        for (const raw of data ? data.memos.filter(bare) : []) {
+          const old = fixMemo(raw);
+          if (old.dirty && (old.ver || hasText(old)) && await handOver(old, savePayload(old, old.edited)) === 'open') keep.add(old.id);
+        }
+        const now = readBackup(key);   // 等回应的时候那个标签页可能又写过
+        if (!now || !now.memos.some((x) => bare(x) && !keep.has(String(x.id)))) continue;
+        now.memos = now.memos.filter((x) => !bare(x) || keep.has(String(x.id)));
+        if (now.memos.length || now.folders) localStorage.setItem(key, JSON.stringify(now)); else localStorage.removeItem(key);
+      } catch (error) { console.warn('[云间笔记] 关页面前的备份没有收拾完，下次再来', error); }
+    }
   }
 
   async function load() {
@@ -524,9 +854,12 @@
       S.store = await openStore(`cloud-memo-${S.key}`);
       const rows = await S.store.all().catch(() => []);
       (rows || []).forEach((raw) => { if (raw && raw.id) S.memos.set(String(raw.id), fixMemo(raw)); });
+      // 旧脚本写的（没有 kind 这一项）：这一次整个重读，读好以后都改写一遍，下次打开就不用再整读了
+      const oldRows = (rows || []).filter((raw) => raw && raw.id && !('kind' in raw) && !raw.lock).map((raw) => String(raw.id));
+      S.rewrite = oldRows;
       const f = await S.store.getMeta('folders').catch(() => null);
       if (f && Array.isArray(f.names)) S.folders = { names: f.names.slice(0, 60), ver: Number(f.ver) || 0, dirty: Boolean(f.dirty), removed: f.removed || [] };
-      S.since = (await S.store.getMeta('since').catch(() => null)) || null;
+      S.since = oldRows.length ? null : (await S.store.getMeta('since').catch(() => null)) || null;
       const ui = await S.store.getMeta('ui').catch(() => null);
       if (ui && typeof ui === 'object') S.ui = { ...S.ui, folder: ui.folder || '*all', memo: ui.memo || '', toc: ui.toc == null ? null : Boolean(ui.toc) };
       await restoreBackup();
@@ -556,7 +889,9 @@
   // 读云端（pull）和往云端存（push）排队，一个做完再做另一个：免得读回来的正好是自己刚存、还没收到回音的那一版，被当成别处改的
   let chain = Promise.resolve();
   const exclusive = (fn) => { const run = chain.then(fn, fn); chain = run.catch(() => {}); return run; };
-  const anyPending = () => Array.from(S.memos.values()).some((m) => (m.dirty && !m.gone && !m.err && (m.ver || m.blocks.some((b) => b.t === 'hr' || textOf(b).trim()))) || m.op) || S.folders.dirty;
+  // 现在就能往云端存的：锁着的没有正文也没有密码，等下次打开再传；后台说要等一会儿的（别人连着输错了密码）到时候再试
+  const pushable = (m) => m.dirty && !m.gone && !m.err && !shut(m) && !(m.hold > Date.now());
+  const anyPending = () => Array.from(S.memos.values()).some((m) => (pushable(m) && (m.ver || m.blocks.some((b) => b.t === 'hr' || textOf(b).trim()))) || m.op || (m.md && !m.err)) || S.folders.dirty || S.aside;
   async function pull() {
     if (!S.backend || !S.loaded || S.pulling) return;
     S.pulling = true;
@@ -565,19 +900,24 @@
   async function pullNow() {
     if (!navigator.onLine) { setCloud('offline'); return; }
     try {
-      const res = one(await S.backend.rpc('ck_memo_list', { p_since: S.since ? Math.max(0, Number(S.since) - 30000) : null }));
+      const res = one(await S.backend.rpc('ck_memo_list', { p_since: S.since ? Math.max(0, Number(S.since) - 30000) : S.memos.size ? 0 : null }));
       if (res.status !== 'ok') throw new Error('读取云间笔记没有成功');
+      const before = S.since;
       const changed = await mergeRemote(res);
-      S.since = Number(res.now) || Date.now();
+      S.since = before != null && S.since == null ? null : Number(res.now) || Date.now();   // 合的时候发现要整个重读（since 被清掉）就留着空
       await S.store.setMeta('since', S.since).catch(() => {});
       S.lastPull = Date.now();
       setCloud('ok');
       if (changed) refreshAll();
+      for (const id of S.rewrite.splice(0)) { const m = S.memos.get(id); if (m && !S.unwritten.has(id)) await persist(m); }
+      if (S.canLock && !S.scrubbed) { S.scrubbed = true; await scrubBackups(); }   // 这次打开页面第一次对上云端：收拾别的标签页留下的明文备份
       if (anyPending()) schedulePush(0);
     } catch (error) { fail(error); }
   }
   function reloadOpenMemo() {
     if (!ed.memo || !ed.root) return;
+    if (shut(ed.memo)) { showShut(); return; }
+    if (ed.paper.hidden) return;   // 正在凭密码打开：打开好了会整个画一遍
     const had = document.activeElement === ed.root ? getSel() : null;
     const old = ed.blocks;
     const top = ed.scroll ? ed.scroll.scrollTop : 0;
@@ -604,17 +944,57 @@
     if (!b) return null;
     return caretAt(point(b.id, Math.min(p.off, runsLen(runsOf(b.h)))));
   }
+  const kindOf = (r) => cleanKind(r && r.body && r.body.kind);
+  // 旧脚本把 <u>、<s> 当文字读进来的样子
+  const asOld = (h) => htmlOf(runsOf(String(h || '').replace(/<(\/?)(u|s)>/g, '&lt;$1$2&gt;')));
+  // 这台电脑上的一条是旧脚本写的、和云端是同一版、内容却不一样：没有没存的改动就整个换成云端的；有的话只把走了样的段落改回来，刚写的字不动
+  async function healOld(local, r, blocks) {
+    if (!S.rewrite.includes(local.id) || Number(r.version) !== (local.ver || 0) || local.lock) return false;
+    if (ed.memo === local) { if (ed.composing) return false; syncDom('type'); }
+    const rJson = canon(blocks, kindOf(r));
+    if (canonOf(local) === rJson) return false;
+    if (!local.dirty) takeRemote(local, r, blocks);
+    else {
+      const twins = new Map(blocks.map((b) => [b.id, b]));
+      local.blocks = local.blocks.map((b) => {
+        const t = twins.get(b.id);
+        if (!t) return b;
+        const same = b.h !== t.h && b.h === asOld(t.h);
+        const week = t.w && !b.w && b.k && b.k === t.k;
+        return same || week ? { ...b, ...(same ? { h: t.h } : {}), ...(week ? { w: t.w, wm: t.wm } : {}) } : b;
+      });
+      if (!local.kind) local.kind = kindOf(r);
+      local.base = rJson;
+    }
+    if (ed.memo === local) reloadOpenMemo();   // 先刷新编辑器、再存：存的当口打的字才接在新内容上
+    await persist(local);
+    return true;
+  }
   async function mergeRemote(res) {
     let changed = false;
-    for (const r of res.memos || []) {
+    const locks = Array.isArray(res.locks) ? new Map(res.locks.map((x) => [String(x.id), x])) : null;   // 全部上了锁的（后台执行过上锁那份 SQL 才有）
+    if (locks) S.canLock = true;
+    const seenIds = new Set();
+    for (const row of res.memos || []) {
+      let r = row;
       if (r.id === '_folders') { if (mergeFolders(r)) changed = true; continue; }
-      const blocks = cleanBlocks(r.body && r.body.blocks);
       const local = S.memos.get(r.id);
+      seenIds.add(r.id);
+      if (r.locked && !r.body) {   // 上了锁的：没有正文。正开着、别处又改过的，凭密码去取带正文的那一行，照平常的规矩合
+        const got = await mergeLocked(local, r);
+        if (!got || got === true) { if (got) changed = true; continue; }
+        r = got;
+      } else if (local && local.lock && !r.locked) {   // 别的设备取消了上锁
+        if (ed.memo === local && ed.composing) { S.deferred.set(local.id, r); continue; }
+        if (await unlockedElsewhere(local, r)) { changed = true; continue; }
+      }
+      const blocks = cleanBlocks(r.body && r.body.blocks);
       const remoteTrash = r.trashed_at == null ? null : Number(r.trashed_at);
       if (!local) {
-        const m = fixMemo({ id: r.id, folder: r.folder, pinned: r.pinned, blocks, title: r.title, created: r.created_at, edited: r.edited_at, ver: r.version, dirty: false, trashed: remoteTrash, tag: (r.body && r.body.tag) || '' });
-        m.base = canon(m.blocks);
+        const m = fixMemo({ id: r.id, folder: r.folder, pinned: r.pinned, blocks, kind: kindOf(r), title: r.title, created: r.created_at, edited: r.edited_at, ver: r.version, dirty: false, trashed: remoteTrash, tag: (r.body && r.body.tag) || '' });
+        m.base = canonOf(m);
         m.baseMeta = { folder: m.folder, pinned: m.pinned };
+        if (!m.title) m.title = titleOf(m);
         S.memos.set(m.id, m);
         await persist(m);
         changed = true;
@@ -622,6 +1002,7 @@
       }
       if (Number(r.version) <= (local.ver || 0)) {
         if (!local.op && (local.trashed || null) !== remoteTrash) { local.trashed = remoteTrash; await persist(local); changed = true; }
+        if (await healOld(local, r, blocks)) changed = true;
         continue;
       }
       const job = S.switching.get(local.id);
@@ -633,17 +1014,29 @@
       if (!local.dirty) {
         takeRemote(local, r, blocks);
         if (!local.op) local.trashed = remoteTrash;
+        if (ed.memo && ed.memo.id === local.id) reloadOpenMemo();   // 先刷新编辑器、再存这台电脑：反过来的话，存的当口打的字会把旧内容连同新版本号一起存上去，盖掉另一台设备的字
         await persist(local);
-        if (ed.memo && ed.memo.id === local.id) reloadOpenMemo();
         changed = true;
       } else if (await mergeDirty(local, r, blocks)) changed = true;
     }
     for (const id of res.gone || []) {
       const local = S.memos.get(id);
       if (!local) continue;
-      if (local.dirty && local.op !== 'purge') await reborn(local);
-      else { S.memos.delete(id); await S.store.del(id).catch(() => {}); if (ed.memo && ed.memo.id === id) closeMemo(); }
+      if (ed.memo === local) { endIme(); syncDom('type'); }   // 正在打、正在拼的字也算进来
+      if ((local.dirty || local.stale.length) && local.op !== 'purge') await reborn(local);
+      else { vault.delete(id); S.memos.delete(id); if (ed.memo && ed.memo.id === id) closeMemo(); await dropRow(local); }
       changed = true;
+    }
+    if (locks) {
+      for (const m of Array.from(S.memos.values())) {
+        const info = lockInfo(locks.get(m.id));
+        if (info && !m.gone && (!m.lock || m.lock.at !== info.at)) { if (await lockedElsewhere(m, info, null)) changed = true; } else if (!info && m.lock && m.ver && !m.gone && !seenIds.has(m.id) && S.memos.has(m.id) && Date.now() - S.fullAt > 60000) {
+          S.fullAt = Date.now();   // 后台已经没有这把锁了，这次又没给正文：整个重读一遍
+          S.since = null;
+          setTimeout(pull, 50);
+        }
+      }
+      for (const id of Array.from(S.held)) { S.held.delete(id); const m = S.memos.get(id); if (m && !m.lock && !m.gone && !locks.has(id)) await persist(m, true); }
     }
     return changed;
   }
@@ -670,11 +1063,13 @@
     const had = anyPending();   // 这一趟有东西要存（存好以后告诉别的标签页，阶段 391）
     try {
       // 只改了置顶、文件夹的：先读一下云端，有新版本就先把正文换成新的、这两项合进去，免得拿着旧正文去比改动时刻
-      if (Array.from(S.memos.values()).some((m) => m.dirty && m.ver && !m.err && !m.gone && !m.op && !S.switching.has(m.id) && m.base != null && canon(m.blocks) === m.base)) await pullNow();
+      if (Array.from(S.memos.values()).some((m) => pushable(m) && m.ver && !m.op && !S.switching.has(m.id) && m.base != null && canonOf(m) === m.base)) await pullNow();
       for (const m of Array.from(S.memos.values())) {
         if (m.op === 'purge' && !m.ver) { S.memos.delete(m.id); await S.store.del(m.id).catch(() => {}); continue; }
         try {
-          if (m.dirty && !m.gone && !m.err && m.op !== 'purge' && !S.switching.has(m.id)) await pushMemo(m);
+          if (pushable(m) && m.op !== 'purge' && !S.switching.has(m.id)) await pushMemo(m);
+          if (m.md && m.lock && !m.gone && !m.err && m.op !== 'purge') await pushMeta(m);
+          if (m.stale.length && vault.has(m.id) && !m.closing && !S.switching.has(m.id)) await mergeStale(m);
           const now = S.memos.get(m.id);
           if (now && now.op && now.ver) await pushOp(now);
         } catch (error) {
@@ -686,6 +1081,7 @@
         }
       }
       if (S.folders.dirty) await pushFolders();
+      if (S.aside) await settleAside();
       S.retry = 0;
       if (S.cloud !== 'ok') setCloud('ok');
       if (had) shout();
@@ -697,22 +1093,28 @@
       paintStatus();
       listSoon();
     }
-    if (S.cloud === 'ok' && anyPending() && Array.from(S.memos.values()).some((m) => m.dirty && !m.err && !m.gone && !S.switching.has(m.id))) schedulePush(600);   // 存的时候又改了几个字
+    if (S.cloud === 'ok' && anyPending() && Array.from(S.memos.values()).some((m) => pushable(m) && !S.switching.has(m.id))) schedulePush(600);   // 存的时候又改了几个字
   }
   const hasText = (m) => m.blocks.some((b) => b.t === 'hr' || textOf(b).trim());
-  const savePayload = (m, edited) => ({ p_id: m.id, p_base: m.ver || 0, p_folder: m.folder || '', p_title: (m.title || '').slice(0, 200), p_pinned: Boolean(m.pinned),
-    p_body: m.tag ? { v: 1, blocks: m.blocks, tag: m.tag } : { v: 1, blocks: m.blocks }, p_edited: edited, p_device: S.device, p_snap: Boolean(m.snap) });
-  const sentOf = (m) => ({ edited: m.edited, json: canon(m.blocks), folder: m.folder, pinned: m.pinned, tag: m.tag, base: m.base, baseMeta: m.baseMeta || null, ver: m.ver || 0 });
-  async function pushMemo(m) {
-    if (!m.ver && !hasText(m) && !m.tag) return;   // 还是空白的新笔记：先不存到云端
+  const bodyOf = (m) => ({ v: 1, ...(m.kind ? { kind: m.kind } : {}), blocks: m.blocks, ...(m.tag ? { tag: m.tag } : {}) });
+  // 上了锁、正开着的：密码放在正文里带上（后台核对以后去掉再存）
+  const savePayload = (m, edited) => ({ p_id: m.id, p_base: m.ver || 0, p_folder: m.folder || '', p_title: (m.lock ? headTitle(m.blocks) : m.title || '').slice(0, 200), p_pinned: Boolean(m.pinned),
+    p_body: vault.has(m.id) ? { ...bodyOf(m), lock: vault.get(m.id).code } : bodyOf(m), p_edited: edited, p_device: S.device, p_snap: Boolean(m.snap) });
+  const sentOf = (m) => ({ edited: m.edited, json: canonOf(m), folder: m.folder, pinned: m.pinned, tag: m.tag, base: m.base, baseMeta: m.baseMeta || null, ver: m.ver || 0 });
+  // force＝空白的新笔记也存（给它上锁以前要先在云端有这一篇）
+  async function pushMemo(m, force) {
+    if (m.lock && !vault.has(m.id)) return;
+    if (!m.ver && !hasText(m) && !m.tag && !force) return;   // 还是空白的新笔记：先不存到云端
     const payload = savePayload(m, m.edited);
     if (utf8len(JSON.stringify(payload.p_body)) > MAX_BYTES) { m.err = '这篇太长了（超过512KB），存不到云端，请分成两篇。'; paintStatus(); return; }
     const sent = sentOf(m);
     const res = one(await S.backend.rpc('ck_memo_save', payload));
     const now = S.memos.get(m.id) || m;
+    if (now.lock && !vault.has(now.id)) { await sealedResult(now, sent, res, payload); return; }   // 等回应的时候这一篇已经锁上了
     if (res.status === 'ok') { savedOk(now, sent, res); await persist(now); }
     else if (res.status === 'superseded') await superseded(now, sent, res.memo || {});
     else if (res.status === 'gone') await reborn(now);
+    else if (res.status === 'locked') await saveRefused(now, res);
     else throw new Error(`保存没有成功（${res.status || '没有回应'}）`);
   }
   function savedOk(now, sent, res) {
@@ -721,7 +1123,7 @@
     now.baseMeta = { folder: sent.folder, pinned: sent.pinned };
     now.snap = false;
     now.err = '';
-    if (now.edited === sent.edited && canon(now.blocks) === sent.json && now.folder === sent.folder && now.pinned === sent.pinned && now.tag === sent.tag) now.dirty = false;
+    if (now.edited === sent.edited && canonOf(now) === sent.json && now.folder === sent.folder && now.pinned === sent.pinned && now.tag === sent.tag) now.dirty = false;
     if (res.replaced) replacedOther(now, sent, res.replaced);
   }
   async function pushOp(m) {
@@ -761,13 +1163,13 @@
     return out;
   }
   function takeRemote(local, r, blocks) {
-    Object.assign(local, { folder: r.folder || '', pinned: Boolean(r.pinned), blocks, title: r.title || memoTitle(blocks), edited: Number(r.edited_at) || local.edited,
-      ver: Number(r.version), base: canon(blocks), baseMeta: { folder: r.folder || '', pinned: Boolean(r.pinned) }, tag: (r.body && r.body.tag) || '' });
+    Object.assign(local, { folder: r.folder || '', pinned: Boolean(r.pinned), blocks, kind: kindOf(r), title: r.title || titleOf(local, blocks), edited: Number(r.edited_at) || local.edited,
+      ver: Number(r.version), base: canon(blocks, kindOf(r)), baseMeta: { folder: r.folder || '', pinned: Boolean(r.pinned) }, tag: (r.body && r.body.tag) || '' });
   }
   // 读到后台有新版本、这台设备又有没存上去的改动：一边只改了置顶、文件夹的合在一起；两边正文都改了的不动，照常推上去，由后台比改动时刻
   async function mergeDirty(local, r, blocks) {
-    const rJson = canon(blocks);
-    const lJson = canon(local.blocks);
+    const rJson = canon(blocks, kindOf(r));
+    const lJson = canonOf(local);
     const rMeta = { folder: r.folder || '', pinned: Boolean(r.pinned) };
     const mine = { folder: local.folder, pinned: local.pinned };
     if (local.base != null && rJson === local.base) {            // 另一边只改了置顶、文件夹：正文用这台的
@@ -790,7 +1192,7 @@
   // 这一份比后台那一份新、盖掉了它（它已进“旧版本”）：另一边只改了置顶、文件夹的，合进来再存一次；正文真被盖掉的，轻提示一句
   function replacedOther(now, sent, rep) {
     const rBlocks = cleanBlocks(rep.body && rep.body.blocks);
-    const rJson = canon(rBlocks);
+    const rJson = canon(rBlocks, kindOf(rep));
     const rMeta = { folder: rep.folder || '', pinned: Boolean(rep.pinned) };
     if (sent.base != null && rJson === sent.base) {
       const want = mergedMeta({ folder: sent.folder, pinned: sent.pinned }, sent.baseMeta, rMeta);
@@ -816,32 +1218,54 @@
     clearTimeout(job.timer);
     job.timer = setTimeout(() => { exclusive(() => switchNow(id)).then((c) => { if (c) refreshAll(); }); }, ms);
   }
-  async function switchNow(id) {
+  async function switchNow(id, force) {
     const job = S.switching.get(id);
     const local = S.memos.get(id);
     if (!job || !local) { S.switching.delete(id); return false; }
     clearTimeout(job.timer);
-    const open = Boolean(ed.memo && ed.memo.id === id && ed.root);
-    if (open && (ed.composing || (Date.now() - (ed.lastKey || 0) < 900 && Date.now() - job.at < 4000))) { switchLater(id, 950); return false; }
-    if (open) syncDom('type');
+    if (local.lock && !vault.has(id)) { S.switching.delete(id); return false; }
+    const here = () => Boolean(ed.memo && ed.memo.id === id && ed.root && !force && !shut(local));   // 正开着这一篇、能打字；force、shut＝正在锁上：不等打字停下来，马上换，也不去动编辑区
+    if (here() && (ed.composing || (Date.now() - (ed.lastKey || 0) < 900 && Date.now() - job.at < 4000))) { switchLater(id, 950); return false; }
+    if (here()) syncDom('type');
     const { sent } = job;
     let { remote } = job;
-    const lJson = canon(local.blocks);
-    if (lJson !== sent.json && lJson !== canon(cleanBlocks(remote.body && remote.body.blocks))) {
+    const theirs = () => canon(cleanBlocks(remote.body && remote.body.blocks), kindOf(remote));
+    let lJson = canonOf(local);
+    // 等着的时候又打的字先放进“旧版本”。等回应的那一会儿里可能又打了几个字：换以前再看一眼，又打了就再放一次（job.kept＝已经放好的那一份），第二次起先不让再打，免得没完没了
+    for (let i = 0; lJson !== sent.json && lJson !== job.kept && lJson !== theirs(); i += 1) {
+      if (i >= 6) { switchLater(id, 950); return false; }
       const sent2 = { ...sentOf(local), ver: sent.ver };
-      try {
-        const res = one(await S.backend.rpc('ck_memo_save', { ...savePayload(local, Math.min(local.edited, Number(remote.edited_at) || local.edited)), p_base: sent.ver, p_snap: false }));
-        if (res.status === 'ok') { S.switching.delete(id); savedOk(local, sent2, res); await persist(local); return true; }
-        if (res.status === 'gone') { S.switching.delete(id); await reborn(local); return true; }
-        if (res.status === 'superseded' && res.memo) remote = res.memo;
-      } catch (error) {
-        if (globalErr(error)) { fail(error); switchLater(id, 15000); return false; }
-        console.warn('[云间笔记] 等着换的时候又打的字没能放进旧版本', error);
+      const when = Math.min(local.edited, Number(remote.edited_at) || local.edited);
+      const mine = { blocks: local.blocks, kind: local.kind };   // 交出去的就是这一份
+      const hold = i > 0 && here() && !ed.readonly;
+      if (hold) ed.readonly = true;
+      let res = null;
+      let wrong = null;
+      try { res = one(await S.backend.rpc('ck_memo_save', { ...savePayload(local, when), p_base: sent.ver, p_snap: false })); } catch (error) { wrong = error; }
+      if (hold && here()) ed.readonly = Boolean(local.trashed);
+      if (wrong && globalErr(wrong)) { fail(wrong); switchLater(id, 15000); return false; }
+      if (res && res.status === 'gone') { S.switching.delete(id); await reborn(local); return true; }
+      if (local.lock && !vault.has(id)) {   // 等回应的时候锁上了：没传的在密文里
+        S.switching.delete(id);
+        if (!res) return false;
+        await sealedResult(local, sent2, res, null);
+        return true;
       }
+      if (res && res.status === 'ok') { S.switching.delete(id); savedOk(local, sent2, res); await persist(local); return true; }
+      if (res && res.status === 'locked' && res.why === 'wait') { switchLater(id, (Number(res.wait) || 60) * 1000 + 800); return false; }
+      if (res && res.status === 'locked') { S.switching.delete(id); await saveRefused(local, res); return true; }
+      if (res && res.status === 'superseded') { if (res.memo) remote = job.remote = res.memo; } else {   // 后台出错、回应不认识：先放在一边，过一会儿自动再交，不因此丢掉
+        console.warn('[云间笔记] 等着换的时候又打的字没能放进旧版本，先放在一边，过一会儿再交', wrong || res);
+        keepApart(local, mine, sent.ver, when);
+      }
+      job.kept = lJson;
+      if (here() && ed.composing) { switchLater(id, 950); return false; }
+      if (here()) syncDom('type');
+      lJson = canonOf(local);
     }
     S.switching.delete(id);
     const blocks = cleanBlocks(remote.body && remote.body.blocks);
-    const rJson = canon(blocks);
+    const rJson = canon(blocks, kindOf(remote));
     const rMeta = { folder: remote.folder || '', pinned: Boolean(remote.pinned) };
     const metaOnly = sent.base != null && sent.json === sent.base && lJson === sent.json;
     const want = metaOnly ? mergedMeta({ folder: local.folder, pinned: local.pinned }, sent.baseMeta, rMeta) : rMeta;
@@ -851,9 +1275,9 @@
     local.snap = false;
     local.err = '';
     if (!local.op) local.trashed = remote.trashed_at == null ? null : Number(remote.trashed_at);
-    await persist(local);
     const isOpen = Boolean(ed.memo && ed.memo.id === id);
-    if (isOpen) reloadOpenMemo();
+    if (isOpen) reloadOpenMemo();   // 先刷新编辑器、再存（同 mergeRemote）
+    await persist(local);
     if (!metaOnly && rJson !== sent.json) {
       const where = remote.device && remote.device === S.device ? '另一个窗口里' : '另一台设备上';
       toast(`${isOpen ? '这篇' : `“${local.title || '新笔记'}”`}在${where}有更新的改动，已换成最新的；这台设备上的改动放进了“旧版本”，可以找回`,
@@ -861,18 +1285,32 @@
     }
     return true;
   }
+  // 一时放不进“旧版本”的一份（o＝正文、类型）先放在一边（上了锁的存密文），过后自动交给后台
+  function keepApart(m, o, ver, edited) {
+    const v = m.lock ? vault.get(m.id) : null;
+    if (v) { m.stale = addStale(m.stale, sealUp(v, { ...o, base: null }, { ver, edited, dirty: true, at: m.lock.at })); schedulePush(1500); return; }
+    const row = { ...m, ...o, ver, edited, base: null, dirty: true, op: '', seal: null, stale: [], wb: '', wt: 0 };
+    delete row.closing;
+    setAside(JSON.parse(JSON.stringify(row)));
+  }
   async function reborn(local) {
-    const copy = fixMemo({ ...local, id: newMemoId(), ver: 0, base: null, dirty: true, op: '', trashed: null, tag: '这篇在另一台设备上已彻底删除，这是这台电脑上改过的一份' });
+    if (ed.memo === local) { endIme(); syncDom('type'); }
+    // 上了锁、没打开的：密文原样留成一篇（打开时凭原来的密码）；打开着的：另存成没上锁的一篇
+    const kept = local.lock && !vault.has(local.id) ? { lock: local.lock, seal: local.seal } : { lock: null, seal: null, title: memoTitle(local.blocks) };
+    const copy = fixMemo({ ...local, ...kept, id: newMemoId(), ver: 0, base: null, dirty: true, op: '', trashed: null, tag: `这篇在另一台设备上已彻底删除，这是这台电脑上改过的一份${local.lock && !kept.lock ? '（没有上锁，要的话重新上一次锁）' : ''}` });
+    vault.delete(local.id);
     S.memos.delete(local.id);
-    await S.store.del(local.id).catch(() => {});
     S.memos.set(copy.id, copy);
+    if (ed.memo && ed.memo.id === local.id) selectMemo(copy.id, { keepView: true });   // 先换编辑器，再动本机存储：存的当口打的字才落在新的一篇里
     await persist(copy);
-    if (ed.memo && ed.memo.id === local.id) selectMemo(copy.id, { keepView: true });
+    await dropRow(local);
     toast('有一篇在另一台设备上已经彻底删除了；这台电脑上改过的内容另存成了一篇新笔记。', null, 8000);
   }
   function statusText(m) {
     const offline = !navigator.onLine || S.cloud === 'offline';
     if (m && m.err) return { text: '没有存到云端', tip: m.err, cls: 'is-bad' };
+    if (m && shut(m) && m.dirty) return { text: '有改动没同步', tip: '这一篇锁着，里面有几处改动还没传到云端；下次输密码打开的时候自动补传。', cls: 'is-warn' };
+    if (m && shut(m) && !m.md && !m.op) return { text: '已上锁', tip: '这一篇上了锁，输密码才能打开。', cls: '' };
     const pendingHere = m ? ((m.dirty && (m.ver || hasText(m) || m.tag)) || S.unwritten.has(m.id) || m.op) : anyPending();
     if (S.cloud === 'nosql') return { text: '只存在这台电脑上', tip: `后台还没开通云间笔记（要先在云开发执行 ${SQL}）。现在写的都存在这台电脑上，开通以后自动补传。`, cls: 'is-warn' };
     if (S.cloud === 'login') return { text: '只存在这台电脑上', tip: '没有以教师账号登录，云端不收。重新登录工作台以后自动同步。', cls: 'is-warn' };
@@ -884,6 +1322,552 @@
     if (S.cloud === 'wait') return { text: '已存这台电脑', tip: '正在连接云端……', cls: '' };
     return { text: '已保存', tip: '已经存在这台电脑上，也同步到了云端，换电脑也能看到。', cls: 'is-ok' };
   }
+
+  // ---------------- 每篇笔记单独上锁（2026-12-17 阶段 401） ----------------
+  // 老师：“云间笔记再设置一个隐私模式，可以对里面的每篇笔记（右上角可以上锁，可以再加一层密码），需要输入4位或6位数密码才能打开并看到这篇笔记。”
+  //   · 密码只在内存里（vault）；后台存摘要（ck_memo_lock／ck_memo_open，见 tools/cloudbase-pg-20261217-云间笔记上锁.sql），没有密码不给正文，也不收改动；
+  //   · 这台电脑上存的是密文（seal）：钥匙由密码派生（PBKDF2-SHA256，次数取到本机约 0.3 秒），所以断网也能凭密码打开，没传上去的改动也不丢；
+  //   · 重新锁上：点“现在锁上”、这一篇 10 分钟没有操作、关掉或刷新页面、工作台整体“锁定”。锁上以前先把没存完的存好，然后正文、撤销历史、钥匙都从内存里丢掉；
+  //   · 锁着的时候正文不从别处漏出来：总搜索只按标题找，列表不显示预览和字数，“日程”、入口卡片的数字不算它，不能导出、打印、看旧版本，关页面前的备份也是密文；
+  //   · 别的设备上了锁或换了密码：这边正开着、还有没存上的字，先交给后台（ck_memo_lock 的 hand，按改动时刻的老规矩），再锁上；
+  //   · 忘记密码：输教师工作台的登录密码核对本人，再设新密码；云端的内容都在。
+  const vault = new Map();           // 打开着的：编号 → { code 密码, k 钥匙表, salt, n 派生次数, used 最后一次操作的时刻, last 上次加密的是哪一份 }
+  let lockIdle = 10 * 60000;         // 这么久没有操作就自动锁上
+  let lockWait = 8000;               // 锁上以前等没存完的传到云端，最多等这么久；没传完的留在本机的密文里，下次打开再传
+  const shut = (m) => Boolean(m && m.lock && (m.closing || !vault.has(m.id)));
+  const lockInfo = (x) => (x && (Number(x.len) === 4 || Number(x.len) === 6) ? { len: Number(x.len), at: Number(x.at) || 0 } : null);
+  async function deriveRaw(code, salt, n) {
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(code)), 'PBKDF2', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: n }, k, 256));
+  }
+  let pbTimes = 0;
+  async function pbRounds() {        // 在这台电脑上量一下，取到约 0.3 秒
+    if (pbTimes) return pbTimes;
+    const salt = new Uint8Array(16);
+    await deriveRaw('0000', salt, 1000);
+    const t0 = performance.now();
+    await deriveRaw('0000', salt, 100000);
+    const ms = Math.max(1, performance.now() - t0);
+    pbTimes = Math.max(120000, Math.min(6000000, Math.round((100000 * 300) / ms / 10000) * 10000));
+    return pbTimes;
+  }
+  async function newKey(code) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const n = await pbRounds();
+    return { code: String(code), k: AES.key(await deriveRaw(code, salt, n)), salt: b64(salt), n, used: Date.now(), last: null };
+  }
+  // 按现在的内容重新加密一份（同步算，关页面那一刻也来得及）；和上次一样的不重算
+  function sealMemo(m) {
+    const v = vault.get(m.id);
+    if (!v || !m.lock) return;
+    const s = m.seal;
+    if (s && v.last && v.last.blocks === m.blocks && v.last.base === m.base && v.last.kind === m.kind && s.s === v.salt && s.ver === (m.ver || 0) && s.edited === m.edited && s.dirty === Boolean(m.dirty) && s.at === m.lock.at) return;
+    m.seal = sealUp(v, m, { ver: m.ver || 0, edited: m.edited, dirty: Boolean(m.dirty), at: m.lock.at });
+    v.last = { blocks: m.blocks, base: m.base, kind: m.kind };
+  }
+  // 用钥匙 v 封一份：o＝正文这些，marks＝写在外面的记号（第几版、改动时刻、有没有没传的、哪一把锁）
+  function sealUp(v, o, marks) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const text = JSON.stringify({ blocks: o.blocks, base: o.base, kind: o.kind || '' });
+    return { v: 1, s: v.salt, n: v.n, iv: b64(iv), ct: b64(AES.seal(v.k, iv, new TextEncoder().encode(text))), ...marks, t: Date.now() };
+  }
+  // 凭密码解开本机的密文；解不开（密码不对）返回 null
+  async function openSeal(seal, code) {
+    try {
+      const raw = await deriveRaw(code, unb64(seal.s), Number(seal.n));
+      const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+      const o = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(seal.iv) }, k, unb64(seal.ct))));
+      return { raw, seal, blocks: cleanBlocks(o.blocks), base: o.base == null ? null : String(o.base), kind: cleanKind(o.kind) };
+    } catch (error) { return null; }
+  }
+  // 把一篇的正文、撤销历史、钥匙从内存和画面上去掉
+  function wipe(m) {
+    const job = S.switching.get(m.id);
+    if (job) clearTimeout(job.timer);
+    S.switching.delete(m.id);
+    S.deferred.delete(m.id);
+    vault.delete(m.id);
+    histories.delete(m.id);
+    m.blocks = [];
+    m.base = null;
+    m.kind = '';
+    runsCache.clear();
+    const box = $('.mm-print');
+    if (box) box.innerHTML = '';
+    if (ed.memo === m) { ed.blocks = m.blocks; reindex(); ed.sel = null; ed.selBefore = null; ed.comp = null; }
+  }
+  const metaFrom = (m, r) => {
+    const trashed = r.trashed_at == null ? null : Number(r.trashed_at);
+    if (!m.op) m.trashed = trashed;
+    if (!m.md) { m.folder = r.folder || ''; m.pinned = Boolean(r.pinned); }
+    m.baseMeta = { folder: r.folder || '', pinned: Boolean(r.pinned) };
+    if (!(m.seal && m.seal.dirty)) { m.title = String(r.title || ''); m.edited = Number(r.edited_at) || m.edited; }
+    if (r.lock && Number(r.lock.ver)) m.ver = Number(r.lock.ver);
+  };
+  // 读云端读到一行上了锁的（没有正文）。返回 true＝改了、false＝没变；正开着、别处又存过新内容的，凭密码取回带正文的那一行交回去，照平常的规矩合
+  async function mergeLocked(local, r) {
+    const info = lockInfo(r.lock);
+    if (!info) return false;
+    if (!local) {
+      const m = fixMemo({ id: r.id, folder: r.folder, pinned: r.pinned, title: r.title, created: r.created_at, edited: r.edited_at, ver: Number(r.lock.ver) || 0, dirty: false, lock: info });
+      metaFrom(m, r);
+      S.memos.set(m.id, m);
+      await persist(m);
+      return true;
+    }
+    if (!local.lock || local.lock.at !== info.at) return lockedElsewhere(local, info, r);
+    const v = vault.get(local.id);
+    if (v && !local.closing) {
+      if ((Number(r.lock.ver) || 0) > (local.ver || 0)) {
+        if (ed.memo === local && ed.composing) { S.relist = true; S.since = null; return false; }
+        const res = one(await S.backend.rpc('ck_memo_open', { p_id: local.id, p_code: v.code, p_version: null }));
+        if (vault.get(local.id) !== v || local.closing) return false;   // 取的时候已经锁上了：下次打开再说
+        if (res.status === 'ok' && res.memo && res.memo.body) return res.memo;
+        if (res.status === 'wrong') return lockedElsewhere(local, lockInfo(res.lock) || info, r);
+        return false;
+      }
+      const trashed = r.trashed_at == null ? null : Number(r.trashed_at);
+      if (local.op || (local.trashed || null) === trashed) return false;
+      local.trashed = trashed;
+      await persist(local);
+      return true;
+    }
+    if (local.closing) return false;
+    metaFrom(local, r);
+    await persist(local);
+    if (ed.memo === local) showShut();
+    return true;
+  }
+  // 别的设备（或者这台电脑的另一个标签页）给这一篇上了锁、换了密码
+  async function lockedElsewhere(m, info, r) {
+    if ((ed.memo === m && ed.composing) || m.closing) { S.relist = true; S.since = null; return false; }   // 输入法拼写中、正在锁上：这一下过去再来
+    let told = '';
+    if (!shut(m)) {
+      // 先不让再打字，免得交接的时候又打进几个字（这一篇可能是交接的当中才打开的，所以每一步都现看）
+      const hush = () => { if (ed.memo === m && !ed.readonly) { syncDom('type'); ed.readonly = true; if (ed.root) ed.root.setAttribute('contenteditable', 'false'); } };
+      hush();
+      try {
+        if (m.dirty && m.base != null && canonOf(m) === m.base) m.md = true;   // 只改了置顶、文件夹
+        else {
+          for (let i = 0; i < 5 && m.dirty && (m.ver || hasText(m)); i += 1) {
+            const at = m.edited;
+            const kept = await handOver(m, savePayload(m, m.edited));
+            if (kept === 'open') { S.since = null; reopenEditor(m); return false; }   // 又取消了上锁
+            if (kept === 'gone') { await reborn(m); return true; }
+            told = kept === 'version' ? '刚才打的字放进了“旧版本”，打开以后可以找回。' : '刚才打的字已经存上了。';
+            hush();
+            if (m.edited === at) break;
+          }
+        }
+      } catch (error) { reopenEditor(m); throw error; }   // 断网了：先不动，下次再来
+    } else if (m.seal && m.seal.dirty) m.stale = addStale(m.stale, m.seal);   // 换了密码，这边还有没传上去的旧密文：先放一边
+    const cur = S.store ? await S.store.get(m.id).catch(() => null) : null;   // 这台电脑的另一个标签页已经存好的密文（同一把锁）留着用
+    const changed = Boolean(m.lock);
+    const name = m.blocks.length ? headTitle(m.blocks) : m.title;
+    wipe(m);
+    m.title = name;
+    m.lock = info;
+    m.seal = cur && cur.seal && cur.seal.at === info.at ? cur.seal : null;
+    m.dirty = Boolean(m.seal && m.seal.dirty);
+    m.tries = null;
+    m.err = '';
+    if (r) metaFrom(m, r);
+    S.unwritten.delete(m.id);
+    if (ed.memo === m) { showShut(); toast(`这一篇在别处${changed ? '换了密码' : '上了锁'}，这边也锁上了。${told}`, null, 8000); }   // 先把画面、列表、“日程”换掉，再存、再交备份（网络慢的时候要好几秒）
+    paintList();
+    replanDay();
+    await persist(m);
+    await scrubBackups();
+    listSoon();
+    return true;
+  }
+  const reopenEditor = (m) => { if (ed.memo !== m || shut(m)) return; ed.readonly = Boolean(m.trashed); ed.root.setAttribute('contenteditable', ed.readonly ? 'false' : 'true'); };
+  // 交接：不知道密码也能把这边没存上的字交给后台（后台按改动时刻决定换上还是放进旧版本，换上以前一定留旧版本）
+  async function handOver(m, payload) {
+    const body = { ...payload.p_body };
+    delete body.lock;
+    const more = { base: payload.p_base, title: headTitle(body.blocks).slice(0, 200), edited: payload.p_edited, device: S.device, body };
+    if (!m.baseMeta || m.baseMeta.folder !== payload.p_folder) more.folder = payload.p_folder;
+    if (!m.baseMeta || m.baseMeta.pinned !== payload.p_pinned) more.pinned = payload.p_pinned;
+    const res = one(await S.backend.rpc('ck_memo_lock', { p_id: m.id, p_action: 'hand', p_code: null, p_new: JSON.stringify(more) }));
+    if (res.status === 'ok') return res.kept || 'current';
+    if (res.status === 'open' || res.status === 'gone') return res.status;
+    throw new Error(`交接没有成功（${res.status || '没有回应'}）`);
+  }
+  // 别的设备取消了上锁。返回 true＝已经换好；false＝正文本来就在手里，去掉锁以后照平常的规矩接着合
+  async function unlockedElsewhere(m, r) {
+    if (m.closing) { S.relist = true; S.since = null; return true; }
+    m.tries = null;
+    if (vault.has(m.id)) {
+      vault.delete(m.id);
+      m.lock = null;
+      m.seal = null;
+      m.title = titleOf(m);
+      await persist(m, true);
+      if (ed.memo === m) paintLock();
+      listSoon();
+      return false;
+    }
+    if (m.seal && m.seal.dirty) m.stale = addStale(m.stale, m.seal);
+    const want = m.md ? { folder: m.folder, pinned: m.pinned } : null;
+    m.lock = null;
+    m.seal = null;
+    m.md = false;
+    takeRemote(m, r, cleanBlocks(r.body && r.body.blocks));
+    m.dirty = false;
+    if (want) { Object.assign(m, want); m.dirty = want.folder !== m.baseMeta.folder || want.pinned !== m.baseMeta.pinned; }
+    if (!m.op) m.trashed = r.trashed_at == null ? null : Number(r.trashed_at);
+    await persist(m, true);
+    if (ed.memo === m) selectMemo(m.id, { keepView: true });
+    return true;
+  }
+  // 存的时候后台说这一篇上了锁、或者密码不对了（别处换过）；连着输错太多次要等一会儿的，到时候再试
+  async function saveRefused(m, res) {
+    if (res.why === 'wait') {
+      m.hold = Date.now() + (Number(res.wait) || 60) * 1000 + 500;
+      setTimeout(() => schedulePush(0), m.hold - Date.now() + 100);
+      paintStatus();
+      return;
+    }
+    await lockedElsewhere(m, lockInfo(res.memo && res.memo.lock) || { len: (m.lock && m.lock.len) || 4, at: Date.now() }, null);
+  }
+  // 存的回应回来的时候这一篇已经锁上、内存里没有正文了：只改密文上的记号
+  async function sealedResult(m, sent, res, payload) {
+    // 送出去的那一份后台已经收好，本机的密文用不着了；送出去以后又打过字的（密文更新）先放一边，下次打开自动合进来
+    const drop = () => { if (m.seal && m.seal.dirty && m.seal.edited !== sent.edited) m.stale = addStale(m.stale, m.seal); m.seal = null; m.dirty = false; };
+    if (res.status === 'ok') {
+      m.ver = Number(res.memo && res.memo.version) || m.ver;
+      m.baseMeta = { folder: sent.folder, pinned: sent.pinned };
+      if (m.seal && m.seal.edited === sent.edited) { m.seal = { ...m.seal, ver: m.ver, dirty: false, t: Date.now() }; m.dirty = false; }
+    } else if (res.status === 'superseded') drop();   // 这一份已经进了“旧版本”，下次打开取云端的
+    else if (res.status === 'locked' && res.why !== 'wait' && payload) { await handOver(m, payload); drop(); S.since = null; }
+    await persist(m);
+    listSoon();
+    paintStatus();
+  }
+  // 锁着的时候改了文件夹、置顶：不用密码
+  async function pushMeta(m) {
+    const want = { folder: m.folder || '', pinned: Boolean(m.pinned) };
+    const res = one(await S.backend.rpc('ck_memo_lock', { p_id: m.id, p_action: 'meta', p_code: null, p_new: JSON.stringify(want) }));
+    if (res.status === 'ok') {
+      if (m.folder === want.folder && Boolean(m.pinned) === want.pinned) m.md = false;
+      m.baseMeta = want;
+      if (shut(m)) m.ver = Number(res.memo && res.memo.version) || m.ver;
+    } else if (res.status === 'open') { m.md = false; S.since = null; } else if (res.status === 'gone') { m.md = false; S.since = null; } else throw new Error(`整理笔记没有成功（${res.status || '没有回应'}）`);
+    await persist(m);
+  }
+
+  // ---- 锁上、打开 ----
+  // 锁上一篇：画面马上换成“已上锁”，没存完的先存好（这台电脑存密文、云端照常存，最多等 8 秒），再把内存里的正文丢掉。why：'set' 刚上锁、'idle' 10 分钟没有操作、'desk' 工作台锁定
+  function relock(id, why = '') {
+    const m = S.memos.get(id);
+    if (!m || !m.lock || !vault.has(id)) return Promise.resolve();
+    if (m.closing) return m.closing;
+    const open = ed.memo === m;
+    if (open) { endIme(); syncDom('type'); }
+    let finish;
+    m.closing = new Promise((resolve) => { finish = resolve; });
+    if (open) showShut(why);
+    const online = S.backend && navigator.onLine && S.cloud !== 'nosql' && S.cloud !== 'login';
+    const work = (async () => {
+      await persist(m);
+      await exclusive(async () => {
+        if (online && m.dirty && !m.err && vault.has(id)) await pushMemo(m);
+        if (S.switching.has(id)) await switchNow(id, true);
+      });
+    })().catch((error) => { console.warn('[云间笔记] 锁上以前没有全传到云端，下次打开再传', error); });
+    Promise.race([work, new Promise((resolve) => setTimeout(resolve, lockWait))]).then(async () => {
+      if (!m.lock) {   // 等的时候取消上锁办成了：不锁了，正文留着
+        delete m.closing;
+        if (ed.memo === m) selectMemo(m.id, { keepView: true });
+        return;
+      }
+      sealMemo(m);
+      wipe(m);
+      delete m.closing;
+      S.unwritten.delete(id);
+      await persist(m);
+    }).catch((error) => { console.error('[云间笔记] 锁上时出错', error); if (m.lock) wipe(m); delete m.closing; }).then(() => {
+      finish();
+      paintList();
+      paintStatus();
+      summarySoon();
+      if (S.relist) { S.relist = false; pull(); }
+    });
+    paintList();
+    paintStatus();
+    return m.closing;
+  }
+  const relockAll = (why) => Promise.all(Array.from(vault.keys()).map((id) => relock(id, why)));
+  // 凭密码打开。返回 { state: 'ok'｜'wrong'（left 还能试几次、old 这是换密码以前的）｜'wait'（wait 还要等几秒）｜'msg'（text） }
+  async function unlockMemo(m, code) {
+    if (m.closing) await m.closing;
+    if (!m.lock) return { state: 'ok' };
+    const cur = S.store ? await S.store.get(m.id).catch(() => null) : null;
+    adoptSeal(m, cur);   // 另一个标签页刚存过的
+    const seal = m.seal;
+    const mine = seal ? openSeal(seal, code) : Promise.resolve(null);
+    let res = null;
+    if (m.ver && S.backend && navigator.onLine) {
+      const late = new Promise((resolve, reject) => { setTimeout(() => reject(new Error('timeout')), 7000); });
+      try { res = one(await Promise.race([S.backend.rpc('ck_memo_open', { p_id: m.id, p_code: String(code), p_version: null }), late])); } catch (error) {
+        if (!globalErr(error)) throw error;
+        fail(error);   // 没连上：凭本机的密文打开
+      }
+    }
+    if (res && res.status === 'wait') return { state: 'wait', wait: Number(res.wait) || 60 };
+    if (res && res.status === 'wrong') return { state: 'wrong', left: Number(res.left) || 0, old: Boolean(await mine) };
+    if (res && res.status === 'gone') {   // 已经在别处彻底删除了：这台电脑上有没传上去的改动，就凭密码打开、另存成一篇；没有就从这里去掉
+      if (seal && seal.dirty) {
+        const left = await mine;
+        if (!left) return { state: 'msg', text: '这一篇已经在别处彻底删除了。这台电脑上还有没传上去的改动，要输上次打开时的密码。' };
+        m.ver = 0;
+        await openWith(m, { code: String(code), k: AES.key(left.raw), salt: seal.s, n: seal.n, used: Date.now(), last: null }, left, null);
+        foldStale(m, code);
+        schedulePush(0);
+        return { state: 'ok' };
+      }
+      for (const x of m.stale.slice()) {   // 放在一边的几份：这个密码解得开的另存成一篇
+        const bit = await openSeal(x, code);
+        if (!bit) continue;
+        await saveAsNew({ ...m, blocks: bit.blocks, kind: bit.kind, title: memoTitle(bit.blocks), edited: Number(x.edited) || Date.now() });
+        m.stale = m.stale.filter((y) => y.iv !== x.iv);
+        schedulePush(0);
+      }
+      if (m.stale.length) { await persist(m); return { state: 'msg', text: '这一篇已经在别处彻底删除了。这台电脑上还有没传上去的改动，要输上次打开时的密码。' }; }
+      S.memos.delete(m.id);
+      await S.store.del(m.id).catch(() => {});
+      if (ed.memo === m) closeMemo();
+      listSoon();
+      toast('这一篇已经在别处彻底删除了。', null, 6000);
+      return { state: 'msg', text: '' };
+    }
+    if (res && res.status !== 'ok') return { state: 'msg', text: `打不开（${res.status || '没有回应'}），请再试一次。` };
+    if (!res) {   // 断网：凭本机的密文，连错也要等
+      const t = m.tries || { n: 0, until: 0 };
+      if (t.until > Date.now()) return { state: 'wait', wait: Math.ceil((t.until - Date.now()) / 1000) };
+      if (!seal) return { state: 'msg', text: '现在没有联网，这台电脑上也没有存这一篇的内容。联网以后再打开。' };
+      if (!await mine) {
+        const n = t.n + 1;
+        const wait = n % 5 === 0 ? Math.min(1800, 60 * 2 ** Math.min(n / 5 - 1, 10)) : 0;
+        m.tries = { n, until: wait ? Date.now() + wait * 1000 : 0 };
+        await persist(m);
+        return wait ? { state: 'wait', wait } : { state: 'wrong', left: 5 - (n % 5), old: false };
+      }
+    }
+    const got = await mine;
+    const key = got ? { code: String(code), k: AES.key(got.raw), salt: seal.s, n: seal.n, used: Date.now(), last: null } : await newKey(code);
+    await openWith(m, key, got, res && res.memo);
+    foldStale(m, code);
+    schedulePush(0);
+    return { state: 'ok' };
+  }
+  // 打开以后已经不上锁了的（云端没有了、另存成的那一篇）：放在一边的几份，用刚才输的密码解得开的也合进来
+  function foldStale(m, code) {
+    if (m.lock || !m.stale.length) return;
+    exclusive(async () => {
+      for (const x of m.stale.slice()) { const bit = await openSeal(x, code); if (bit) await takeBack(m, x, bit); }
+    }).catch((error) => { console.warn('[云间笔记] 放在一边的还没有合进来，可以再输一次原来的密码取回', error); }).then(() => { if (ed.memo === m) paintNotice(); });
+  }
+  async function openWith(m, key, got, remote) {
+    if (!m.lock || S.memos.get(m.id) !== m) return;   // 等的时候别处取消了上锁（正文已经有了）、或者这一篇没有了
+    vault.set(m.id, key);
+    m.tries = null;
+    const orphan = !remote && !m.ver;   // 云端没有的一篇（别处已经彻底删除、这台电脑上还有没传的改动）：打开以后就是没上锁的一篇新笔记
+    const want = m.md ? { folder: m.folder, pinned: m.pinned } : null;
+    if (got) Object.assign(m, { blocks: got.blocks, kind: got.kind, ver: Number(got.seal.ver) || 0, edited: Number(got.seal.edited) || m.edited, dirty: Boolean(got.seal.dirty), base: got.seal.dirty ? got.base : canon(got.blocks, got.kind) });
+    if (remote) {
+      const blocks = cleanBlocks(remote.body && remote.body.blocks);
+      if (got && m.dirty) { m.title = titleOf(m); if (Number(remote.version) > m.ver) await mergeDirty(m, remote, blocks); else if (m.base == null) m.base = canon(blocks, kindOf(remote)); } else {
+        if (!got && m.seal && m.seal.dirty) m.stale = addStale(m.stale, m.seal);   // 没传上去的那一份是用换密码以前的密码锁着的
+        takeRemote(m, remote, blocks);
+        m.dirty = false;
+      }
+      if (!m.op) m.trashed = remote.trashed_at == null ? null : Number(remote.trashed_at);
+      const info = lockInfo(remote.lock);
+      if (info) m.lock = info; else { vault.delete(m.id); m.lock = null; m.seal = null; }   // 这会儿别处刚取消了上锁
+    }
+    if (orphan) { vault.delete(m.id); Object.assign(m, { lock: null, seal: null, ver: 0, base: null, dirty: true }); }
+    if (want) { Object.assign(m, want); m.md = false; m.dirty = true; m.changed = Date.now(); }
+    if (m.dirty || !m.lock) m.title = titleOf(m);
+    await persist(m, !m.lock);
+  }
+  // 给一篇上锁：先把内容存到云端，后台上锁，本机换成密文，再锁上
+  async function setLock(m, code) {
+    syncDom('type');
+    const key = await newKey(code);
+    await exclusive(async () => {
+      for (let i = 0; i < 4 && (m.dirty || !m.ver) && !m.lock; i += 1) { m.err = ''; await pushMemo(m, true); if (m.err) throw new Error(m.err); if (S.switching.has(m.id)) await switchNow(m.id, true); }
+      if (m.lock) throw new Error('这一篇刚才在别处上了锁。');
+      if (m.dirty || !m.ver) throw new Error('这篇还没存好，过一会儿再试。');
+      const res = one(await S.backend.rpc('ck_memo_lock', { p_id: m.id, p_action: 'lock', p_code: null, p_new: String(code) }));
+      if (res.status === 'locked') { await lockedElsewhere(m, lockInfo(res.memo.lock), null); throw new Error('这一篇刚才在别处上了锁。'); }
+      if (res.status !== 'ok') throw new Error(res.status === 'gone' ? '这一篇已经在别处彻底删除了。' : `没有锁上（${res.status || '没有回应'}）`);
+      vault.set(m.id, key);
+      m.lock = lockInfo(res.memo.lock);   // 回应里的版本号不照抄：这一瞬间别的设备要是又存过一版，手里的并不是那一版（对不上就不抄，下一次同步自然会合）
+      m.title = titleOf(m);
+      S.unwritten.delete(m.id);
+      await persist(m);   // 这台电脑上原来的明文马上换成密文
+    });
+    backupNow();          // 关页面前的备份里要是有明文，也马上换掉（这个标签页的；别的标签页留下的在下一句）
+    shout('lock');
+    replanDay();          // “日程”里列着的条目马上去掉，不等锁上以前的那一次存
+    await relock(m.id, 'set');
+    await scrubBackups();
+  }
+  // 改密码：返回 null＝改好了，或 { state:'wrong'｜'wait'… }
+  async function changeLock(m, code, next) {
+    const key = await newKey(next);
+    let bad = null;
+    await exclusive(async () => {
+      const res = one(await S.backend.rpc('ck_memo_lock', { p_id: m.id, p_action: 'change', p_code: String(code), p_new: String(next) }));
+      if (res.status !== 'ok') { bad = refusal(res); return; }
+      const info = lockInfo(res.memo.lock);
+      const got = !vault.has(m.id) && m.seal ? await openSeal(m.seal, code) : null;
+      if (vault.has(m.id)) {
+        key.used = Date.now();
+        vault.set(m.id, key);
+        m.seal = null;
+      } else if (got && got.seal === m.seal) m.seal = sealUp(key, got, { ver: m.seal.ver, edited: m.seal.edited, dirty: m.seal.dirty, at: info.at });   // 等回应的时候又锁上了，手里没有正文：凭刚核对过的密码解开本机那一份，用新密码再封上
+      else { if (m.seal && m.seal.dirty) m.stale = addStale(m.stale, m.seal); m.seal = null; m.dirty = false; }
+      S.alien.clear();
+      m.lock = info;
+      await persist(m);
+    });
+    if (!bad) { backupNow(); shout('lock'); if (ed.memo === m && shut(m)) showShut(); }
+    return bad;
+  }
+  async function removeLock(m, code) {
+    let bad = null;
+    let bare = false;
+    await exclusive(async () => {
+      const res = one(await S.backend.rpc('ck_memo_lock', { p_id: m.id, p_action: 'unlock', p_code: String(code), p_new: null }));
+      if (res.status !== 'ok' && res.status !== 'open') { bad = refusal(res); return; }
+      bare = !vault.has(m.id);
+      if (bare) return;   // 等回应的时候又锁上了，手里没有正文：下面整个重读，照“别处取消了上锁”换回来
+      vault.delete(m.id);
+      m.lock = null;
+      m.seal = null;
+      if (m.title !== titleOf(m)) { m.title = titleOf(m); m.dirty = true; }
+      await persist(m, true);
+    });
+    if (bad) return bad;
+    if (m.dirty) schedulePush(0);
+    if (bare) { S.since = null; await exclusive(pullNow); if (S.memos.get(m.id) === m) foldStale(m, code); }   // 没传过的那一份用刚核对过的密码解开，合进来
+    shout('lock');
+    return null;
+  }
+  // 忘记密码：登录密码核对过以后设新密码（云端的内容都在；这台电脑上没传上去的那一份还锁在原来的密码里，放一边）
+  async function resetLock(m, next) {
+    if (vault.has(m.id)) await relock(m.id);   // 正开着的先照规矩锁上，没传完的先封好
+    await exclusive(async () => {
+      const res = one(await S.backend.rpc('ck_memo_lock', { p_id: m.id, p_action: 'reset', p_code: null, p_new: String(next) }));
+      if (res.status !== 'ok') throw new Error(res.status === 'gone' ? '这一篇已经在别处彻底删除了。' : res.status === 'open' ? '这一篇已经没有上锁了，刷新页面就能看到。' : `没有设好（${res.status || '没有回应'}）`);
+      if (m.seal && m.seal.dirty) m.stale = addStale(m.stale, m.seal);
+      S.alien.clear();
+      wipe(m);
+      m.lock = lockInfo(res.memo.lock);
+      m.seal = null;
+      m.dirty = false;
+      m.tries = null;
+      await persist(m);
+    });
+    shout('lock');
+    return unlockMemo(m, next);
+  }
+  // 用教师工作台的登录密码核对本人：还是登录同一个账号，登录状态不变；输错了也不会退出
+  async function checkLogin(user, password) {
+    const KEY = 'teacher:login-fails';   // 和工作台登录共用一份连错记录：30 分钟里错 5 次要等
+    const fails = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '[]').filter((t) => Date.now() - t < 30 * 60000); } catch (error) { return []; } })();
+    const until = fails.length < 5 ? 0 : fails[fails.length - 1] + Math.min(15 * 60, 30 * 2 ** (fails.length - 5)) * 1000;
+    if (until > Date.now()) return `输错太多次，请${waitWords(Math.ceil((until - Date.now()) / 1000))}后再试。`;
+    const before = await S.backend.session().catch(() => null);
+    if (!before || before.anonymous) return '现在没有以教师账号登录，请先重新登录工作台。';
+    try {
+      const after = await S.backend.signInTeacher(user, password);
+      if (!after || after.anonymous) return '登录密码不对，请再输一次。';
+      if (String(after.uid) !== String(before.uid)) {
+        S.backend = null;
+        setTimeout(() => location.reload(), 2600);
+        return '这是另一个教师账号，工作台现在换成它登录了，页面马上刷新。要回到原来的账号，请退出以后重新登录。';
+      }
+      try { localStorage.setItem(KEY, '[]'); } catch (error) { /* 忽略 */ }
+      return '';
+    } catch (error) {
+      if (!navigator.onLine || netFn(error)) return '没有连上，联网以后再试。';
+      try { localStorage.setItem(KEY, JSON.stringify(fails.concat(Date.now()).slice(-20))); } catch (e2) { /* 忽略 */ }
+      return '登录密码不对，请再输一次。';
+    }
+  }
+  const waitWords = (sec) => (sec < 60 ? `${Math.max(1, sec)}秒` : `${Math.ceil(sec / 60)}分钟`);
+  const refusal = (res) => (res.status === 'wrong' ? { state: 'wrong', left: Number(res.left) || 0 } : res.status === 'wait' ? { state: 'wait', wait: Number(res.wait) || 60 } : { state: 'msg', text: `没有成功（${res.status || '没有回应'}），请再试一次。` });
+  const badWords = (bad, what = '密码') => (bad.state === 'wrong' ? `${what}不对，还能试${bad.left}次。` : bad.state === 'wait' ? `输错太多次，请${waitWords(bad.wait)}后再试。` : bad.text);
+  // 放在一边的一份密文（解开以后是 got）合进来：按改动时刻的老规矩，更新的换上、更旧的进“旧版本”。返回 'current'｜'version'。在 exclusive 里调用
+  async function takeBack(m, seal, got) {
+    if (pushable(m)) await pushMemo(m);
+    const payload = { p_id: m.id, p_base: Number(seal.ver) || 0, p_folder: m.folder || '', p_title: titleOf(m, got.blocks).slice(0, 200), p_pinned: Boolean(m.pinned),
+      p_body: { v: 1, ...(got.kind ? { kind: got.kind } : {}), blocks: got.blocks, ...(vault.has(m.id) ? { lock: vault.get(m.id).code } : {}) }, p_edited: Number(seal.edited) || Date.now(), p_device: S.device, p_snap: true };
+    const res = m.lock && !vault.has(m.id) ? { status: 'locked' } : one(await S.backend.rpc('ck_memo_save', payload));
+    let st = res.status;
+    if (st === 'locked' && res.why !== 'wait') st = await handOver({ id: m.id, baseMeta: { folder: payload.p_folder, pinned: payload.p_pinned } }, payload);   // 正好又锁上了：不带密码交过去
+    if (st === 'gone') await saveAsNew({ ...m, blocks: got.blocks, kind: got.kind, title: memoTitle(got.blocks), edited: Number(seal.edited) || Date.now() });
+    else if (!['ok', 'superseded', 'current', 'version'].includes(st)) throw new Error(st === 'locked' ? '刚才连着输错太多次密码，过一会儿再来取。' : `没有取回（${st || '没有回应'}）`);
+    const here = ed.memo === m;
+    if (here && !ed.composing) syncDom('type');
+    // 换上了：这边没有又改过（也没有正在拼写）就跟着换；又改过的不动，下一次存的时候版本号对不上，后台照时刻比，两份都留得住
+    if (st === 'ok' && !m.dirty && !shut(m) && !(here && ed.composing)) {
+      Object.assign(m, { blocks: got.blocks, kind: got.kind, title: titleOf(m, got.blocks), edited: Number(seal.edited) || m.edited, ver: Number(res.memo && res.memo.version) || m.ver });
+      m.base = canonOf(m);
+      if (here) reloadOpenMemo();
+    }
+    m.stale = m.stale.filter((x) => x.iv !== seal.iv);
+    await persist(m);
+    return st === 'ok' || st === 'current' ? 'current' : 'version';
+  }
+  // 打开着的一篇，放在一边的密文里能用现在的密码解开的（另一个标签页断着网写的）：不用问，自动合进来；解不开的是换密码以前锁着的，提示老师输原来的密码
+  async function mergeStale(m) {
+    for (const seal of m.stale.slice()) {
+      const v = vault.get(m.id);
+      if (!v) return;
+      if (S.alien.has(seal.iv)) continue;
+      const got = await openSeal(seal, v.code);
+      if (!got) { S.alien.add(seal.iv); continue; }
+      try { await takeBack(m, seal, got); } catch (error) {
+        if (globalErr(error)) throw error;
+        console.warn('[云间笔记] 另一个标签页写的一份还没有合进来，下次再来', error);
+        return;
+      }
+    }
+    if (ed.memo === m) paintNotice();
+  }
+  // 要老师输原来的密码才取得回的那一份（最近的一份）
+  const oldStale = (m) => (m && !shut(m) && m.stale ? m.stale.filter((x) => !m.lock || S.alien.has(x.iv)).pop() : null) || null;
+  async function recoverStale(m, code) {
+    for (const seal of m.stale.slice().reverse()) {
+      const got = await openSeal(seal, code);
+      if (!got) continue;
+      let kept = '';
+      await exclusive(async () => { kept = await takeBack(m, seal, got); });
+      return kept;
+    }
+    return '';
+  }
+  // 自动锁上：这一篇 10 分钟没有操作；工作台整体锁定（live-lock.js）
+  function checkIdle() {
+    if (!vault.size) return;
+    const desk = Boolean(window.ClassLiveLock && window.ClassLiveLock.locked && window.ClassLiveLock.locked());
+    const now = Date.now();
+    Array.from(vault.entries()).forEach(([id, v]) => { if (desk) relock(id, 'desk'); else if (now - v.used >= lockIdle) relock(id, 'idle'); });
+  }
+  const touchLock = () => { const v = ed.memo && vault.get(ed.memo.id); if (v) v.used = Date.now(); };
+  ['keydown', 'pointerdown', 'wheel', 'touchmove', 'input', 'compositionupdate', 'paste'].forEach((n) => document.addEventListener(n, () => { if (vault.size) { checkIdle(); touchLock(); } }, { capture: true, passive: true }));
+  setInterval(checkIdle, 1000);
+  document.addEventListener('visibilitychange', checkIdle);   // 切回来、从睡眠醒来：先看该不该锁上
+  window.addEventListener('focus', checkIdle);
+  document.addEventListener('classlive:locked', () => relockAll('desk'));
+  window.addEventListener('storage', (event) => { if (event.key === 'classlive-teacher-lock' && event.newValue) relockAll('desk'); });
+  // 页面被浏览器整个存起来（后退、前进时原样拿回来）：走的时候先遮住正文，回来马上锁上
+  window.addEventListener('pageshow', (event) => { if (event.persisted) relockAll('back'); if (ed.view) ed.view.classList.remove('is-veil'); });
 
   // ---------------- 和课表、日程、校历联动（live-planner.js 的只读接口） ----------------
   const PL = () => (window.ClassLivePlanner && window.ClassLivePlanner.peek) || null;
@@ -933,16 +1917,93 @@
     return { text: parts.join(' · ') || md(parseDay(key) || today()), tip: `${dateTitle(key)}：点开“日程”看这一天${info && info.sessions && info.sessions.length ? `（${info.sessions.filter((s) => !s.off && !s.away).length}次课）` : ''}`, off: Boolean(info && info.off) };
   }
   const periodWords = (s) => (s.final ? (s.time || '期末考试') : s.from === s.to ? `第${s.from}节` : `第${s.from}—${s.to}节`);
-  function classChip(id) {
+  // b＝这条班级标题：指定了第几周（w、wm）的写那一周的上课时间，没指定的写下次上课
+  function classChip(id, b) {
     const p = PL();
     const info = classInfo(id);
+    if (b && b.w) {
+      const from = parseDay(b.wm);
+      const span = `第${b.w}周（${spanText(from, addDays(from, 6))}）`;
+      if (!p || !info) return { text: span, tip: `${p && p.loaded() ? '现在的课表里没有这个班' : '课表还没有读到'}。点开可以换一周`, color: classColor(info), week: true };
+      if (!termWeeks().some((x) => x.mon === b.wm)) return { text: span, tip: `${info.name}${span}，不在课表现在这个学期里。点开可以换一周`, color: classColor(info), week: true };
+      const r = classWeek(id, b.wm);
+      const why = r.off.map(offText).join('、');
+      if (!r.on.length) return { text: `第${b.w}周没有课`, tip: `${info.name}${span}没有课${why ? `：${why}` : ''}。点开可以换一周`, color: classColor(info), week: true, none: true };
+      return { text: r.on.map(sessionText).join('、'), parts: r.on.map(sessionText), tip: tight(`${info.name}${span}：${r.on.map((x) => `${sessionText(x)}${x.s.time ? `（${x.s.time}）` : ''}${x.s.room ? ` · ${x.s.room}` : ''}`).join('；')}${why ? `；${why}` : ''}。点开可以换一周`), color: classColor(info), key: r.on[0].key, week: true };
+    }
     if (!p) return { text: '课表还没读到', tip: '课表还没有读到', color: classColor(info) };
     if (!info) return { text: '课表里没有这个班', tip: '课表里没有这个班的上课时间（在“课表”里给班级填上课时间以后，这里显示下次上课）', color: classColor(null) };
     const next = p.next(id);
     if (!next) return { text: '这学期没有课了', tip: `${info.name}：课表里这学期剩下的日子没有课`, color: classColor(info) };
     const d = parseDay(next.key);
     const rel = relDay(next.key);
-    return { text: `下次：${md(d)} 周${WEEK[d.getDay()]} ${periodWords(next)}${rel === '今天' || rel === '明天' ? `（${rel}）` : ''}`, tip: tight(`${info.name}下次上课：${dateTitle(next.key)} ${periodWords(next)}${next.time ? `（${next.time}）` : ''}${next.room ? ` · ${next.room}` : ''}${next.note ? `（${next.note}）` : ''}。点开“日程”看那一天`), color: classColor(info), key: next.key };
+    return { text: `下次：${md(d)} 周${WEEK[d.getDay()]} ${periodWords(next)}${rel === '今天' || rel === '明天' ? `（${rel}）` : ''}`, tip: tight(`${info.name}下次上课：${dateTitle(next.key)} ${periodWords(next)}${next.time ? `（${next.time}）` : ''}${next.room ? ` · ${next.room}` : ''}${next.note ? `（${next.note}）` : ''}。点开可以换成指定的某一周，或者看“日程”里的那一天`), color: classColor(info), key: next.key };
+  }
+  // ---------------- 第几周（2026-12-17 阶段 401） ----------------
+  // 老师：“插入班级标题可以设置想要的周数，而不是只有下一周。”班级标题可以指定第几周（段落上的 w、wm），小牌写这个班那一周的上课时间；没指定的照旧写“下次上课”
+  // 本学期各周（按课表的学期设置）：[{ w 第几周, mon 第一天, from, to, tag 本周／下周 }]
+  function termWeeks() {
+    const p = PL();
+    const t = p && p.term ? p.term() : null;
+    const start = t ? parseDay(t.start) : null;
+    if (!start || !(Number(t.weeks) >= 1)) return [];
+    const now = Math.floor(dayDiff(today(), start) / 7) + 1;
+    return Array.from({ length: Math.min(40, Number(t.weeks)) }, (_, i) => {
+      const d = addDays(start, i * 7);
+      return { w: i + 1, mon: ymd(d), from: d, to: addDays(d, 6), tag: i + 1 === now ? '本周' : i + 1 === now + 1 ? '下周' : '' };
+    });
+  }
+  const spanText = (from, to) => `${md(from)}—${md(to)}`;
+  const spanShort = (from, to) => (from.getMonth() === to.getMonth() ? `${md(from)}—${to.getDate()}日` : spanText(from, to));
+  // 一个班某一周（从 mon 起 7 天）的课：on 上的、off 不上的（放假、停课），调课、调休补课已经按课表调整和校历算好
+  function classWeek(id, mon) {
+    const p = PL();
+    const out = { on: [], off: [] };
+    const start = parseDay(mon);
+    if (!p || !start) return out;
+    for (let i = 0; i < 7; i += 1) {
+      const key = ymd(addDays(start, i));
+      const info = p.day(key);
+      (info ? info.sessions : []).forEach((s) => { if (String(s.klass) === String(id) && !s.away) (s.off ? out.off : out.on).push({ key, s }); });
+    }
+    return out;
+  }
+  const sessionText = ({ key, s }) => {
+    const d = parseDay(key);
+    const more = [s.exam === 'midterm' ? '期中考试' : '', s.moved ? '调课' : s.makeup ? '调休补课' : ''].filter(Boolean).join('、');
+    return tight(`${md(d)} 周${WEEK[d.getDay()]} ${s.final ? `期末考试 ${s.time || ''}`.trim() : periodWords(s)}${more ? `（${more}）` : ''}`);
+  };
+  const offText = ({ key, s }) => { const d = parseDay(key); return `${md(d)} 周${WEEK[d.getDay()]}${tight(String(s.off))}`; };
+  // 下拉里的各周；id 给了班级，就把那一周没有课的标出来
+  function weekOptions(cur, id) {
+    const list = termWeeks();
+    const known = list.some((x) => x.mon === cur);
+    return `${cur && !known ? `<option value="${esc(cur)}" selected>原来选的那一周</option>` : ''}${list.map((x) => `<option value="${x.mon}"${x.mon === cur ? ' selected' : ''}>第${x.w}周（${spanShort(x.from, x.to)}）${[x.tag, id && !classWeek(id, x.mon).on.length ? '没有课' : ''].filter(Boolean).join('，')}</option>`).join('')}`;
+  }
+  // 给一条班级标题换一周（x 为空＝改回“下次上课”）：标题里写着的“第N周”跟着换；老师自己改过、找不到了的，换周时补在后面
+  function setClassWeek(id, x) {
+    if (ed.readonly) return;
+    syncDom('type');
+    const i = idx(id);
+    const b = ed.blocks[i];
+    if (!b || !b.k) return;
+    const { w: oldWeek, wm: oldDay, ...nb } = b;
+    let runs = runsOf(b.h);
+    const text = plain(runs);
+    const old = oldWeek && oldDay ? `第${oldWeek}周` : '';
+    const want = x ? `第${x.w}周` : '';
+    const at = old ? text.indexOf(old) : -1;
+    if (at >= 0 && want) {
+      const style = sliceRuns(runs, at, at + 1)[0] || {};
+      runs = concatRuns(sliceRuns(runs, 0, at), [{ ...style, t: want }], sliceRuns(runs, at + old.length, Infinity));
+    } else if (at >= 0) {
+      const from = text.slice(Math.max(0, at - 3), at) === ' · ' ? at - 3 : at;
+      const to = from === at && text.slice(at + old.length, at + old.length + 3) === ' · ' ? at + old.length + 3 : at + old.length;
+      runs = deleteRuns(runs, from, to);
+    } else if (want && !text.includes(want)) runs = concatRuns(runs, [{ t: `${text.trim() ? ' · ' : ''}${want}` }]);
+    nb.h = htmlOf(runs);
+    if (x) { nb.w = x.w; nb.wm = x.mon; }
+    commit('format', replaceAt(ed.blocks, i, [nb]), getSel() || ed.sel, { focus: false });
   }
   // 某一周的备课骨架：每个上课日一个一级标题（日期），当天各班一个二级标题（班级、节次、教室），下面一条空的核对清单
   function weekPlan(monday) {
@@ -978,6 +2039,10 @@
     view: null, root: null, ov: null, scroll: null, paper: null, mo: null,
     memo: null, blocks: [], byId: new Map(),
     composing: false, compEnd: 0, rendering: false,
+    comp: null, compData: '',      // 输入法拼写：开始时的样子（正文、光标）、现在拼着或已经上屏的字
+    imeKey: '', imeKeyAt: 0, enterKey: null,
+    joinNext: false,               // 下一次记历史时并进上一步（选中几段用输入法替换：删和写算一步）
+    doneOpen: new Set(),           // prompt 清单：这次看的时候点开了哪几组的“已完成”（记这一组前面那一段的编号）
     dirtyIds: new Set(), structDirty: false,
     hidden: new Set(), filtered: new Set(), long: new Set(), expanded: new Set(),
     ctl: new Map(), layoutReq: 0, lineH: new Map(),
@@ -1113,16 +2178,30 @@
   }
 
   // ---------------- 画正文 ----------------
+  // 一组末尾的已完成现在收着没有：prompt 清单里一直收着，点开只管这次看（不改数据）；别的笔记照旧记在各项的 f 上
+  const doneKey = (blocks, s) => (s > 0 ? blocks[s - 1].id : '*');
+  const tailFolded = (blocks, s, t, e) => (ed.memo && ed.memo.kind === 'prompt' ? !ed.doneOpen.has(doneKey(blocks, s)) : blocks.slice(t, e + 1).every((x) => x.f));
   function computeHidden() {
     ed.hidden = new Set(ed.filtered);
     const b = ed.blocks;
+    const q = ed.search ? fold(ed.search.q.trim()) : '';
     for (let i = 0; i < b.length; i += 1) {
       if (b[i].t !== 'todo' || (i > 0 && b[i - 1].t === 'todo')) continue;
       const [s, e] = groupRange(b, i);
       const t = doneTail(b, s, e);
-      if (t <= e && b.slice(t, e + 1).every((x) => x.f)) for (let k = t; k <= e; k += 1) ed.hidden.add(b[k].id);
+      if (t <= e && tailFolded(b, s, t, e)) for (let k = t; k <= e; k += 1) if (!(q && fold(textOf(b[k])).includes(q))) ed.hidden.add(b[k].id);   // 正在本篇里找：收起的已完成里命中的也露出来
       i = e;
     }
+  }
+  // 占位字：有类型的笔记第一行空着写“标题”，下面只有一段空的写“正文”（prompt 清单写“写一条 prompt”）
+  function paintBlank() {
+    if (!ed.root) return;
+    const b = ed.blocks;
+    const kind = ed.memo ? ed.memo.kind : '';
+    if (ed.root.dataset.kind !== kind) ed.root.dataset.kind = kind;
+    ed.root.classList.toggle('is-blank', !kind && b.length === 1 && !textOf(b[0]));
+    ed.root.classList.toggle('no-title', Boolean(kind) && b.length > 0 && b[0].t === 'h1' && !textOf(b[0]));
+    ed.root.classList.toggle('no-body', Boolean(kind) && b.length === 2 && (b[1].t === 'p' || b[1].t === 'todo') && !textOf(b[1]));
   }
   function blockHtml(b, o) {
     const cls = ['mm-b', `mm-${b.t}`];
@@ -1135,7 +2214,9 @@
     if (b.t === 'hr') return `<div class="${cls.join(' ')}"${data} contenteditable="false"><hr></div>`;
     return `<div class="${cls.join(' ')}"${data}>${innerOf(b)}</div>`;
   }
-  const innerOf = (b) => { const inner = htmlOf(runsOf(b.h)); return !inner || inner.endsWith('<br>') ? `${inner}<br>` : inner; };
+  // 一组里没有未完成的了（都用完、收起来了）：上面出一行“＋ 写一条”，画出来的，不是内容里的一段；id＝这一组第一条（空着＝一条带标记的都没有）
+  const addLine = (id) => `<div class="mm-addline" contenteditable="false" data-add="${id}" role="button" tabindex="-1">${I.plus}<span>写一条</span></div>`;
+  const innerOf = (b) => { const runs = runsOf(b.h); const last = runs.length ? runs[runs.length - 1].t : ''; return !last || last.endsWith('\n') ? `${htmlOf(runs)}<br>` : htmlOf(runs); };   // 空的、最后是换行的：末尾多画一个 <br> 占位
   function renderDoc() {
     if (!ed.root) return;
     ed.renders = (ed.renders || 0) + 1;
@@ -1143,6 +2224,8 @@
     computeHidden();
     const b = ed.blocks;
     const parts = [];
+    const kind = ed.memo ? ed.memo.kind : '';
+    const adds = sinks(kind) && !ed.readonly && !ed.search;
     let n = 0;
     for (let i = 0; i < b.length; i += 1) {
       const x = b[i];
@@ -1151,13 +2234,13 @@
         const t = doneTail(b, s, e);
         if (t <= e) {
           const tail = b.slice(t, e + 1);
-          const folded = tail.every((y) => y.f);
+          const folded = tailFolded(b, s, t, e);
           const shown = tail.filter((y) => !ed.filtered.has(y.id));
           if (shown.length || (folded && !ed.search)) {
             const bar = `<div class="mm-donebar${folded ? ' is-folded' : ''}" contenteditable="false" data-bar="${b[t].id}" role="button" tabindex="-1" aria-expanded="${!folded}">`
               + `<span>已完成${tail.length}项</span><i>${folded ? '展开' : '收起'}</i></div>`;
             for (let k = i; k <= e; k += 1) {
-              if (k === t) parts.push(bar);
+              if (k === t) parts.push(adds && t === s && (folded || kind === 'prompt') ? addLine(b[s].id) : '', bar);
               parts.push(blockHtml(b[k], {}));
             }
             i = e;
@@ -1168,13 +2251,14 @@
       n = x.t === 'ol' ? (i > 0 && b[i - 1].t === 'ol' ? n + 1 : 1) : 0;
       parts.push(blockHtml(x, { n }));
     }
+    if (adds && kind === 'prompt' && !b.some((x) => x.t === 'todo')) parts.push(addLine(''));
     ed.rendering = true;
     ed.root.innerHTML = parts.join('');
     if (ed.mo) ed.mo.takeRecords();
     ed.rendering = false;
     ed.dirtyIds.clear();
     ed.structDirty = false;
-    ed.root.classList.toggle('is-blank', b.length === 1 && !textOf(b[0]));
+    paintBlank();
     measureLong();
     layout();
     tocSoon();
@@ -1210,6 +2294,13 @@
     return n;
   }
   const mkBtn = (cls, html, label) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.innerHTML = html; if (label) b.setAttribute('aria-label', label); b.tabIndex = -1; return b; };
+  let ruler = null;
+  function headWidth(b, font) {
+    if (!ruler) ruler = document.createElement('canvas').getContext('2d');
+    if (!ruler) return 0;
+    ruler.font = font;
+    return Math.max(...textOf(b).split('\n').map((line) => ruler.measureText(line).width));
+  }
   function layout() {
     if (!ed.ov || !ed.root || !ed.root.isConnected || ed.view.hidden) return;
     const used = new Set();
@@ -1218,7 +2309,7 @@
     // 第一遍：标题上的小牌——先填好字（只写），再一起量宽（只读），再一起改标题右边的留白（只写）
     const chips = [];
     items.forEach(({ el, b }) => {
-      if (!isHead(b.t) || (!b.date && !b.k)) { if (el.style.paddingRight) el.style.paddingRight = ''; return; }
+      if (!isHead(b.t) || (!b.date && !b.k)) { if (el.style.paddingRight) el.style.paddingRight = ''; if (el.style.paddingBottom) el.style.paddingBottom = ''; return; }
       const chip = control(`${b.id}:chip`, () => mkBtn('mm-chip', ''), used);
       let html;
       if (b.date) {
@@ -1231,23 +2322,34 @@
         html = `${I.calendar}<span>${esc(c.text)}</span>`;
         chip.title = c.tip;
       } else {
-        const c = classChip(b.k);
-        chip.className = 'mm-chip is-class';
+        const c = classChip(b.k, b);
+        chip.className = `mm-chip is-class${c.week ? ' is-week' : ''}${c.none ? ' is-none' : ''}`;
         chip.dataset.chipClass = b.k;
+        chip.dataset.chipBlock = b.id;
         chip.dataset.chipDay = c.key || '';
         delete chip.dataset.chipDate;
         chip.style.setProperty('--c', c.color[0]);
         chip.style.setProperty('--s', c.color[1]);
-        html = `${I.clock}<span>${esc(c.text)}</span>`;
+        html = `${I.clock}<span>${c.parts && c.parts.length > 1 ? c.parts.map((x, n) => `<span class="mm-nb">${esc(x)}${n < c.parts.length - 1 ? '、' : ''}</span>`).join('') : esc(c.text)}</span>`;
         chip.title = c.tip;
       }
       if (chip.innerHTML !== html) chip.innerHTML = html;
-      chips.push({ el, chip });
+      chips.push({ el, b, chip });
     });
     const widths = chips.map((x) => x.chip.offsetWidth);
-    chips.forEach((x, i) => { const want = `${Math.ceil(widths[i]) + 16}px`; if (x.el.style.paddingRight !== want) x.el.style.paddingRight = want; });
-    // 第二遍：先把每段的位置一起量出来（只读），再一起写
     const narrow = ed.paper.clientWidth < 520;
+    const room = ed.root.clientWidth;
+    // 标题和小牌一行放得下的并排，放不下的小牌放到标题下面
+    const fonts = chips.map((x) => { const cs = getComputedStyle(x.el); return `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; });
+    chips.forEach((x, i) => { x.below = headWidth(x.b, fonts[i]) + widths[i] + 22 > room; x.chip.classList.toggle('is-below', x.below); });
+    const tall = chips.map((x) => (x.below ? x.chip.offsetHeight : 0));
+    chips.forEach((x, i) => {
+      const want = x.below ? '' : `${Math.ceil(widths[i]) + 16}px`;
+      const low = x.below ? `${tall[i] + 8}px` : '';
+      if (x.el.style.paddingRight !== want) x.el.style.paddingRight = want;
+      if (x.el.style.paddingBottom !== low) x.el.style.paddingBottom = low;
+    });
+    // 第二遍：先把每段的位置一起量出来（只读），再一起写
     const geo = items.map(({ el, b }) => {
       let lh = ed.lineH.get(b.t);
       if (!lh) { const cs = getComputedStyle(el); lh = { lh: parseFloat(cs.lineHeight) || 26, pt: parseFloat(cs.paddingTop) || 0 }; ed.lineH.set(b.t, lh); }
@@ -1289,8 +2391,8 @@
     chips.forEach((x, i) => {
       const g = geoOf.get(x.el);
       if (!g) return;
-      x.chip.style.top = `${g.top + g.pt + (g.lh - chipH[i]) / 2}px`;
-      x.chip.style.left = `${g.left + g.width - widths[i] - 4}px`;
+      x.chip.style.top = x.below ? `${g.top + g.h - chipH[i] - 4}px` : `${g.top + g.pt + (g.lh - chipH[i]) / 2}px`;
+      x.chip.style.left = x.below ? `${g.left}px` : `${g.left + g.width - widths[i] - 4}px`;
     });
     for (const [key, n] of ed.ctl) if (!used.has(key)) { n.remove(); ed.ctl.delete(key); }
     ed.ov.style.height = `${ed.root.offsetTop + ed.root.offsetHeight}px`;
@@ -1311,13 +2413,23 @@
     const seen = new Set();
     let carry = null;
     let messy = false;
+    let fromDone = '';
+    const st = sticky();
     Array.from(ed.root.childNodes).forEach((node) => {
-      if (node.nodeType === 1 && node.classList.contains('mm-donebar')) return;
+      if (node.nodeType === 1 && (node.classList.contains('mm-donebar') || node.classList.contains('mm-addline'))) return;
       if (isBlockEl(node)) {
         let id = node.dataset.id;
         const old = blockOf(id);
-        if (seen.has(id) || !old) { id = bid(); messy = true; }
+        const twin = seen.has(id);   // 浏览器自己把一段拆成了两段：后一段照这里的回车规矩定种类，不带日期、班级、已完成；新编号写回页面上，光标才认得准
+        if (twin || !old) { id = bid(); node.dataset.id = id; messy = true; }
         seen.add(id);
+        if (twin && old && old.t !== 'hr') {
+          let runs = domRuns(node);
+          if (carry) { runs = concatRuns(carry, runs); carry = null; }
+          out.push({ id, t: nextType(old.t, !plain(runs).trim(), st), h: htmlOf(runs) });
+          if (old.c) fromDone = id;
+          return;
+        }
         const type = old ? old.t : (TYPES.includes(node.dataset.type) ? node.dataset.type : 'p');
         if (type === 'hr') { out.push(old || newBlock('hr')); return; }
         let runs = domRuns(node);
@@ -1342,6 +2454,7 @@
       out.splice(at, 0, b);
       seen.add(b.id);
     });
+    if (fromDone) { const i = out.findIndex((x) => x.id === fromDone); const g = groupRange(out, i); if (g) return { next: sortGroup(out, g[0], g[1]), messy }; }   // 从已完成的一条里拆出来的：放到未完成的最后
     return { next: out, messy };
   }
   function syncDom(kind = 'type') {
@@ -1365,6 +2478,9 @@
       }
     }
     if (ed.structDirty) ({ next, messy } = parseAll());
+    const kept = fitKind(next, ed.memo.kind);
+    const fit = sinks(ed.memo.kind) ? tidyGroups(kept) : kept;
+    if (fit !== next) { next = fit; messy = true; }
     ed.dirtyIds.clear();
     ed.structDirty = false;
     if (next === before) return false;
@@ -1380,7 +2496,7 @@
       else next.forEach((b, i) => { if (b !== before[i]) rerenderBlock(b.id); });
       if (sel) setSel(sel, { scroll: false });
     } else {
-      ed.root.classList.toggle('is-blank', next.length === 1 && !textOf(next[0]));
+      paintBlank();
       layoutSoon();
     }
     if (kind === 'type' && sel && sel.collapsed) autoFormat(sel.focus);
@@ -1389,6 +2505,7 @@
   // 段首打 “- ”“1. ”“[] ”“# ” 等自动变成列表、清单、标题（单独一步，撤销一下就回到原样）
   const AUTO = [[/^[-*•·]\s$/, 'ul'], [/^\d{1,3}[.、．]\s$/, 'ol'], [/^(\[\s?\]|【\s?】)\s$/, 'todo'], [/^#\s$/, 'h1'], [/^##\s$/, 'h2'], [/^###\s$/, 'h3']];
   function autoFormat(p) {
+    if (ed.memo && ed.memo.kind === 'note') return;   // 普通笔记：什么都不自动变
     const i = idx(p.id);
     const b = ed.blocks[i];
     if (!b || b.t !== 'p') return;
@@ -1414,9 +2531,10 @@
   function record(kind, blockId, prevBlocks, prevSel) {
     const h = hist();
     const now = Date.now();
-    const merge = kind === 'type' && h.kind === 'type' && h.block === blockId && now - h.at < 1500 && now - h.start < 5000 && h.undo.length > 0;
+    const merge = h.undo.length > 0 && (ed.joinNext || (kind === 'type' && h.kind === 'type' && h.block === blockId && now - h.at < 1500 && now - h.start < 5000));
+    ed.joinNext = false;
     if (!merge) {
-      h.undo.push({ blocks: prevBlocks, sel: prevSel || null });
+      h.undo.push({ blocks: prevBlocks, sel: prevSel || null, mk: ed.memo ? ed.memo.kind : '' });
       if (h.undo.length > HISTORY_MAX) h.undo.shift();
       h.start = now;
     }
@@ -1427,13 +2545,15 @@
   }
   function undo() {
     if (!ed.memo || ed.readonly) return;
+    endIme();
     syncDom('type');
     const h = hist();
     const e = h.undo.pop();
     if (!e) { toast('没有可以撤销的了'); return; }
-    h.redo.push({ blocks: ed.blocks, sel: getSel() || ed.sel });
+    h.redo.push({ blocks: ed.blocks, sel: getSel() || ed.sel, mk: ed.memo.kind });
     h.kind = '';
     ed.blocks = e.blocks;
+    ed.memo.kind = e.mk || '';
     renderDoc();
     if (e.sel) setSel(e.sel);
     afterChange();
@@ -1441,13 +2561,15 @@
   }
   function redo() {
     if (!ed.memo || ed.readonly) return;
+    endIme();
     syncDom('type');
     const h = hist();
     const e = h.redo.pop();
     if (!e) { toast('没有可以恢复的了'); return; }
-    h.undo.push({ blocks: ed.blocks, sel: getSel() || ed.sel });
+    h.undo.push({ blocks: ed.blocks, sel: getSel() || ed.sel, mk: ed.memo.kind });
     h.kind = '';
     ed.blocks = e.blocks;
+    ed.memo.kind = e.mk || '';
     renderDoc();
     if (e.sel) setSel(e.sel);
     afterChange();
@@ -1464,7 +2586,7 @@
 
   // ---------------- 改数据的操作（每个都是一步，可以撤销） ----------------
   function afterChange() {
-    if (!ed.memo) return;
+    if (!ed.memo || shut(ed.memo)) return;   // 锁着的：正文不在手里，绝不拿空的去换
     ed.memo.blocks = ed.blocks;
     touch(ed.memo);
     ed.lastKey = Date.now();
@@ -1477,9 +2599,12 @@
     if (warn) { warn.hidden = bytes < WARN_BYTES; warn.textContent = bytes >= MAX_BYTES ? '这篇已经超过512KB，存不到云端了，请把一部分剪到新笔记里。' : '这篇快到512KB的上限了，可以分成两篇。'; }
   }
   function commit(kind, next, sel, opts = {}) {
+    if (!ed.memo || shut(ed.memo)) return;
     const prev = ed.blocks;
     record(kind, (sel && sel.focus && sel.focus.id) || '', prev, opts.prevSel || ed.selBefore || ed.sel);
-    ed.blocks = next;
+    if (opts.mk !== undefined) ed.memo.kind = opts.mk;   // 换笔记的类型：和正文的改动是同一步，一起撤销
+    const fit = fitKind(next, ed.memo.kind);
+    ed.blocks = sinks(ed.memo.kind) ? tidyGroups(fit) : fit;
     renderDoc();
     if (sel) setSel(sel, { focus: opts.focus !== false });
     ed.selBefore = getSel() || sel;
@@ -1537,37 +2662,77 @@
       return plain(sliceRuns(runs, n === 0 ? a.off : 0, i + n === j ? b.off : Infinity));
     }).join('\n');
   }
+  // ---- 回车（2026-12-17 老师：“笔记本为什么有时候不能用回车键插入标记内容？”） ----
+  // “prompt 清单”“上课内容”，和没有类型的旧笔记里清单占大多数的：回车总是出下一条带标记的（空的一条上、标题末尾也是），在空的一条开头按退格才去掉标记；
+  // 别的旧笔记、普通笔记：清单项末尾回车照出下一条，空的一条上回车退出清单（同苹果备忘录）
+  function sticky() {
+    const kind = ed.memo ? ed.memo.kind : '';
+    if (kind) return kind !== 'note';
+    const n = { todo: 0, other: 0, todo0: 0, other0: 0 };   // 带 0 的是空着的
+    ed.blocks.forEach((b) => {
+      if (b.t === 'hr' || isHead(b.t)) return;
+      n[`${b.t === 'todo' ? 'todo' : 'other'}${textOf(b).trim() ? '' : '0'}`] += 1;
+    });
+    return n.todo + n.other ? n.todo > n.other : n.todo0 > n.other0;   // 除了标题还一个字没写（刚按课表生成好的）：看空着的是标记多还是正文多
+  }
+  // 在一段里回车，新出来的是什么：清单、项目符号、编号接着是同一种；正文从中间拆开还是正文
+  const nextType = (t, atEnd, st) => (isList(t) ? t : st && (atEnd || isHead(t)) ? 'todo' : 'p');
   function splitAtSel() {
     let sel = getSel();
     if (!sel) return;
+    const kind = ed.memo.kind;
+    const st = sticky();
+    const fresh = st ? 'todo' : 'p';
     let blocks = ed.blocks;
+    let cut = false;
     if (!sel.collapsed) {
       const r = deleteSelection(blocks, sel);
       if (!r) { hint('选中的范围里有收起的内容，先展开再改。'); return; }
       blocks = r.blocks;
       sel = r.sel;
+      cut = true;
     }
     const i = idx(sel.focus.id, blocks);
     const b = blocks[i];
     if (!b) return;
-    if (b.t === 'hr') { const nb = newBlock('p'); commit('split', blocks.slice(0, i + 1).concat([nb], blocks.slice(i + 1)), caretAt(point(nb.id, 0))); return; }
+    if (b.t === 'hr') { const nb = newBlock(fresh); commit('split', blocks.slice(0, i + 1).concat([nb], blocks.slice(i + 1)), caretAt(point(nb.id, 0))); return; }
     const runs = runsOf(b.h);
     const len = runsLen(runs);
     const off = Math.min(sel.focus.off, len);
-    if (isList(b.t) && len === 0) { commit('split', replaceAt(blocks, i, [toPara(b)]), caretAt(point(b.id, 0))); return; }
-    if (b.t === 'p' && plain(runs).trim() === '---') {
-      const nb = newBlock('p');
+    const goTo = (x) => { const c = caretAt(point(x.id, 0)); if (cut) commit('split', blocks, c); else setSel(c); };
+    if (isList(b.t) && len === 0 && !(st && b.t === 'todo')) { commit('split', replaceAt(blocks, i, [{ id: b.id, t: fresh, h: b.h }]), caretAt(point(b.id, 0))); return; }
+    if (b.t === 'p' && kind !== 'note' && plain(runs).trim() === '---') {
+      const nb = newBlock(fresh);
       commit('split', replaceAt(blocks, i, [{ id: b.id, t: 'hr', h: '' }, nb]), caretAt(point(nb.id, 0)));
       return;
     }
-    if (isHead(b.t) && off === 0 && len > 0) {
-      const nb = newBlock('p');
+    if (b.t === 'todo' && b.c) {
+      // 已完成的一条里回车：新的一条放在这一组未完成的最后，光标跟过去（从中间拆开的，后半截跟着过去）
+      const [s, e] = groupRange(blocks, i);
+      let at = s;
+      for (let k = s; k <= e; k += 1) if (!blocks[k].c) at = k + 1;
+      const mid = off > 0 && off < len;
+      const last = at > s ? blocks[at - 1] : null;
+      if (!mid && last && !textOf(last)) { goTo(last); return; }   // 那里已经有一条空的
+      const nb = newBlock('todo', mid ? htmlOf(sliceRuns(runs, off, len)) : '');
+      const next = mid ? replaceAt(blocks, i, [{ ...b, h: htmlOf(sliceRuns(runs, 0, off)) }]) : blocks.slice();
+      next.splice(at, 0, nb);
+      flip(() => commit('split', next, caretAt(point(nb.id, 0))));
+      return;
+    }
+    const isTitle = i === 0 && (kind === 'prompt' || kind === 'note');
+    if (isHead(b.t) && off === 0 && len > 0 && !isTitle) {
+      const nb = newBlock(fresh);
       commit('split', blocks.slice(0, i).concat([nb], blocks.slice(i)), caretAt(point(b.id, 0)));
       return;
     }
+    if (isHead(b.t) && off === len && (st || isTitle)) {
+      const nx = blocks[i + 1];   // 标题下面已经有一条空的（刚插好的班级标题、刚新建的笔记）：光标直接过去，不多出一段
+      if (nx && nx.t === fresh && !nx.c && !textOf(nx) && !ed.hidden.has(nx.id)) { goTo(nx); return; }
+    }
     const left = sliceRuns(runs, 0, off);
     const right = sliceRuns(runs, off, len);
-    const nb = newBlock(isHead(b.t) ? 'p' : b.t, htmlOf(right));
+    const nb = newBlock(nextType(b.t, off === len, st), htmlOf(right));
     commit('split', replaceAt(blocks, i, [{ ...b, h: htmlOf(left) }, nb]), caretAt(point(nb.id, 0)));
   }
   function backspaceAtStart(sel) {
@@ -1575,6 +2740,24 @@
     const i = idx(sel.focus.id);
     const b = blocks[i];
     if (!b) return;
+    const kind = ed.memo.kind;
+    if (i === 0 && (kind === 'prompt' || kind === 'note')) return;   // 第一行就是标题，不变成别的
+    if (kind === 'prompt' && b.t === 'todo') {
+      // prompt 清单里每一段都带标记：空的一条直接删掉，有字的接到上一条后面（已完成的和未完成的不并在一起）
+      let k = i - 1;
+      while (k >= 0 && ed.hidden.has(blocks[k].id)) k -= 1;
+      const prev = blocks[k];
+      if (!prev) return;
+      if (prev.t === 'hr') { commit('delete', blocks.filter((x, n) => n !== k), caretAt(point(b.id, 0))); return; }
+      const text = textOf(b);
+      if (text && Boolean(prev.c) !== Boolean(b.c)) return;
+      const off = runsLen(runsOf(prev.h));
+      const next = blocks.slice();
+      if (text) next[k] = { ...prev, h: htmlOf(concatRuns(runsOf(prev.h), runsOf(b.h))) };
+      next.splice(i, 1);
+      commit(text ? 'merge' : 'delete', next, caretAt(point(prev.id, off)));
+      return;
+    }
     if (b.t !== 'p' && b.t !== 'hr') { commit('format', replaceAt(blocks, i, [toPara(b)]), caretAt(point(b.id, 0))); return; }
     let k = i - 1;
     while (k >= 0 && ed.hidden.has(blocks[k].id)) k -= 1;
@@ -1655,6 +2838,12 @@
       // 一行，或者粘进清单、列表的一项：整段留在这一项里（多行就是一项里的几行）
       next = replaceAt(blocks, i, [{ ...b, h: htmlOf(insertRuns(runs, off, [{ t: text }])) }]);
       caret = point(b.id, off + text.length);
+    } else if (isHead(b.t) && sticky()) {
+      // 清单为主的笔记里往标题粘多行：第一行接在标题上，其余留在下面带标记的一条里
+      const rest = lines.slice(1).join('\n');
+      const item = newBlock('todo', htmlOf(concatRuns([{ t: rest }], sliceRuns(runs, off, Infinity))));
+      next = replaceAt(blocks, i, [{ ...b, h: htmlOf(concatRuns(sliceRuns(runs, 0, off), [{ t: lines[0] }])) }, item]);
+      caret = point(item.id, rest.length);
     } else {
       const left = sliceRuns(runs, 0, off);
       const right = sliceRuns(runs, off, Infinity);
@@ -1670,32 +2859,53 @@
   }
   function toggleCheck(id) {
     if (ed.readonly) return;
+    endIme();
     syncDom('type');
     const blocks = ed.blocks;
     const i = idx(id);
     const b = blocks[i];
     if (!b || b.t !== 'todo') return;
     const [s, e] = groupRange(blocks, i);
+    const inPrompt = ed.memo.kind === 'prompt';
+    let away = false;   // 勾上以后这一条就收起来看不见了
     let next;
     if (b.c) {
       const nb = { id: b.id, t: 'todo', h: b.h };
       const rest = blocks.slice(s, e + 1).filter((x) => x.id !== id);
       next = blocks.slice(0, s).concat(rest.filter((x) => !x.c), [nb], rest.filter((x) => x.c), blocks.slice(e + 1));
     } else {
-      const folded = (() => { const t = doneTail(blocks, s, e); return t <= e && blocks.slice(t, e + 1).every((x) => x.f); })();
+      const folded = inPrompt || (() => { const t = doneTail(blocks, s, e); return t <= e && blocks.slice(t, e + 1).every((x) => x.f); })();
       const nb = { ...b, c: 1, d: Date.now() };
       if (folded) nb.f = 1;
+      away = folded && !(inPrompt && ed.doneOpen.has(doneKey(blocks, s)));
       next = sortGroup(replaceAt(blocks, i, [nb]), s, e);
     }
-    const sel = getSel() || ed.sel;
+    let sel = getSel() || ed.sel;
+    if (away && sel && sel.focus.id === id) {
+      // 光标正在收起来的这一条里：挪到后面一条未完成的（没有就前面一条），不跳到标题上去——跳过去再回车，出来的就不是标记了
+      let near = null;
+      for (let k = i + 1; k <= e && !near; k += 1) if (!blocks[k].c) near = blocks[k];
+      for (let k = i - 1; k >= s && !near; k -= 1) if (!blocks[k].c) near = blocks[k];
+      if (near) sel = caretAt(point(near.id, runsLen(runsOf(near.h))));
+    }
     flip(() => commit('check', next, sel, { focus: document.activeElement === ed.root }));
+    if (inPrompt && !b.c) toast('已收进已完成', { label: '撤销', run: undoThis(() => { const x = blockOf(id); if (x && x.c) toggleCheck(id); }) }, 5000);
   }
   function toggleFold(firstDoneId) {
+    endIme();
     syncDom('type');
     const blocks = ed.blocks;
     const i = idx(firstDoneId);
     const g = groupRange(blocks, i);
     if (!g) return;
+    if (ed.memo.kind === 'prompt') {   // prompt 清单：点开只管这次看，不改数据；下次打开还是收着
+      const sel = getSel();
+      const key = doneKey(blocks, g[0]);
+      if (ed.doneOpen.has(key)) ed.doneOpen.delete(key); else ed.doneOpen.add(key);
+      renderDoc();
+      if (sel && document.activeElement === ed.root) setSel(sel, { scroll: false });
+      return;
+    }
     const [s, e] = g;
     const t = doneTail(blocks, s, e);
     if (t > e) return;
@@ -1711,6 +2921,18 @@
     if (sel && fold) { const k = idx(sel.focus.id); if (k >= t && k <= e) sel = null; }
     commit('fold', next, sel, { focus: false });
   }
+  // “＋ 写一条”：在这一组的最上面添一条空的，光标进去
+  function addOpen(id) {
+    if (!ed.memo || ed.readonly) return;
+    endIme();
+    syncDom('type');
+    const i = id ? idx(id) : -1;
+    const g = i >= 0 ? groupRange(ed.blocks, i) : null;
+    const nb = newBlock('todo');
+    const next = ed.blocks.slice();
+    next.splice(g ? g[0] : next.length, 0, nb);
+    flip(() => commit('split', next, caretAt(point(nb.id, 0))));
+  }
   function selRange() {
     const sel = getSel() || ed.sel;
     if (!sel) return null;
@@ -1719,17 +2941,22 @@
   }
   function setType(type) {
     if (ed.readonly) return;
+    endIme();
     syncDom('type');
     const r = selRange();
     if (!r || r.i < 0) return;
+    const titled = ed.memo.kind === 'prompt' || ed.memo.kind === 'note';   // 第一行固定是标题
+    if (titled && r.j === 0) { if (type !== 'h1') hint('第一行是标题，样子不变。'); return; }
+    if (ed.memo.kind === 'prompt' && !isHead(type) && type !== 'todo') { hint('prompt 清单里每一段都带标记。要写正文，可以在“更多”里换成别的类型。'); return; }
     const next = ed.blocks.map((x, n) => {
-      if (n < r.i || n > r.j || x.t === 'hr' || ed.hidden.has(x.id) || x.t === type) return x;
+      if (n < r.i || n > r.j || x.t === 'hr' || ed.hidden.has(x.id) || x.t === type || (titled && n === 0)) return x;
       const out = { id: x.id, t: type, h: x.h };
       if (isHead(type) && x.date) out.date = x.date;
       if (isHead(type) && x.k) out.k = x.k;
+      if (isHead(type) && x.w) { out.w = x.w; out.wm = x.wm; }
       return out;
     });
-    commit('format', next, r.sel);
+    commit('format', type === 'todo' ? tidyGroups(next, r.i, r.j) : next, r.sel);
   }
   function toggleChecklist() {
     const r = selRange();
@@ -1739,6 +2966,7 @@
   }
   function toggleMark(key, value) {
     if (ed.readonly) return;
+    endIme();
     syncDom('type');
     const r = selRange();
     if (!r || r.i < 0) return;
@@ -1760,6 +2988,7 @@
   }
   function moveBlock(dir) {
     if (ed.readonly) return;
+    endIme();
     syncDom('type');
     const sel = getSel() || ed.sel;
     if (!sel) return;
@@ -1768,9 +2997,12 @@
     let k = i + dir;
     while (k >= 0 && k < ed.blocks.length && ed.hidden.has(ed.blocks[k].id)) k += dir;
     if (k < 0 || k >= ed.blocks.length) return;
-    const next = ed.blocks.slice();
+    if ((i === 0 || k === 0) && (ed.memo.kind === 'prompt' || ed.memo.kind === 'note')) return;   // 第一行固定是标题，别的不挪到它上面
+    let next = ed.blocks.slice();
     const [b] = next.splice(i, 1);
     next.splice(k, 0, b);
+    next = tidyGroups(next, k, k);
+    if (next.every((x, n) => x === ed.blocks[n])) return;
     flip(() => commit('move', next, sel));
   }
   // 拖动：把一项放到 beforeId 前面（null＝最后）；落在一组已完成的里面时，放到这一组未完成的末尾
@@ -1782,6 +3014,7 @@
     const [b] = blocks.splice(i, 1);
     let at = beforeId ? blocks.findIndex((x) => x.id === beforeId) : blocks.length;
     if (at < 0) at = blocks.length;
+    if (at === 0 && (ed.memo.kind === 'prompt' || ed.memo.kind === 'note')) at = 1;   // 第一行固定是标题
     const prev = blocks[at - 1];
     const nxt = blocks[at];
     if (b.t === 'todo' && !b.c && nxt && nxt.t === 'todo' && nxt.c && prev && prev.t === 'todo') {
@@ -1796,14 +3029,16 @@
   }
   function insertBlocks(list, opts = {}) {
     if (ed.readonly) return;
+    endIme();
     syncDom('type');
     const sel = getSel() || ed.sel;
     const next = ed.blocks.slice();
     let at = opts.at;
     if (at == null) {
       const i = sel ? idx(sel.focus.id) : -1;
+      const blank = (x) => !textOf(x) && (x.t === 'p' || (x.t === 'todo' && !x.c && sticky()));   // 光标停在一段空的上：换掉它，不留一条空的标记
       if (i < 0) at = next.length;
-      else if (next[i].t === 'p' && !textOf(next[i]) && opts.replaceEmpty !== false) { next.splice(i, 1); at = i; }
+      else if (blank(next[i]) && opts.replaceEmpty !== false) { next.splice(i, 1); at = i; }
       else at = i + 1;
     }
     next.splice(at, 0, ...list);
@@ -1832,25 +3067,88 @@
     setTimeout(() => el.classList.remove('is-flash'), 1800);
   }
 
+  // ---------------- 输入法拼写的收尾 ----------------
+  // 2026-12-17 查出的两处毛病，都会让回车以后“没有标记”：
+  //   · 拼写到一半点了圆圈、按了撤销：页面重画，Chrome 就不再送 compositionend，这里以为还在拼写，以后的回车、打字都不归这里管——新的一行没有圆圈，也不存。
+  //     现在动正文以前先让输入法把字交出来（endIme）；就算漏了，下一次按键、输入也会发现已经不在拼写、当场收尾（settleComp）。
+  //   · 苹果内核（Safari、iPhone、iPad）：刚回车出来的空的一条里用中文输入法，上屏的时候浏览器先删掉拼写的字，这一条变空、整条被它删掉，字掉到上一条后面。
+  //     现在记着拼写开始时的样子，发现那一条没了，就照原样放回去，再把上屏的字写在里面。
+  function finishComp(data) {
+    finishInput(data);
+    ed.joinNext = false;
+  }
+  function finishInput(data) {
+    const comp = ed.comp;
+    ed.composing = false;
+    ed.comp = null;
+    ed.compData = '';
+    if (ed.root) ed.root.classList.remove('is-typing');
+    if (comp && comp.blocks === ed.blocks && comp.blocks.length && !blockEl(comp.sel.focus.id)) {
+      let blocks = comp.blocks;
+      let at = comp.sel.focus;
+      if (!comp.sel.collapsed) { const r = deleteSelection(blocks, comp.sel); if (r) { blocks = r.blocks; at = r.sel.focus; } }
+      const i = idx(at.id, blocks);
+      const b = blocks[i];
+      if (b && b.t !== 'hr') {
+        if (ed.mo) ed.mo.takeRecords();
+        ed.dirtyIds.clear();
+        ed.structDirty = false;
+        const text = String(data || '');
+        ed.selBefore = comp.sel;
+        if (text || blocks !== comp.blocks) commit('type', replaceAt(blocks, i, [{ ...b, h: htmlOf(insertRuns(runsOf(b.h), at.off, text ? [{ t: text }] : [])) }]), caretAt(point(b.id, at.off + text.length)));
+        else { renderDoc(); setSel(caretAt(at), { scroll: false }); }
+        return;
+      }
+    }
+    syncDom('type');
+  }
+  function settleComp(event) {
+    if (!ed.composing && !ed.comp) return;
+    if (ed.composing && (event.isComposing || event.keyCode === 229 || /Composition/.test(event.inputType || ''))) return;
+    finishComp(ed.compData);
+  }
+  function endIme() {
+    if (!ed.root || (!ed.composing && !ed.comp)) return;
+    const had = document.activeElement === ed.root;
+    const before = getSel();   // 拼着的字的末尾
+    if (had && ed.composing) ed.root.blur();
+    if (ed.composing || ed.comp) finishComp(ed.compData);
+    if (had && document.activeElement !== ed.root) { const sel = getSel() || before || ed.sel; if (sel) setSel(sel, { scroll: false }); else ed.root.focus({ preventScroll: true }); }
+  }
+
   // ---------------- 键盘和输入 ----------------
   function wireEditor() {
     const root = ed.root;
     ed.mo = new MutationObserver((records) => { if (!ed.rendering) records.forEach(noteMutation); });
     ed.mo.observe(root, { childList: true, characterData: true, subtree: true });
-    root.addEventListener('compositionstart', () => { ed.composing = true; });
-    root.addEventListener('compositionend', () => {
+    root.addEventListener('compositionstart', () => {
+      if (ed.comp && !ed.composing) finishComp(ed.compData);   // 上一段刚拼完还没收尾，紧接着又拼
+      let sel = getSel();
+      if (sel && !sel.collapsed && sel.anchor.id !== sel.focus.id) { syncDom('type'); const had = hist().undo.length; deleteSel(); ed.joinNext = hist().undo.length > had; sel = getSel(); }   // 选中的跨了几段：先按这里的规矩删掉，不让浏览器自己合并；删和后面拼的字算一步
+      ed.composing = true;
+      ed.comp = sel ? { blocks: ed.blocks, sel } : null;
+      ed.compData = '';
+      root.classList.add('is-typing');
+    });
+    root.addEventListener('compositionupdate', (event) => { ed.compData = event.data || ''; });
+    root.addEventListener('compositionend', (event) => {
       ed.composing = false;
       ed.compEnd = Date.now();
+      ed.compData = event.data || '';
+      const comp = ed.comp;
       setTimeout(() => {
-        syncDom('type');
+        if (ed.composing) return;   // 已经又在拼下一段了
+        if (ed.comp === comp) finishComp(ed.compData); else syncDom('type');
+        if (S.relist) { S.relist = false; pull(); }   // 拼写的时候得知这一篇在别处上了锁
         if (S.deferred.size) { const list = Array.from(S.deferred.values()); S.deferred.clear(); exclusive(() => mergeRemote({ memos: list, gone: [] }).then((c) => { if (c) refreshAll(); })); }
         if (S.switching.size) Array.from(S.switching.keys()).forEach((id) => switchLater(id, 950));   // 拼完、停笔约 1 秒再换成后台那一份
       }, 0);
     });
-    root.addEventListener('input', (event) => { ed.lastKey = Date.now(); if (ed.composing || event.isComposing) return; syncDom('type'); });
+    root.addEventListener('input', (event) => { ed.lastKey = Date.now(); settleComp(event); if (ed.composing || event.isComposing) return; syncDom('type'); });
     root.addEventListener('beforeinput', (event) => {
       if (ed.readonly) { event.preventDefault(); return; }
       const t = event.inputType || '';
+      settleComp(event);
       if (t === 'historyUndo') { event.preventDefault(); undo(); return; }
       if (t === 'historyRedo') { event.preventDefault(); redo(); return; }
       if (ed.composing || event.isComposing) return;
@@ -1859,12 +3157,22 @@
       ed.selBefore = sel;
       const cross = sel.anchor.id !== sel.focus.id;
       if (t === 'insertParagraph') { event.preventDefault(); syncDom('type'); splitAtSel(); return; }
-      if (t === 'insertLineBreak') { event.preventDefault(); syncDom('type'); insertText('\n', 'split'); return; }
+      // 按的是回车、没按 ⇧，浏览器却说成“换行”（有的键盘和输入法会）：照回车算；真按 ⇧回车的、从菜单来的，还是在这一条里换行
+      if (t === 'insertLineBreak') { event.preventDefault(); syncDom('type'); const k = ed.enterKey; if (k && Date.now() - k.at < 400 && k.bare) splitAtSel(); else insertText('\n', 'split'); return; }
+      // 听写、文字替换、自动化输入送来的换行：单独一个换行照回车算；带着换行的一段字照粘贴算
+      if ((t === 'insertText' || t === 'insertReplacementText') && /[\r\n]/.test(event.data || '')) {
+        event.preventDefault();
+        syncDom('type');
+        if (/^(\r\n?|\n)$/.test(event.data)) splitAtSel(); else pasteText(event.data);
+        return;
+      }
       if (t === 'insertFromPaste' || t === 'insertFromPasteAsQuotation' || t === 'insertFromDrop' || t === 'deleteByDrag' || t === 'insertFromYank') { event.preventDefault(); return; }
       if (t.startsWith('format')) {
         event.preventDefault();
         if (t === 'formatBold') toggleMark('b');
         else if (t === 'formatItalic') toggleMark('i');
+        else if (t === 'formatUnderline') toggleMark('u');
+        else if (t === 'formatStrikeThrough') toggleMark('s');
         return;
       }
       if (t === 'insertText' || t === 'insertReplacementText') {
@@ -1889,7 +3197,10 @@
       }
     });
     root.addEventListener('keydown', (event) => {
+      settleComp(event);
       if (event.isComposing || event.keyCode === 229) {
+        ed.imeKey = event.code || event.key || '';
+        ed.imeKeyAt = Date.now();
         // 输入法开始拼写时，选中的范围跨了几段：先按这里的规则删掉，免得浏览器自己合并出乱的结构
         const sel = getSel();
         if (sel && !sel.collapsed && sel.anchor.id !== sel.focus.id && !ed.composing) { syncDom('type'); deleteSel(); }
@@ -1898,11 +3209,16 @@
       const key = event.key || '';
       const lower = key.toLowerCase();
       const mod = IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-      if (key === 'Enter' && Date.now() - ed.compEnd < 40 && !mod) { event.preventDefault(); return; }   // 有的浏览器输入法确认时多送一个回车
+      if (key === 'Enter') ed.enterKey = { at: Date.now(), bare: !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey };
+      // 有的浏览器用回车确认拼写时多送一个回车：只有刚才确实是用回车确认的才不算；选好字马上按的回车照常出下一条
+      if (key === 'Enter' && !mod && Date.now() - ed.compEnd < 40 && /Enter/.test(ed.imeKey) && Date.now() - ed.imeKeyAt < 500) { event.preventDefault(); return; }
+      // ⇧回车：在这一条里换行。苹果电脑的 Safari 把 ⇧回车也说成“另起一段”，所以在按键这里就定下来（手机、平板的屏幕键盘常常自己带着 ⇧，不这样算）
+      if (key === 'Enter' && event.shiftKey && !mod && !event.altKey && !event.ctrlKey && !IS_IOS && !ed.readonly) { event.preventDefault(); syncDom('type'); insertText('\n', 'split'); return; }
       if (mod && !event.altKey && lower === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
       if (!IS_MAC && event.ctrlKey && !event.shiftKey && lower === 'y') { event.preventDefault(); redo(); return; }
       if (mod && !event.shiftKey && !event.altKey && lower === 'b') { event.preventDefault(); toggleMark('b'); return; }
       if (mod && !event.shiftKey && !event.altKey && lower === 'i') { event.preventDefault(); toggleMark('i'); return; }
+      if (mod && !event.shiftKey && !event.altKey && lower === 'u') { event.preventDefault(); toggleMark('u'); return; }
       if (mod && !event.shiftKey && !event.altKey && lower === 'k') { event.preventDefault(); askLink(); return; }
       if (mod && event.shiftKey && !event.altKey) {
         const map = { t: 'h1', h: 'h2', j: 'h3', b: 'p' };
@@ -1910,6 +3226,7 @@
         if (lower === 'l') { event.preventDefault(); toggleChecklist(); return; }
         if (lower === 'u') { event.preventDefault(); const sel = getSel(); if (sel) toggleCheck(sel.focus.id); return; }
         if (lower === 'e') { event.preventDefault(); toggleMark('m'); return; }
+        if (lower === 'x') { event.preventDefault(); toggleMark('s'); return; }
       }
       if (mod && key === 'Enter') { event.preventDefault(); const sel = getSel(); if (sel) toggleCheck(sel.focus.id); return; }
       if (event.altKey && event.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) { event.preventDefault(); moveBlock(key === 'ArrowUp' ? -1 : 1); return; }
@@ -1943,11 +3260,22 @@
     root.addEventListener('click', (event) => {
       const bar = event.target.closest('.mm-donebar');
       if (bar) { toggleFold(bar.dataset.bar); return; }
+      const add = event.target.closest('.mm-addline');
+      if (add) { addOpen(add.dataset.add); return; }
+      if (event.target === root) {   // 点在正文下面的空白处：最后一组没有未完成的了，也是添一条（不然光标落到标题上，字接在标题后面）
+        const last = $$('.mm-addline', root).pop();
+        const after = last ? $$('.mm-b', root).some((el) => !el.classList.contains('is-hidden') && last.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) : true;
+        const s = window.getSelection();
+        if (!after && event.clientY > last.getBoundingClientRect().bottom && (!s || s.isCollapsed)) { addOpen(last.dataset.add); return; }
+      }
       const a = event.target.closest('a[href]');
       if (a && (IS_MAC ? event.metaKey : event.ctrlKey)) { event.preventDefault(); window.open(a.getAttribute('href'), '_blank', 'noopener'); }
     });
-    root.addEventListener('mousedown', (event) => { if (event.target.closest('.mm-donebar')) event.preventDefault(); });
-    root.addEventListener('focusout', () => { syncDom('type'); });
+    root.addEventListener('mousedown', (event) => { if (event.target.closest('.mm-donebar, .mm-addline')) event.preventDefault(); });
+    root.addEventListener('focusout', () => {
+      syncDom('type');
+      setTimeout(() => { if (ed.composing && document.activeElement !== root) finishComp(ed.compData); }, 0);
+    });
     document.addEventListener('selectionchange', () => {
       if (!ed.root || !ed.view || ed.view.hidden || ed.composing) return;
       const s = window.getSelection();
@@ -1999,7 +3327,7 @@
       const chipDate = event.target.closest('[data-chip-date]');
       if (chipDate) { openPlannerDay(chipDate.dataset.chipDate); return; }
       const chipClass = event.target.closest('[data-chip-class]');
-      if (chipClass) { if (chipClass.dataset.chipDay) openPlannerDay(chipClass.dataset.chipDay); else { close(); if (window.ClassLivePlanner) window.ClassLivePlanner.open('timetable'); } }
+      if (chipClass) askClassWeek(chipClass.dataset.chipBlock);
     });
     ed.ov.addEventListener('pointerdown', (event) => {
       const grip = event.target.closest('[data-grip]');
@@ -2034,6 +3362,7 @@
   }
   // 拖动排序（鼠标、手指都行）：按住把手上下拖，松开放到横线的位置
   function startDrag(id, event, grip) {
+    endIme();
     syncDom('type');
     const el = blockEl(id);
     if (!el) return;
@@ -2372,6 +3701,10 @@
   .mm-donebar i { font-style: normal; color: var(--mm-teal); }
   .mm-donebar::before { content: ""; width: 0; height: 0; border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transform: rotate(90deg); transition: transform .15s; }
   .mm-donebar.is-folded::before { transform: none; }
+  .mm-addline { display: flex; align-items: center; gap: 8px; width: fit-content; margin: 2px 0; padding: 2px 12px 2px 2px; border-radius: 999px; color: var(--mm-teal); font-size: 14.5px; font-weight: 600; line-height: 1.7; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .mm-addline svg { width: 22px; height: 22px; box-sizing: border-box; padding: 3px; border: 1.6px dashed #b9afa4; border-radius: 50%; }
+  .mm-addline:hover { background: var(--mm-hover); }
+  .mm-addline:hover svg { border-color: var(--mm-teal); }
   /* 正文上面一层的按钮 */
   .mm-ov { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; }
   .mm-ov > * { position: absolute; pointer-events: auto; }
@@ -2416,7 +3749,7 @@
   .mm-pop button.is-danger { color: #a4492d; }
   .mm-pop kbd { color: #8a7f74; font: 12px/1 -apple-system, BlinkMacSystemFont, sans-serif; }
   .mm-pop hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid rgba(70, 51, 34, .12); }
-  .mm-pop .mm-pop-h { padding: 4px 10px 2px; color: #8a7f74; font-size: 12px; font-weight: 700; }
+  .mm-pop .mm-pop-h { margin: 0; padding: 4px 10px 2px; color: #8a7f74; font-size: 12px; font-weight: 700; }
   .mm-pop .mm-p1 { font-size: 18px; font-weight: 800; }
   .mm-pop .mm-p2 { font-size: 16px; font-weight: 750; }
   .mm-pop .mm-p3 { font-size: 15px; font-weight: 700; }
@@ -2545,12 +3878,118 @@
     .mm-toc { width: 82%; flex-basis: auto; }
     .mm-doc { font-size: 16.5px; }
     .mm-h1 { font-size: 23px; }
-    .mm-chip { max-width: 200px; }
+    .mm-chip { max-width: calc(100% - 48px); }
     .mm-items { padding-bottom: 80px; }
     .mm-fold { padding: 11px 12px; }
     .mm-item { padding: 12px; }
     .mm-vers { grid-template-columns: 1fr; }
   }
+  /* ---- 2026-12-17 阶段 401：三种笔记 ---- */
+  .mm-doc.no-title > .mm-b:first-child::after { content: "标题"; position: absolute; left: 0; top: 4px; color: #c1b6aa; pointer-events: none; }
+  .mm-doc.no-body > .mm-b:nth-child(2)::after { position: absolute; left: 0; top: 2px; color: #c1b6aa; pointer-events: none; }
+  .mm-doc[data-kind="note"].no-body > .mm-b:nth-child(2)::after { content: "正文"; }
+  .mm-doc[data-kind="prompt"].no-body > .mm-todo:nth-child(2)::after { content: "写一条 prompt，回车写下一条"; left: 32px; }
+  .mm-doc[data-kind="class"].no-body > .mm-todo:nth-child(2)::after { content: "要讲的内容"; left: 32px; }
+  .mm-doc.is-typing > .mm-b::after { display: none; }
+  /* 普通笔记：大号标题，下面一条画出来的细线（不是内容里的一段） */
+  .mm-doc[data-kind="note"] > .mm-h1:first-child { font-size: 29px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid rgba(70, 51, 34, .16); }
+  .mm-doc[data-kind="prompt"] > .mm-h1:first-child, .mm-doc[data-kind="class"] > .mm-h1:first-child { font-size: 28px; margin-bottom: 4px; }
+  .mm-doc u { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+  .mm-doc s { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+  .mm-doc u s, .mm-doc s u { text-decoration: underline line-through; }
+  .mm-tools .mm-tu { text-decoration: underline; text-underline-offset: 3px; }
+  .mm-tools .mm-ts { text-decoration: line-through; }
+  /* 指定了第几周的班级小牌：两次课都写得下；窄的地方放到标题下面 */
+  .mm-chip.is-week { max-width: min(440px, calc(100% - 60px)); }
+  .mm-chip.is-week.is-none { background: #efe9e1; color: #7a6f65; border-color: rgba(70, 51, 34, .16); }
+  .mm-chip .mm-nb { display: inline-block; white-space: nowrap; overflow: visible; }
+  .mm-chip.is-below { height: auto; min-height: 24px; padding: 2px 10px; white-space: normal; text-align: left; line-height: 1.45; border-radius: 12px; }
+  /* 新建的小菜单：电脑上挨着按钮，手机上从底部弹出 */
+  .mm-pop.is-new { min-width: 300px; max-width: 340px; padding: 8px; }
+  .mm-pop.is-new button { grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 10px; border-radius: 10px; }
+  .mm-pop.is-new button > svg { width: 34px; height: 34px; padding: 7px; border-radius: 10px; background: #f6ecd6; color: #84601f; }
+  .mm-pop.is-new button[data-pop="prompt"] > svg { background: #e4efeb; color: #23655f; }
+  .mm-pop.is-new button[data-pop="note"] > svg { background: #efe9e1; color: #6d6259; }
+  .mm-pop.is-new b { display: block; font-size: 15px; }
+  .mm-pop.is-new small { display: block; color: #7a6f65; font-size: 12.5px; line-height: 1.5; }
+  .mm-pop .mm-pop-note { max-width: 260px; margin: 0; padding: 8px 10px; font-weight: 700; }
+  .mm-pop .mm-pop-note small { display: block; margin-top: 4px; color: #7a6f65; font-size: 12.5px; font-weight: 400; overflow-wrap: anywhere; }
+  .mm-scrim { position: fixed; inset: 0; z-index: 59; background: rgba(32, 28, 24, .4); }
+  .mm-scrim[hidden] { display: none; }
+  @keyframes mm-sheet { from { transform: translateY(24px); } to { transform: none; } }   /* 只移位置，不从透明开始：动画万一不走，菜单也看得见 */
+  @media (max-width: 760px) {
+    .mm-pop.is-new { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100%; max-width: none; box-sizing: border-box; padding: 10px 12px calc(16px + env(safe-area-inset-bottom, 0px)); border: 0; border-radius: 18px 18px 0 0; animation: mm-sheet .2s ease-out; }
+    .mm-pop.is-new .mm-pop-h { padding: 6px 10px 8px; font-size: 13px; }
+    .mm-pop.is-new button { padding: 13px 10px; }
+    .mm-pop.is-new b { font-size: 16px; }
+    .mm-pop.is-new small { font-size: 13px; }
+  }
+  /* ---- 单独上锁 ---- */
+  .mm-lockbtn { flex: 0 0 auto; }
+  .mm-lockbtn.is-open, .mm-lockbtn.is-shut { color: var(--mm-gold); background: rgba(168, 122, 42, .12); }
+  .mm-item .mm-lk { color: var(--mm-gold); }
+  .mm.is-shut .mm-tools [data-mm-cmd], .mm.is-shut .mm-tools [data-mm-menu="style"], .mm.is-shut .mm-tools [data-mm-menu="insert"] { opacity: .32; }
+  .mm.is-veil .mm-body { visibility: hidden; }
+  .mm-shut { display: grid; align-items: center; justify-items: center; min-height: 100%; box-sizing: border-box; padding: 28px 20px 90px; }
+  .mm-shut[hidden] { display: none; }
+  .mm-shut-card { display: grid; justify-items: center; width: min(380px, 100%); text-align: center; }
+  .mm-shut-ic { display: grid; place-items: center; width: 66px; height: 66px; border-radius: 50%; background: #f6ecd6; color: var(--mm-gold); }
+  .mm-shut-ic svg { width: 30px; height: 30px; }
+  .mm-shut h2 { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; margin: 16px 0 4px; font-size: 20px; line-height: 1.45; overflow-wrap: anywhere; }
+  .mm-shut-note { margin: 0 0 20px; color: var(--mm-muted); font-size: 14px; }
+  .mm-pin { position: relative; display: inline-flex; gap: 9px; }
+  .mm-pin i { display: grid; place-items: center; width: 42px; height: 50px; box-sizing: border-box; border: 1.5px solid rgba(70, 51, 34, .24); border-radius: 10px; background: #fff; transition: border-color .12s; }
+  .mm-pin[data-len="6"] { gap: 7px; }
+  .mm-pin[data-len="6"] i { width: 38px; height: 46px; }
+  .mm-pin i.is-on::after { content: ""; width: 11px; height: 11px; border-radius: 50%; background: #201c18; }
+  .mm-pin i.is-at { border-color: #23655f; box-shadow: 0 0 0 3px rgba(35, 101, 95, .14); }
+  .mm-pin input, .mm-dialog .mm-pin input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: transparent; opacity: 0; font-size: 16px; cursor: pointer; }
+  .mm-pin.is-off { opacity: .45; }
+  .mm-pin.is-wrong { animation: mm-shake .42s ease; }
+  .mm-pin.is-wrong i { border-color: #a4492d; }
+  @keyframes mm-shake { 0%, 100% { transform: none; } 20%, 60% { transform: translateX(-9px); } 40%, 80% { transform: translateX(9px); } }
+  .mm-pin-msg { min-height: 22px; margin: 12px 0 0; color: #a4492d; font-size: 14px; font-weight: 700; }
+  .mm-pill { margin-top: 14px; padding: 6px 15px; border: 1px solid rgba(70, 51, 34, .18); border-radius: 999px; background: #fffdf8; color: var(--mm-muted, #7a6f65); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+  .mm-pill:hover { border-color: #23655f; color: #23655f; }
+  .mm-lockform label { font-weight: 700; }
+  .mm-dialog select, .mm-dialog .mm-lockform input { font-weight: 500; }
+  .mm-seg { display: inline-flex; gap: 4px; margin: 14px 0 0; padding: 4px; border-radius: 11px; background: #f3ede3; }
+  .mm-seg button { padding: 7px 16px; border: 0; border-radius: 8px; background: transparent; color: #6d6259; font: 700 14px/1.3 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; cursor: pointer; }
+  .mm-seg button[aria-pressed="true"] { background: #fffdf8; color: #23655f; box-shadow: 0 1px 4px rgba(53, 38, 24, .16); }
+  .mm-pins { display: grid; gap: 4px; }
+  .mm-pins label > span:first-child, .mm-pin-row > span:first-child { display: block; margin-bottom: 7px; }
+  .mm-warnline { margin: 10px 0 0; padding: 9px 12px; border-radius: 9px; background: #f6ecd6; color: #5c4512; font-size: 13.5px; line-height: 1.6; }
+  .mm-lab { margin: 14px 0 6px; font-weight: 700; }
+  .mm-lab + .mm-seg { margin-top: 0; }
+  .mm-checks { display: grid; gap: 6px; max-height: 34vh; overflow: auto; }
+  .mm-dialog label.mm-check { display: flex; align-items: center; gap: 12px; margin: 0; padding: 9px 12px; border: 1px solid rgba(70, 51, 34, .14); border-radius: 12px; background: #fffdf8; font-weight: 400; cursor: pointer; }
+  .mm-check i { flex: 0 0 auto; align-self: stretch; width: 5px; border-radius: 4px; background: var(--c); }
+  .mm-dialog .mm-check input { flex: 0 0 auto; width: 18px; height: 18px; margin: 0; accent-color: #23655f; }
+  .mm-check b { display: block; font-size: 15px; }
+  .mm-check small { display: block; color: #7a6f65; font-size: 13px; line-height: 1.5; }
+  .mm-check.is-none { opacity: .62; cursor: default; }
+  .mm-check.is-none i { background: #d8cfc3; }
+  .mm-class[aria-pressed="true"] { border-color: var(--c); background: #fbf6ea; box-shadow: 0 0 0 1.5px var(--c); }
+  .mm-after { margin: 14px 0 0; }
+  .mm-after[hidden] { display: none; }
+  .mm-quick + label { margin-top: 12px; }
+  /* 编辑区不太宽（平板横着、小笔记本）：工具挤一挤，“更多”不用往右滑就看得见 */
+  .mm-edit { container-type: inline-size; }
+  @container (min-width: 560px) and (max-width: 700px) {
+    .mm-tools { gap: 0; }
+    .mm-tools .mm-iconbtn { min-width: 32px; padding: 0 5px; }
+    .mm-tools .mm-sep { margin: 0 3px; }
+    .mm-tools [data-mm-menu="insert"] span { display: none; }
+  }
+  @media (max-width: 760px) {
+    .mm-doc[data-kind="note"] > .mm-h1:first-child { font-size: 26px; }
+    .mm-doc[data-kind="prompt"] > .mm-h1:first-child, .mm-doc[data-kind="class"] > .mm-h1:first-child { font-size: 25px; }
+    .mm-dialog:has(.mm-lockform) { margin-top: 14px; }   /* 手机上输密码的框靠上，键盘弹出来不挡 */
+    .mm-shut { align-items: start; padding-top: 11vh; }
+    .mm-lockbtn { min-width: 38px; height: 38px; }
+    .mm-pin[data-len="6"] { gap: 6px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .mm-pin.is-wrong, .mm-pop.is-new { animation: none; } }
   @media (min-width: 761px) { .mm-edit .mm-back { display: none; } }
   @media (prefers-reduced-motion: reduce) { .mm-ck, .mm-grip, .mm-donebar::before { transition: none; } .mm-b.is-flash { animation: none; } }
   `;
@@ -2599,16 +4038,19 @@
             <button type="button" class="mm-iconbtn" data-mm-cmd="todo" title="核对清单（${SHIFT_MOD}L）" aria-label="核对清单">${I.check}</button>
             <button type="button" class="mm-iconbtn mm-txt" data-mm-cmd="bold" title="加粗（${MOD}B）" aria-label="加粗"><b>B</b></button>
             <button type="button" class="mm-iconbtn mm-txt" data-mm-cmd="italic" title="斜体（${MOD}I）" aria-label="斜体"><i style="font-family:Georgia,serif">I</i></button>
+            <button type="button" class="mm-iconbtn mm-txt" data-mm-cmd="underline" title="下划线（${MOD}U）" aria-label="下划线"><span class="mm-tu">U</span></button>
+            <button type="button" class="mm-iconbtn mm-txt" data-mm-cmd="strike" title="删除线（${SHIFT_MOD}X）" aria-label="删除线"><span class="mm-ts">S</span></button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="mark" title="高亮（${SHIFT_MOD}E）" aria-label="高亮">${I.marker}</button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="link" title="链接（${MOD}K）" aria-label="链接">${I.link}</button>
             <span class="mm-sep" aria-hidden="true"></span>
-            <button type="button" class="mm-iconbtn mm-txt" data-mm-menu="insert" title="插入日期标题、班级标题、分隔线，按课表生成下周备课" aria-haspopup="true">${I.plus}<span>插入</span></button>
+            <button type="button" class="mm-iconbtn mm-txt" data-mm-menu="insert" title="插入日期标题、班级标题、分隔线，按课表生成备课" aria-haspopup="true">${I.plus}<span>插入</span></button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="toc" title="目录（一级标题下搜索）" aria-label="目录" aria-pressed="false">${I.toc}</button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="find" title="在本篇里搜索（${MOD}F）" aria-label="在本篇里搜索">${I.search}</button>
-            <button type="button" class="mm-iconbtn" data-mm-menu="more" title="置顶、移到文件夹、旧版本、导出、打印、删除" aria-label="更多" aria-haspopup="true">${I.more}</button>
+            <button type="button" class="mm-iconbtn" data-mm-menu="more" title="置顶、移到文件夹、笔记类型、旧版本、导出、打印、删除" aria-label="更多" aria-haspopup="true">${I.more}</button>
           </div>
           <button type="button" class="mm-iconbtn mm-morehint" data-mm-moretools hidden title="还有更多工具（插入、目录、搜索、更多）：向右滑，或点这里" aria-label="还有更多工具，往右滑">${I.next}</button>
           <span class="mm-status" data-mm-status role="status"></span>
+          <button type="button" class="mm-iconbtn mm-lockbtn" data-mm-lock hidden aria-label="给这一篇上锁">${I.lock}</button>
         </header>
         <div class="mm-sbar" data-mm-sbar hidden>
           <span data-sb-scope></span>
@@ -2629,6 +4071,7 @@
               <div class="mm-ov" data-mm-ov></div>
             </div>
             <div class="mm-empty" data-mm-empty hidden></div>
+            <div class="mm-shut" data-mm-shut hidden></div>
           </div>
         </div>
         <div class="mm-toast" data-mm-toast hidden role="status"></div>
@@ -2645,6 +4088,12 @@
     pop.setAttribute('role', 'menu');
     document.body.appendChild(pop);
     ed.pop = pop;
+    const scrim = document.createElement('div');   // 手机上从底部弹出菜单时后面的一层暗幕，点它就关
+    scrim.className = 'mm-scrim';
+    scrim.hidden = true;
+    scrim.addEventListener('click', () => closeMenu());
+    document.body.appendChild(scrim);
+    ed.scrim = scrim;
     const wcPop = document.createElement('div');
     wcPop.className = 'mm-wcpop';
     wcPop.hidden = true;
@@ -2712,7 +4161,7 @@
     const q = S.ui.q.trim();
     if (q) {
       const low = q.toLowerCase();
-      return liveMemos().filter((m) => m.title.toLowerCase().includes(low) || m.blocks.some((b) => textOf(b).toLowerCase().includes(low)) || (m.folder || '').toLowerCase().includes(low))
+      return liveMemos().filter((m) => m.title.toLowerCase().includes(low) || (!m.lock && m.blocks.some((b) => textOf(b).toLowerCase().includes(low))) || (m.folder || '').toLowerCase().includes(low))   // 上了锁的只按标题找
         .sort((a, b) => b.edited - a.edited);
     }
     if (S.ui.folder === '*trash') return trashMemos().sort((a, b) => b.trashed - a.trashed);
@@ -2737,10 +4186,10 @@
       const g = q ? `搜索结果（${list.length}篇）` : S.ui.folder === '*trash' ? '最近删除' : groupOf(m);
       if (g !== group) { html += `<h3 class="mm-gh">${esc(g)}</h3>`; group = g; }
       const left = m.trashed ? Math.max(0, TRASH_DAYS - Math.floor((Date.now() - m.trashed) / 86400000)) : 0;
-      const snippet = q ? searchSnippet(m, q) : memoSnippet(m.blocks);
+      const snippet = m.lock ? '' : q ? searchSnippet(m, q) : memoSnippet(m.blocks);
       html += `<button type="button" class="mm-item" data-memo="${esc(m.id)}" aria-current="${ed.memo && ed.memo.id === m.id}">
-        <b>${m.pinned && !m.trashed ? I.pin : ''}<span>${markHit(m.title || '新笔记', q)}</span></b>
-        <span><time>${m.trashed ? `还剩${left}天` : whenText(m.edited)}</time><span class="mm-wc">${memoStats(m.blocks).words}字</span>${(S.ui.folder === '*all' || q) && m.folder ? `<span class="mm-in">${esc(m.folder)}</span>` : ''}<em>${markHit(snippet || '没有更多文字', q)}</em></span></button>`;
+        <b>${m.lock ? (shut(m) ? I.lock : I.unlock).replace('<svg ', '<svg class="mm-lk" ') : ''}${m.pinned && !m.trashed ? I.pin : ''}<span>${markHit(nameOf(m), q)}</span></b>
+        <span><time>${m.trashed ? `还剩${left}天` : whenText(m.edited)}</time><span class="mm-wc">${m.lock ? (shut(m) ? '已上锁' : '锁开着') : `${memoStats(m.blocks).words}字`}</span>${(S.ui.folder === '*all' || q) && m.folder ? `<span class="mm-in">${esc(m.folder)}</span>` : ''}<em>${m.lock ? '' : markHit(snippet || '没有更多文字', q)}</em></span></button>`;
     });
     host.innerHTML = html;
   }
@@ -2753,9 +4202,11 @@
     el.className = `mm-status ${st.cls}`;
     const all = statusText(null);
     const sync = $('[data-mm-sync]', ed.view);
-    const pend = Array.from(S.memos.values()).filter((m) => m.dirty || m.op).length;
-    sync.textContent = S.cloud === 'ok' && !pend ? `已同步到云端${S.lastPull ? `（${hm(S.lastPull)}）` : ''}` : pend ? `${all.text.replace(/…$/, '')}：${pend}篇还没同步` : all.tip;
-    sync.className = `mm-sync ${all.cls}`;
+    const late = Array.from(S.memos.values()).filter((m) => (m.dirty && (m.ver || m.lock || m.tag || hasText(m))) || m.op || m.md);   // 还是空白的新笔记不算
+    const pend = late.length;
+    const held = S.cloud === 'ok' && pend > 0 && late.every((m) => shut(m) && !m.op && !m.md);   // 剩下的都锁着：没有密码传不上去，打开的时候自动补传
+    sync.textContent = S.cloud === 'ok' && !pend ? `已同步到云端${S.lastPull ? `（${hm(S.lastPull)}）` : ''}` : held ? `有${pend}篇锁着，里面的改动还没同步，打开的时候自动补传` : pend ? `${all.cls === 'is-ok' ? '' : `${all.text.replace(/…$/, '')}：`}${pend}篇还没同步` : all.tip;
+    sync.className = `mm-sync ${held ? 'is-warn' : all.cls}`;
   }
   function paintStyleName() {
     if (!ed.view) return;
@@ -2765,6 +4216,16 @@
     if (el) el.textContent = b ? ({ h1: '一级标题', h2: '二级标题', h3: '三级标题', p: 'Aa', todo: 'Aa', ul: 'Aa', ol: 'Aa', hr: 'Aa' }[b.t] || 'Aa') : 'Aa';
   }
   let toastTimer = 0;
+  // 提示条上的“撤销”只管刚才那一步：已经切到别的笔记、或者后面又改过别的，就不拿它去撤别的（or＝后面又改过时换个办法改回来）
+  function undoThis(or) {
+    const id = ed.memo ? ed.memo.id : '';
+    const n = hist().undo.length;
+    return () => {
+      if (!ed.memo || ed.memo.id !== id || ed.readonly) return;
+      syncDom('type');
+      if (hist().undo.length === n) undo(); else if (or) or(); else toast('后面又改过了，请用工具栏上的撤销一步一步退。');
+    };
+  }
   function toast(text, action, ms = 4200) {
     if (!ed.view) return;
     const el = $('[data-mm-toast]', ed.view);
@@ -2791,6 +4252,13 @@
       el.hidden = false;
       return;
     }
+    const s = oldStale(m);
+    if (s) {
+      el.className = 'mm-notice';
+      el.innerHTML = `<span>这台电脑上还有一份没传到云端的改动（${md(new Date(s.edited))}${hm(s.edited)}改的），是用换密码以前的密码锁着的。</span><button type="button" data-mm-act="stale">输原来的密码取回</button><button type="button" class="is-danger" data-mm-act="nostale">不要了</button>`;
+      el.hidden = false;
+      return;
+    }
     el.hidden = true;
   }
   function paintWhen() {
@@ -2798,7 +4266,7 @@
     const el = $('[data-mm-when]', ed.view);
     const m = ed.memo;
     if (!el) return;
-    if (!m) { el.hidden = true; closeWc(); return; }
+    if (!m || shut(m)) { el.hidden = true; closeWc(); return; }
     el.hidden = false;
     const d = new Date(m.edited);
     const when = `${d.getFullYear()}年${md(d)}${hm(m.edited)}${m.folder ? ` · ${m.folder}` : ''}`;
@@ -2886,15 +4354,17 @@
   // ---------------- 打开、新建、切换 ----------------
   function showEmpty() {
     const empty = $('[data-mm-empty]', ed.view);
+    hideShut();
     ed.paper.hidden = true;
     empty.hidden = false;
-    empty.innerHTML = `<div>${I.notes.replace('width="18" height="18"', 'width="46" height="46"')}<b>${S.loaded ? '选一篇笔记，或者新建一篇' : '正在读取……'}</b><span>记 prompt、备忘和备课笔记：一级标题写日期，二级标题写班级，下面用核对清单。</span><br><button type="button" class="tw-primary" data-mm-new>新建笔记</button></div>`;
+    empty.innerHTML = `<div>${I.notes.replace('width="18" height="18"', 'width="46" height="46"')}<b>${S.loaded ? '选一篇笔记，或者新建一篇' : '正在读取……'}</b><span>新建时选一种：prompt 清单、上课内容，或者普通笔记。</span><br><button type="button" class="tw-primary" data-mm-new>新建笔记</button></div>`;
     $('[data-mm-notice]', ed.view).hidden = true;
     $('[data-mm-toc]', ed.view).hidden = true;
     $('[data-mm-cmd="toc"]', ed.view).setAttribute('aria-pressed', 'false');
     ed.readonly = true;
     paintStatus();
     paintUndo();
+    paintLock();
   }
   function closeMemo() {
     if (ed.memo) { syncDom('type'); }
@@ -2907,7 +4377,7 @@
   }
   // 离开一篇从没存到云端、一个字也没有的新笔记：直接丢掉（同苹果备忘录）
   function dropIfBlank(m) {
-    if (!m || m.ver || m.tag || m.op || hasText(m)) return false;
+    if (!m || m.ver || m.tag || m.op || m.lock || hasText(m)) return false;
     S.memos.delete(m.id);
     S.unwritten.delete(m.id);
     if (S.store) S.store.del(m.id).catch(() => {});
@@ -2917,16 +4387,30 @@
   function selectMemo(id, opts = {}) {
     const m = S.memos.get(id);
     if (!m) return;
-    if (ed.memo && ed.memo.id !== id) { syncDom('type'); if (!dropIfBlank(ed.memo) && S.unwritten.size) flushWrite(); }
+    checkIdle();
+    if (!ed.memo || ed.memo.id !== id) $('[data-mm-toast]', ed.view).hidden = true;   // 上一篇的提示（上面可能有“撤销”）不带到这一篇来
+    if (ed.memo && ed.memo.id !== id) { endIme(); syncDom('type'); if (!dropIfBlank(ed.memo) && S.unwritten.size) flushWrite(); }
     if (ed.search) { ed.search = null; ed.filtered = new Set(); $('[data-mm-sbar]', ed.view).hidden = true; }
     closeWc();
     ed.memo = m;
-    ed.blocks = m.blocks;
     ed.expanded = new Set();
     ed.autoOpen = '';
-    ed.readonly = Boolean(m.trashed);
+    ed.doneOpen = new Set();   // prompt 清单每次打开，已完成的都收着
+    ed.comp = null;
     S.ui.memo = id;
     saveUi();
+    if (shut(m)) {   // 上了锁：只出“已上锁”的画面
+      $$('.mm-item', ed.view).forEach((el) => el.setAttribute('aria-current', String(el.dataset.memo === id)));
+      if (!opts.keepView) setView('editor');
+      shutState.id = '';
+      showShut();
+      return;
+    }
+    hideShut();
+    ed.blocks = m.blocks;
+    ed.readonly = Boolean(m.trashed);
+    const tools = vault.get(id);
+    if (tools) tools.used = Date.now();
     ed.paper.hidden = false;
     $('[data-mm-empty]', ed.view).hidden = true;
     ed.root.setAttribute('contenteditable', ed.readonly ? 'false' : 'true');
@@ -2937,6 +4421,7 @@
     paintWhen();
     paintStatus();
     paintUndo();
+    paintLock();
     paintToc();
     $$('.mm-item', ed.view).forEach((el) => el.setAttribute('aria-current', String(el.dataset.memo === id)));
     if (!opts.keepView) setView('editor');
@@ -2953,18 +4438,19 @@
     } else if (opts.focusEnd && !ed.readonly) {
       const last = ed.blocks[ed.blocks.length - 1];
       setSel(caretAt(point(last.id, runsLen(runsOf(last.h)))));
-    }
-    if (S.ui.q.trim() && !opts.block) { const q = S.ui.q.trim(); ed.search = { scope: null, q, hits: [], i: -1 }; const bar = $('[data-mm-sbar]', ed.view); bar.hidden = false; $('[data-sb-scope]', bar).textContent = '在本篇里搜索'; $('[data-sb-q]', bar).value = q; applySearch(true); }
+    } else if (opts.caret && !ed.readonly) setSel(caretAt(point(opts.caret, 0)));
+    if (S.ui.q.trim() && !opts.block && !m.lock) { const q = S.ui.q.trim(); ed.search = { scope: null, q, hits: [], i: -1 }; const bar = $('[data-mm-sbar]', ed.view); bar.hidden = false; $('[data-sb-scope]', bar).textContent = '在本篇里搜索'; $('[data-sb-q]', bar).value = q; applySearch(true); }
   }
   // 打开一组收起的已完成（跳到其中一项时）
   function toggleFoldOpen([s, e]) {
+    if (ed.memo.kind === 'prompt') { ed.doneOpen.add(doneKey(ed.blocks, s)); renderDoc(); return; }
     const t = doneTail(ed.blocks, s, e);
     ed.blocks = ed.blocks.map((x, n) => { if (n < t || n > e || !x.f) return x; const y = { ...x }; delete y.f; return y; });
     renderDoc();
     afterChange();
   }
   function newMemo(opts = {}) {
-    const m = fixMemo({ id: newMemoId(), folder: opts.folder != null ? opts.folder : (S.ui.folder.startsWith('*') ? '' : S.ui.folder), pinned: false, blocks: opts.blocks || [newBlock('h1')], created: Date.now(), edited: Date.now(), ver: 0, dirty: true });
+    const m = fixMemo({ id: newMemoId(), folder: opts.folder != null ? opts.folder : (S.ui.folder.startsWith('*') ? '' : S.ui.folder), pinned: false, blocks: opts.blocks || [newBlock('h1')], kind: opts.kind || '', created: Date.now(), edited: Date.now(), ver: 0, dirty: true });
     m.title = memoTitle(m.blocks);
     S.memos.set(m.id, m);
     S.unwritten.add(m.id);
@@ -2972,7 +4458,7 @@
     if (S.ui.folder === '*trash') S.ui.folder = '*all';
     paintFolders();
     paintList();
-    selectMemo(m.id, { focusEnd: true });
+    selectMemo(m.id, opts.caret ? { caret: opts.caret } : { focusEnd: true });
     flushWrite();
     return m;
   }
@@ -2983,19 +4469,406 @@
     requestAnimationFrame(toolHints);
   }
 
+  // ---------------- 上锁的界面：右上角的锁、“已上锁”的画面、上锁／改密码／取消／忘记密码 ----------------
+  const pinHtml = (len, name, label) => `<span class="mm-pin" data-pin="${name}" data-len="${len}"><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" maxlength="${len}" aria-label="${esc(label)}" data-pin-in>${'<i></i>'.repeat(len)}</span>`;
+  function wirePin(host, onFull) {
+    const input = $('[data-pin-in]', host);
+    const len = Number(host.dataset.len);
+    const paint = () => $$('i', host).forEach((dot, i) => {
+      dot.classList.toggle('is-on', i < input.value.length);
+      dot.classList.toggle('is-at', document.activeElement === input && input.value.length < len && i === input.value.length);
+    });
+    input.addEventListener('input', () => {
+      const v = input.value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\D/g, '').slice(0, len);
+      if (v !== input.value) input.value = v;
+      paint();
+      if (v.length === len && onFull) onFull(v);
+    });
+    input.addEventListener('focus', paint);
+    input.addEventListener('blur', paint);
+    paint();
+    return {
+      len,
+      get: () => input.value,
+      focus: () => input.focus({ preventScroll: true }),
+      clear: () => { input.value = ''; paint(); },
+      off: (on) => { input.disabled = on; host.classList.toggle('is-off', on); },
+      shake: () => { host.classList.remove('is-wrong'); void host.offsetWidth; host.classList.add('is-wrong'); setTimeout(() => host.classList.remove('is-wrong'), 900); },
+    };
+  }
+  function paintLock() {
+    const b = ed.view && $('[data-mm-lock]', ed.view);
+    if (!b) return;
+    const m = ed.memo;
+    const state = !m ? '' : shut(m) ? 'shut' : m.lock ? 'open' : 'none';
+    b.hidden = !m;
+    const html = state === 'open' ? I.unlock : I.lock;
+    if (b.dataset.state !== state) { b.innerHTML = html; b.dataset.state = state; }
+    b.className = `mm-iconbtn mm-lockbtn is-${state || 'none'}`;
+    const label = state === 'shut' ? '这一篇已上锁，输密码打开' : state === 'open' ? '这一篇上了锁，现在开着：现在锁上、改密码、取消上锁' : '给这一篇上锁';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+  }
+  // 正文从页面上拿掉：正文、上面一层的按钮、目录、字数、搜索条、对话框、打印的那一份
+  function clearDoc() {
+    ed.rendering = true;
+    if (ed.root) ed.root.innerHTML = '';
+    if (ed.mo) ed.mo.takeRecords();
+    ed.rendering = false;
+    ed.dirtyIds.clear();
+    ed.structDirty = false;
+    ed.ctl.forEach((n) => n.remove());
+    ed.ctl.clear();
+    ed.hidden = new Set();
+    ed.filtered = new Set();
+    ed.long = new Set();
+    if (ed.dialog && !ed.dialog.open) ed.dialog.innerHTML = '';
+  }
+  const shutState = { id: '', len: 0, pin: null, busy: false, until: 0, timer: 0 };
+  // “已上锁”的画面。why：为什么锁上的（刚上锁、10 分钟没有操作、工作台锁定）
+  function showShut(why = '') {
+    const m = ed.memo;
+    if (!m || !ed.view) return;
+    const host = $('[data-mm-shut]', ed.view);
+    const toc = $('[data-mm-toc]', ed.view);
+    if (ed.search) {
+      ed.search = null;
+      $('[data-mm-sbar]', ed.view).hidden = true;
+      $('[data-sb-scope]', ed.view).textContent = '';
+      if (window.CSS && CSS.highlights) { CSS.highlights.delete('mm-hit'); CSS.highlights.delete('mm-hit-now'); }
+    }
+    if (ed.dialog && ed.dialog.open && (why || !$('.mm-lockform', ed.dialog))) ed.dialog.close();   // 正在看的旧版本、插入日期这些；输密码、忘记密码的对话框留着
+    closeMenu();
+    closeWc();
+    if (ed.wcPop) ed.wcPop.innerHTML = '';
+    clearDoc();
+    ed.blocks = [];
+    reindex();
+    ed.readonly = true;
+    ed.root.setAttribute('contenteditable', 'false');
+    ed.paper.hidden = true;
+    $('[data-mm-empty]', ed.view).hidden = true;
+    $('[data-mm-size]', ed.view).hidden = true;
+    toc.innerHTML = '';
+    toc.hidden = true;
+    ed.view.classList.add('is-shut');
+    host.hidden = false;
+    const title = nameOf(m);
+    if (shutState.id !== m.id || shutState.len !== m.lock.len || why || !host.firstChild) {
+      clearInterval(shutState.timer);
+      Object.assign(shutState, { id: m.id, len: m.lock.len, busy: false, until: 0 });
+      const lead = { set: '已经上锁。', idle: '10分钟没有操作，自动锁上了。', desk: '工作台锁定过，这一篇也锁上了。', back: '' }[why] || '';
+      host.innerHTML = `<div class="mm-shut-card"><span class="mm-shut-ic">${I.lock}</span><h2 data-shut-title></h2><p class="mm-shut-note">${lead}输入${m.lock.len}位密码打开这一篇。</p>
+        ${pinHtml(m.lock.len, 'open', `密码，${m.lock.len}位数字`)}<p class="mm-pin-msg" data-shut-msg role="alert"></p><button type="button" class="mm-pill" data-shut-forgot>忘记密码</button></div>`;
+      shutState.pin = wirePin($('[data-pin]', host), tryOpen);
+      const t = m.tries;
+      if (t && t.until > Date.now()) shutWait(Math.ceil((t.until - Date.now()) / 1000));
+      if (why !== 'desk' && !ed.view.hidden) shutState.pin.focus();   // 手机上停在列表那一层时编辑区没显示，这一句不起作用，键盘不会跳出来
+    }
+    const h = $('[data-shut-title]', host);
+    if (h.textContent !== title) h.textContent = title;
+    paintNotice();
+    paintWhen();
+    paintStatus();
+    paintUndo();
+    paintLock();
+  }
+  function hideShut() {
+    const host = ed.view && $('[data-mm-shut]', ed.view);
+    if (!host) return;
+    clearInterval(shutState.timer);
+    Object.assign(shutState, { id: '', len: 0, pin: null, busy: false, until: 0 });
+    host.hidden = true;
+    host.innerHTML = '';
+    ed.view.classList.remove('is-shut');
+  }
+  const shutMsg = (text) => { const el = ed.view && $('[data-shut-msg]', ed.view); if (el && el.textContent !== text) el.textContent = text; };
+  function shutWait(sec) {
+    shutState.until = Date.now() + sec * 1000;
+    const pin = shutState.pin;
+    pin.off(true);
+    const tick = () => {
+      const left = Math.ceil((shutState.until - Date.now()) / 1000);
+      if (shutState.pin !== pin) { clearInterval(shutState.timer); return; }
+      if (left <= 0) { clearInterval(shutState.timer); pin.off(false); shutMsg('可以再试了。'); pin.focus(); return; }
+      shutMsg(`输错太多次了，还要等${left < 60 ? `${left}秒` : `${Math.floor(left / 60)}分${left % 60 ? `${left % 60}秒` : '钟'}`}。`);
+    };
+    clearInterval(shutState.timer);
+    tick();
+    shutState.timer = setInterval(tick, 500);
+  }
+  // 输满自动试
+  async function tryOpen(code) {
+    const m = ed.memo;
+    const pin = shutState.pin;
+    if (!m || !pin || shutState.busy || shutState.until > Date.now()) return;
+    shutState.busy = true;
+    const slow = setTimeout(() => { if (shutState.pin === pin) shutMsg('正在打开……'); }, 350);
+    let r;
+    try { r = await unlockMemo(m, code); } catch (error) { console.warn('[云间笔记] 打开上了锁的笔记没有成功', error); r = { state: 'msg', text: '没有打开，请再试一次。' }; }
+    clearTimeout(slow);
+    if (shutState.pin === pin) shutState.busy = false;
+    if (r.state === 'ok') {
+      listSoon();
+      if (ed.memo === m) { $('[data-mm-toast]', ed.view).hidden = true; selectMemo(m.id, { keepView: true }); }
+      return;
+    }
+    if (shutState.pin !== pin) return;   // 已经切到别的笔记了
+    pin.clear();
+    if (r.state === 'msg') { shutMsg(r.text); pin.focus(); return; }
+    pin.shake();
+    if (r.state === 'wait') { shutWait(r.wait); return; }
+    shutMsg(r.old ? `这是换密码以前的密码，请输新的。还能试${r.left}次。` : `密码不对，还能试${r.left}次。`);
+    pin.focus();
+  }
+  // 设新密码的一块（上锁、改密码、忘记密码共用）：选 4 位或 6 位，输两遍
+  function newPin(host, first, len0 = 4) {
+    let len = len0;
+    let a;
+    let b;
+    const draw = (focus) => {
+      host.innerHTML = `${first === '密码' ? '' : `<p class="mm-lab">${first}用几位</p>`}<div class="mm-seg" role="group" aria-label="位数">${[4, 6].map((n) => `<button type="button" data-len="${n}" aria-pressed="${n === len}">${n}位数字</button>`).join('')}</div>
+        <div class="mm-pins"><label><span>${first}</span>${pinHtml(len, 'a', `${first}，${len}位数字`)}</label><label><span>再输一遍</span>${pinHtml(len, 'b', `再输一遍，${len}位数字`)}</label></div>`;
+      a = wirePin($('[data-pin="a"]', host), () => b.focus());
+      b = wirePin($('[data-pin="b"]', host), (v) => { if (v === a.get() && matchMedia('(hover: none)').matches) $('[data-pin="b"] input', host).blur(); });   // 数字键盘上没有回车：两遍一样就收起键盘，按钮露出来
+      $$('[data-len]', $('.mm-seg', host)).forEach((x) => x.addEventListener('click', () => { if (Number(x.dataset.len) === len) return; len = Number(x.dataset.len); draw(true); }));
+      if (focus) a.focus();
+    };
+    draw(false);
+    return {
+      focus: () => a.focus(),
+      check() {
+        if (a.get().length !== len) { a.focus(); return { err: `${first}要${len}位数字。` }; }
+        if (b.get() !== a.get()) { const n = b.get().length; b.clear(); if (n) b.shake(); b.focus(); return { err: n ? '两遍输的不一样，请再输一遍。' : '请再输一遍。' }; }
+        return { code: a.get() };
+      },
+    };
+  }
+  // 一个带提交的小对话框：提交时按钮变灰，出错写在下面
+  function lockForm(html, go, label, wire) {
+    return dlg(`<form method="dialog" data-f novalidate class="mm-lockform">${html}<p class="tw-error" data-err role="alert"></p>
+      <div class="tw-actions"><button type="submit" class="tw-primary">${label}</button><button type="button" class="tw-secondary" data-dlg-close>取消</button></div></form>`, (d) => {
+      const token = d.dataset.token;
+      const err = $('[data-err]', d);
+      const button = $('.tw-primary', d);
+      const parts = wire(d);
+      const alive = () => d.open && d.dataset.token === token;
+      $('[data-f]', d).addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (button.disabled) return;
+        err.textContent = '';
+        button.disabled = true;
+        let text = '';
+        try { text = await go(d, parts, (t) => { if (alive()) button.textContent = t; }); } catch (error) {
+          console.warn('[云间笔记] 上锁', error);
+          text = globalErr(error) && !missingFn(error) ? '没有连上，联网以后再试。' : missingFn(error) ? '后台还没准备好，暂时不能上锁。' : String((error && error.message) || error);
+        }
+        if (!alive()) return;
+        button.disabled = false;
+        button.textContent = label;
+        if (text) err.textContent = text; else if (text !== null) d.close();
+      });
+    });
+  }
+  function askLock() {
+    const m = ed.memo;
+    syncDom('type');
+    const bare = hasText(m) && !headTitle(m.blocks);
+    lockForm(`<h2>给这一篇上锁</h2><p class="tw-hint">上锁以后，列表里只看得到标题，输对密码才能打开。10分钟没有操作、关掉或刷新页面、锁定工作台，都会自动再锁上。忘了密码，可以用教师工作台的登录密码重设。</p>${bare ? '<p class="mm-warnline">这一篇没写标题，锁上以后列表里只写“没写标题的笔记”，不露出第一行字。</p>' : ''}<div data-newpin></div>`,
+      async (d, np, busy) => {
+        const x = np.check();
+        if (x.err) return x.err;
+        busy('正在上锁……');
+        await setLock(m, x.code);
+        return '';
+      }, '上锁', (d) => { const np = newPin($('[data-newpin]', d), '密码'); np.focus(); return np; });
+  }
+  function askChangeLock() {
+    const m = ed.memo;
+    lockForm(`<h2>改密码</h2><p class="tw-hint">先输现在的密码，再设新密码。别的设备上也要用新密码打开。</p><label class="mm-pin-row"><span>现在的密码</span>${pinHtml(m.lock.len, 'now', '现在的密码')}</label><div data-newpin></div>`,
+      async (d, p, busy) => {
+        if (p.now.get().length !== p.now.len) { p.now.focus(); return `现在的密码是${p.now.len}位数字。`; }
+        const x = p.np.check();
+        if (x.err) return x.err;
+        busy('正在改……');
+        const bad = await changeLock(m, p.now.get(), x.code);
+        if (bad) { p.now.clear(); p.now.shake(); p.now.focus(); return badWords(bad, '现在的密码'); }
+        toast('密码改好了');
+        return '';
+      }, '改密码', (d) => { const np = newPin($('[data-newpin]', d), '新密码', m.lock.len); const now = wirePin($('[data-pin="now"]', d), () => np.focus()); now.focus(); return { now, np }; });
+  }
+  function askRemoveLock() {
+    const m = ed.memo;
+    lockForm(`<h2>取消上锁</h2><p class="tw-hint">取消以后，打开这一篇不用再输密码，列表里也照常显示预览和字数。</p><label class="mm-pin-row"><span>现在的密码</span>${pinHtml(m.lock.len, 'now', '现在的密码')}</label>`,
+      async (d, now, busy) => {
+        if (now.get().length !== now.len) { now.focus(); return `现在的密码是${now.len}位数字。`; }
+        busy('正在取消……');
+        const bad = await removeLock(m, now.get());
+        if (bad) { now.clear(); now.shake(); now.focus(); return badWords(bad, '现在的密码'); }
+        if (ed.memo === m) { paintLock(); paintStatus(); }
+        listSoon();
+        toast('已取消上锁');
+        return '';
+      }, '取消上锁', (d) => { const now = wirePin($('[data-pin="now"]', d)); now.focus(); return now; });
+  }
+  // 忘记密码：先核对教师工作台的登录密码，再设新密码
+  async function askForgot() {
+    const m = ed.memo;
+    if (!m || !m.lock) return;
+    const back = () => { if (ed.memo === m && shut(m) && shutState.pin) shutState.pin.focus(); };
+    if (!S.backend || !navigator.onLine) { shutMsg('重设密码要联网，联网以后再来。'); back(); return; }
+    const who = await S.backend.session().catch(() => null);
+    if (ed.memo !== m || !shut(m)) return;
+    const lost = m.seal && m.seal.dirty ? `（这台电脑上的这一篇现在就有：${md(new Date(m.seal.edited))}${hm(m.seal.edited)}改的。想起原来的密码还能取回。）` : '';
+    lockForm(`<h2>忘记密码</h2><p class="tw-hint">先输教师工作台的登录密码，核对是本人，再给这一篇设一个新密码。已经存到云端的内容都在。</p>
+      <p class="mm-warnline">只在这台电脑上、还没传到云端的改动会丢。${lost}</p>
+      <label>工作台账号<input type="text" value="${esc((who && who.name) || '')}" autocomplete="username" data-user></label>
+      <label>登录密码<input type="password" autocomplete="current-password" data-pass></label>`,
+      async (d, part, busy) => {
+        const pass = $('[data-pass]', d);
+        if (!$('[data-user]', d).value.trim() || !pass.value) { pass.focus(); return '请输入工作台的账号和登录密码。'; }
+        busy('正在核对……');
+        const bad = await checkLogin($('[data-user]', d).value.trim(), pass.value);
+        if (bad) { pass.value = ''; pass.focus(); return bad; }
+        setTimeout(() => askNewPin(m), 0);
+        return '';
+      }, '下一步', (d) => { $(who && who.name ? '[data-pass]' : '[data-user]', d).focus(); return null; });
+  }
+  function askNewPin(m) {
+    if (ed.memo !== m || !m.lock) return;
+    lockForm('<h2>设新密码</h2><p class="tw-hint">核对好了。给这一篇设一个新密码，别的设备上也用它打开。</p><div data-newpin></div>',
+      async (d, np, busy) => {
+        const x = np.check();
+        if (x.err) return x.err;
+        busy('正在设……');
+        const r = await resetLock(m, x.code);
+        if (r.state !== 'ok') return '新密码设好了，可是没有打开，请关掉这里再输一次新密码。';
+        if (ed.memo === m) selectMemo(m.id, { keepView: true });
+        listSoon();
+        toast('新密码设好了');
+        return '';
+      }, '设好并打开', (d) => { const np = newPin($('[data-newpin]', d), '新密码', m.lock.len); np.focus(); return np; });
+  }
+  // 换密码以前锁着的、没传上去的改动：输原来的密码取回
+  function askStale() {
+    const m = ed.memo;
+    const s = oldStale(m);
+    if (!s) return;
+    lockForm(`<h2>取回没传上去的改动</h2><p class="tw-hint">${md(new Date(s.edited))}${hm(s.edited)}在这台电脑上改过、还没传到云端的一份，是用换密码以前的密码锁着的。输对了就按改动的先后合进来：比现在的内容新就换上，更旧就放进“旧版本”。</p>
+      <label class="mm-pin-row"><span>原来的密码</span><input type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="4位或6位数字" data-old></label>`,
+      async (d, part, busy) => {
+        const input = $('[data-old]', d);
+        if (!/^(\d{4}|\d{6})$/.test(input.value)) { input.focus(); return '原来的密码是4位或6位数字。'; }
+        busy('正在取回……');
+        const kept = await recoverStale(m, input.value);
+        if (!kept) { input.value = ''; input.focus(); return '密码不对。'; }
+        paintNotice();
+        listSoon();
+        toast(kept === 'current' ? '取回来了，已经换成这一份（原来的在“旧版本”里）' : '取回来了，放进了“旧版本”', { label: '看旧版本', run: () => showVersions() }, 8000);
+        return '';
+      }, '取回', (d) => { $('[data-old]', d).focus(); return null; });
+  }
+  function lockClick(button) {
+    const m = ed.memo;
+    if (!m) return;
+    if (shut(m)) { if (shutState.pin) shutState.pin.focus(); return; }
+    if (m.lock) { openMenu(button, 'lock'); return; }
+    if (m.trashed) { toast('这篇在“最近删除”里，先恢复才能上锁。'); return; }
+    const why = !window.crypto || !crypto.subtle ? ['这个网址不是加密连接，不能上锁。']
+      : !S.backend || !navigator.onLine || S.cloud === 'offline' ? ['现在没有联网，联网以后再上锁。']
+        : S.cloud === 'wait' ? ['正在连接云端，过几秒再点。']
+          : !S.canLock ? ['后台还没准备好，暂时不能上锁。', S.cloud === 'login' ? '没有以教师账号登录，请重新登录工作台。' : `要先在云开发执行 ${LOCK_SQL}。别的功能照常用。`] : null;
+    if (why) { openMenu(button, 'note', null, why); return; }
+    askLock();
+  }
+
+  // ---------------- 新建的三种、换类型 ----------------
+  const NEW_ITEMS = [
+    ['prompt', 'prompt', 'prompt 清单', '每条都带标记，用过的点一下就收起来'],
+    ['class', 'lesson', '上课内容', '选好周和班级，按课表写好标题'],
+    ['note', 'notes', '普通笔记', '第一行是大标题，下面随便写'],
+  ];
+  function newOfKind(kind) {
+    if (kind === 'class') { askNewClass(); return; }
+    const blocks = [newBlock('h1'), newBlock(kind === 'prompt' ? 'todo' : 'p')];
+    newMemo({ kind, blocks, caret: blocks[0].id });
+  }
+  // 新建“上课内容”：先选第几周（默认下周）和班级（默认那一周有课的都选上）；也可以先空着
+  async function askNewClass() {
+    const p = PL();
+    const empty = () => { const blocks = [newBlock('h1'), newBlock('todo')]; newMemo({ kind: 'class', blocks, caret: blocks[0].id }); };
+    if (p && !p.loaded()) { toast('正在读取课表……'); await p.load().catch(() => {}); }
+    const weeks = termWeeks();
+    const classes = plannerClasses();
+    if (!weeks.length || !classes.length) { empty(); toast('课表里还没有本学期的上课时间，先建了一篇空的。', null, 6000); return; }
+    let x = weeks.find((y) => y.tag === '下周') || weeks.find((y) => y.tag === '本周') || (today() < weeks[0].from ? weeks[0] : weeks[weeks.length - 1]);
+    dlg(`<form method="dialog" data-f novalidate><h2>新建上课内容</h2><p class="tw-hint">选好以后，按课表写好每一天的日期标题和班级标题，每个班下面留一条空的标记。放假、停课、调课照课表和校历处理。</p>
+      <label>哪一周<select data-week>${weekOptions(x.mon)}</select></label>
+      <p class="mm-lab">哪些班</p><div class="mm-checks" data-classes></div>
+      <p class="mm-preview" data-pre></p>
+      <div class="tw-actions"><button type="submit" class="tw-primary">新建</button><button type="button" class="tw-secondary" data-empty>先空着</button><button type="button" class="tw-secondary" data-dlg-close>取消</button></div></form>`, (d) => {
+      const title = () => `第${x.w}周上课内容（${spanText(x.from, x.to)}）`;
+      const picked = () => $$('[data-classes] input:checked', d).map((b) => b.value);
+      const pre = () => { const n = picked().length; $('[data-pre]', d).innerHTML = `${esc(title())}<small>${n ? `${n}个班` : '没有选班级：只写标题，下面一条空的标记'}</small>`; };
+      const draw = () => {
+        $('[data-classes]', d).innerHTML = classes.map((c) => {
+          const r = classWeek(c.id, x.mon);
+          const none = !r.on.length;
+          const why = r.off.length ? `（${r.off.map(offText).join('、')}）` : '';
+          return `<label class="mm-check${none ? ' is-none' : ''}" style="--c:${classColor(c)[0]}"><input type="checkbox" value="${esc(c.id)}"${none ? ' disabled' : ' checked'}><i></i><span><b>${esc(c.name)}</b><small>${none ? `这一周没有课${esc(why)}` : esc(r.on.map(sessionText).join('、'))}</small></span></label>`;
+        }).join('');
+        pre();
+      };
+      $('[data-week]', d).addEventListener('change', (event) => { x = weeks.find((y) => y.mon === event.target.value) || x; draw(); });
+      $('[data-classes]', d).addEventListener('change', pre);
+      $('[data-empty]', d).addEventListener('click', () => { d.onclose = null; d.close(); empty(); });
+      draw();
+      $('[data-f]', d).addEventListener('submit', (event) => {
+        event.preventDefault();
+        const plan = weekPlanRange(x.from, x.to, { only: new Set(picked()), fresh: true });
+        d.onclose = null;
+        d.close();
+        const blocks = [newBlock('h1', htmlOf([{ t: title() }]))].concat(plan.blocks.length ? plan.blocks : [newBlock('todo')]);
+        const first = blocks.find((b) => b.t === 'todo');
+        newMemo({ kind: 'class', blocks, caret: first.id });
+      });
+    });
+  }
+  // 换类型（“更多”菜单里，能撤销）：换成 prompt 清单时空的正文段落去掉、有字的都变成带标记的一条；换成普通笔记只把第一行变成标题，别的不动
+  function changeKind(kind) {
+    const m = ed.memo;
+    if (!m || ed.readonly || !KINDS[kind] || m.kind === kind) return;
+    endIme();
+    syncDom('type');
+    let next = ed.blocks;
+    if (kind === 'prompt') {
+      next = fitKind(next.filter((b, i) => i === 0 || b.t !== 'p' || textOf(b).trim()), kind);
+      for (let i = 0; i < next.length; i += 1) if (next[i].t === 'todo') { const [s, e] = groupRange(next, i); next = sortGroup(next, s, e); i = e; }
+    } else next = fitKind(next, kind);
+    if (next.length === 1) next = next.concat(newBlock(kind === 'note' ? 'p' : 'todo'));
+    ed.doneOpen = new Set();
+    commit('kind', next, getSel() || ed.sel, { mk: kind, focus: false });
+    toast(`已换成“${KINDS[kind]}”`, { label: '撤销', run: undoThis() }, 6000);
+  }
+
   // ---------------- 工具栏、菜单、对话框 ----------------
   function wireUi() {
     const view = ed.view;
     view.addEventListener('mousedown', (event) => {
       // 工具栏、目录、提示里的按钮不抢正文的光标
-      if (event.target.closest('.mm-tools button, .mm-toc button, [data-mm-status], [data-mm-wc], [data-mm-moretools]')) event.preventDefault();
+      if (event.target.closest('.mm-tools button, .mm-toc button, [data-mm-status], [data-mm-wc], [data-mm-moretools], [data-mm-lock]')) event.preventDefault();
     });
     view.addEventListener('click', (event) => {
       const t = event.target;
       const go = t.closest('[data-mm-go]');
       if (go) { setView(go.dataset.mmGo); return; }
       if (t.closest('[data-mm-exit]')) { if (TAB) exitTab(); else close(); return; }
-      if (t.closest('[data-mm-new]')) { newMemo(); return; }
+      const fresh = t.closest('[data-mm-new]');
+      if (fresh) { openMenu(fresh, 'new'); return; }
+      const lockBtn = t.closest('[data-mm-lock]');
+      if (lockBtn) { lockClick(lockBtn); return; }
+      if (t.closest('[data-shut-forgot]')) { askForgot(); return; }
+      if (t.closest('.mm-shut') && shutState.pin && !t.closest('input')) shutState.pin.focus();
       if (t.closest('[data-mm-newfolder]')) { askFolderName(''); return; }
       const fm = t.closest('[data-folder-menu]');
       if (fm) { folderMenu(fm, fm.dataset.folderMenu); return; }
@@ -3045,13 +4918,13 @@
       const mod = IS_MAC ? event.metaKey : event.ctrlKey;
       if (mod && !event.shiftKey && !event.altKey && (event.key || '').toLowerCase() === 'f' && ed.memo && !ed.dialog.open) { event.preventDefault(); openSearch(null); }
     });
-    document.addEventListener('mousedown', (event) => { if (!ed.pop.hidden && !ed.pop.contains(event.target) && !event.target.closest('[data-mm-menu], [data-folder-menu]')) closeMenu(); });
+    document.addEventListener('mousedown', (event) => { if (!ed.pop.hidden && !ed.pop.contains(event.target) && !event.target.closest('[data-mm-menu], [data-folder-menu], [data-mm-new], [data-mm-lock], .mm-scrim')) closeMenu(); });
     document.addEventListener('mousedown', (event) => { if (!ed.wcPop.hidden && !ed.wcPop.contains(event.target) && !event.target.closest('[data-mm-wc]')) closeWc(); });
     document.addEventListener('touchstart', (event) => { if (!ed.wcPop.hidden && !ed.wcPop.contains(event.target) && !event.target.closest('[data-mm-wc]')) closeWc(); }, { passive: true });
     ed.wcPop.addEventListener('click', (event) => { const go = event.target.closest('[data-wc-go]'); if (go) { closeWc(); goBlock(go.dataset.wcGo); } });
     const tools = $('.mm-tools', view);
     tools.addEventListener('scroll', toolHints, { passive: true });
-    if (window.ResizeObserver) new ResizeObserver(toolHints).observe(tools);
+    if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(toolHints)).observe(tools);   // 隔一帧再改，免得改了宽窄又触发自己
     window.addEventListener('resize', toolHints);
     ed.pop.addEventListener('mousedown', (event) => event.preventDefault());
     ed.pop.addEventListener('click', (event) => {
@@ -3059,7 +4932,7 @@
       if (!b || b.disabled) return;
       const run = ed.popRun;
       closeMenu();
-      if (run) run(b.dataset.pop);
+      if (run) run(b.dataset.pop);   // 在点击里直接做：手机上新建以后键盘才会跟着出来
     });
     ed.pop.addEventListener('keydown', (event) => {
       const items = $$('button:not([disabled])', ed.pop);
@@ -3087,22 +4960,42 @@
     layoutSoon();
   }
   function runCmd(cmd) {
-    if (cmd === 'toc') { toggleToc(); return; }
+    if (cmd === 'toc' && !shut(ed.memo)) { toggleToc(); return; }
     if (!ed.memo) return;
     if (cmd === 'undo') undo();
     else if (cmd === 'redo') redo();
+    else if (shut(ed.memo)) { if (shutState.pin) shutState.pin.focus(); toast('先输密码打开这一篇。'); }
     else if (cmd === 'find') { if (ed.search && !ed.search.scope) closeSearch(); else openSearch(null); }
     else if (ed.readonly) toast('这篇在“最近删除”里，先恢复才能改。');
     else if (cmd === 'todo') toggleChecklist();
     else if (cmd === 'bold') toggleMark('b');
     else if (cmd === 'italic') toggleMark('i');
+    else if (cmd === 'underline') toggleMark('u');
+    else if (cmd === 'strike') toggleMark('s');
     else if (cmd === 'mark') toggleMark('m');
     else if (cmd === 'link') askLink();
   }
-  function openMenu(button, kind, run) {
+  function openMenu(button, kind, run, words) {
+    endIme();
     syncDom('type');
+    if ((kind === 'style' || kind === 'insert') && shut(ed.memo)) { if (shutState.pin) shutState.pin.focus(); toast('先输密码打开这一篇。'); return; }
     let html = '';
-    if (kind === 'style') {
+    if (kind === 'new') {
+      html = `<p class="mm-pop-h">新建笔记</p>${NEW_ITEMS.map(([k, icon, name, line]) => `<button type="button" role="menuitem" data-pop="${k}">${I[icon]}<span><b>${name}</b><small>${line}</small></span></button>`).join('')}`;
+      run = (t) => newOfKind(t);
+    } else if (kind === 'lock') {
+      html = `<p class="mm-pop-h">这一篇上了锁，现在开着</p><button type="button" role="menuitem" data-pop="now">${I.lock}<span>现在锁上</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="change">${I.compose}<span>改密码…</span><kbd></kbd></button><button type="button" role="menuitem" data-pop="remove">${I.unlock}<span>取消上锁…</span><kbd></kbd></button>`;
+      run = (t) => {
+        const m = ed.memo;
+        if (!m || !m.lock || shut(m)) return;
+        if (t === 'now') { relock(m.id, 'now'); return; }
+        if (!S.backend || !navigator.onLine) { toast('现在没有联网，联网以后再改。'); return; }
+        if (t === 'change') askChangeLock(); else askRemoveLock();
+      };
+    } else if (kind === 'note') {
+      html = `<p class="mm-pop-note">${esc(words[0])}${words[1] ? `<small>${esc(words[1])}</small>` : ''}</p>`;
+    } else if (kind === 'style') {
       const cur = ed.sel ? blockOf(ed.sel.focus.id) : null;
       const item = (t, label, key, cls = '') => `<button type="button" role="menuitem" data-pop="${t}" class="${cur && cur.t === t ? 'is-on' : ''}"><span></span><span class="${cls}">${label}</span><kbd>${key}</kbd></button>`;
       html = item('h1', '一级标题', `${SHIFT_MOD}T`, 'mm-p1') + item('h2', '二级标题', `${SHIFT_MOD}H`, 'mm-p2') + item('h3', '三级标题', `${SHIFT_MOD}J`, 'mm-p3')
@@ -3111,35 +5004,39 @@
     } else if (kind === 'insert') {
       html = `<button type="button" role="menuitem" data-pop="date">${I.calendar}<span>日期标题…</span><kbd></kbd></button>`
         + `<button type="button" role="menuitem" data-pop="class">${I.users}<span>班级标题…</span><kbd></kbd></button>`
-        + `<button type="button" role="menuitem" data-pop="hr">${I.hr}<span>分隔线</span><kbd>--- 回车</kbd></button><hr>`
-        + `<button type="button" role="menuitem" data-pop="week">${I.week}<span>按课表生成下周备课…</span><kbd></kbd></button>`;
+        + `<button type="button" role="menuitem" data-pop="hr">${I.hr}<span>分隔线</span><kbd>${ed.memo && (ed.memo.kind === 'note' || ed.memo.kind === 'prompt') ? '' : '--- 回车'}</kbd></button><hr>`
+        + `<button type="button" role="menuitem" data-pop="week">${I.week}<span>按课表生成备课…</span><kbd></kbd></button>`;
       run = (t) => {
         if (ed.readonly) { toast('这篇在“最近删除”里，先恢复才能改。'); return; }
         if (t === 'date') askDate();
         else if (t === 'class') askClass();
-        else if (t === 'hr') { const hr = newBlock('hr'); const after = newBlock('p'); insertBlocks([hr, after], { caret: after, replaceEmpty: false }); }
+        else if (t === 'hr') { const hr = newBlock('hr'); const after = newBlock(sticky() ? 'todo' : 'p'); insertBlocks([hr, after], { caret: after, replaceEmpty: false }); }
         else if (t === 'week') askWeek();
       };
     } else if (kind === 'more') {
       const m = ed.memo;
       const dis = !m ? ' disabled' : '';
+      const held = !m || shut(m) ? ' disabled' : '';   // 锁着的：要看到正文的几项先不能点
       html = `<button type="button" role="menuitem" data-pop="pin"${dis || (m.trashed ? ' disabled' : '')}>${I.pin}<span>${m && m.pinned ? '取消置顶' : '置顶'}</span><kbd></kbd></button>`
         + `<button type="button" role="menuitem" data-pop="move"${dis || (m.trashed ? ' disabled' : '')}>${I.folder}<span>移到文件夹…</span><kbd></kbd></button>`
-        + `<button type="button" role="menuitem" data-pop="versions"${dis}>${I.history}<span>旧版本…</span><kbd></kbd></button><hr>`
-        + `<button type="button" role="menuitem" data-pop="md"${dis}>${I.download}<span>导出 Markdown</span><kbd></kbd></button>`
-        + `<button type="button" role="menuitem" data-pop="docx"${dis}>${I.download}<span>导出 Word</span><kbd></kbd></button>`
-        + `<button type="button" role="menuitem" data-pop="print"${dis}>${I.print}<span>打印</span><kbd></kbd></button><hr>`
+        + `<button type="button" role="menuitem" data-pop="versions"${held}>${I.history}<span>旧版本…</span><kbd></kbd></button><hr>`
+        + `<p class="mm-pop-h">笔记类型</p>${NEW_ITEMS.map(([k, icon, name]) => `<button type="button" role="menuitemradio" aria-checked="${Boolean(m && !shut(m) && m.kind === k)}" data-pop="kind:${k}" class="${m && !shut(m) && m.kind === k ? 'is-on' : ''}"${held || (m.trashed ? ' disabled' : '')}>${I[icon]}<span>${name}</span><kbd>${m && !shut(m) && m.kind === k ? '✓' : ''}</kbd></button>`).join('')}<hr>`
+        + `<button type="button" role="menuitem" data-pop="md"${held}>${I.download}<span>导出 Markdown</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="docx"${held}>${I.download}<span>导出 Word</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="print"${held}>${I.print}<span>打印</span><kbd></kbd></button><hr>`
         + (m && m.trashed ? `<button type="button" role="menuitem" data-pop="restore">${I.undo}<span>恢复这篇</span><kbd></kbd></button><button type="button" role="menuitem" data-pop="purge" class="is-danger">${I.trash}<span>彻底删除</span><kbd></kbd></button>`
           : `<button type="button" role="menuitem" data-pop="trash" class="is-danger"${dis}>${I.trash}<span>删除这篇</span><kbd></kbd></button>`);
       run = (t) => runAct(t);
     }
     ed.pop.innerHTML = html;
     ed.popRun = run;
+    ed.pop.classList.toggle('is-new', kind === 'new');
+    ed.scrim.hidden = !(kind === 'new' && window.matchMedia('(max-width: 760px)').matches);
     ed.pop.hidden = false;
     const r = button.getBoundingClientRect();
     const w = ed.pop.offsetWidth;
     const h = ed.pop.offsetHeight;
-    let left = Math.min(r.left, window.innerWidth - w - 8);
+    let left = Math.min(kind === 'new' ? r.right - w : r.left, window.innerWidth - w - 8);
     if (left < 8) left = 8;
     let top = r.bottom + 6;
     if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
@@ -3149,12 +5046,14 @@
     if (first && !matchMedia('(hover: none)').matches) first.focus({ preventScroll: true });
   }
   function closeMenu() {
+    if (ed.scrim) ed.scrim.hidden = true;
     if (!ed.pop || ed.pop.hidden) return;
     ed.pop.hidden = true;
     ed.popRun = null;
     if (ed.memo && !ed.readonly && ed.sel && document.activeElement && ed.pop.contains(document.activeElement)) setSel(ed.sel, { scroll: false });
   }
   function folderMenu(button, name) {
+    ed.pop.classList.remove('is-new');
     ed.pop.innerHTML = `<button type="button" data-pop="rename">${I.compose}<span>重命名</span><kbd></kbd></button><button type="button" data-pop="delete" class="is-danger">${I.trash}<span>删除文件夹</span><kbd></kbd></button>`;
     ed.popRun = (t) => { if (t === 'rename') askFolderName(name); else deleteFolder(name); };
     ed.pop.hidden = false;
@@ -3164,8 +5063,19 @@
   }
   async function runAct(act) {
     const m = ed.memo;
-    if (act === 'untag' && m) { m.tag = ''; touch(m); paintNotice(); listSoon(); return; }
+    if (act === 'untag' && m && !shut(m)) { m.tag = ''; touch(m); paintNotice(); listSoon(); return; }
     if (!m) return;
+    if (act.startsWith('kind:')) { changeKind(act.slice(5)); return; }
+    if (act === 'stale') { askStale(); return; }
+    if (act === 'nostale') {
+      if (!window.confirm('不要这份没传到云端的改动了？\n\n这台电脑上存的这一份会去掉，不能找回。')) return;
+      const s = oldStale(m);
+      if (s) m.stale = m.stale.filter((x) => x.iv !== s.iv);
+      persist(m);
+      paintNotice();
+      return;
+    }
+    if (shut(m) && ['untag', 'versions', 'md', 'docx', 'print'].includes(act)) { if (shutState.pin) shutState.pin.focus(); toast('先输密码打开这一篇。'); return; }
     if (act === 'pin') { m.pinned = !m.pinned; touchMeta(m); paintList(); toast(m.pinned ? '已置顶' : '已取消置顶'); return; }
     if (act === 'move') { askMove(); return; }
     if (act === 'versions') { showVersions(); return; }
@@ -3181,6 +5091,7 @@
       const id = m.id;
       const next = listedMemos().find((x) => x.id !== id);
       if (next) selectMemo(next.id, { keepView: true }); else closeMemo();
+      if (vault.has(id)) relock(id);
       paintFolders();
       paintList();
       setView('list');
@@ -3189,9 +5100,10 @@
     }
     if (act === 'restore') { restoreMemo(m.id); return; }
     if (act === 'purge') {
-      if (!window.confirm(`彻底删除“${m.title || '新笔记'}”？\n\n删除后在“最近删除”里也看不到了，不能撤销。`)) return;
+      if (!window.confirm(`彻底删除“${nameOf(m)}”？\n\n删除后在“最近删除”里也看不到了，不能撤销。`)) return;
       m.op = 'purge';
       m.gone = true;
+      if (vault.has(m.id)) await relock(m.id);
       S.unwritten.add(m.id);
       await flushWrite();
       closeMemo();
@@ -3218,7 +5130,7 @@
     if (d.open) { d.onclose = null; d.close(); }
     d.innerHTML = html;
     d.dataset.token = rand(6);
-    d.onclose = () => { d.innerHTML = ''; if (ed.memo && !ed.readonly && ed.sel) setSel(ed.sel, { scroll: false }); };
+    d.onclose = () => { if (d.open) return; d.innerHTML = ''; if (ed.memo && !ed.readonly && ed.sel) setSel(ed.sel, { scroll: false }); };
     d.showModal();
     $$('[data-dlg-close]', d).forEach((b) => b.addEventListener('click', () => d.close()));
     if (wire) wire(d);
@@ -3274,7 +5186,7 @@
   function askMove() {
     const m = ed.memo;
     const names = [''].concat(S.folders.names);
-    dlg(`<h2>移到文件夹</h2><p class="tw-hint">“${esc(m.title || '新笔记')}”现在在“${esc(folderLabel(m.folder))}”。</p>
+    dlg(`<h2>移到文件夹</h2><p class="tw-hint">“${esc(nameOf(m))}”现在在“${esc(folderLabel(m.folder))}”。</p>
       <div class="mm-dlg-list">${names.map((n) => `<button type="button" data-to="${esc(n)}" aria-current="${m.folder === n}">${I.folder}<span>${esc(folderLabel(n))}</span></button>`).join('')}</div>
       <div class="tw-actions"><button type="button" class="tw-secondary" data-newf>＋ 新建文件夹</button><button type="button" class="tw-secondary" data-dlg-close>取消</button></div>`, (d) => {
       $$('[data-to]', d).forEach((b) => b.addEventListener('click', () => {
@@ -3342,31 +5254,94 @@
         d.close();
         if (ed.sel) setSel(ed.sel, { scroll: false });
         const h = newBlock('h1', htmlOf([{ t: dateTitle(key) }]), { date: key });
-        const after = newBlock('p');
+        const after = newBlock(sticky() ? 'todo' : 'p');
         insertBlocks([h, after], { caret: after, flash: h.id });
       });
     });
   }
+  // 插入班级标题：先选班级，再选周（默认“下次上课”；指定了周，标题里写明第几周，小牌写那一周的上课时间）
   function askClass() {
     const p = PL();
     const list = plannerClasses();
     const body = list.length ? list.map((c) => {
       const color = classColor(c);
       const chip = classChip(c.id);
-      return `<button type="button" class="mm-class" data-k="${esc(c.id)}" style="--c:${color[0]}"><i></i><div><b>${esc(c.name)}</b><span>${esc(tight([c.courseTitle, c.summary].filter(Boolean).join(' · ')))}</span><span>${esc(chip.text)}</span></div></button>`;
+      return `<button type="button" class="mm-class" data-k="${esc(c.id)}" aria-pressed="false" style="--c:${color[0]}"><i></i><div><b>${esc(c.name)}</b><span>${esc(tight([c.courseTitle, c.summary].filter(Boolean).join(' · ')))}</span><span>${esc(chip.text)}</span></div></button>`;
     }).join('') : `<p class="tw-hint">${p ? '课表里还没有本学期的班级。先在顶栏“课表”里给班级填上课时间（新建班级时也可以填），这里就能选了。' : '课表还没有读到，请稍后再试。'}</p>`;
-    dlg(`<h2>插入班级标题</h2><p class="tw-hint">写成二级标题（班级 · 课程），颜色跟课程；标题旁边的小牌显示这个班下次上课的时间。</p>
+    dlg(`<h2>插入班级标题</h2><p class="tw-hint">先选班级，再选哪一周。写成二级标题（班级 · 课程），颜色跟课程；标题旁边的小牌写上课时间。</p>
       <div class="mm-classes">${body}</div>
-      <div class="tw-actions"><button type="button" class="tw-secondary" data-dlg-close>取消</button></div>`, (d) => {
-      $$('[data-k]', d).forEach((b) => b.addEventListener('click', () => {
-        const c = classInfo(b.dataset.k);
+      <div class="mm-after" data-after hidden><label>哪一周<select data-week></select></label><p class="mm-preview" data-pre></p></div>
+      <div class="tw-actions"><button type="button" class="tw-primary" data-go disabled>插入</button><button type="button" class="tw-secondary" data-dlg-close>取消</button></div>`, (d) => {
+      let c = null;
+      const sel = $('[data-week]', d);
+      const week = () => termWeeks().find((x) => x.mon === sel.value) || null;
+      const title = () => { const x = week(); return [c.name, c.courseTitle, x ? `第${x.w}周` : ''].filter(Boolean).join(' · '); };
+      const pre = () => { const x = week(); $('[data-pre]', d).innerHTML = `${esc(title())}<small>${esc(classChip(c.id, x ? { w: x.w, wm: x.mon } : null).text)}</small>`; };
+      const go = () => {
+        if (!c) return;
+        const x = week();
+        const text = title();
         d.onclose = null;
         d.close();
         if (ed.sel) setSel(ed.sel, { scroll: false });
-        const h = newBlock('h2', htmlOf([{ t: [c.name, c.courseTitle].filter(Boolean).join(' · ') }]), { k: String(c.id) });
+        const h = newBlock('h2', htmlOf([{ t: text }]), { k: String(c.id), ...(x ? { w: x.w, wm: x.mon } : {}) });
         const after = newBlock('todo');
         insertBlocks([h, after], { caret: after, flash: h.id });
-      }));
+      };
+      $$('[data-k]', d).forEach((b) => {
+        b.addEventListener('click', () => {
+          c = classInfo(b.dataset.k);
+          $$('[data-k]', d).forEach((y) => y.setAttribute('aria-pressed', String(y === b)));
+          const keep = sel.value;
+          sel.innerHTML = `<option value="">下次上课</option>${weekOptions(keep, c.id)}`;
+          $('[data-after]', d).hidden = false;
+          $('[data-go]', d).disabled = false;
+          pre();
+          $('[data-after]', d).scrollIntoView({ block: 'nearest' });
+        });
+        b.addEventListener('dblclick', go);
+      });
+      sel.addEventListener('change', pre);
+      $('[data-go]', d).addEventListener('click', go);
+    });
+  }
+  // 点班级标题旁边的小牌：换一周，或者改回“下次上课”；也可以去“日程”看那一天
+  function askClassWeek(id) {
+    const b = blockOf(id);
+    if (!b || !b.k) return;
+    const info = classInfo(b.k);
+    const name = info ? info.name : textOf(b).split(' · ')[0];
+    const chip = classChip(b.k, b);
+    if (ed.readonly) { if (chip.key) openPlannerDay(chip.key); return; }
+    if (!termWeeks().length) { toast('课表还没有读到，请稍后再试。'); return; }
+    dlg(`<form method="dialog" data-f novalidate><h2>${esc(name)}：哪一周</h2><p class="tw-hint">标题旁边的小牌写这个班哪一周的上课时间。选“下次上课”，它会跟着日子往后走。</p>
+      <label>哪一周<select data-week><option value="">下次上课</option>${weekOptions(b.w ? b.wm : '', b.k)}</select></label>
+      <p class="mm-preview" data-pre></p>
+      <div class="tw-actions"><button type="submit" class="tw-primary">改好了</button><button type="button" class="tw-secondary" data-day hidden></button><button type="button" class="tw-secondary" data-dlg-close>取消</button></div></form>`, (d) => {
+      const sel = $('[data-week]', d);
+      const day = $('[data-day]', d);
+      const week = () => termWeeks().find((x) => x.mon === sel.value) || null;
+      const pre = () => {
+        const x = week();
+        const c = classChip(b.k, sel.value ? (x ? { w: x.w, wm: x.mon } : b) : null);
+        const off = x ? classWeek(b.k, x.mon).off : [];
+        $('[data-pre]', d).innerHTML = `${esc(c.text)}${off.length ? `<small>${esc(off.map(offText).join('、'))}，不上课</small>` : ''}`;
+        day.hidden = !c.key;   // 选的这一周第一次上课的日子；没有课就不出这个按钮
+        day.dataset.day = c.key || '';
+        day.textContent = c.key ? `在“日程”里看${md(parseDay(c.key))}` : '';
+      };
+      sel.addEventListener('change', pre);
+      pre();
+      day.addEventListener('click', () => { const key = day.dataset.day; d.onclose = null; d.close(); openPlannerDay(key); });
+      $('[data-f]', d).addEventListener('submit', (event) => {
+        event.preventDefault();
+        const x = week();
+        const same = sel.value ? !x || (b.w === x.w && b.wm === x.mon) : !b.w;
+        d.onclose = null;
+        d.close();
+        if (!same) setClassWeek(id, x);
+        flash(id);
+      });
     });
   }
   async function askWeek() {
@@ -3374,28 +5349,33 @@
     if (!p) { toast('课表还没有读到，请稍后再试。'); return; }
     if (!p.loaded()) { toast('正在读取课表……'); await p.load().catch(() => {}); }
     const t0 = today();
-    const plans = { next: mondayOf(addDays(t0, 7)), this: t0 };
-    const render = (which) => {
-      const start = which === 'next' ? plans.next : t0;
-      const end = which === 'next' ? addDays(plans.next, 6) : addDays(mondayOf(t0), 6);
+    const weeks = termWeeks();
+    const render = (which) => {   // next 下周、this 本周剩下的几天，或者某一周第一天的日期
+      const x = weeks.find((y) => y.mon === which);
+      const start = which === 'next' ? mondayOf(addDays(t0, 7)) : which === 'this' ? t0 : x.from;
+      const end = which === 'next' ? addDays(start, 6) : which === 'this' ? addDays(mondayOf(t0), 6) : x.to;
       const plan = weekPlanRange(start, end);
       const info = p.day(ymd(start));
-      return { plan, start, end, html: `<p class="mm-preview">${which === 'next' ? '下周' : '本周剩下的几天'}${info && info.week ? `（第${info.week}周）` : ''}：${md(start)}—${md(end)}<small>${plan.days.length ? `${plan.days.length}个上课日、${plan.sessions}次课` : '这几天课表里没有课（或都放假、停课）'}${plan.skipped.length ? `；${plan.skipped.map((k) => md(parseDay(k))).join('、')}这篇里已经有了，不重复生成` : ''}</small></p>`
+      const name = x ? `第${x.w}周` : `${which === 'next' ? '下周' : '本周剩下的几天'}${info && info.week ? `（第${info.week}周）` : ''}`;
+      return { plan, start, end, html: `<p class="mm-preview">${name}：${md(start)}—${md(end)}<small>${plan.days.length ? `${plan.days.length}个上课日、${plan.sessions}次课` : '这几天课表里没有课（或都放假、停课）'}${plan.skipped.length ? `；${plan.skipped.map((k) => md(parseDay(k))).join('、')}这篇里已经有了，不重复生成` : ''}</small></p>`
         + (plan.days.length ? `<div class="mm-plan">${plan.preview}</div>` : '') };
     };
-    let which = 'next';
-    let cur = render(which);
+    let cur = render('next');
     dlg(`<h2>按课表生成备课</h2><p class="tw-hint">每个上课日生成一个一级标题（日期、星期、第几周），当天各班一个二级标题（班级、节次、教室），下面一条空的核对清单。放假、停课、调课、调休补课照课表调整和校历处理。生成的放在这篇里按日期该在的位置。</p>
       <div class="mm-quick"><button type="button" data-w="next" aria-pressed="true">下周</button><button type="button" data-w="this" aria-pressed="false">本周剩下的几天</button></div>
+      ${weeks.length ? `<label>或者选一周<select data-week><option value="">——</option>${weekOptions('')}</select></label>` : ''}
       <div data-body>${cur.html}</div>
       <div class="tw-actions"><button type="button" class="tw-primary" data-go${cur.plan.days.length ? '' : ' disabled'}>生成</button><button type="button" class="tw-secondary" data-dlg-close>取消</button></div>`, (d) => {
-      $$('[data-w]', d).forEach((b) => b.addEventListener('click', () => {
-        which = b.dataset.w;
+      const pick = $('[data-week]', d);
+      const show = (which) => {
         cur = render(which);
         $('[data-body]', d).innerHTML = cur.html;
-        $$('[data-w]', d).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        $$('[data-w]', d).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.w === which)));
+        if (pick && (which === 'next' || which === 'this')) pick.value = '';
         $('[data-go]', d).disabled = !cur.plan.days.length;
-      }));
+      };
+      $$('[data-w]', d).forEach((b) => b.addEventListener('click', () => show(b.dataset.w)));
+      if (pick) pick.addEventListener('change', () => show(pick.value || 'next'));
       $('[data-go]', d).addEventListener('click', () => {
         const plan = weekPlanRange(cur.start, cur.end);
         d.onclose = null;
@@ -3416,19 +5396,23 @@
       });
     });
   }
-  function weekPlanRange(start, end) {
+  // opts.only＝只要这几个班；opts.fresh＝写进新建的一篇（不看这篇里已经有的日期）。班级标题记着是第几周的
+  function weekPlanRange(start, end, opts = {}) {
     const p = PL();
+    const weeks = termWeeks();
     const blocks = [];
     const days = [];
     const skipped = [];
     let sessions = 0;
     let preview = '';
-    const dates = new Set(ed.blocks.filter((b) => b.date).map((b) => b.date));
+    const dates = new Set(opts.fresh ? [] : ed.blocks.filter((b) => b.date).map((b) => b.date));
+    const mine = (s) => !opts.only || opts.only.has(String(s.klass));
     for (let d = start; d <= end; d = addDays(d, 1)) {
       const key = ymd(d);
       const info = p ? p.day(key) : null;
-      const list = info ? info.sessions.filter((s) => !s.away && !s.off) : [];
-      const offs = info ? info.sessions.filter((s) => s.off && !s.away) : [];
+      const at = weeks.find((x) => d >= x.from && d <= x.to);
+      const list = info ? info.sessions.filter((s) => !s.away && !s.off && mine(s)) : [];
+      const offs = info ? info.sessions.filter((s) => s.off && !s.away && mine(s)) : [];
       if (!list.length) {
         if (offs.length) preview += `<h3 class="is-skip">${esc(dateTitle(key))}</h3><ul class="is-skip">${offs.map((s) => `<li>${esc(s.name)}：不上课（${esc(tight(s.off))}）</li>`).join('')}</ul>`;
         continue;
@@ -3441,7 +5425,7 @@
         sessions += 1;
         const extra = [s.final ? '期末考试' : '', s.exam === 'midterm' ? '期中考试' : '', s.makeup ? '调休补课' : '', s.moved ? '调课' : ''].filter(Boolean).join('、');
         const text = [s.name, periodWords(s), s.room].filter(Boolean).join(' · ') + (extra ? `（${extra}）` : '');
-        blocks.push(newBlock('h2', htmlOf([{ t: text }]), s.klass ? { k: String(s.klass) } : {}));
+        blocks.push(newBlock('h2', htmlOf([{ t: text }]), s.klass ? { k: String(s.klass), ...(at ? { w: at.w, wm: at.mon } : {}) } : {}));
         blocks.push(newBlock('todo'));
         preview += `<li>${esc(text)}</li>`;
       });
@@ -3455,7 +5439,7 @@
     if (!m) return;
     syncDom('type');
     if (!S.backend || !m.ver) { toast(m.ver ? '没有连接课程后台，看不了旧版本。' : '这篇还没有存到云端，还没有旧版本。'); return; }
-    const d = dlg(`<h2>旧版本 · ${esc(m.title || '新笔记')}</h2><p class="tw-hint">云端为每篇留最近20个旧版本（同一篇10分钟内最多留一份）。两台设备同时改同一篇时以最新改动的版本为准，没采用的那一份、被盖掉的那一份也在这里。点一个先看看，“恢复这一版”以后现在的内容也会先留一份，可以再换回来。</p>
+    const d = dlg(`<h2>旧版本 · ${esc(nameOf(m))}</h2><p class="tw-hint">云端为每篇留最近20个旧版本（同一篇10分钟内最多留一份）。两台设备同时改同一篇时以最新改动的版本为准，没采用的那一份、被盖掉的那一份也在这里。点一个先看看，“恢复这一版”以后现在的内容也会先留一份，可以再换回来。</p>
       <div class="mm-vers"><ol data-list><li class="mm-quiet">正在读取……</li></ol><div class="mm-vers-view" data-view>选左边的一个版本看看。</div></div>
       <div class="tw-actions"><button type="button" class="tw-primary" data-restore disabled>恢复这一版</button><button type="button" class="tw-secondary" data-dlg-close>关闭</button></div>`);
     let picked = null;
@@ -3471,8 +5455,9 @@
         $$('[data-v]', d).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         $('[data-view]', d).textContent = '正在读取……';
         try {
-          const one1 = one(await S.backend.rpc('ck_memo_versions', { p_id: m.id, p_version: Number(b.dataset.v) }));
-          if (!alive()) return;
+          const key = vault.get(m.id);
+          const one1 = one(await (key ? S.backend.rpc('ck_memo_open', { p_id: m.id, p_code: key.code, p_version: Number(b.dataset.v) }) : S.backend.rpc('ck_memo_versions', { p_id: m.id, p_version: Number(b.dataset.v) })));
+          if (!alive() || shut(m)) return;
           if (one1.status !== 'ok') throw new Error('这一版已经不在了');
           picked = one1.version;
           $('[data-view]', d).innerHTML = versionHtml(cleanBlocks(picked.body && picked.body.blocks));
@@ -3489,7 +5474,7 @@
       d.onclose = null;
       d.close();
       m.snap = true;
-      commit('restore', blocks, null, { focus: false });
+      commit('restore', blocks, null, { focus: false, mk: cleanKind(picked.body && picked.body.kind) });
       toast(`已恢复到${md(new Date(Number(picked.saved_at)))}${hm(Number(picked.saved_at))}的一版（${MOD}Z 可以撤销）`);
     });
   }
@@ -3517,8 +5502,10 @@
   const fileStem = (m) => `云间笔记_${(m.title || '新笔记').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40)}_${ymd(today()).replace(/-/g, '')}`;
   function mdInline(runs) {
     return runs.map((r) => {
-      let s = r.t.replace(/([\\`*_[\]])/g, '\\$1');
+      let s = r.t.replace(/([\\`*_[\]])/g, '\\$1').replace(/~~/g, '\\~\\~');
       if (r.m) s = `==${s}==`;
+      if (r.s) s = `~~${s}~~`;
+      if (r.u) s = `<u>${s}</u>`;
       if (r.i) s = `*${s}*`;
       if (r.b) s = `**${s}**`;
       if (r.a) s = `[${s}](${r.a})`;
@@ -3559,8 +5546,8 @@
     return runs.map((r) => {
       const t = curled.slice(pos, pos + r.t.length);
       pos += r.t.length;
-      const props = (font) => `<w:rPr>${font}${r.b || base.bold ? '<w:b/><w:bCs/>' : ''}${r.i ? '<w:i/><w:iCs/>' : ''}${r.a ? '<w:color w:val="1F5A50"/>' : base.color ? `<w:color w:val="${base.color}"/>` : ''}`
-        + `<w:sz w:val="${base.size || 24}"/><w:szCs w:val="${base.size || 24}"/>${r.m ? '<w:highlight w:val="yellow"/>' : ''}${r.a ? '<w:u w:val="single"/>' : ''}</w:rPr>`;
+      const props = (font) => `<w:rPr>${font}${r.b || base.bold ? '<w:b/><w:bCs/>' : ''}${r.i ? '<w:i/><w:iCs/>' : ''}${r.s ? '<w:strike/>' : ''}${r.a ? '<w:color w:val="1F5A50"/>' : base.color ? `<w:color w:val="${base.color}"/>` : ''}`
+        + `<w:sz w:val="${base.size || 24}"/><w:szCs w:val="${base.size || 24}"/>${r.m ? '<w:highlight w:val="yellow"/>' : ''}${r.a || r.u ? '<w:u w:val="single"/>' : ''}</w:rPr>`;
       return t.split(/([“”‘’]|\n)/).filter(Boolean).map((part) => {
         if (part === '\n') return '<w:r><w:br/></w:r>';
         if (/^[“”‘’]$/.test(part)) return `<w:r>${props(SONG)}<w:t xml:space="preserve">${O.xml(part)}</w:t></w:r>`;
@@ -3617,7 +5604,7 @@
         return `<p>${inner || '&nbsp;'}</p>`;
       }).join('');
     document.body.classList.add('mm-printing');
-    const done = () => { document.body.classList.remove('mm-printing'); window.removeEventListener('afterprint', done); };
+    const done = () => { document.body.classList.remove('mm-printing'); window.removeEventListener('afterprint', done); box.innerHTML = ''; };   // 印完就从页面上拿掉
     window.addEventListener('afterprint', done);
     setTimeout(() => { window.print(); setTimeout(done, 1500); }, 50);
   }
@@ -3625,7 +5612,7 @@
   // ---------------- “日程”某一天：笔记里这一天的条目 ----------------
   function dayItems(key) {
     const out = [];
-    liveMemos().forEach((m) => {
+    liveMemos().filter((m) => !m.lock).forEach((m) => {   // 上了锁的（开着的也是）不往“日程”里列
       m.blocks.forEach((b, i) => {
         if (!isHead(b.t) || b.date !== key) return;
         const end = sectionEnd(m.blocks, i);
@@ -3678,10 +5665,10 @@
   }
   // 从“日程”点“在云间笔记里记这一天”：加到最近改过的、有日期标题的那篇（没有就新建一篇），按日期放好
   function addDay(key) {
-    const cand = liveMemos().filter((m) => m.blocks.some((b) => b.date)).sort((a, b) => b.edited - a.edited)[0];
+    const cand = liveMemos().filter((m) => !m.lock && m.blocks.some((b) => b.date)).sort((a, b) => b.edited - a.edited)[0];
     const h = newBlock('h1', htmlOf([{ t: dateTitle(key) }]), { date: key });
     const after = newBlock('todo');
-    if (!cand) { newMemo({ blocks: [newBlock('h1', htmlOf([{ t: '备课与备忘' }])), h, after] }); setSel(caretAt(point(after.id, 0))); flash(h.id); return; }
+    if (!cand) { newMemo({ kind: 'class', blocks: [newBlock('h1', htmlOf([{ t: '备课与备忘' }])), h, after] }); setSel(caretAt(point(after.id, 0))); flash(h.id); return; }
     selectMemo(cand.id);
     const exist = ed.blocks.find((b) => b.date === key);
     if (exist) { goBlock(exist.id); flash(exist.id); return; }
@@ -3699,7 +5686,7 @@
     const key = ymd(today());
     const notes = liveMemos().length;
     let open = 0;
-    liveMemos().forEach((m) => m.blocks.forEach((b, i) => {
+    liveMemos().filter((m) => !m.lock).forEach((m) => m.blocks.forEach((b, i) => {
       if (!isHead(b.t) || b.date !== key) return;
       const end = sectionEnd(m.blocks, i);
       open += m.blocks.slice(i + 1, end).filter((x) => x.t === 'todo' && !x.c && textOf(x).trim()).length;
@@ -3794,11 +5781,12 @@
   async function leave() {
     // 退出登录前：把没存的存好、尽量传上去（最多等 4 秒）；已经同步到云端的从这台电脑上清掉，没同步的留着下次登录补传
     try {
-      if (ed.memo) syncDom('type');
+      if (ed.memo) { endIme(); syncDom('type'); }
+      await relockAll('leave');
       await flushWrite();
       if (S.backend && navigator.onLine) await Promise.race([push(), new Promise((r) => setTimeout(r, 4000))]);
       if (!S.store) return;
-      for (const m of Array.from(S.memos.values())) if (!m.dirty && !m.op && m.ver) await S.store.del(m.id).catch(() => {});
+      for (const m of Array.from(S.memos.values())) if (!m.dirty && !m.op && !m.md && m.ver && !(m.stale && m.stale.length)) await dropRow(m);
       await S.store.setMeta('since', null).catch(() => {});
       backupNow();
     } catch (error) { console.warn('[云间笔记] 退出前没有收拾完', error); }
@@ -3827,7 +5815,7 @@
     if (document.hidden) { backupNow(); flushWrite(); push(); }
     else if (Date.now() - S.lastPull > 20000) pull();
   });
-  window.addEventListener('pagehide', () => { backupNow(); if (S.unwritten.size) flushWrite(); if (anyPending()) push(); });
+  window.addEventListener('pagehide', () => { backupNow(); if (S.unwritten.size) flushWrite(); if (anyPending()) push(); if (vault.size && ed.view) ed.view.classList.add('is-veil'); });
   setInterval(() => { if (S.loaded && ed.view && !ed.view.hidden && !document.hidden && Date.now() - S.lastPull > 60000) pull(); }, 15000);
 
   // 工作台标签页顶栏的“笔记”按钮现在只是入口（在新标签页打开），不再有“按下”的样子
@@ -3857,6 +5845,10 @@
       wordStats, memoStats, sectionStats, selectionWords, renders: () => ed.renders || 0, canon, mergedMeta, switching: () => Array.from(S.switching.keys()),
       toMarkdown, toWordXml, weekPlanRange: (a, b) => weekPlanRange(parseDay(a), parseDay(b)), dateTitle, dateChip, classChip,
       undo, redo, toggleCheck, toggleFold, moveTo, setType, toggleMark, openSearch, closeSearch, newMemo, selectMemo, getSel, setSel,
+      canonOf, fitKind, sticky, newOfKind, changeKind, termWeeks, classWeek, setClassWeek, finishComp, storable, cleanBlocks,
+      lock: { opened: () => Array.from(vault.keys()), shut: (id) => shut(S.memos.get(id)), idle: (ms) => { lockIdle = ms; }, hurry: (ms) => { lockWait = ms; }, check: checkIdle, relock, relockAll, unlock: (id, code) => unlockMemo(S.memos.get(id), code),
+        set: (id, code) => setLock(S.memos.get(id), code), change: (id, code, next) => changeLock(S.memos.get(id), code, next), remove: (id, code) => removeLock(S.memos.get(id), code),
+        reset: (id, next) => resetLock(S.memos.get(id), next), recover: (id, code) => recoverStale(S.memos.get(id), code), rounds: pbRounds, gcm: AES, b64, unb64 },
       history: () => { const h = ed.memo ? histories.get(ed.memo.id) : null; return h ? { undo: h.undo.length, redo: h.redo.length } : { undo: 0, redo: 0 }; },
     },
   };

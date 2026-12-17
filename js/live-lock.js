@@ -190,6 +190,7 @@
       if (setter && setter.open) setter.close();
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       lock.showModal();
+      document.dispatchEvent(new CustomEvent('classlive:locked'));   // 2026-12-17（阶段 401）：云间笔记里打开着的、单独上了锁的笔记跟着锁上（live-memo.js）
     }
     document.documentElement.classList.remove('tw-locking');
     typed = '';

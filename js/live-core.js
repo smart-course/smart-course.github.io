@@ -13,7 +13,7 @@
  *       ck_feedback_mark（教师标记／取消标记一条建议，工作台里标记的排在最前；只有教师看得到，2026-12-03）、
  *       ck_create_class / ck_rename_class / ck_set_class_units（班级上课范围）/ ck_save_roster / ck_move_classroom / ck_delete_class（教师管理班级与点名册）、
  *       ck_delete_danmaku（教师删除弹幕：撤回已结算的修为并记下提醒）/ ck_my_danmaku_removed（学生页取“无效弹幕被删除”的提醒）
- *       ck_save_realms（教师结算修为境界）/ ck_my_realm（本人的境界）/ ck_realm_top（学生面板“修为榜”：本班前十与本人名次，带修为）/ ck_my_lingen（学生面板“灵根八相”：本人八项与全班平均）/ ck_send_gift（按境界祭出弹幕法宝，每件一次）/ ck_my_gifts（本人已祭出的法宝）、
+ *       ck_save_realms（教师结算修为境界）/ ck_my_realm（本人的境界）/ ck_my_realm_scale（本班满分和本人修为，“修为说明”写各境界要多少修为用，2026-12-17）/ ck_realm_top（学生面板“修为榜”：本班前十与本人名次，带修为）/ ck_my_lingen（学生面板“灵根八相”：本人八项与全班平均）/ ck_send_gift（按境界祭出弹幕法宝，每件一次）/ ck_my_gifts（本人已祭出的法宝）、
  *       ck_stop_item（教师在投屏页停止或恢复某道题的递交）/ ck_stopped_items（本课堂已停止递交的题号）
  *       ck_request_leave / ck_my_leaves / ck_cancel_leave（学生请假、查看、撤销；教师读 ck_leaves）
  *       ck_ping（学生页、云间灵田页在前台时每 30 秒报一次在线，切走时补报一次；教师读 ck_presence，工作台加入名单显示小绿灯）
@@ -21,6 +21,7 @@
  *       ck_my_submissions（学生读本人在这个课堂已经递交到后台的题目，学生页最下方“本堂作业递交情况”）
  *       ck_puzzle_open / ck_puzzle_close（教师在投屏页“情境猜谜”开始、结束一轮抢答；教师读、删 ck_puzzle_rounds、ck_puzzle_guesses）
  *       ck_puzzle_live / ck_puzzle_guess（学生面板看正在进行的一轮、抢答；后台核对谜底，第一个猜中的自动加修为）
+ *       ck_reflect_save / ck_reflect_mine（课后心得：保存、读回；2026-12-17 起写了心得第一次交上，每堂课加 5 修为一次）
  *       ck_set_pk_winners（教师在 PK 大屏给今天各局的胜者加修为）
  *       ck_tl_start / ck_tl_ask / ck_tl_board / ck_tl_reveal / ck_tl_finish / ck_tl_game（教师在 PK 大屏“时间轴排排站·全班分队”分组、出题、揭晓、结束）、
  *       ck_tl_live / ck_tl_answer（学生在自己页面的对话框里看题、选位置）
@@ -36,6 +37,7 @@
  *       ck_room_reset_games（投屏页“复原”：这个课堂的大屏游戏、辩论流程、老师开始的门等回到还没开始，学生数据不删；2026-12-04）、
  *       ck_tnote_save／ck_tnote_list（老师在投屏页每道题下面记的备注，只有教师账号能读写；2026-12-04。工作台课堂卡片上的“课堂备注”也存在这里，页面名 room00，见 live-rnotes.js；2026-12-09）
  *       ck_memo_list／ck_memo_save／ck_memo_trash／ck_memo_versions（教师工作台“云间笔记”，只有教师账号能读写、各教师账号只看得到自己的；2026-12-09 阶段 376，见 live-memo.js）
+ *       ck_memo_open／ck_memo_lock（云间笔记每篇单独上锁：凭密码打开；上锁、改密码、取消、重设；2026-12-17 阶段 401）
  *       试讲模式（2026-12-04）：投屏页开着试讲时，create 给本机模拟课堂（trialProvider），不连云端
  * 修为境界：ClassLive.REALMS / GIFTS / realmOf，学生页、投屏弹幕、教师工作台共用（规则见工作台“修为境界”与学生面板“修为说明”）
  */
@@ -157,7 +159,8 @@
   const WORDGAME = { points: 10 };
   // 情境猜谜抢答：老师在投屏页出题时开一轮，学生在面板里抢答，每题最多 tries 次；第一个猜中的自动加 points 修为
   // （同一课堂同一天每人最多累计 cap，额外奖励，不计入满分；后台 ck_puzzle_guess 核对）
-  const PUZZLE = { points: 5, tries: 3, cap: 20, delay: 10 };   // delay：出题后统一倒计时几秒才能抢答（2026-11-05，与 cloudbase-pg.sql 的 ck_puzzle_open 一致）
+  // 2026-12-17 老师：“取消情景猜谜的倒计时。情景猜谜获胜增加的修为值降为1。”——出题马上能抢答；每题加 1（后台 ck_puzzle_open 写死同样的数，以前加过的不动）
+  const PUZZLE = { points: 1, tries: 3, cap: 20 };
   // PK 对决（替换部分案例的圆桌会议）：老师在 PK 大屏结束后给今天各局的胜者每人加 points 修为（额外奖励，不计入满分）
   const PK = { points: 5 };
   // 时间轴排排站·全班分队（2026-11-11）：得分高的一队每人加 points 修为（额外奖励，与 cloudbase-pg.sql 的 ck_tl_finish 一致）；seconds＝每题默认作答秒数
@@ -214,6 +217,9 @@
   // 2026-11-20 点赞上限（用户：“同一位同学，上一次被点赞后，一个礼拜的时间内，最多获得20修为值……因为老师不知道是谁评论，又要防止刷分”）：
   // 同一位同学 adoptDays 天内靠点赞实际得到的修为合计不超过 adoptCap（后台 ck_adopt_recount 写死同样的数）
   const EGG = { adopt: [5, 10, 20], adoptCap: 20, adoptDays: 7, mood: 5, week: 10, days: 3 };
+  // 课后心得（2026-12-17 老师：“学生撰写完课后心得，可以获得5修为值。”）：每堂课第一次交上写好的心得（③ 至少 min 个字，不算空格和标点）加 points 修为，
+  // 改了再交不重复加；只算上线以后交的（后台 ck_reflect_save 写死同样的数，ck_bonus kind reflect，计入“额外加分”）
+  const REFLECT = { points: 5, min: 10 };
   // 匿名建议箱的文字、样式和卡片（2026-11-05 起学生页与投屏页共用。用户：“教师版的匿名建议箱要跟学生版的一样，只是无法递交。”）
   // 2026-11-23 分成两个标签（用户：“把现有的匿名建议箱分成两个标签，一个是课程共建，另外一个是课程疑问，学生在递交的时候要求选择其中一个标签。
   //   同时在学生控制台中再做一个匿名建议箱的按钮，点击弹出后方便学生直接递交……如果被采纳直接加20修为值……
@@ -271,22 +277,31 @@
   .clp-fb-state { margin: 6px 0 0; color: #6d6259; font-size: 13px; }
   .clp-fb-state[data-state="ok"] { color: #23655f; font-weight: 700; }
   .clp-fb-state[data-state="error"] { color: #a4492d; font-weight: 700; }
-  .clp-mood { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 4px 0 12px; padding: 10px 12px; border-radius: 10px; background: #fff; border: 1px dashed rgba(35,101,95,.35); }
-  .clp-mood-q { font-weight: 800; color: #23655f; }
-  .clp-mood button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px 6px 10px; border: 1.5px solid rgba(70,51,34,.22); border-radius: 999px; background: #fff; color: #201c18; font-family: inherit; font-weight: 700; font-size: 14px; line-height: 1.2; cursor: pointer; transition: transform .12s, background .12s, border-color .12s; }
-  .clp-mood button i { font-style: normal; font-size: 22px; line-height: 1; }
-  .clp-mood button:hover:not([disabled]) { transform: translateY(-1px); border-color: #23655f; }
-  .clp-mood button[aria-pressed="true"][data-mood="1"] { border-color: #2f9e62; background: #e8f7ee; color: #1d6a40; }
-  .clp-mood button[aria-pressed="true"][data-mood="-1"] { border-color: #c0703f; background: #fbeee4; color: #8a3f17; }
-  .clp-mood button[disabled] { opacity: .55; cursor: default; }
-  /* 2026-12-03 每堂课只能选一次：选过以后两个脸都不能再点，选了的那个照样高亮（不跟着变淡），说明文字用墨绿 */
-  .clp-mood button[aria-pressed="true"][disabled] { opacity: 1; }
-  .clp-mood-state { flex: 1 1 100%; color: #6d6259; font-size: 12.5px; }
-  .clp-mood.is-done .clp-mood-state { color: #23655f; font-weight: 700; }
+  /* “上完这堂课，你感觉怎么样？”（2026-12-17 老师：“笑脸的选项最好做得明显一些”）：整块有底色，两张大卡片一排（脸在上、字在下），
+     选中的放大、实底、打勾；没选的照常看得清，不变灰。一排最多放得下五张（390 宽的手机上每张脸也有 56 px），以后加档不用改版式 */
+  .clp-mood { margin: 4px 0 14px; padding: 14px 16px 12px; border: 2px solid #efcf86; border-radius: 16px; background: linear-gradient(135deg, #fff4d6 0%, #fdf8ea 46%, #e6f4ec 100%); color: #201c18; }
+  .clp-mood-q { display: block; margin: 0 0 10px; color: #5a3a10; font-size: 19px; font-weight: 800; line-height: 1.45; }
+  .clp-mood-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 168px); gap: 12px; padding: 4px 2px; }
+  .clp-mood button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; padding: 12px 4px 10px; border: 2px solid rgba(90,58,16,.22); border-radius: 16px; background: #fff; color: #3b2a12;
+    font-family: inherit; font-weight: 800; font-size: 16px; line-height: 1.25; cursor: pointer; box-shadow: 0 3px 0 rgba(90,58,16,.12); transition: transform .15s ease, box-shadow .15s ease; }   /* 底色和字的颜色一起立刻变，不走过渡：过渡停住时（页面在后台）会出现白底白字 */
+  .clp-mood button svg { display: block; width: 64px; height: 64px; }
+  .clp-mood button:hover:not([disabled]) { transform: translateY(-2px); border-color: #c98a1e; box-shadow: 0 6px 14px -4px rgba(90,58,16,.35); }
+  .clp-mood button:focus-visible { outline: 3px solid #1f6388; outline-offset: 3px; }
+  .clp-mood button[disabled] { cursor: default; }
+  .clp-mood button[aria-pressed="true"] { z-index: 1; transform: scale(1.06); color: #fff; box-shadow: 0 6px 16px -4px rgba(0,0,0,.35); }
+  .clp-mood button[aria-pressed="true"][data-mood="1"] { border-color: #1f7a4a; background: #258a55; }
+  .clp-mood button[aria-pressed="true"][data-mood="-1"] { border-color: #a4492d; background: #b85a35; }
+  .clp-mood button[aria-pressed="true"]::after { content: "✓"; position: absolute; top: -9px; right: -7px; display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid #fff; border-radius: 50%; background: #201c18; color: #fff; font-size: 15px; font-weight: 900; line-height: 1; }
+  /* 选过以后（每堂课只能选一次，2026-12-03）：没选的那张只是收起阴影，字和脸照样看得清 */
+  .clp-mood.is-done button[aria-pressed="false"] { border-color: rgba(90,58,16,.16); background: rgba(255,255,255,.72); box-shadow: none; }
+  .clp-mood-state { display: block; margin-top: 10px; color: #5d5246; font-size: 13.5px; line-height: 1.6; }
+  .clp-mood.is-done .clp-mood-state { color: #1d5a4e; font-weight: 700; }
   .clp-mood[hidden] { display: none; }
-  /* 2026-12-09 放在“课后心得”最上面的（两门课）：和下面的心得隔开一点；印出来、存成 PDF 时不要 */
-  .clp-mood.is-reflect { margin: 0 0 20px; color: #201c18; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; text-align: left; }
-  @media (max-width: 520px) { .clp-mood.is-reflect .clp-mood-q { flex: 1 1 100%; } }   /* 手机竖屏：问题单独一行，两个脸并排在下面 */
+  /* 放在“课后心得”里的（两门课）：在标题和说明下面、① 的上面；印出来、存成 PDF 时不要 */
+  .clp-mood.is-reflect { margin: 18px 0 22px; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; text-align: left; }
+  @media (max-width: 520px) { .clp-mood { padding: 12px 10px 10px; } .clp-mood-q { font-size: 18px; } .clp-mood-row { grid-auto-columns: minmax(0, 1fr); gap: 8px; } .clp-mood button { padding: 10px 0 8px; } .clp-mood button svg { width: 60px; height: 60px; } }
+  @media (max-width: 520px) { .clp-mood-row.is-many { gap: 3px; margin: 0 -8px; } .clp-mood-row.is-many button { padding: 8px 0 7px; border-width: 1px; font-size: 13px; } .clp-mood-row.is-many button svg { width: 56px; height: 56px; } }
+  @media (prefers-reduced-motion: reduce) { .clp-mood button { transition: none; } }
   @media print { .clp-mood.is-reflect { display: none !important; } }
   /* 2026-11-23 两个标签：课程共建（琥珀色）、课程疑问（蓝色），必选一个；面板“建议箱”按钮弹出的对话框 */
   .clp-fb-step { margin: 12px 0 6px; color: #23655f; font-size: 14px; font-weight: 800; }
@@ -367,13 +382,30 @@
   .clp-fbh-form .stk-tray, .clp-fbh-form .stk-preview { grid-column: 1 / -1; margin-top: 0; }
   .clp-fb .stk-tray { margin-top: 8px; }
   `,
-    // “上完这堂课，你感觉怎么样？”一行（2026-10-28）。2026-12-09（阶段 375）老师：“把匿名建议箱中的“上完这堂课，你感觉怎么样？”笑脸苦脸放到前面“课后心得”部分”——
-    //   页面上有“课后心得”的（两门课的学生页、投屏页）放在课后心得那一块的最上面（reflect 为 true），没有课后心得的页面仍放在建议箱里（html 的 opts.mood）
+    // “上完这堂课，你感觉怎么样？”（2026-10-28）。2026-12-09（阶段 375）从匿名建议箱挪到“课后心得”那一块；
+    //   2026-12-17 老师：“放到“① 这节课，哪个知识点让你印象最深？”前面，然后这个笑脸的选项最好做得明显一些”——在课后心得的标题和说明下面、① 的上面
+    //   （placeMood），两张大卡片。页面上没有“课后心得”的仍放在建议箱里（html 的 opts.mood）。脸用 SVG 画，各种手机、电脑上样子一致；
+    //   faces 里多一项就多一张卡片（一排最多五张），但后台 ck_moods 现在只收 1 和 -1
+    faces: [
+      { value: 1, name: '开心', svg: '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle cx="32" cy="32" r="29" fill="#ffd257" stroke="#d99a16" stroke-width="2.5"/><ellipse cx="22" cy="26" rx="3.6" ry="4.8" fill="#4a3208"/><ellipse cx="42" cy="26" rx="3.6" ry="4.8" fill="#4a3208"/><path d="M16 37c3 9.500 9 14 16 14s13-4.500 16-14c-10 3-22 3-32 0z" fill="#7a2f1b"/><path d="M19.500 38.400c8 1.900 17 1.900 25 0-.5 1.900-1.200 3.400-2 4.800-6.600 1.400-14.400 1.400-21 0-.8-1.400-1.500-2.900-2-4.800z" fill="#fff"/><circle cx="13.500" cy="35" r="4" fill="#f59a7b" opacity=".65"/><circle cx="50.500" cy="35" r="4" fill="#f59a7b" opacity=".65"/></svg>' },
+      { value: -1, name: '不开心', svg: '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle cx="32" cy="32" r="29" fill="#a9c8e8" stroke="#5b84ae" stroke-width="2.500"/><ellipse cx="22" cy="30" rx="3.600" ry="4.600" fill="#23384d"/><ellipse cx="42" cy="30" rx="3.600" ry="4.600" fill="#23384d"/><path d="M14 22c3-1 6-3 8-5M50 22c-3-1-6-3-8-5" fill="none" stroke="#23384d" stroke-width="3" stroke-linecap="round"/><path d="M20 48c3-6 7-9 12-9s9 3 12 9" fill="none" stroke="#23384d" stroke-width="3.600" stroke-linecap="round"/></svg>' },
+    ],
     mood(reflect) {
-      return `<div class="clp-mood${reflect ? ' is-reflect' : ''}" role="group" aria-label="上完这堂课的感觉"><span class="clp-mood-q">上完这堂课，你感觉怎么样？</span>
-          <button type="button" data-mood="1" aria-pressed="false" disabled><i aria-hidden="true">😊</i>开心</button>
-          <button type="button" data-mood="-1" aria-pressed="false" disabled><i aria-hidden="true">☹️</i>不开心</button>
+      const faces = FEEDBACK_BOX.faces;
+      return `<div class="clp-mood${reflect ? ' is-reflect' : ''}" role="group" aria-label="上完这堂课，你感觉怎么样？"><span class="clp-mood-q">上完这堂课，你感觉怎么样？</span>
+          <div class="clp-mood-row${faces.length > 3 ? ' is-many' : ''}">${faces.map((face) => `<button type="button" data-mood="${face.value}" aria-pressed="false" disabled>${face.svg}<span>${face.name}</span></button>`).join('')}</div>
           <small class="clp-mood-state" role="status">点一下就行。每堂课只能选一次，选了不能改；老师只看到各有多少人，看不到是谁选的。</small></div>`;
+    },
+    // 放进课后心得（host：学生页的 [data-reflect]、投屏页的 [data-reflect-teacher]）：标题和说明下面、① 的上面
+    placeMood(host, row) {
+      const head = Array.from(host.children).find((el) => el.matches('.cl-rf-head, .rf-head'));
+      if (head) head.insertAdjacentElement('afterend', row); else host.insertAdjacentElement('afterbegin', row);
+      return row;
+    },
+    moodRow() {
+      const box = document.createElement('div');
+      box.innerHTML = FEEDBACK_BOX.mood(true);
+      return box.firstElementChild;
     },
     html(FB, teacher, opts = {}) {
       fbSeq += 1;
@@ -542,6 +574,24 @@
     const peak = peakFrom(list, level);
     const stage = peak != null && ratio >= peak - 1e-9 ? PEAK : Math.min(2, Math.floor(within * 3));
     return { level, stage, ratio, within, name: list[level].name, title: stageTitle(level, stage) };
+  }
+
+  // 各境界、小层次从多少修为起（2026-12-17 老师：“修为说明里面标注达到相应等级需要的修为值（要注意这学期和下学期的可能不一样）”）：
+  // max＝本班这学期的满分（上课范围内的课次 × 100，老师结算时存下的那一份，境界就是按它判定的），门槛按课程（realmsFor、stageBands，与 realmOf 同一套）。
+  // 修为记到 0.1，所以取“到了这一档的最小一个 0.1”：先按比例算，再拿 realmOf 核对，正好压线没判上的（小数误差）往上加 0.1，写出来的数和判定一分不差。
+  // 返回 [{ level, name, look, min（占满分的比例）, from, stages: [{ stage, name, title, from }] }]
+  function realmScale(max, course) {
+    const from = (share, level, stage) => {
+      let tenths = Math.max(0, Math.ceil(share * max * 10 - 1e-6));
+      for (let i = 0; i < 3; i += 1) {
+        const got = realmOf(tenths / 10, max, course);
+        if (got.level > level || (got.level === level && got.stage >= stage)) break;
+        tenths += 1;
+      }
+      return tenths / 10;
+    };
+    return realmsFor(course).map((realm) => ({ level: realm.level, name: realm.name, look: realm.look, min: realm.min, from: from(realm.min, realm.level, 0),
+      stages: stageBands(realm.level, course).map((band) => ({ stage: band.stage, name: band.name, title: stageTitle(realm.level, band.stage), from: from(band.lo, realm.level, band.stage) })) }));
   }
 
   // 以北京时间的日期作为“这节课”的标识，例如 2026-09-30
@@ -2866,34 +2916,112 @@
         //   传进来的更新就覆盖（这里这一份进旧版本，kind=replaced，返回 ok＋replaced），更旧或一样就不覆盖（传进来的进旧版本，kind=lost、版本号记负数，返回 superseded）；
         //   文件夹名单 _folders 照旧返回 conflict。正文最多 512KB、5000 段，每个账号 3000 篇；同一篇 10 分钟内最多存一份旧版本（p_snap、被盖掉时一定存；没采用的不算），
         //   只留最近 20 份（按存进来的先后）；最近删除满 30 天不再显示（不真删）
-        if (/^ck_memo_(list|save|trash|versions)$/.test(name)) {
+        // 上锁（2026-12-17 阶段 401，规则同 tools/cloudbase-pg-20261217-云间笔记上锁.sql）：行上多一个 lock（密码、位数、上锁时刻、连错次数、等到几点）；
+        //   上了锁的：列表不给正文、version 写 0（真版本号在 lock.ver），locks 列出全部上了锁的；存要在正文里带 lock（密码），没带或不对不存、回 locked；旧版本不给内容；
+        //   没写标题的（第一行有字的不是标题，标题那一栏里是第一行正文）锁着时标题给空的；ck_memo_open 凭密码给正文或某一版；ck_memo_lock 管上锁、改、取消、重设、锁着时改文件夹和置顶（meta）、交接（hand）。连错 5 次等 1 分钟，以后加倍，最多 30 分钟
+        if (/^ck_memo_(list|save|trash|versions|open|lock)$/.test(name)) {
           teacherOnly();
           const owner = `teacher-${localStorage.getItem(prefix + 'teacher')}`;
           const now = Date.now();
           const rows = read('memos');
           const mine = (r) => r.owner === owner;
-          const json = (r, body) => ({ id: r.id, folder: r.folder, title: r.title, pinned: r.pinned, version: r.version, device: r.device,
-            created_at: r.created_at, edited_at: r.edited_at, updated_at: r.updated_at, trashed_at: r.trashed_at == null ? null : r.trashed_at, ...(body ? { body: r.body } : {}) });
+          const titled = (b) => { const x = (b && Array.isArray(b.blocks) ? b.blocks : []).find((k) => String(k.h || '').replace(/<[^>]*>/g, '').trim()); return Boolean(x && /^h[123]$/.test(x.t)); };
+          const json = (r, body) => ({ id: r.id, folder: r.folder, title: r.lock && !titled(r.body) ? '' : r.title, pinned: r.pinned, version: r.version, device: r.device,
+            created_at: r.created_at, edited_at: r.edited_at, updated_at: r.updated_at, trashed_at: r.trashed_at == null ? null : r.trashed_at,
+            ...(r.lock ? { locked: true, lock: { len: r.lock.len, at: r.lock.at, ver: r.version } } : {}), ...(body ? { body: r.body } : {}) });
+          const shutRow = (r) => ({ ...json(r, false), version: 0 });
           const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+          const codeOk = (code) => /^([0-9]{4}|[0-9]{6})$/.test(String(code == null ? '' : code));
+          // 核对密码（同后台 ck_memo_check）：对了返回 null，顺便把连错次数清零
+          const checkLock = (r, code) => {
+            const k = r.lock;
+            if (k.until && k.until > now) return { status: 'wait', wait: Math.ceil((k.until - now) / 1000) };
+            if (typeof code !== 'string' || !code) return { status: 'locked' };
+            if (code === k.code) { if (k.fails) { k.fails = 0; k.until = null; write('memos', rows); } return null; }
+            k.fails = (k.fails || 0) + 1;
+            const wait = k.fails % 5 === 0 ? Math.min(1800, 60 * 2 ** Math.min(k.fails / 5 - 1, 10)) : 0;
+            k.until = wait ? now + wait * 1000 : null;
+            write('memos', rows);
+            return wait ? { status: 'wait', wait } : { status: 'wrong', left: 5 - (k.fails % 5) };
+          };
+          const verJson = (v) => ({ version: v.version, kind: v.kind || '', title: v.title, folder: v.folder, pinned: v.pinned, body: v.body, device: v.device, edited_at: v.edited_at, saved_at: v.saved_at });
           if (name === 'ck_memo_list') {
             let touched = false;
             rows.forEach((r) => { if (mine(r) && r.purged_at == null && r.trashed_at != null && r.trashed_at < now - 30 * 86400000) { r.purged_at = now; r.updated_at = now; touched = true; } });
             if (touched) write('memos', rows);
             const since = params.p_since == null ? null : Number(params.p_since);
             return { status: 'ok', now,
-              memos: rows.filter((r) => mine(r) && r.purged_at == null && (since == null || r.updated_at > since)).sort((a, b) => b.edited_at - a.edited_at).map((r) => json(r, true)),
-              gone: since == null ? [] : rows.filter((r) => mine(r) && r.purged_at != null && r.updated_at > since).map((r) => r.id).sort() };
+              memos: rows.filter((r) => mine(r) && r.purged_at == null && (since == null || r.updated_at > since)).sort((a, b) => b.edited_at - a.edited_at).map((r) => (r.lock ? shutRow(r) : json(r, true))),
+              gone: since == null ? [] : rows.filter((r) => mine(r) && r.purged_at != null && r.updated_at > since).map((r) => r.id).sort(),
+              locks: rows.filter((r) => mine(r) && r.purged_at == null && r.lock).map((r) => ({ id: r.id, len: r.lock.len, at: r.lock.at, ver: r.version })).sort((a, b) => (a.id < b.id ? -1 : 1)) };
           }
           if (name === 'ck_memo_versions') {
             const vers = read('memoversions').filter((v) => v.owner === owner && v.id === params.p_id);
+            const held = rows.some((r) => mine(r) && r.id === params.p_id && r.lock);
             if (params.p_version == null) {
-              return { status: 'ok', versions: vers.sort((a, b) => b.saved_at - a.saved_at || Math.abs(b.version) - Math.abs(a.version)).map((v) => ({ version: v.version, kind: v.kind || '', title: v.title, folder: v.folder, device: v.device, size: bytes(v.body), edited_at: v.edited_at, saved_at: v.saved_at })) };
+              return { status: 'ok', versions: vers.sort((a, b) => b.saved_at - a.saved_at || Math.abs(b.version) - Math.abs(a.version)).map((v) => ({ version: v.version, kind: v.kind || '', title: held ? '' : v.title, folder: v.folder, device: v.device, size: bytes(v.body), edited_at: v.edited_at, saved_at: v.saved_at })), ...(held ? { locked: true } : {}) };
             }
+            if (held) return { status: 'locked' };
             const v = vers.find((x) => x.version === Number(params.p_version));
-            return v ? { status: 'ok', version: { version: v.version, kind: v.kind || '', title: v.title, folder: v.folder, pinned: v.pinned, body: v.body, device: v.device, edited_at: v.edited_at, saved_at: v.saved_at } } : { status: 'missing' };
+            return v ? { status: 'ok', version: verJson(v) } : { status: 'missing' };
           }
           const id = String(params.p_id || '');
           let row = rows.find((r) => mine(r) && r.id === id);
+          if (name === 'ck_memo_open') {
+            if (!row || row.purged_at != null) return { status: 'gone', memo: { id } };
+            const bad = row.lock ? checkLock(row, params.p_code) : null;
+            if (bad) return { ...bad, lock: json(row, false).lock };
+            if (params.p_version == null) return { status: 'ok', memo: json(row, true) };
+            const v = read('memoversions').find((x) => x.owner === owner && x.id === id && x.version === Number(params.p_version));
+            return v ? { status: 'ok', version: verJson(v) } : { status: 'missing' };
+          }
+          if (name === 'ck_memo_lock') {
+            const act = String(params.p_action || '');
+            if (!['lock', 'change', 'unlock', 'reset', 'meta', 'hand'].includes(act) || id === '_folders') throw new Error('操作不对');
+            if (['lock', 'change', 'reset'].includes(act) && !codeOk(params.p_new)) return { status: 'bad_new' };
+            if (!row || row.purged_at != null) return { status: 'gone', memo: { id } };
+            if (act === 'lock' && row.lock) return { status: 'locked', memo: shutRow(row) };
+            if (act !== 'lock' && !row.lock) return { status: 'open', memo: json(row, false) };
+            if (act === 'change' || act === 'unlock') { const bad = checkLock(row, params.p_code); if (bad) return bad; }
+            if (act === 'lock' || act === 'change' || act === 'reset') row.lock = { code: String(params.p_new), len: String(params.p_new).length, at: Math.max(now, ((row.lock && row.lock.at) || 0) + 1), fails: 0, until: null };
+            else if (act === 'unlock') delete row.lock;
+            else {
+              const more = JSON.parse(params.p_new);
+              if (!more || typeof more !== 'object' || Array.isArray(more)) throw new Error('内容不对');
+              if (String(more.folder || '').length > 60 || String(more.title || '').length > 200 || String(more.device || '').length > 40) throw new Error('文件夹名或标题太长');
+              if (act === 'meta') {
+                if (more.folder != null) row.folder = String(more.folder);
+                if (more.pinned != null) row.pinned = Boolean(more.pinned);
+                row.version += 1;
+              } else {
+                const given = more.body && typeof more.body === 'object' && !Array.isArray(more.body) ? { ...more.body } : null;
+                if (given) delete given.lock;
+                if (!given || !Array.isArray(given.blocks) || given.blocks.length > 5000) throw new Error('笔记内容不对');
+                if (bytes(given) > 524288) throw Object.assign(new Error('笔记太长：一篇最多512KB（约17万个汉字），请分成两篇'), { code: '22001' });
+                const base = Number(more.base) || 0;
+                const when = Math.min(more.edited == null ? now : Number(more.edited), now + 60000);
+                const kept = base >= 1 && (base === row.version || when > row.edited_at) ? 'current' : 'version';
+                if (JSON.stringify(given) !== JSON.stringify(row.body)) {
+                  const vers = read('memoversions');
+                  const mineV = (v) => v.owner === owner && v.id === id;
+                  if (kept === 'current') {
+                    if (!vers.some((v) => mineV(v) && v.version === row.version)) vers.push({ owner, id, version: row.version, folder: row.folder, title: row.title, pinned: row.pinned, body: row.body, device: row.device, edited_at: row.edited_at, saved_at: now, kind: 'replaced' });
+                    Object.assign(row, { folder: more.folder == null ? row.folder : String(more.folder), title: String(more.title || ''), pinned: more.pinned == null ? row.pinned : Boolean(more.pinned), body: given, version: row.version + 1, device: String(more.device || ''), edited_at: when, updated_at: now });
+                  } else {
+                    const n = Math.max(0, ...vers.filter((v) => mineV(v) && v.version < 0).map((v) => -v.version)) + 1;
+                    vers.push({ owner, id, version: -n, folder: String(more.folder || ''), title: String(more.title || ''), pinned: Boolean(more.pinned), body: given, device: String(more.device || ''), edited_at: when, saved_at: now, kind: 'lost' });
+                  }
+                  const keep = new Set(vers.filter(mineV).sort((a, b) => b.saved_at - a.saved_at || Math.abs(b.version) - Math.abs(a.version)).slice(0, 20).map((v) => v.version));
+                  write('memoversions', vers.filter((v) => !mineV(v) || keep.has(v.version)));
+                  write('memos', rows);
+                }
+                return { status: 'ok', kept, memo: shutRow(row) };
+              }
+            }
+            row.updated_at = now;
+            write('memos', rows);
+            return { status: 'ok', memo: json(row, false) };
+          }
           if (name === 'ck_memo_trash') {
             if (!['trash', 'restore', 'purge'].includes(params.p_action)) throw new Error('操作不对');
             if (!row || row.purged_at != null) return { status: 'gone', memo: { id } };
@@ -2906,8 +3034,10 @@
             return { status: 'ok', memo: { ...json(row, false), gone: row.purged_at != null } };
           }
           if (!/^[A-Za-z0-9_-]{4,40}$/.test(id)) throw new Error('笔记编号不对');
-          const body = params.p_body;
+          let body = params.p_body;
           if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('笔记内容不对');
+          const code = typeof body.lock === 'string' ? body.lock : null;
+          if ('lock' in body) { body = { ...body }; delete body.lock; }
           if (bytes(body) > 524288) throw Object.assign(new Error('笔记太长：一篇最多512KB（约17万个汉字），请分成两篇'), { code: '22001' });
           if ('blocks' in body && (!Array.isArray(body.blocks) || body.blocks.length > 5000)) throw new Error('笔记内容不对：最多5000段');
           if (String(params.p_folder || '').length > 60 || String(params.p_title || '').length > 200 || String(params.p_device || '').length > 40) throw new Error('文件夹名或标题太长');
@@ -2921,6 +3051,7 @@
             return { status: 'ok', memo: json(row, false) };
           }
           if (row.purged_at != null) return { status: 'gone', memo: { id } };
+          if (row.lock) { const bad = checkLock(row, code); if (bad) { const { status: why, ...more } = bad; return { ...more, status: 'locked', why, memo: shutRow(row) }; } }
           const vers = read('memoversions');
           const mineV = (v) => v.owner === owner && v.id === id;
           let snap = Boolean(params.p_snap);
@@ -3337,13 +3468,13 @@
           return { status: 'ok', place, bonus, ok, right, total: keys.length, ms: usedMs, value: a, ...extra };
         }
         // 情境猜谜抢答（规则同 cloudbase-pg.sql 的 ck_puzzle_open / close / live / guess）
-        // 模拟“后台时钟”：用 performance 的时刻，不受页面里改动 Date.now 的影响（本机测试倒计时同步时用）
+        // 模拟“后台时钟”：用 performance 的时刻，不受页面里改动 Date.now 的影响
         const serverClock = () => Math.round(performance.timeOrigin + performance.now());
         const puzzleNorm = (text) => String(text == null ? '' : text).replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase().slice(0, 40);
         if (name === 'ck_puzzle_open') {
           teacherOnly();
-          const points = Number(params.p_points);
-          if (!(points >= 1 && points <= 10)) throw new Error('每题加分应为 1—10');
+          if (!(Number(params.p_points) >= 1 && Number(params.p_points) <= 10)) throw new Error('每题加分应为 1—10');
+          const points = PUZZLE.points;   // 2026-12-17 一律加 1：没刷新的旧投屏页传来 5 也按 1
           const room = read('classrooms').find((row) => String(row.id) === String(params.p_classroom));
           if (!room) throw new Error('课堂不存在');
           const answers = Array.from(new Set([params.p_answer, ...(params.p_accept || [])].map(puzzleNorm).filter(Boolean)));
@@ -3356,14 +3487,13 @@
           if (row) Object.assign(row, fields, row.winner_sid ? {} : { points });
           else rows.push(row = { id: Date.now(), course: room.course, classroom: room.id, day, pkey: params.p_key, points, opened_at: new Date().toISOString(), winner_sid: null, winner_name: null, won_at: null, ...fields });
           write('puzzles', rows);
-          // 游戏状态：出题＝ask，倒计时 PUZZLE.delay 秒（规则同 cloudbase-pg.sql）
-          const goAt = serverClock() + PUZZLE.delay * 1000;
+          // 游戏状态：出题＝ask，马上可以抢答（2026-12-17 起不倒计时；delay、go_at 留给没刷新的旧页面，规则同 cloudbase-pg.sql）
           const games = read('puzzlegames').filter((g) => String(g.classroom) !== String(room.id));
-          games.push({ classroom: room.id, course: room.course, phase: 'ask', round_id: row.id, label: row.label, surface: row.surface, go_at: goAt, seen_at: serverClock(), updated_at: serverClock() });
+          games.push({ classroom: room.id, course: room.course, phase: 'ask', round_id: row.id, label: row.label, surface: row.surface, go_at: null, seen_at: serverClock(), updated_at: serverClock() });
           write('puzzlegames', games);
-          return { id: row.id, points: row.points, winner_sid: row.winner_sid, winner_name: row.winner_name, won_at: row.won_at, delay: PUZZLE.delay, go_at: goAt, now: serverClock() };
+          return { id: row.id, points: row.points, winner_sid: row.winner_sid, winner_name: row.winner_name, won_at: row.won_at, delay: 0, go_at: null, now: serverClock() };
         }
-        // 投屏页大屏的游戏状态（规则同 cloudbase-pg.sql 的 ck_puzzle_game）：rules / reveal / end / beat
+        // 投屏页大屏的游戏状态（规则同 cloudbase-pg.sql 的 ck_puzzle_game）：rules / reveal / end / beat / show:题面（2026-12-17：题面一句一句出现，出到哪里）
         if (name === 'ck_puzzle_game') {
           teacherOnly();
           const room = read('classrooms').find((row) => String(row.id) === String(params.p_classroom));
@@ -3377,7 +3507,15 @@
             write('puzzles', rows);
           }
           if (action === 'beat') { if (game) game.seen_at = serverClock(); }
-          else if (action === 'rules') {
+          else if (String(action).startsWith('show:')) {
+            const rows = read('puzzles');
+            const row = game && game.phase === 'ask' ? rows.find((r) => String(r.id) === String(game.round_id) && r.is_open) : null;
+            if (row) {
+              row.surface = game.surface = String(action).slice(5, 245);
+              game.seen_at = serverClock();
+              write('puzzles', rows);
+            }
+          } else if (action === 'rules') {
             if (!game) games.push(game = { classroom: room.id, course: room.course });
             Object.assign(game, { phase: 'rules', round_id: null, label: '', surface: '', go_at: null, seen_at: serverClock(), updated_at: serverClock() });
           } else if (action === 'reveal') {
@@ -3423,15 +3561,12 @@
             const mine = row ? mineOf(row) : [];
             return { status: 'open', phase, round: row ? row.id : null, label: (game && game.label) || (row && row.label) || '', surface: (game && game.surface) || (row && row.surface) || '',
               points: row ? row.points : null, tries: PUZZLE.tries, used: mine.length, won: Boolean(row && row.winner_sid),
-              mine: !row ? null : row.winner_sid === sid ? 'won' : mine.some((g) => g.ok) ? 'right' : null,
-              go_at: phase === 'ask' && game && game.go_at ? game.go_at : null, now };
+              mine: !row ? null : row.winner_sid === sid ? 'won' : mine.some((g) => g.ok) ? 'right' : null, go_at: null, now };
           }
           const guess = puzzleNorm(params.p_text);
           if (!guess) return { status: 'empty' };
           const row = rows.find((item) => String(item.id) === String(params.p_round) && String(item.classroom) === String(params.p_classroom));
           if (!row || !row.is_open || row.day !== today()) return { status: 'closed' };
-          const game = read('puzzlegames').find((g) => String(g.classroom) === String(params.p_classroom) && String(g.round_id) === String(row.id));
-          if (game && game.go_at && game.go_at > serverClock()) return { status: 'wait', go_at: game.go_at, now: serverClock() };
           const mine = mineOf(row);
           if (mine.some((g) => g.ok)) return { status: row.winner_sid === sid ? 'won' : 'right', points: row.points };
           if (mine.length >= PUZZLE.tries) return { status: 'used', used: mine.length, tries: PUZZLE.tries };
@@ -3544,6 +3679,23 @@
         if (name === 'ck_stopped_items') {
           await this.ensureAnonymous();
           return stopsOf(params.p_classroom);
+        }
+        // 本班这学期的满分和本人修为（规则同 cloudbase-pg.sql 的 ck_my_realm_scale：取最近一次结算存下的；教师账号只有满分）
+        if (name === 'ck_my_realm_scale') {
+          const room = read('classrooms').find((row) => String(row.id) === String(params.p_classroom));
+          if (!room) return { status: 'login' };
+          let sid = null;
+          if (!localStorage.getItem(prefix + 'teacher')) {
+            const me = myCheckin(await this.ensureAnonymous(), params.p_classroom);
+            if (!me) return { status: 'login' };
+            sid = sidKey(me.sid);
+          }
+          const rows = read('realms').filter((row) => row.course === room.course && Number(row.class_id) === (Number(room.class_id) || 0));
+          const last = rows.slice().sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')) || Number(b.max_points) - Number(a.max_points))[0];
+          const mine = sid === null ? null : rows.find((row) => row.sid === sid);
+          const max = Number((mine || last || {}).max_points) || 0;
+          if (!max) return { status: 'none' };
+          return { status: 'ok', max, points: mine ? Number(mine.points) : null, updated_at: (mine || last).updated_at || null };
         }
         // 修为榜（规则同 cloudbase-pg.sql 的 ck_realm_top：修为相同名次并列，并列第十的都列出、最多 15 行，修为 0 的不上榜，带修为值）
         if (name === 'ck_realm_top') {
@@ -3943,6 +4095,8 @@
         }
         // 课后心得（2026-11-26，规则同 cloudbase-pg-20261126-学习心得.sql 的 ck_reflect_save / ck_reflect_mine）：
         //   每人每课堂每个案例一份（case_no 两位数字），pick＝印象最深的条目，marks＝{条目: 2 掌握了 / 1 基本懂 / 0 还没懂}，text 最多 1000 字；可以改了再保存
+        //   2026-12-17 起写了心得（③ 至少 REFLECT.min 个字）第一次交上加 REFLECT.points 修为，每堂课一次（规则同 cloudbase-pg-20261217-课后心得与猜谜.sql）：
+        //   bonus 没有（null）＝上线以前交的，不补；0＝上线以后交的、还没加；加过以后记下加了多少
         if (name === 'ck_reflect_save' || name === 'ck_reflect_mine') {
           const uid = await this.ensureAnonymous();
           const me = myCheckin(uid, params.p_classroom);
@@ -3952,8 +4106,11 @@
           if (!room || !/^\d{2}$/.test(caseNo)) throw new Error('课堂或案例编号不正确');
           const rows = read('reflections');
           const mine = rows.find((r) => String(r.classroom) === String(room.id) && r.sid === sidKey(me.sid) && r.case_no === caseNo);
+          const awarded = () => read('bonus').some((b) => String(b.classroom) === String(room.id) && b.kind === 'reflect' && b.sid === sidKey(me.sid));
+          const taken = () => rows.some((r) => String(r.classroom) === String(room.id) && r.sid === sidKey(me.sid) && r.bonus > 0);   // 这堂课加过（老师删掉加分以后也不再加）
           if (name === 'ck_reflect_mine') {
-            return mine ? { status: 'ok', pick: mine.pick, marks: mine.marks, text: mine.body, at: mine.updated_at } : { status: 'none' };
+            const bonus = awarded() ? 'got' : taken() ? 'gone' : mine && mine.bonus !== 0 ? 'none' : 'can';
+            return mine ? { status: 'ok', pick: mine.pick, marks: mine.marks, text: mine.body, at: mine.updated_at, bonus } : { status: 'none', bonus };
           }
           const pick = params.p_pick == null || params.p_pick === '' ? null : String(params.p_pick);
           const marks = params.p_marks && typeof params.p_marks === 'object' && !Array.isArray(params.p_marks) ? params.p_marks : {};
@@ -3964,10 +4121,19 @@
           if (pick === null && !Object.keys(marks).length && !text) throw new Error('还没有写心得');
           const now = new Date().toISOString();
           const row = mine || { id: nextId(rows), course: room.course, class_id: Number(room.class_id) || null, classroom: room.id, unit: room.chapter, case_no: caseNo,
-            sid: sidKey(me.sid), name: me.name, created_at: now };
+            sid: sidKey(me.sid), name: me.name, created_at: now, bonus: 0 };
           Object.assign(row, { pick, marks, body: text, updated_at: now });
+          let add = 0;
+          const solid = text.replace(/^(【[^】]{1,12}】\s*)+/, '').replace(/[\s!-\/:-@\[-`{-~\u00a1-\u00bf\u2000-\u2bff\u3000-\u303f\ufe10-\ufe6f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\uffe0-\uffee\u{1f000}-\u{1faff}]/gu, '');   // 同 ck_dm_meaningful
+          if (row.bonus === 0 && !awarded() && !taken() && Array.from(solid).length >= REFLECT.min) {
+            add = REFLECT.points;
+            row.bonus = add;
+            const bonus = read('bonus');
+            bonus.push({ id: `${Date.now()}-reflect`, course: room.course, classroom: room.id, day: today(), kind: 'reflect', sid: sidKey(me.sid), name: me.name, points: add, created_at: now });
+            write('bonus', bonus);
+          }
           write('reflections', mine ? rows : rows.concat([row]));
-          return { status: 'ok', at: now };
+          return { status: 'ok', at: now, bonus: add };
         }
         // 题目解答（规则同 cloudbase-pg.sql 的 ck_my_explain：境界达到筑基、本人已在这个课堂递交这道题）
         if (name === 'ck_my_explain') {
@@ -5041,6 +5207,17 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 2026-12-17（阶段 402）：云间灵田——灵宠召唤半价、修行录统计、静修换页面接着用、灵宠的返回
+        ['云间灵田 · 灵宠召唤半价，闯关先不收灵石', '到 12 月 30 日，开启灵契里的一章不收灵石，先去闯一闯；闯过四关，召唤时再用灵石和悟玉，都半价（后四只是开宝箱时用灵石）。'
+          + '草药、丹药照旧要用，换阵图卡照旧要灵石。以前开章时缴过灵石的，召唤时不再收。', '2026-12-17'],
+        ['云间灵田 · 修行录能看静修统计了', '静修“修行录”最上面多了一块统计：今天、本周、本月一共学了多久，平均每天多久，比上周、上个月同期多了还是少了。环形图按立愿分，看看时间都花在哪里；每天一根柱子，点一下看那一天。', '2026-12-17'],
+        ['云间灵田 · 静修换个页面直接接着用', '刷新、换手机、重新打开静修，不会再说“另一页面正在静修”：以最后打开的那一页为准，学过的时间都在。原来那一页会停下，点“在这里继续”就换回来。同一时刻只有一页计时。', '2026-12-17'],
+        ['云间灵田 · 灵宠里的返回统一了', '灵宠的每一页，左上角都是“返回”（回上一级），右上角都是“回灵田”（一步回到灵田）；手机的返回键和左上角一样。', '2026-12-17'],
+        // 2026-12-17（阶段 402）：课后心得加修为、笑脸提到最前面；情境猜谜不倒计时；修为说明写数值（不写防拍照的做法，不写化神门槛）
+        ['课后心得 · 写完加 5 修为', `写完课后心得点“保存心得”，加 ${REFLECT.points} 修为：③ 至少写 ${REFLECT.min} 个字，每堂课一次，改了再交不重复加。从这次更新以后新交的心得开始算。`, '2026-12-17'],
+        ['课后心得 · 先说说感觉怎么样', '“上完这堂课，你感觉怎么样？”放到了课后心得的最前面，换成两张大的笑脸卡片，点一下就行；还是每堂课选一次，老师只看到各有多少人。', '2026-12-17'],
+        ['情境猜谜 · 不再倒计时', `老师一出题就能抢答，不用等倒计时。题目在大屏幕上一句一句出现，猜到就写；看不清大屏幕，点对话框里的“看题面”。每题第一个猜中的同学加 ${PUZZLE.points} 修为。`, '2026-12-17'],
+        ['修为说明 · 写明要多少修为', '点面板上的境界或“修为说明”，能看到本班这学期每个境界、每个小层次要多少修为，你现在有多少、离下一个境界还差多少。每个班、每学期的课次不同，数值会不一样，以那里显示的为准。', '2026-12-17'],
         // 2026-12-17（阶段 400）：向新之城手机、平板版式（只有习经的同学看得到这一条）
         ...(config.course === 'xjp-economy' ? [['第八章 · 向新之城 · 手机和平板铺满屏幕玩', '用手机点“开始游戏”就铺满屏幕，横过来地图更大，竖着拿也行；iPad 也直接铺满。开始前只下载约 1 MB，配音播到哪段取哪段。进度和成绩照旧。', '2026-12-17']] : []),
         // 2026-12-17（阶段 398）：道藏坊市按品级分类、求购
@@ -5357,7 +5534,7 @@
         ['全屏答题（手机）', '用手机做题时，点题目下方“递交”旁边的“⤢ 全屏”，或面板里的“全屏答题”：一题一屏、字更大，左下角、右下角是“上一题”“下一题”，顺着做下去；右上角 A−、A+ 调字号。安卓手机会自动转成横屏；iPhone 可以把手机横过来（先在控制中心关掉“竖排方向锁定”），或点上方的“横屏”把画面转过来，写字时会自动转回竖屏。点左上角“退出”（或返回键）回到原来的页面，停在刚才那道题。', '2026-11-06'],
         ['辩论赛简化', `辩论赛取消 3v3 辩论台，只有三步：① 选立场（辩前投票）、选 2 张论据卡，分别递交；② 取一个昵称进入本方聊天室发言，给本方的好发言点赞——两方合起来，发言被点赞最多的三位同学各加 ${(Live.DEBATE || {}).likes || 5} 修为；③ 辩后投票：听了两方的观点，现在支持哪一方。老师停止递交后，票数多的一方获胜（当时获胜方聊天室里的同学各加 5 修为；2026-11-21 起获胜方不再加修为）。`, '2026-11-06'],
         ['宗门', `达到「筑基」境界后，可以点面板学号一行右边的“宗门”拜入四大宗门之一：${(Live.SECTS || []).map((sect) => sect.name).join('、')}，也可以暂做散修（散修以后仍可拜入宗门）。拜入以后有一次改投他宗的机会，只有一次，也不能退为散修。宗门分是本课程历届弟子的修为之和，宗门榜按宗门分排名；弟子结课以后修为仍留在宗门里，一届一届传承下去。拜入后修为榜上你的名字旁会显示宗门标记。`, '2026-11-05'],
-        ['情境猜谜抢答', `老师点“看玩法”或出题后，页面上方会弹出“情境猜谜抢答”对话框，大屏关掉前一直都在；每次出题（包括“下一题”）全班统一倒计时 ${(Live.PUZZLE || {}).delay || 10} 秒，大家的倒计时按老师的时钟同步，倒计时结束才能输入谜底抢答，网速慢的同学也来得及。`, '2026-11-05'],
+        ['情境猜谜抢答', `老师点“看玩法”或出题后，页面上方会弹出“情境猜谜抢答”对话框，大屏关掉前一直都在。（那时每次出题先统一倒计时 10 秒再抢答；2026-12-17 起不再倒计时，一出题就能抢答。）`, '2026-11-05'],
         ['法宝', '祭出法宝时，除了投屏，你自己的页面上也会出现法宝的画面。', '2026-11-05'],
         ['展开解答', '「筑基」以上展开解答时，单选题会逐项说明每个错误选项错在哪里；选择题的选项也改得更有迷惑性，正确答案不再总是最长的那一项。', '2026-11-05'],
         ...(config.course === 'xjp-economy' ? [
@@ -5392,7 +5569,7 @@
         ] : []),
         ...(config.course === 'xjp-economy' ? [['PK 对决', '部分案例第二课时的圆桌会议换成了 PK 对决：老师抽两位同学上台一对一，比擂台抢答、时间轴排排站、因果链拼图或数据猜猜猜，获胜的同学加修为；台下同学先自己作答，揭晓时对照。', '2026-10-22']] : []),
         ['修为榜', '面板上学号那一行右边的金色“修为榜”：看本班修为前十名（前三名站领奖台），也能看到自己排第几；按老师最近一次结算排名，显示境界和修为。', '2026-10-21'],
-        ['情境猜谜抢答', `老师在大屏打开“情境猜谜”（看玩法或出题）时，页面上方会弹出“情境猜谜抢答”对话框，老师关掉大屏前一直都在；每次出题后全班统一倒计时 ${(Live.PUZZLE || {}).delay || 10} 秒（按老师的时钟同步），倒计时结束才能输入谜底（本章或本案例的一个概念）点“抢答”，每题最多猜 ${(Live.PUZZLE || {}).tries || 3} 次；第一个猜中的同学加 ${(Live.PUZZLE || {}).points || 5} 修为，投屏上会出现恭喜。`, '2026-10-21'],
+        ['情境猜谜抢答', `老师在大屏打开“情境猜谜”（看玩法或出题）时，页面上方会弹出“情境猜谜抢答”对话框，老师关掉大屏前一直都在；出题以后输入谜底（本章或本案例的一个概念）点“抢答”，每题最多猜 ${PUZZLE.tries} 次；第一个猜中的同学加 ${PUZZLE.points} 修为（2026-12-17 以前是 5），投屏上会出现恭喜。`, '2026-10-21'],
         ['递交情况', '页面最下方新增“本堂作业递交情况”：以老师后台收到的为准，显示已递交几题、还有哪些没交（点一下就跳过去），和老师工作台看到的一样。', '2026-10-21'],
         ['学习方法', '“资料与延伸阅读”里新增“学习方法小锦囊”：番茄工作法、西蒙学习法、记忆宫殿、费曼学习法、间隔重复、主动回忆，每种都有用在这门课的例子。', '2026-10-21'],
         ['弹幕', `回答弹幕小问题、弹幕接龙最多可以写 50 字；老师每堂课最多点 ${like.limit || 20} 个赞。`, '2026-10-21'],
@@ -5758,6 +5935,7 @@
     STAGES,
     stageTitle,
     stageBands,
+    realmScale,
     SECTS,
     SECT_MIN_REALM,
     GIFTS,
@@ -5775,6 +5953,7 @@
     DISCUSS,
     POLL,
     FEEDBACK,
+    REFLECT,
     EGG,
     feedbackBox: FEEDBACK_BOX,
     PRACTICE,
