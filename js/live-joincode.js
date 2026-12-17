@@ -205,7 +205,7 @@
     layer.setAttribute('role', 'dialog');
     layer.setAttribute('aria-label', '班级启用码');
     layer.innerHTML = `<div><h2>${esc(klass.name)} · 班级启用码</h2><div class="tw-jc-big">${esc(code)}</div>
-      <p>第一次登录：在首页填姓名、学号，设 4 位个人口令；登录后在“我的课堂”里这个班的卡片上输入这个启用码（不分大小写，只输一次）。</p></div>
+      <p>第一次登录：在首页填姓名、学号，设 4 位个人密码；登录后在“我的课堂”里这个班的卡片上输入这个启用码（不分大小写，只输一次）。</p></div>
       <button type="button">关闭</button>`;
     const close = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); layer.remove(); document.removeEventListener('keydown', onKey); };
     const onKey = (event) => { if (event.key === 'Escape') close(); };
@@ -223,7 +223,7 @@
       dialog.addEventListener('click', (event) => { if (event.target === dialog || event.target.closest('[data-jc-close]')) dialog.close(); });
     }
     dialog.innerHTML = `<div><h3>班级启用码 · ${esc(klass.name)}</h3>
-      <p>这是新班级：没有课堂码。学生用姓名、学号和个人口令登录（按点名册自动归班），第一次在“我的课堂”里给这个班输一次启用码，免得知道学号姓名的人冒名进班。
+      <p>这是新班级：没有课堂码。学生用姓名、学号和个人密码登录（按点名册自动归班），第一次在“我的课堂”里给这个班输一次启用码，免得知道学号姓名的人冒名进班。
       第一节课投屏启用码就行，以后不用再发码。启用码外传时可以更换：旧码立即失效，已经启用的同学不受影响。</p>
       <div class="tw-jc-row" data-jc-row="${esc(klass.id)}">${controls(klass)}</div>
       <footer><button type="button" class="tw-secondary" data-jc-close>关闭</button></footer></div>`;

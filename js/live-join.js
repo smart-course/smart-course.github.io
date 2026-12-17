@@ -162,7 +162,7 @@
     codeFirst = Boolean(on);
     if (legacy) return;
     legacyBox.hidden = !codeFirst;
-    legacyNote.textContent = codeFirst ? '你还没设过口令：第一次登录请填老师发的课堂码，只这一次；以后用姓名、学号、口令登录。' : LEGACY_TEXT;
+    legacyNote.textContent = codeFirst ? '你还没设过密码：第一次登录请填老师发的课堂码，只这一次；以后用姓名、学号、密码登录。' : LEGACY_TEXT;
     legacyBox.classList.toggle('is-code-first', codeFirst);
     if (classLabel) classLabel.hidden = codeFirst;
     if (codeFirst && !field('legacy_code').value) field('legacy_code').value = directCode || '';
@@ -191,9 +191,9 @@
   // mode：'' 不需要 / 'set' 第一次设口令 / 'need' 换设备输口令
   let pinMode = '';
   const PIN_TEXT = {
-    set: ['第一次登录：请设置 4 位数字个人口令', '以后在这台设备上不用再输；换手机或电脑登录时要输入。不要用 0000、1234 这类或学号后四位，也不要告诉别人。忘记了可以在登录时点“忘记口令”向老师申请重设。'],
-    reset: ['老师已同意重设口令：请设置新的 4 位数字口令', '以后在这台设备上不用再输；换手机或电脑登录时输这个新口令。不要用 0000、1234 这类或学号后四位，也不要告诉别人。'],
-    need: ['这个学号在别的设备上登录过：请输入你的 4 位个人口令', '名下几个班的口令不一样的话，输哪个都行；输对后这台设备以后不用再输。忘记口令可以点下面的“忘记口令”向老师申请重设。'],
+    set: ['第一次登录：请设置 4 位数字个人密码', '以后在这台设备上不用再输；换手机或电脑登录时要输入。不要用 0000、1234 这类或学号后四位，也不要告诉别人。忘记了可以在登录时点“忘记密码”向老师申请重设。'],
+    reset: ['老师已同意重设密码：请设置新的 4 位数字密码', '以后在这台设备上不用再输；换手机或电脑登录时输这个新密码。不要用 0000、1234 这类或学号后四位，也不要告诉别人。'],
+    need: ['这个学号在别的设备上登录过：请输入你的 4 位个人密码', '名下几个班的密码不一样的话，输哪个都行；输对后这台设备以后不用再输。忘记密码可以点下面的“忘记密码”向老师申请重设。'],
   };
   function setPinMode(mode, text) {
     pinMode = mode;
@@ -280,7 +280,7 @@
       const code = normalize(field('apply_code').value).replace(/[^A-Z0-9]/g, '');
       if (!/^[A-Z0-9]{6}$|^[A-Z0-9]{8}$/.test(code)) {
         if (applyState) applyState.textContent = '';
-        return showError('请填写老师给的班级启用码（6 位）或课堂码（8 位），字母、数字都可以，不分大小写', field('apply_code'));
+        return showError('请填写班级启用码（6 位）或课堂码（8 位），字母、数字都可以，不分大小写', field('apply_code'));
       }
       request.code = code;
       request.byJoinCode = code.length === 6;
@@ -294,12 +294,12 @@
     if (what !== 'login') return request;
     if (pinMode === 'set') {
       const first = field('new_pin').value;
-      if (!/^\d{4}$/.test(first)) return showError('口令是 4 位数字', field('new_pin'));
-      if (first !== field('new_pin2').value) return showError('两次输入的口令不一样，请重新输入', field('new_pin2'));
+      if (!/^\d{4}$/.test(first)) return showError('密码是 4 位数字', field('new_pin'));
+      if (first !== field('new_pin2').value) return showError('两次输入的密码不一样，请重新输入', field('new_pin2'));
       request.newPin = first;
     } else if (pinMode === 'need') {
       const typed = field('pin').value;
-      if (!/^\d{4}$/.test(typed)) return showError('请输入 4 位数字口令', field('pin'));
+      if (!/^\d{4}$/.test(typed)) return showError('请输入 4 位数字密码', field('pin'));
       request.pin = typed;
     }
     return request;
@@ -381,7 +381,7 @@
       } else if (status === 'listed') {
         applyState.textContent = '这个学号在这个班的点名册上，不用申请：核对姓名后直接点上面的“进入课程”。';
       } else if (status === 'audit') {
-        applyState.textContent = '老师已经允许你旁听：直接点上面的“进入课程”即可（第一次登录要设 4 位口令）；登录以后，在“我的课堂”里输这堂课的课堂码进入。';
+        applyState.textContent = '老师已经允许你旁听：直接点上面的“进入课程”即可（第一次登录要设 4 位密码）；登录以后，在“我的课堂”里输这堂课的课堂码进入。';
       } else if (status === 'bad_code' && request.byJoinCode) {
         applyState.textContent = '班级启用码不正确：请核对老师给的 6 位启用码（老师换过的话，旧码就不能用了）。';
       } else {
@@ -426,11 +426,11 @@
       const status = (result && result.status) || '';
       if (status === 'pending') {
         showError('');
-        forgotState.textContent = '已向老师申请重设口令。老师在工作台同意后，本页会提示你在这台设备上设新口令（请不要关闭本页；也可以告诉老师一声）。';
+        forgotState.textContent = '已向老师申请重设密码。老师在工作台同意后，本页会提示你在这台设备上设新密码（请不要关闭本页；也可以告诉老师一声）。';
         watchForgot(request);
       } else if (status === 'no_pin' || status === 'no_need') {
         forgotState.textContent = '';
-        showError(status === 'no_pin' ? '这个学号现在不用输旧口令：直接点“进入课程”，设置新口令。' : '这台设备登录过这个学号，不用口令：直接点“进入课程”。');
+        showError(status === 'no_pin' ? '这个学号现在不用输旧密码：直接点“进入课程”，设置新密码。' : '这台设备登录过这个学号，不用密码：直接点“进入课程”。');
         setPinMode('');
         clearPins();
       } else if (status === 'not_listed') {
@@ -449,9 +449,9 @@
   // ---------- 登录加载页（2026-11-06 用户：“学生登录课程的时候设置一个加载页面，可以让他们看到登录情况”） ----------
   //   整屏显示四步，每步转圈、完成打勾、标出用时。2026-12-09 起分三种：登录（→ 我的课堂）、从“我的课堂”进入课堂、用课堂码登录（旧）
   const STEPS = {
-    login: ['连接课堂后台', '核对姓名、学号和个人口令', '读取我的课堂', '打开“我的课堂”'],
+    login: ['连接课堂后台', '核对姓名、学号和个人密码', '读取我的课堂', '打开“我的课堂”'],
     enter: ['连接课堂后台', '核对这台设备和点名册', '记录本次进入', '打开课堂'],
-    join: ['连接课堂后台', '核对课堂码、点名册和个人口令', '记录本次登录', '打开课堂'],
+    join: ['连接课堂后台', '核对课堂码、点名册和个人密码', '记录本次登录', '打开课堂'],
   };
   const loader = (() => {
     const style = document.createElement('style');
@@ -597,7 +597,7 @@
           showError('');
           field('new_pin').focus();
         } else if (status === 'need_pin' && result.forgot === 'rejected') {
-          forgotState.textContent = '老师没有同意这次重设口令的申请。如果确实是你本人，请当面找老师。';
+          forgotState.textContent = '老师没有同意这次重设密码的申请。如果确实是你本人，请当面找老师。';
         }
         return;
       }
@@ -638,31 +638,31 @@
         case 'reset_other':
           setPinMode('need');
           clearPins();
-          showError('老师已同意重设这个学号的口令，但只有提出申请的那台手机或电脑能设新口令。请用那台设备登录；那台设备不在身边的话，可以在这台设备上点“忘记口令”重新申请。');
+          showError('老师已同意重设这个学号的密码，但只有提出申请的那台手机或电脑能设新密码。请用那台设备登录；那台设备不在身边的话，可以在这台设备上点“忘记密码”重新申请。');
           return;
         case 'weak_pin':
           setPinMode('set');
           clearPins();
-          showError('这个口令太容易被猜到（如 0000、1234、学号后四位），请换一个。', field('new_pin'));
+          showError('这个密码太容易被猜到（如 0000、1234、学号后四位），请换一个。', field('new_pin'));
           return;
         case 'need_pin':
           setPinMode('need');
           // 刚要设口令却成了要输口令：有人（可能是冒用学号的人）先设了口令
-          showError(request.newPin ? '刚刚有人先为这个学号设置了口令：如果不是你本人设的，请马上告诉老师。' : '');
-          if (result.forgot === 'pending') { forgotState.textContent = '你已申请重设口令，正在等老师同意（同意后本页会提示设新口令）。'; watchForgot(request); }
+          showError(request.newPin ? '刚刚有人先为这个学号设置了密码：如果不是你本人设的，请马上告诉老师。' : '');
+          if (result.forgot === 'pending') { forgotState.textContent = '你已申请重设密码，正在等老师同意（同意后本页会提示设新密码）。'; watchForgot(request); }
           field('pin').focus();
           return;
         case 'bad_pin':
           setPinMode('need');
           clearPins();
-          showError(`口令不对，还可以再试 ${result.left} 次（连续输错 10 次会被锁定，而且一次比一次久）。如果你从没设过口令，可能有人冒用了你的学号，请告诉老师；忘记口令可以点下面的“忘记口令”。`, field('pin'));
+          showError(`密码不对，还可以再试 ${result.left} 次（连续输错 10 次会被锁定，而且一次比一次久）。如果你从没设过密码，可能有人冒用了你的学号，请告诉老师；忘记密码可以点下面的“忘记密码”。`, field('pin'));
           return;
         case 'locked':
           setPinMode('need');
           clearPins();
           showError(result.teacher
-            ? '这个学号多次输错口令，已被锁定：请找老师在工作台解锁。'
-            : `这个学号的口令输错次数过多，已暂时锁定，${result.until ? `${hhmm(result.until)} 以后` : '稍后'}再试（再锁定会更久）；也可以请老师在工作台解锁。`);
+            ? '这个学号多次输错密码，已被锁定：请找老师在工作台解锁。'
+            : `这个学号的密码输错次数过多，已暂时锁定，${result.until ? `${hhmm(result.until)} 以后` : '稍后'}再试（再锁定会更久）；也可以请老师在工作台解锁。`);
           return;
         case 'bot':
           showError('检测到这个浏览器正被程序自动控制（AI 代理、自动化工具等），不能登录。请本人用自己的手机或电脑浏览器登录。');
@@ -819,7 +819,7 @@
           showError('');
           field('new_pin').focus();
         } else if (status === 'need_pin' && result.forgot === 'rejected') {
-          forgotState.textContent = '老师没有同意这次重设口令的申请。如果确实是你本人，请当面找老师。';
+          forgotState.textContent = '老师没有同意这次重设密码的申请。如果确实是你本人，请当面找老师。';
         }
         return;
       }
@@ -829,7 +829,7 @@
       if (quiet === true && !legacy && status !== 'pending' && status !== 'ok' && status !== 'view') {
         applyState.textContent = status === 'not_listed' ? '老师没有允许这次旁听申请。如有疑问，请当面找老师。' : '';
         if (status !== 'not_listed') {
-          showError('老师已经处理了你的旁听申请：请点上面的“进入课程”（第一次登录要设 4 位口令）。');
+          showError('老师已经处理了你的旁听申请：请点上面的“进入课程”（第一次登录要设 4 位密码）。');
           if (status === 'set_pin') { setPinMode('set'); field('new_pin').focus(); }
           else if (status === 'need_pin') setPinMode('need');
         }
@@ -872,30 +872,30 @@
         case 'reset_other':
           setPinMode('need');
           clearPins();
-          showError('老师已同意重设这个学号的口令，但只有提出申请的那台手机或电脑能设新口令。请用那台设备登录；那台设备不在身边的话，可以在这台设备上点“忘记口令”重新申请。');
+          showError('老师已同意重设这个学号的密码，但只有提出申请的那台手机或电脑能设新密码。请用那台设备登录；那台设备不在身边的话，可以在这台设备上点“忘记密码”重新申请。');
           return;
         case 'weak_pin':
           setPinMode('set');
           clearPins();
-          showError('这个口令太容易被猜到（如 0000、1234、学号后四位），请换一个。', field('new_pin'));
+          showError('这个密码太容易被猜到（如 0000、1234、学号后四位），请换一个。', field('new_pin'));
           return;
         case 'need_pin':
           setPinMode('need');
-          showError(request.newPin ? '刚刚有人先为这个学号设置了口令：如果不是你本人，请马上告诉老师。' : '');
-          if (result.forgot === 'pending') { forgotState.textContent = '你已申请重设口令，正在等老师同意（同意后本页会提示设新口令）。'; watchForgot(request); }
+          showError(request.newPin ? '刚刚有人先为这个学号设置了密码：如果不是你本人，请马上告诉老师。' : '');
+          if (result.forgot === 'pending') { forgotState.textContent = '你已申请重设密码，正在等老师同意（同意后本页会提示设新密码）。'; watchForgot(request); }
           field('pin').focus();
           return;
         case 'bad_pin':
           setPinMode('need');
           clearPins();
-          showError(`口令不对，还可以再试 ${result.left} 次（连续输错 10 次会被锁定，而且一次比一次久）。忘记口令可以点下面的“忘记口令”向老师申请重设。`, field('pin'));
+          showError(`密码不对，还可以再试 ${result.left} 次（连续输错 10 次会被锁定，而且一次比一次久）。忘记密码可以点下面的“忘记密码”向老师申请重设。`, field('pin'));
           return;
         case 'locked':
           setPinMode('need');
           clearPins();
           showError(result.teacher
-            ? '这个学号多次输错口令，已被锁定：请找老师在工作台解锁。'
-            : `这个学号的口令输错次数过多，已暂时锁定，${result.until ? `${hhmm(result.until)} 以后` : '稍后'}再试（再锁定会更久）；也可以请老师在工作台解锁。`);
+            ? '这个学号多次输错密码，已被锁定：请找老师在工作台解锁。'
+            : `这个学号的密码输错次数过多，已暂时锁定，${result.until ? `${hhmm(result.until)} 以后` : '稍后'}再试（再锁定会更久）；也可以请老师在工作台解锁。`);
           return;
         case 'bot':
           showError('检测到这个浏览器正被程序自动控制（AI 代理、自动化工具等），不能登录。请本人用自己的手机或电脑浏览器登录。');

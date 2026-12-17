@@ -93,7 +93,7 @@
   const joinUrl = () => '/' + (identity.code ? `?join=${encodeURIComponent(identity.code)}` : '');
   const closedText = '本课堂已结束提交或已停止，请回“我的课堂”看老师新开放的课堂';
   // 身份核对：本设备没有经首页核对（课堂码＋点名册＋个人口令），或老师重置了口令，就要回首页重新登录
-  const reloginText = '请回“我的课堂”重新进入本堂课：要核对身份（点名册＋个人口令）';   // 2026-12-09 阶段 377 起登录不要课堂码
+  const reloginText = '请回“我的课堂”重新进入本堂课：要核对身份（点名册＋个人密码）';   // 2026-12-09 阶段 377 起登录不要课堂码
   let loginNeeded = false;
   let onBlocked = () => {};   // 面板建好后换成“向后台核对是否要重新登录”
   const needsRelogin = (problem) => loginNeeded || /重新登录/.test(String((problem && problem.message) || problem || ''));
@@ -4249,7 +4249,7 @@
       ? `<strong>历史课堂：只能查看</strong><div class="clp-room">你进入的是“${esc(viewed.room || '历史课堂')}”。这一课现在不是本周课堂：可以查看、写备注、导出复习，但不能递交、发弹幕，也不计修为。</div><a href="/">回“我的课堂”</a>`
       : elsewhere
       ? `<strong>本周课堂不在这一页</strong><div class="clp-room">你已进入“${esc(identity.classroom_name)}”。本页可以写备注、导出复习，但不能递交。</div><a href="/">回“我的课堂”</a>${window.ClassLeave ? '<button type="button" class="clp-gate-leave" data-cl-leave>请假</button>' : ''}`
-      : '<strong>还没有进入课堂</strong><div class="clp-room">请在首页用姓名、学号和个人口令登录，从“我的课堂”进入本堂课，才能递交作答。本页可以写备注、导出复习。</div><a href="/">去“我的课堂”</a>')
+      : '<strong>还没有进入课堂</strong><div class="clp-room">请在首页用姓名、学号和个人密码登录，从“我的课堂”进入本堂课，才能递交作答。本页可以写备注、导出复习。</div><a href="/">去“我的课堂”</a>')
       + (questions.length ? tools : '') + fontChoices('clp-gate-font');
     // 2026-11-06（用户：“你再看下还有些地方会挡住字体”）：这张卡片在手机上很大、又不能收起，一直压着正文——
     // 改成和课堂面板一样：标题一行带“收起／展开”，手机上默认收起
@@ -4334,7 +4334,7 @@
     <div class="clp-body">
       ${AUDIT ? `<section class="clp-sec clp-audit"><p>${esc(AUDIT_NOTE)}</p></section>` : ''}
       <section class="clp-sec"${AUDIT ? ' hidden' : ''}>
-        <div class="clp-relogin" data-cl-relogin hidden><b>请回“我的课堂”重新进入</b>：本课堂要核对身份（点名册＋个人口令），核对通过后才能递交作答、发弹幕。<a href="${joinUrl()}" data-cl-relogin-link>去“我的课堂” →</a></div>
+        <div class="clp-relogin" data-cl-relogin hidden><b>请回“我的课堂”重新进入</b>：本课堂要核对身份（点名册＋个人密码），核对通过后才能递交作答、发弹幕。<a href="${joinUrl()}" data-cl-relogin-link>去“我的课堂” →</a></div>
         ${MAKEUP ? `<p class="clp-hint clp-makeup-note">${esc(MAKEUP_NOTE)}</p>` : ''}<div class="clp-dm-wrap"${MAKEUP ? ' hidden' : ''}>
         <div class="clp-sec-head"><span class="clp-sec-title">发弹幕</span>${Live.stickers && !OFFLINE ? `<button type="button" class="clp-stk-open" data-cl-stk-open aria-expanded="false" title="表情包（修仙小道友、小道友上大学）：点一个就发到投屏上（不计修为）"><img src="${Live.stickers.uri('miaoa')}" alt="" width="24" height="24">表情</button>` : ''}</div>
         <form class="clp-danmaku" data-cl-danmaku>
@@ -4370,7 +4370,7 @@
   // 注销登录（原“不是我”）：清掉本机的身份并退出这次登录（下一位同学在这台设备上登录算新设备，要输自己的口令）；先确认，免得误点
   const switchButton = panel.querySelector('[data-cl-switch]');   // 学生版测试页没有“注销登录”（以免退出老师的工作台登录）
   if (switchButton) switchButton.addEventListener('click', async () => {
-    if (!window.confirm('注销登录后，这台设备要重新输入姓名、学号和口令才能再进来（公用电脑用完一定要注销）。确定注销吗？')) return;
+    if (!window.confirm('注销登录后，这台设备要重新输入姓名、学号和密码才能再进来（公用电脑用完一定要注销）。确定注销吗？')) return;
     try { await backend.rpc('ck_logout', {}); } catch (error) { /* 后台还没有 ck_logout 时照旧只退出本机 */ }   // 2026-12-09 阶段 377：后台忘掉这台设备
     try { window.dispatchEvent(new CustomEvent('classlive:signout')); } catch (error) { /* 忽略 */ }   // 别的模块（如笔记缓存）跟着清掉本机的东西
     save(STORE, { code: identity.code });

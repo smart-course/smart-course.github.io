@@ -220,7 +220,7 @@
         <div class="hub-tools">
           ${leaveIds.length && window.ClassLeave ? `<button type="button" class="hub-btn" data-hub-leave title="选择请假日期、写明原因，老师在加入名单里能看到">${svg('calendar', 18)}请假</button>` : ''}
           <button type="button" class="hub-btn is-quiet" data-hub-guide aria-expanded="${guideOpen()}">怎么用</button>
-          <button type="button" class="hub-btn is-quiet" data-hub-logout title="后台忘掉这台设备，以后在这台设备上要重新输口令">${svg('door', 18)}退出登录</button>
+          <button type="button" class="hub-btn is-quiet" data-hub-logout title="后台忘掉这台设备，以后在这台设备上要重新输密码">${svg('door', 18)}退出登录</button>
         </div>
       </header>
       <section class="hub-guide" data-hub-guide-box${guideOpen() ? '' : ' hidden'}>
@@ -238,7 +238,7 @@
       ${options.notice ? `<p class="hub-notice" role="alert">${esc(options.notice)}</p>` : ''}
       ${options.done ? `<p class="hub-notice is-good" role="status">${esc(options.done)}</p>` : ''}
       ${direct}
-      ${waiting.length ? `<section class="hub-sec"><h2 class="hub-h">未启用的班级<small>每个班输一次老师在课上公布的班级启用码；登录用的姓名、学号、口令不变</small></h2>
+      ${waiting.length ? `<section class="hub-sec"><h2 class="hub-h">未启用的班级<small>每个班输一次老师在课上公布的班级启用码；登录用的姓名、学号、密码不变</small></h2>
         <div class="hub-grid">${waiting.map(waitCard).join('')}</div></section>` : ''}
       ${auditing.length ? `<section class="hub-sec" data-hub-auditing><h2 class="hub-h">旁听的班级<small>每堂课输一次老师在课上公布的课堂码，只能看这一堂课</small></h2>
         <div class="hub-grid">${auditing.map(auditCard).join('')}</div></section>` : ''}
@@ -294,7 +294,7 @@
     }
     join.loader.close();
     busy = false;
-    if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了口令）：请重新登录。' }); return; }
+    if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了密码）：请重新登录。' }); return; }
     if (status === 'need_activation') { open(hub, { ...options, notice: '', focusClass: res.class_id }); say('这个班还没有启用：请先输入班级启用码。'); return; }
     if (status === 'audit_code') { await refresh(true); if (hub) { open(hub, { ...options, notice: '', focusClass: null, focusAudit: res.class_id }); say('旁听的同学要先输入这堂课的课堂码。'); } return; }
     say({ not_member: '你已经不在这个班的点名册上，进不去这个课堂。有疑问请找老师。', not_open: '这个课堂还没开过课，暂时不能进入。',
@@ -393,7 +393,7 @@
     join.loader.close();
     busy = false;
     submit.disabled = false;
-    if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了口令）：请重新登录。' }); return; }
+    if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了密码）：请重新登录。' }); return; }
     msg.textContent = status === 'bad_code' ? '课堂码不对：请核对老师在课上公布的这堂课的课堂码（8 位，不分大小写）；别的班的课堂码不能用。'
       : status === 'ended' ? '这堂课已经结束，不能再凭课堂码进入。' : status === 'too_many' ? '尝试次数过多，请 10 分钟后再试。'
         : status === 'closed' ? '这门课暂停开放，学生暂时不能进入。' : status === 'audit_code' || status === 'not_member' ? '你已经不是这个班的旁听。有疑问请找老师。'
@@ -421,12 +421,12 @@
     if (res && hub) open(res, options);
   }
   async function logout() {
-    if (!window.confirm('退出登录以后，这台手机或电脑要重新输入姓名、学号和口令才能进来。\n公用电脑用完一定要退出。确定退出吗？')) return;
+    if (!window.confirm('退出登录以后，这台手机或电脑要重新输入姓名、学号和密码才能进来。\n公用电脑用完一定要退出。确定退出吗？')) return;
     const join = J();
     say('正在退出……', true);
     try { await join.backend.rpc('ck_logout', {}); } catch (problem) { console.warn('[退出登录]', problem); }
     await join.signOutLocal();
-    join.showForm({ clear: true, notice: '已退出登录。下次登录要重新输入姓名、学号和口令。' });
+    join.showForm({ clear: true, notice: '已退出登录。下次登录要重新输入姓名、学号和密码。' });
   }
   async function refresh(force) {
     if (!hub || busy) return;
@@ -436,7 +436,7 @@
       let res = await J().backend.rpc('ck_my_hub', { p_sid: hub.sid || null });
       if (Array.isArray(res)) res = res[0];
       if (res && res.status === 'ok') { open(res, { ...options, notice: '', focusClass: null, focusAudit: null, done: '' }); return; }
-      if (res && res.status === 'login') J().showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了口令）：请重新登录。' });
+      if (res && res.status === 'login') J().showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了密码）：请重新登录。' });
       else if (res && res.status === 'closed') J().showForm({ closed: true });
     } catch (problem) { console.warn('[我的课堂] 没有刷新：', problem); }
   }

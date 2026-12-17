@@ -6243,7 +6243,7 @@
     if (kind === 'devices') {
       const shared = list.filter((d) => d.others.length).length;
       body = `<h4>${who} 用 ${list.length} 台设备登录过本班课堂${shared ? `<em>其中 ${shared} 台还登录过别的同学</em>` : ''}</h4>
-        <p class="tw-rm-more-note">每台新设备第一次登录都要输入本人的 4 位口令；同一台设备上还登录过别的同学的，标成红色——可能是借同学的手机，也可能是替人登录。</p>
+        <p class="tw-rm-more-note">每台新设备第一次登录都要输入本人的 4 位密码；同一台设备上还登录过别的同学的，标成红色——可能是借同学的手机，也可能是替人登录。</p>
         <div class="tw-rm-dev-wrap"><table class="tw-rm-dev"><thead><tr><th>设备</th><th>第一次登录</th><th>最近一次</th><th>登录次数</th><th>上过的课</th><th>这台设备上还登录过</th></tr></thead><tbody>
         ${list.map((d, i) => `<tr${d.others.length ? ' class="is-shared"' : ''}><td><b>设备 ${LETTER[i] || i + 1}</b></td><td>${realmWhen(d.first)}</td><td>${realmWhen(d.last)}</td><td class="is-num">${d.n}</td>`
           + `<td>${esc(d.units.join('、') || '—')}</td><td>${d.others.length ? d.others.map((o) => `<span class="tw-rm-person"><b>${esc(o.name || o.sid)}</b><small>${esc(o.sid)}</small></span>`).join('') : '<span class="tw-rm-none">没有</span>'}</td></tr>`).join('')}
@@ -6471,10 +6471,10 @@
   // 班外加入申请（允许后加进点名册）、口令状态（解锁、重置）、最近安全记录、教师登录记录；
   // 工作台打开时每 10 秒查一次申请和锁定，课堂卡片下方醒目提示
   const SEC_KIND = {
-    bad_code: '课堂码错误', bad_sid: '学号不在点名册上（已提示核对姓名和学号）', bad_name: '姓名与点名册不符', bad_pin: '口令错误', locked: '口令连续输错 10 次，锁定',
-    pin_set: '设置口令', new_device: '新设备登录（口令正确）', request: '申请加入（不在点名册上）', approve: '老师允许加入',
-    reject: '老师拒绝或撤销加入', audit: '老师允许旁听', pin_reset: '老师重置口令', unlock: '老师解锁', rotate: '更换课堂码', teacher_login: '教师登录',
-    view_past: '用历史课堂码进来查看', pin_forgot: '忘记口令，申请重设', pin_allow: '老师同意重设口令', pin_deny: '老师没有同意重设口令',
+    bad_code: '课堂码错误', bad_sid: '学号不在点名册上（已提示核对姓名和学号）', bad_name: '姓名与点名册不符', bad_pin: '密码错误', locked: '密码连续输错 10 次，锁定',
+    pin_set: '设置密码', new_device: '新设备登录（密码正确）', request: '申请加入（不在点名册上）', approve: '老师允许加入',
+    reject: '老师拒绝或撤销加入', audit: '老师允许旁听', pin_reset: '老师重置密码', unlock: '老师解锁', rotate: '更换课堂码', teacher_login: '教师登录',
+    view_past: '用历史课堂码进来查看', pin_forgot: '忘记密码，申请重设', pin_allow: '老师同意重设密码', pin_deny: '老师没有同意重设密码',
     // 2026-11-27 阶段 344：防 AI 代登
     bot: '自动控制的浏览器（不让登录）', device_hold: '新设备过多，等老师允许', device_allow: '老师允许新设备', device_deny: '老师拒绝新设备',
     // 2026-12-09 阶段 377：免课堂码登录、班级启用码
@@ -6554,14 +6554,14 @@
     const pending = sec.requests.filter((row) => row.status === 'pending').length;
     if (pending) lines.push(`<p>有 ${pending} 位不在点名册上的同学申请旁听本班课堂，允许后才能登录。<button type="button" data-sec-go="security">去处理</button></p>`);
     const forgot = sec.pinreqs.filter((row) => row.status === 'pending').length;
-    if (forgot) lines.push(`<p>有 ${forgot} 位同学换了设备又忘记口令，申请重设口令。<button type="button" data-sec-go="security">去处理</button></p>`);
+    if (forgot) lines.push(`<p>有 ${forgot} 位同学换了设备又忘记密码，申请重设密码。<button type="button" data-sec-go="security">去处理</button></p>`);
     const devWait = sec.devreqs.filter((row) => row.status === 'pending').length;
     if (devWait) lines.push(`<p>有 ${devWait} 台新设备等你允许（同一个学号 7 天内新设备过多，或者是服务器上的浏览器）。<button type="button" data-sec-go="security">去处理</button></p>`);
     const devOdd = (sec.devrep || []).length;
     if (devOdd) lines.push(`<p>${devOdd} 个账号设备异常（设备过多或疑似交给 AI 代登）。<button type="button" data-sec-go="security">查看</button></p>`);
     const locked = sec.pins.filter((row) => row.locked_until && millis(row.locked_until) > Date.now()).length;
     const hard = sec.pins.filter((row) => row.locked_until && millis(row.locked_until) > Date.now() && row.locks >= 3).length;
-    if (locked) lines.push(`<p>${locked} 个学号因口令输错次数过多被锁定${hard ? `（其中 ${hard} 个须老师解锁）` : '（到时自动解锁）'}。<button type="button" data-sec-go="security">查看</button></p>`);
+    if (locked) lines.push(`<p>${locked} 个学号因密码输错次数过多被锁定${hard ? `（其中 ${hard} 个须老师解锁）` : '（到时自动解锁）'}。<button type="button" data-sec-go="security">查看</button></p>`);
     if (sec.codeFails >= 30) lines.push(`<p>最近 10 分钟全站课堂码输错 ${sec.codeFails} 次，可能有人在猜课堂码。如果课堂码已外传，可点课堂码下方的“更换课堂码”。</p>`);
     const html = lines.join('');
     if (box.innerHTML !== html) box.innerHTML = html;   // 内容没变就不重画（每 10 秒刷新时按钮不会被换掉）
@@ -6792,12 +6792,12 @@
     const asking = asks.filter((row) => row.status === 'pending').length;
     $('[data-sec-pinreq-count]').textContent = asks.length ? `待处理 ${asking}` : '';
     $('[data-sec-pinreqs]').innerHTML = asks.map((row) => {
-      const label = row.status === 'pending' ? statusTag('待处理', 'warn') : `${statusTag('已同意', 'ok')}<small class="tw-sub">${esc(stamp(row.decided_at))}，等该生在申请的那台设备上设新口令</small>`;
+      const label = row.status === 'pending' ? statusTag('待处理', 'warn') : `${statusTag('已同意', 'ok')}<small class="tw-sub">${esc(stamp(row.decided_at))}，等该生在申请的那台设备上设新密码</small>`;
       const actions = row.status === 'pending'
         ? `<button type="button" class="tw-secondary" data-sec-pin-allow="${esc(row.id)}">同意重设</button><button type="button" class="tw-secondary" data-sec-pin-deny="${esc(row.id)}">拒绝</button>`
         : '';
       return `<tr><td>${esc(stamp(row.created_at))}</td><td>${esc(row.sid)}</td><td>${esc(row.name)}</td><td>${label}</td><td>${actions}</td></tr>`;
-    }).join('') || '<tr><td colspan="5" class="empty">没有忘记口令的申请。学生换了设备又忘记口令时，可以在登录页点“忘记口令”申请重设。</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="empty">没有忘记密码的申请。学生换了设备又忘记密码时，可以在登录页点“忘记密码”申请重设。</td></tr>';
 
     // 2026-11-27 阶段 344：新设备待允许（待处理的，和 3 天内处理过的）
     const devShown = sec.devreqs.filter((row) => row.status === 'pending' || Date.now() - millis(row.decided_at) < 3 * 86400000);
@@ -6846,7 +6846,7 @@
         : pin && pin.fails > 0 ? statusTag(`已连续输错 ${pin.fails} 次`, 'warn') : statusTag('正常', 'ok');
       const actions = [
         locked || (pin && pin.fails > 0) ? `<button type="button" class="tw-secondary" data-sec-unlock="${esc(person.sid)}">解锁</button>` : '',
-        pin ? `<button type="button" class="tw-secondary" data-sec-reset="${esc(person.sid)}" data-sec-name="${esc(person.name)}">重置口令</button>` : '',
+        pin ? `<button type="button" class="tw-secondary" data-sec-reset="${esc(person.sid)}" data-sec-name="${esc(person.name)}">重置密码</button>` : '',
       ].join('');
       return `<tr><td>${index + 1}</td><td>${esc(person.sid)}</td><td>${esc(person.name)}${person.extra ? '<span class="tw-sec-tag">班外</span>' : ''}${devOdd.has(sidKey(person.sid)) ? '<span class="tw-sec-tag" title="设备过多或疑似交给 AI 代登，见上面“设备异常”">异常</span>' : ''}</td>
         <td>${pin && pin.has_pin ? `已设置${pin.set_at ? `（${esc(isoDay(millis(pin.set_at)).slice(5))}）` : ''}` : '还没设'}</td>
@@ -6854,14 +6854,14 @@
     }).join('') || `<tr><td colspan="8" class="empty">${roster.length ? '没有符合条件的学生。' : '本班还没有点名册。'}</td></tr>`;
     const lockedCount = sec.pins.filter((row) => row.locked_until && millis(row.locked_until) > now).length;
     status.textContent = roster.length
-      ? `点名册 ${roster.length} 人：已设口令 ${sec.pins.filter((row) => row.has_pin).length} 人${lockedCount ? `，锁定中 ${lockedCount} 人` : ''}。“重置口令”会同时让该生所有设备退出，下次登录重新设口令。`
+      ? `点名册 ${roster.length} 人：已设密码 ${sec.pins.filter((row) => row.has_pin).length} 人${lockedCount ? `，锁定中 ${lockedCount} 人` : ''}。“重置密码”会同时让该生所有设备退出，下次登录重新设密码。`
       : '';
 
     const day = Date.now() - 24 * 3600 * 1000;
     const recent = sec.log.filter((row) => millis(row.at) > day);
     const count = (kind) => recent.filter((row) => row.kind === kind).length;
-    $('[data-sec-summary]').textContent = `最近 24 小时本班：口令错误 ${count('bad_pin')} 次、锁定 ${count('locked')} 次、学号不在点名册 ${count('bad_sid')} 次、姓名不符 ${count('bad_name')} 次、班外申请 ${count('request')} 次、忘记口令申请 ${count('pin_forgot')} 次、新设备登录 ${count('new_device')} 次；全站最近 10 分钟课堂码错误 ${sec.codeFails} 次。`
-      + '（这里只记安全相关的事件：口令错误、锁定、新设备、设置口令、申请等；平常的登录和打开页面不记，见上面的“登录与在线记录”。）';
+    $('[data-sec-summary]').textContent = `最近 24 小时本班：密码错误 ${count('bad_pin')} 次、锁定 ${count('locked')} 次、学号不在点名册 ${count('bad_sid')} 次、姓名不符 ${count('bad_name')} 次、班外申请 ${count('request')} 次、忘记密码申请 ${count('pin_forgot')} 次、新设备登录 ${count('new_device')} 次；全站最近 10 分钟课堂码错误 ${sec.codeFails} 次。`
+      + '（这里只记安全相关的事件：密码错误、锁定、新设备、设置密码、申请等；平常的登录和打开页面不记，见上面的“登录与在线记录”。）';
     renderVisits();
     $('[data-sec-log]').innerHTML = sec.log.slice(0, 100).map((row) => `<tr><td>${esc(stamp(row.at))}</td>
       <td class="${SEC_BAD.has(row.kind) ? 'warn' : ''}">${esc(SEC_KIND[row.kind] || row.kind)}${row.kind === 'locked' && row.detail ? `（${esc(row.detail)}）` : ''}</td><td>${esc(row.sid || '')}</td><td>${esc(row.name || '')}</td></tr>`).join('')
@@ -6874,7 +6874,7 @@
   }
   // ---------------- 登录与在线记录（2026-11-05 用户：“‘最近登录’和‘最近安全记录’的数据为什么不同步啊？……我想掌握学生的登录和学习状态数据，
   // 后续可以生成一些分析图片之类的。”）：ck_visits 每一段在线一行；“导出学习数据”生成多表 Excel 供分析 ----------------
-  const VISIT_KIND = { login: '口令登录', open: '直接打开', back: '回到页面', view: '查看历史课堂' };
+  const VISIT_KIND = { login: '密码登录', open: '直接打开', back: '回到页面', view: '查看历史课堂' };
   const minutesOf = (seconds) => Math.round((Number(seconds) || 0) / 6) / 10;   // 保留一位小数
   // 0 秒不再显示“—”（2026-11-20 用户：“有的同学总是显示‘-’”）：这一段还没来得及报到就离开了，写“不到 1 分钟”；
   // 用历史课堂码查看的（view）后台不累计时长，写“不计时”
@@ -7017,7 +7017,7 @@
         }));
       const notes = [['项目', '说明'],
         ['范围', `${course.title} · ${state.klass.name}：本班全部 ${rooms.length} 个课堂；只含点名册上的同学，不含旁听；导出时间 ${timeParts(Date.now()).text}`],
-        ['登录与在线', '每一段在线一行（2026-11-05 起记录）：口令登录、直接打开（已登录的设备打开章节页）、回到页面（离开 3 分钟以上又回来）、查看历史课堂。课程页面和云间灵田开着且在前台时每 30 秒报一次在线、切走时再报一次（2026-11-20 起；之前每 45 秒一次、灵田里的时间不算），“在线（分钟）”是这一段的大致时长（两次报到之间最多算 90 秒）；3 分钟内接着打开别的页面算同一段。'],
+        ['登录与在线', '每一段在线一行（2026-11-05 起记录）：密码登录、直接打开（已登录的设备打开章节页）、回到页面（离开 3 分钟以上又回来）、查看历史课堂。课程页面和云间灵田开着且在前台时每 30 秒报一次在线、切走时再报一次（2026-11-20 起；之前每 45 秒一次、灵田里的时间不算），“在线（分钟）”是这一段的大致时长（两次报到之间最多算 90 秒）；3 分钟内接着打开别的页面算同一段。'],
         ['学习行为明细', '每个动作一行：登录方式、签到（每个课堂每天第一次进入）、选择递交、文字作答、作业递交（政治经济学）、发弹幕或祭出法宝（撤回的不算）、修炼场答题（含课后自修）、情境猜谜抢答、聊天室发言。时间都是北京时间；“小时”可用来看一天里什么时候在学。'],
         ['每日概况', '每人每天一行，把上面的明细按天汇总；“签到”1＝当天进过课堂。'],
         ['学生汇总', '每人一行；点名册上一直没有活动的同学也列出（全是 0）。'],
@@ -8106,8 +8106,8 @@
       const id = (pinAllow || pinDeny).dataset[pinAllow ? 'secPinAllow' : 'secPinDeny'];
       const row = sec.pinreqs.find((item) => String(item.id) === id);
       if (!row) return;
-      if (pinAllow && !window.confirm(`同意重设 ${row.name}（学号 ${row.sid}）的口令？\n\n同意后旧口令作废，只有提出申请的那台设备能设新口令；该生已经登录过的其他设备照常使用。\n请先确认是本人申请的（例如课上当面问一下）。`)) return;
-      await secAction(pinAllow ? `同意重设 ${row.name} 的口令` : `拒绝 ${row.name} 的口令申请`,
+      if (pinAllow && !window.confirm(`同意重设 ${row.name}（学号 ${row.sid}）的密码？\n\n同意后旧密码作废，只有提出申请的那台设备能设新密码；该生已经登录过的其他设备照常使用。\n请先确认是本人申请的（例如课上当面问一下）。`)) return;
+      await secAction(pinAllow ? `同意重设 ${row.name} 的密码` : `拒绝 ${row.name} 的密码申请`,
         () => backend.rpc('ck_decide_pin_request', { p_id: Number(row.id) || row.id, p_allow: Boolean(pinAllow) }));
       return;
     }
@@ -8139,8 +8139,8 @@
       await secAction(`解锁学号 ${unlock.dataset.secUnlock}`, () => backend.rpc('ck_unlock_pin', { p_class: secClassId(), p_sid: unlock.dataset.secUnlock }));
     } else if (reset) {
       const sid = reset.dataset.secReset;
-      if (!window.confirm(`重置 ${reset.dataset.secName}（学号 ${sid}）的口令？\n\n该生所有已登录的设备都要回首页重新登录，并重新设置口令。\n如果是有人冒用了这个学号，重置后请让本人马上重新登录、设置新口令。`)) return;
-      await secAction(`重置学号 ${sid} 的口令`, () => backend.rpc('ck_reset_pin', { p_class: secClassId(), p_sid: sid }));
+      if (!window.confirm(`重置 ${reset.dataset.secName}（学号 ${sid}）的密码？\n\n该生所有已登录的设备都要回首页重新登录，并重新设置密码。\n如果是有人冒用了这个学号，重置后请让本人马上重新登录、设置新密码。`)) return;
+      await secAction(`重置学号 ${sid} 的密码`, () => backend.rpc('ck_reset_pin', { p_class: secClassId(), p_sid: sid }));
     }
   });
   $('[data-tab="security"]').addEventListener('click', () => loadSecurity(true));
