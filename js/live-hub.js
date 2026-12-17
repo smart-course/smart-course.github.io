@@ -107,8 +107,47 @@
 
   // ---------- 画 ----------
   const stateChip = (cls, text, dot) => `<em class="hub-state ${cls}">${dot ? '<i aria-hidden="true"></i>' : ''}${esc(text)}</em>`;
+  // ---------- 待开放（2026-12-17 阶段 407） ----------
+  // 老师：“发布本周课堂的时候，默认学生不可进入，学生能看到，但是不可进入。”已发布、老师还没打开“学生可进入”的课堂：卡片在，按钮是灰的；
+  // 开着这一页时每 20 秒问一次，老师一开放就自己变亮。真正拦在后台（ck_entry_guard），这里只管显示；后台还没有这个函数时照旧。
+  let lockedRooms = new Set();
+  let lockTimer = 0;
+  let lockWait = 0;
+  async function loadLocked() {
+    clearTimeout(lockTimer);
+    if (!hub) return;
+    if (host.hidden) {   // 刚画好、还没露出来（加载动画没收）：过一会儿再问；退出登录以后一直藏着，就不再问
+      lockWait += 1;
+      if (lockWait < 40) lockTimer = setTimeout(loadLocked, 400);
+      return;
+    }
+    lockWait = 0;
+    const ids = (hub.classes || []).flatMap((klass) => (klass.open || []).filter((room) => !room.makeup).map((room) => Number(room.classroom))).filter((x) => x > 0);
+    if (!ids.length) return;
+    try {
+      let res = await J().backend.rpc('ck_rooms_locked', { p_ids: ids });
+      if (Array.isArray(res)) res = res[0];
+      const next = new Set(((res && res.locked) || []).map(String));
+      const opened = [...lockedRooms].some((id) => !next.has(id) && ids.includes(Number(id)));
+      const changed = next.size !== lockedRooms.size || [...next].some((id) => !lockedRooms.has(id));
+      if (changed && !busy && hub) {
+        lockedRooms = next;
+        open(hub, { ...options, notice: '', focusClass: null, focusAudit: null, done: opened ? '老师开放了课堂，现在可以进入了。' : '' });
+        return;
+      }
+    } catch (problem) { console.warn('[我的课堂] 没有读到哪些课堂还没开放：', problem); return; }
+    if (lockedRooms.size) lockTimer = setTimeout(loadLocked, document.hidden ? 60000 : 20000);
+  }
   function roomCard(room, klass) {
     const unit = unitOf(klass.course, room.chapter, room.case_no);
+    if (!room.makeup && lockedRooms.has(String(room.classroom))) {
+      return `<button type="button" class="hub-card is-room is-locked" data-tone="${toneOf(klass.course)}" data-hub-locked="${esc(room.classroom)}" aria-disabled="true">
+        <span class="hub-ico" aria-hidden="true">${svg(iconOf(klass.course), 26)}</span>
+        <span class="hub-body"><small>${esc(courseOf(klass.course).title)} · ${esc(klass.class_name)}${stateChip('is-wait', '还没开放')}</small>
+          <strong>${esc(unit.cn)}${unit.title ? `<span class="hub-sep"> · </span>${esc(unit.title)}` : ''}</strong>
+          <span>课堂：${esc(room.name)}<br>老师开放以后，这里会自动变亮，不用刷新。</span></span>
+        <span class="hub-cta">等老师开放</span></button>`;
+    }
     const chips = [room.makeup ? stateChip('is-makeup', '请假补做') : stateChip('is-live', room.submissions_open ? '开放中' : '已结束提交', room.submissions_open)]
       .concat(klass.audit ? [stateChip('is-audit', '旁听')] : [], room.today ? [stateChip('is-done', '今天已进入')] : []);
     const note = room.makeup ? '这次课你请过假：可以补交这次课的题目，照常计修为。'
@@ -202,7 +241,8 @@
       try { const html = make({ hub, classes: kit }); if (html) review.push(html); } catch (error) { console.warn('[我的课堂] 附加卡片没有画出来：', error); }
     });
     // 阶段 385b：“课堂”标题旁的小签——开放中（这里能进的，含请假补做）几个、往期几个；没有的不写
-    const counts = [rooms.length ? `<span class="hub-count is-live"><i aria-hidden="true"></i>开放中<b>${rooms.length}</b></span>` : '',
+    const notOpenYet = classes.reduce((n, klass) => n + (klass.open || []).filter((room) => !room.makeup && lockedRooms.has(String(room.classroom))).length, 0);   // 待开放的另算（阶段 407）
+    const counts = [rooms.length > notOpenYet ? `<span class="hub-count is-live"><i aria-hidden="true"></i>开放中<b>${rooms.length - notOpenYet}</b></span>` : '', notOpenYet ? `<span class="hub-count">待开放<b>${notOpenYet}</b></span>` : '',
       past.length ? `<span class="hub-count is-past"><i aria-hidden="true"></i>往期<b>${past.length}</b></span>` : ''].join('');
     const direct = options.directCode && !options.notice
       ? `<div class="hub-direct"><span class="hub-direct-ico" aria-hidden="true">${svg('link', 20)}</span><div><b>你是从老师发的加入链接进来的</b><span>课堂码 ${esc(options.directCode)}</span></div>
@@ -280,7 +320,7 @@
       if (Array.isArray(res)) res = res[0];
     } catch (problem) {
       console.error(problem);
-      res = null;
+      res = /还没有开放这个课堂/.test(String((problem && problem.message) || problem)) ? { status: 'locked' } : null;
     }
     const status = res && res.status;
     if (status === 'ok' || status === 'view') {
@@ -297,7 +337,7 @@
     if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了密码）：请重新登录。' }); return; }
     if (status === 'need_activation') { open(hub, { ...options, notice: '', focusClass: res.class_id }); say('这个班还没有启用：请先输入班级启用码。'); return; }
     if (status === 'audit_code') { await refresh(true); if (hub) { open(hub, { ...options, notice: '', focusClass: null, focusAudit: res.class_id }); say('旁听的同学要先输入这堂课的课堂码。'); } return; }
-    say({ not_member: '你已经不在这个班的点名册上，进不去这个课堂。有疑问请找老师。', not_open: '这个课堂还没开过课，暂时不能进入。',
+    say({ not_member: '你已经不在这个班的点名册上，进不去这个课堂。有疑问请找老师。', not_open: '这个课堂还没开过课，暂时不能进入。', locked: '老师还没有开放这个课堂。开放以后卡片会变亮，到时再点。',
       closed: '这门课暂停开放，学生暂时不能进入。恢复开放时老师会通知大家。', gone: '这个课堂已经不在了，请刷新页面。' }[status] || '没能进入课堂，请检查网络后再试一次。');
     refresh();
   }
@@ -378,7 +418,7 @@
       if (Array.isArray(res)) res = res[0];
     } catch (problem) {
       console.error(problem);
-      res = null;
+      res = /还没有开放这个课堂/.test(String((problem && problem.message) || problem)) ? { status: 'locked' } : null;
     }
     const status = res && res.status;
     if (status === 'ok' || status === 'view') {
@@ -395,7 +435,7 @@
     submit.disabled = false;
     if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效（退出过，或者老师重置了密码）：请重新登录。' }); return; }
     msg.textContent = status === 'bad_code' ? '课堂码不对：请核对老师在课上公布的这堂课的课堂码（8 位，不分大小写）；别的班的课堂码不能用。'
-      : status === 'ended' ? '这堂课已经结束，不能再凭课堂码进入。' : status === 'too_many' ? '尝试次数过多，请 10 分钟后再试。'
+      : status === 'locked' ? '课堂码对，不过老师还没有开放这个课堂，开放以后再来输一次。' : status === 'ended' ? '这堂课已经结束，不能再凭课堂码进入。' : status === 'too_many' ? '尝试次数过多，请 10 分钟后再试。'
         : status === 'closed' ? '这门课暂停开放，学生暂时不能进入。' : status === 'audit_code' || status === 'not_member' ? '你已经不是这个班的旁听。有疑问请找老师。'
           : '没有成功，请检查网络后再试一次。';
     if (status === 'bad_code') { input.select(); input.focus(); }
@@ -445,8 +485,9 @@
     const guide = event.target.closest('[data-hub-guide],[data-hub-guide-ok]');
     if (guide) { toggleGuide(guide.hasAttribute('data-hub-guide-ok') ? false : !guideOpen()); return; }
     if (event.target.closest('[data-hub-terms]')) { J().showTerms(); return; }
-    const target = event.target.closest('[data-hub-enter],[data-hub-key],[data-hub-leave],[data-hub-logout],[data-hub-direct]');
+    const target = event.target.closest('[data-hub-enter],[data-hub-locked],[data-hub-key],[data-hub-leave],[data-hub-logout],[data-hub-direct]');
     if (!target) return;
+    if (target.matches('[data-hub-locked]')) { say('老师还没有开放这个课堂。开放以后卡片会自动变亮，到时再点。'); return; }
     if (target.matches('[data-hub-enter]')) enterRoom(target.dataset.hubEnter);
     else if (target.matches('[data-hub-key]')) openKeyPage(target.dataset.hubRoom, target.dataset.hubKey);
     else if (target.matches('[data-hub-logout]')) logout();
@@ -470,6 +511,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !host.hidden) refresh(); });
 
   function open(data, opts = {}) {
+    setTimeout(loadLocked, 0);   // 画完再问哪些课堂还没开放（2026-12-17 阶段 407）
     hub = data;
     options = opts;
     busy = false;

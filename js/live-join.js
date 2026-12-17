@@ -921,6 +921,7 @@
       if (quiet === 'forgot') { watchForgot(request); return; }
       if (quiet) { startWaiting(request); return; }   // 等待中偶尔断网：继续等
       stopWaiting();
+      if (/还没有开放这个课堂/.test(String((problem && problem.message) || problem))) { showError('老师还没有开放这个课堂，开放以后才能进来。也可以先不填课堂码登录，在“我的课堂”里等它变亮。'); return; }   // 2026-12-17 阶段 407
       showError(window.ClassLive.isClosedError(problem)
         ? '这个课堂刚刚停止开放，请核对老师给的最新课堂码。'
         : '登录没有成功，请检查网络后再试一次。');

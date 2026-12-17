@@ -651,6 +651,7 @@
   // ---------------- 我的课堂 ----------------
   const roomStatus = (room) => {
     if (!room.is_current) return { text: '历史课堂（未开放）', cls: 'is-past' };
+    if (room.entry_open === false) return { text: '待开放 · 学生看得到，还进不去', cls: 'is-closed' };   // 2026-12-17 阶段 407
     return room.submissions_open ? { text: '开放中 · 学生可进入', cls: 'is-live' } : { text: '开放中 · 已结束提交', cls: 'is-closed' };
   };
   // 一章两个案例分开上（2026-10-23，习经）：课堂的 case_no 是只上的那个案例，空＝整章
@@ -815,13 +816,15 @@
     $('[data-room-code]').textContent = room.code;
     // 2026-12-09 阶段 377：学生不用课堂码也能登录（学号＋姓名＋口令，在“我的课堂”里进入），课堂码用于加入链接、二维码直达和申请旁听
     // 2026-12-11 阶段 387：旁听的同学每堂课要输一次这堂课的课堂码
-    $('[data-room-code-label]').textContent = room.is_current ? '课堂码（开放中 · 本班同学不用课堂码也能登录；课堂码用于直达、申请旁听，旁听的同学每堂课凭它进这一堂课）' : '历史课堂码（未开放：学生用它只能查看，不能递交、不计修为）';
+    // 2026-12-17 阶段 407：发布后默认“待开放”（entry_open 为 false）——学生看得到、进不去，打开“学生可进入”才能进
+    const canEnter = Boolean(room.is_current) && room.entry_open !== false;
+    $('[data-room-code-label]').textContent = room.is_current && !canEnter ? '课堂码（还没开放：学生在“我的课堂”里看得到这次课，还进不去。上课时打开右边的“学生可进入”）' : room.is_current ? '课堂码（开放中 · 本班同学不用课堂码也能登录；课堂码用于直达、申请旁听，旁听的同学每堂课凭它进这一堂课）' : '历史课堂码（未开放：学生用它只能查看，不能递交、不计修为）';
     // 课堂码右上角“学生可进入”（2026-10-28）：打开＝开放（可以同时开放几个课堂），关掉＝历史课堂
     const enter = $('[data-room-enter]');
-    enter.checked = Boolean(room.is_current);
+    enter.checked = canEnter;
     enter.disabled = false;
-    enter.closest('.tw-enter').classList.toggle('is-on', Boolean(room.is_current));
-    $('[data-room-enter-text]').textContent = room.is_current ? '学生可进入' : '学生不可进入';
+    enter.closest('.tw-enter').classList.toggle('is-on', canEnter);
+    $('[data-room-enter-text]').textContent = canEnter ? '学生可进入' : '学生不可进入';
     $('[data-room-link]').value = joinLink(room.code);
     $('[data-rotate-code]').hidden = false;   // 历史课堂也能换码：换了以后学生就不能再用旧码进来查看
     if (window.ClassJoinCode) window.ClassJoinCode.roomBlock(state.klass, room);   // 2026-12-09 阶段 377：新班级把课堂码那一块换成“学生入口”和班级启用码
@@ -846,7 +849,7 @@
     try {
       const rows = (await backend.fetchAll('classrooms', { course: course.slug })).filter((room) => sameClass(room, state.klass));
       const fresh = rows.find((room) => String(room.id) === String(state.room.id));
-      if (!fresh || !['danmaku', 'danmaku_anon', 'submissions_open', 'is_current'].some((key) => fresh[key] !== state.room[key])) return;
+      if (!fresh || !['danmaku', 'danmaku_anon', 'submissions_open', 'is_current', 'entry_open'].some((key) => fresh[key] !== state.room[key])) return;
       state.rooms = state.rooms.map((room) => (String(room.id) === String(fresh.id) ? fresh : room));
       state.room = fresh;
       renderRoom();
@@ -868,13 +871,22 @@
   $('[data-room-enter]').addEventListener('change', (event) => {
     const box = event.target;
     const on = box.checked;
+    if (on && state.room.is_current && state.room.entry_open === false) {   // 待开放 → 开放：上课时点一下就开，不再弹确认（2026-12-17 阶段 407）
+      box.disabled = true;
+      roomAction('开放给学生进入', () => backend.rpc('ck_set_entry', { p_classroom: Number(state.room.id), p_open: true }));
+      return;
+    }
     const others = state.rooms.filter((room) => room.is_current && String(room.id) !== String(state.room.id));
     const tip = on
       ? `打开“${state.room.name}”的“学生可进入”？\n\n学生可以用课堂码 ${state.room.code} 进入、递交作答、获得修为（提交也会重新开放）。${others.length ? `\n本班其他开放中的课堂（${others.map((room) => room.name).join('、')}）保持开放。` : ''}`
       : `关掉“${state.room.name}”的“学生可进入”？\n\n课堂码 ${state.room.code} 成为历史课堂：学生用它只能进来查看，不能递交、发弹幕，也不计修为；已递交的记录保留。`;
     if (!window.confirm(tip)) { box.checked = !on; return; }
     box.disabled = true;
-    roomAction(on ? '打开学生可进入' : '关掉学生可进入', () => backend.rpc('ck_set_current', { p_classroom: Number(state.room.id), p_current: on }));
+    roomAction(on ? '打开学生可进入' : '关掉学生可进入', async () => {
+      const res = await backend.rpc('ck_set_current', { p_classroom: Number(state.room.id), p_current: on });
+      if (on && state.room.entry_open === false) await backend.rpc('ck_set_entry', { p_classroom: Number(state.room.id), p_open: true });
+      return res;
+    });
   });
   // ---------- 发布答案（2026-11-26）、收回答案（2026-11-27） ----------
   // 用户：“概念解答等，得等老师核对以后才在学生端显示，学生自己提前做完题不显示。然后教师端再设置一个一键发布答案的按钮，确保上完这堂课后，
@@ -1092,6 +1104,8 @@
     publishExam = exam;
     $('[data-publish-error]').textContent = '';
     $('[data-publish-title]').textContent = exam ? '发布期中考查作业' : '发布本周课堂';
+    $('[data-publish-enter-row]').hidden = exam;   // 期中考查作业一发布就能进（有递交截止时间）
+    publishForm.elements.enter.checked = false;
     $('[data-publish-unit]').textContent = exam ? '考查题目' : `本次${UNIT}`;
     $('[data-publish-exam-hint]').hidden = !exam;
     $('[data-publish-hint]').hidden = exam;
@@ -1135,8 +1149,20 @@
       const [chapterId, caseNo] = publishForm.elements.chapter.value.split('|');
       const keep = publishForm.elements.keep.checked;
       const due = publishExam ? fromInput(publishForm.elements.deadline.value) : null;
-      const row = await backend.rpc('ck_publish', { p_course: course.slug, p_name: name, p_chapter: chapterId,
-        p_class: Number(state.klass.id) || state.klass.id, ...(caseNo ? { p_case: Number(caseNo) } : {}), ...(keep ? { p_keep: true } : {}) });
+      const args = { p_course: course.slug, p_name: name, p_chapter: chapterId,
+        p_class: Number(state.klass.id) || state.klass.id, ...(caseNo ? { p_case: Number(caseNo) } : {}), ...(keep ? { p_keep: true } : {}) };
+      // 2026-12-17 阶段 407：本周课堂默认先不让学生进入；后台还没有这个函数时退回原来的发布（一发布就能进）
+      let wait = !publishExam && !publishForm.elements.enter.checked;
+      let waitNote = '';
+      let row = null;
+      if (wait) {
+        try { row = await backend.rpc('ck_publish_locked', args); } catch (problem) {
+          if (!missingFunction(problem)) throw problem;
+          wait = false;
+          waitNote = '（后台还没有“先不开放”这个功能，学生现在就能进入）';
+        }
+      }
+      if (!row) row = await backend.rpc('ck_publish', args);
       const room = Array.isArray(row) ? row[0] : row;
       let dueNote = '';
       if (due && room && room.id != null) {
@@ -1153,7 +1179,8 @@
       publishForm.elements.keep.checked = false;
       publishForm.elements.deadline.value = '';
       await loadRooms(room && room.id);
-      actionStatus(window.ClassJoinCode && window.ClassJoinCode.isNew(state.klass)   // 新班级没有课堂码（2026-12-09 阶段 377）
+      if (wait) actionStatus('已发布：学生在“我的课堂”里看得到这次课，还进不去。上课时打开“学生可进入”，他们的卡片就会变亮');
+      else actionStatus(waitNote ? `已发布${waitNote}` : window.ClassJoinCode && window.ClassJoinCode.isNew(state.klass)   // 新班级没有课堂码（2026-12-09 阶段 377）
         ? (publishExam ? `已发布期中考查作业：学生登录后在“我的课堂”里进入${dueNote}` : '已发布：学生登录后在“我的课堂”里进入（学生入口链接、二维码在课堂卡片上）')
         : publishExam ? `已发布期中考查作业：课堂码 ${room.code}（学生在首页用它登录进入）${dueNote}` : `已发布：课堂码 ${room.code}`);
     } catch (error) {
@@ -5254,7 +5281,8 @@
       const rooms = (state.rooms || []).filter((room) => room.chapter === chapter.id);
       if (!rooms.length) return null;
       if (state.room && rooms.some((room) => String(room.id) === String(state.room.id))) return { cls: 'is-current', text: '当前课堂' };
-      if (rooms.some((room) => room.is_current)) return { cls: 'is-live', text: '开放中' };
+      if (rooms.some((room) => room.is_current && room.entry_open !== false)) return { cls: 'is-live', text: '开放中' };
+      if (rooms.some((room) => room.is_current)) return { cls: 'is-live', text: '待开放' };
       const last = rooms.map((room) => isoDay(millis(room.created_at))).filter(Boolean).sort().pop();
       return { cls: 'is-done', text: `上过${last ? ` · ${last.slice(5)}` : ''}` };
     };

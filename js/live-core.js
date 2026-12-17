@@ -1087,6 +1087,8 @@
         return response.json();
       },
       async rpc(name, params = {}) {
+        // 2026-12-17 阶段 407：学生首页问哪些课堂还没开放
+        if (name === 'ck_rooms_locked') return { status: 'ok', locked: read('classrooms').filter((r) => (params.p_ids || []).map(String).includes(String(r.id)) && r.is_current && r.entry_open === false).map((r) => r.id) };
         if (/^lt_/.test(name) || name === 'ck_my_sect_role') {
           if (TRIAL) throw new Error('试讲模式不连接云间灵田');
           const as = localStorage.getItem(prefix + 'teacher') ? 'TEACHER_UID' : (new URLSearchParams(location.search).get('as') || localStorage.getItem('lingtian-dev-as') || 'uA');
@@ -1560,6 +1562,7 @@
             }
             if (studentsClosed(room.course)) return { status: 'closed' };
             if (!room.is_current) return { status: 'ended', room_name: room.name };
+            if (room.entry_open === false) throw new Error('老师还没有开放这个课堂');
             const checkins = read('checkins');
             if (!checkins.some((c) => String(c.classroom) === String(room.id) && c.verified && c.auditor && sidKey(c.sid) === sid)) {
               checkins.push({ id: nextId(checkins), owner: uid, course: room.course, session: today(), name: q.name, sid: q.sid, page: room.chapter, path: '/', ts: now,
@@ -1572,7 +1575,11 @@
           if (name === 'ck_enter') {
             const purpose = String(params.p_purpose || '').trim() || 'class';
             if (!['class', 'graph', 'notes'].includes(purpose)) return { status: 'invalid' };
-            const room = read('classrooms').find((r) => String(r.id) === String(params.p_classroom));
+            const room0 = read('classrooms').find((r) => String(r.id) === String(params.p_classroom));
+            const swap = room0 && purpose !== 'class' && room0.entry_open === false;   // 待开放：图谱、总结改用本班别的已开放课堂
+            const room = swap ? read('classrooms').filter((r) => String(r.class_id) === String(room0.class_id) && r.entry_open !== false && (r.is_current || read('checkins').some((c) => String(c.classroom) === String(r.id)))).sort((x, y) => Number(y.is_current) - Number(x.is_current) || Number(y.id) - Number(x.id))[0] : room0;
+            if (swap && !room) return { status: 'not_open' };
+            if (room && purpose === 'class' && room.is_current && room.entry_open === false) throw new Error('老师还没有开放这个课堂');
             if (!room || room.class_id == null) return { status: 'gone' };
             if (studentsClosed(room.course)) return { status: 'closed' };
             const dev = deviceSid(room.class_id, params.p_sid ? sidKey(params.p_sid) : '');
@@ -4408,6 +4415,15 @@
           write('classrooms', rows);
           return { ...room };
         }
+        // 2026-12-17 阶段 407：发布后待开放（规则同 cloudbase-pg-20261217-发布后待开放.sql）
+        if (name === 'ck_publish_locked') {
+          const row = await this.rpc('ck_publish', params);
+          const rows = read('classrooms');
+          rows.forEach((x) => { if (String(x.id) === String(row.id)) x.entry_open = false; });
+          write('classrooms', rows);
+          return { ...row, entry_open: false };
+        }
+        if (name === 'ck_set_entry') return updateRoom(params.p_classroom, (room) => { room.entry_open = params.p_open !== false; });
         if (name === 'ck_set_current') {
           return updateRoom(params.p_classroom, (room, rows) => {
             if (params.p_current) room.submissions_open = true;   // 2026-10-28 起一个班可以同时开放几个课堂，不再停止其他课堂

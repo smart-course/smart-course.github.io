@@ -1914,7 +1914,7 @@
     else if (info && info.festivals && info.festivals.length) parts.push(info.festivals[0]);
     const rel = relDay(key);
     if (rel && rel !== '已过') parts.push(rel);
-    return { text: parts.join(' · ') || md(parseDay(key) || today()), tip: `${dateTitle(key)}：点开“日程”看这一天${info && info.sessions && info.sessions.length ? `（${info.sessions.filter((s) => !s.off && !s.away).length}次课）` : ''}`, off: Boolean(info && info.off) };
+    return { text: parts.join(' · ') || md(parseDay(key) || today()), tip: `${dateTitle(key)}：点开可以换一周，也可以去“日程”看这一天${info && info.sessions && info.sessions.length ? `（${info.sessions.filter((s) => !s.off && !s.away).length}次课）` : ''}`, off: Boolean(info && info.off) };
   }
   const periodWords = (s) => (s.final ? (s.time || '期末考试') : s.from === s.to ? `第${s.from}节` : `第${s.from}—${s.to}节`);
   // b＝这条班级标题：指定了第几周（w、wm）的写那一周的上课时间，没指定的写下次上课
@@ -2004,6 +2004,79 @@
     nb.h = htmlOf(runs);
     if (x) { nb.w = x.w; nb.wm = x.mon; }
     commit('format', replaceAt(ed.blocks, i, [nb]), getSel() || ed.sel, { focus: false });
+  }
+  // 一节课写成班级标题的那一行字（按课表生成备课、日期标题换周共用）
+  const sessionHead = (s) => {
+    const extra = [s.final ? '期末考试' : '', s.exam === 'midterm' ? '期中考试' : '', s.makeup ? '调休补课' : '', s.moved ? '调课' : ''].filter(Boolean).join('、');
+    return [s.name, periodWords(s), s.room].filter(Boolean).join(' · ') + (extra ? `（${extra}）` : '');
+  };
+  // ---------------- 日期标题换一周（2026-12-17 阶段 406） ----------------
+  // 老师：“笔记里面按课表生成备课后，点击截图这里还是可以改周次。”点日期小牌换一周：日期换成那一周的同一个星期几，标题里的日期、第几周跟着换；
+  // 这一天下面各班的标题（指定了第几周的）一起换到那一周，那一周节次、教室不一样的也改过来。写好的内容一个字不动，一次撤销全退回去。
+  const weekOfDay = (key) => { const d = parseDay(key); return (d && termWeeks().find((x) => d >= x.from && d <= x.to)) || null; };
+  const dayInWeek = (key, x) => {
+    const d = parseDay(key);
+    for (let i = 0; d && i < 7; i += 1) { const y = addDays(x.from, i); if (y.getDay() === d.getDay()) return ymd(y); }
+    return '';
+  };
+  // 一行字里把 old 换成 next，样式照旧；找不到返回 null
+  function swapRuns(runs, old, next) {
+    const at = old ? plain(runs).indexOf(old) : -1;
+    if (at < 0) return null;
+    const style = sliceRuns(runs, at, at + 1)[0] || {};
+    return concatRuns(sliceRuns(runs, 0, at), [{ ...style, t: next }], sliceRuns(runs, at + old.length, Infinity));
+  }
+  // 换好以后的日期标题：整句找得到就整句换；老师改过的，日期、第几周各自找得到就换，都找不到就不动他写的字（小牌照样换）
+  function dayTitleRuns(b, key) {
+    const runs = runsOf(b.h);
+    const whole = swapRuns(runs, dateTitle(b.date), dateTitle(key));
+    if (whole) return whole;
+    const a = weekOfDay(b.date);
+    const z = weekOfDay(key);
+    return [[md(parseDay(b.date)), md(parseDay(key))], [a ? `第${a.w}周` : '', z ? `第${z.w}周` : '']]
+      .reduce((r, [from, to]) => (from && to && swapRuns(r, from, to)) || r, runs);
+  }
+  // 这几条日期标题换到 x 这一周，各变成哪天、下面各班那天上不上课
+  function dayMoves(ids, x) {
+    const p = PL();
+    const sessions = (key, k) => { const info = p ? p.day(key) : null; return (info ? info.sessions : []).filter((s) => String(s.klass) === String(k) && !s.away); };
+    return ids.map((id) => {
+      const i = idx(id);
+      const b = ed.blocks[i];
+      const key = dayInWeek(b.date, x);
+      const heads = [];
+      for (let j = i + 1; j < ed.blocks.length; j += 1) {
+        const h = ed.blocks[j];
+        if (isHead(h.t) && (h.date || h.t === 'h1')) break;
+        if (!isHead(h.t) || !h.k || !h.w) continue;
+        const text = textOf(h);
+        const olds = sessions(b.date, h.k).filter((s) => !s.off);
+        const all = sessions(key, h.k);
+        const news = all.filter((s) => !s.off);
+        const n = olds.findIndex((s) => text.includes(sessionHead(s)));
+        heads.push({ id: h.id, k: h.k, old: n >= 0 ? sessionHead(olds[n]) : '', next: n >= 0 && news[n] ? sessionHead(news[n]) : '', on: news.length > 0, off: all.filter((s) => s.off).map((s) => tight(String(s.off)))[0] || '' });
+      }
+      return { id, old: b.date, key, heads };
+    });
+  }
+  function setDayWeek(ids, x) {
+    if (ed.readonly) return 0;
+    syncDom('type');
+    const patch = new Map();
+    const moves = dayMoves(ids.filter((id) => blockOf(id)), x).filter((m) => m.key && m.key !== m.old);
+    moves.forEach((m) => {
+      const b = blockOf(m.id);
+      patch.set(m.id, { ...b, date: m.key, h: htmlOf(dayTitleRuns(b, m.key)) });
+      m.heads.forEach((c) => {
+        const h = blockOf(c.id);
+        let runs = runsOf(h.h);
+        if (c.old && c.next && c.old !== c.next) runs = swapRuns(runs, c.old, c.next) || runs;
+        runs = swapRuns(runs, `第${h.w}周`, `第${x.w}周`) || runs;
+        patch.set(c.id, { ...h, w: x.w, wm: x.mon, h: htmlOf(runs) });
+      });
+    });
+    if (patch.size) commit('format', ed.blocks.map((b) => patch.get(b.id) || b), getSel() || ed.sel, { focus: false });
+    return moves.length;
   }
   // 某一周的备课骨架：每个上课日一个一级标题（日期），当天各班一个二级标题（班级、节次、教室），下面一条空的核对清单
   function weekPlan(monday) {
@@ -2316,6 +2389,7 @@
         const c = dateChip(b.date);
         chip.className = `mm-chip is-date${c.off ? ' is-off' : ''}`;
         chip.dataset.chipDate = b.date;
+        chip.dataset.chipBlock = b.id;
         delete chip.dataset.chipClass;
         chip.style.removeProperty('--c');
         chip.style.removeProperty('--s');
@@ -3325,7 +3399,7 @@
         return;
       }
       const chipDate = event.target.closest('[data-chip-date]');
-      if (chipDate) { openPlannerDay(chipDate.dataset.chipDate); return; }
+      if (chipDate) { askDateWeek(chipDate.dataset.chipBlock); return; }
       const chipClass = event.target.closest('[data-chip-class]');
       if (chipClass) askClassWeek(chipClass.dataset.chipBlock);
     });
@@ -5236,7 +5310,7 @@
     let nextClass = null;
     if (p) for (let i = 0; i < 60 && !nextClass; i += 1) { const key = ymd(addDays(today(), i)); const info = p.day(key); if (info && info.sessions.some((s) => !s.off && !s.away)) nextClass = key; }
     const quick = [['今天', ymd(today())], ['明天', ymd(addDays(today(), 1))]].concat(nextClass ? [[`下一个上课日（${md(parseDay(nextClass))}）`, nextClass]] : []);
-    dlg(`<form method="dialog" data-f><h2>插入日期标题</h2><p class="tw-hint">写成一级标题，如“12月15日 · 星期二 · 第15周”。标题旁边的小牌显示教学周和节假日，点它打开“日程”的这一天；“日程”里这一天也会列出这个标题下面的条目。</p>
+    dlg(`<form method="dialog" data-f><h2>插入日期标题</h2><p class="tw-hint">写成一级标题，如“12月15日 · 星期二 · 第15周”。标题旁边的小牌显示教学周和节假日，点它可以换一周，也可以打开“日程”的这一天；“日程”里这一天也会列出这个标题下面的条目。</p>
       <label>日期<input type="date" required value="${esc(nextClass || ymd(today()))}" data-date></label>
       <div class="mm-quick">${quick.map(([l, k]) => `<button type="button" data-q="${k}">${esc(l)}</button>`).join('')}</div>
       <p class="mm-preview" data-pre></p>
@@ -5344,6 +5418,47 @@
       });
     });
   }
+  // 点日期标题旁边的小牌：换一周（同一周里有好几天的，默认一起换），也可以去“日程”看这一天
+  function askDateWeek(id) {
+    const b = blockOf(id);
+    if (!b || !b.date) return;
+    if (ed.readonly || !termWeeks().length) { openPlannerDay(b.date); return; }
+    const cur = weekOfDay(b.date);
+    const mates = cur ? ed.blocks.filter((y) => y.date && isHead(y.t) && (weekOfDay(y.date) || {}).mon === cur.mon).map((y) => y.id) : [id];
+    const many = mates.length > 1;
+    dlg(`<form method="dialog" data-f novalidate><h2>换到哪一周</h2><p class="tw-hint">日期换成那一周的同一个星期几，标题里的第几周、下面各班的上课时间跟着换；写好的内容不动。</p>
+      <label>哪一周<select data-week>${cur ? '' : '<option value="">请选一周</option>'}${weekOptions(cur ? cur.mon : '')}</select></label>
+      ${many ? `<div class="mm-quick"><button type="button" data-all="1" aria-pressed="true">这一周的${mates.length}天一起换</button><button type="button" data-all="" aria-pressed="false">只换${esc(md(parseDay(b.date)))}这一天</button></div>` : ''}
+      <div data-pre></div>
+      <div class="tw-actions"><button type="submit" class="tw-primary">改好了</button><button type="button" class="tw-secondary" data-day>在“日程”里看${esc(md(parseDay(b.date)))}</button><button type="button" class="tw-secondary" data-dlg-close>取消</button></div></form>`, (d) => {
+      const sel = $('[data-week]', d);
+      let all = many;
+      const ids = () => (all ? mates : [id]);
+      const week = () => termWeeks().find((x) => x.mon === sel.value) || null;
+      const pre = () => {
+        const x = week();
+        const list = x ? dayMoves(ids(), x) : [];
+        const staying = new Set(ed.blocks.filter((y) => y.date && !ids().includes(y.id)).map((y) => y.date));
+        $('[data-pre]', d).innerHTML = list.map((m) => {
+          const rest = m.heads.filter((c) => !c.on).map((c) => `${(classInfo(c.k) || {}).name || '这个班'}那天${c.off ? `不上课（${c.off}）` : '没有课'}`);
+          const note = [m.key === m.old ? '就是现在这一天' : m.heads.length && !rest.length ? '各班照常上课' : '', ...rest, staying.has(m.key) ? '这篇里已经有这一天的标题' : ''].filter(Boolean).join('；');
+          return `<p class="mm-preview">${esc(dateTitle(m.key))}${note ? `<small>${esc(note)}</small>` : ''}</p>`;
+        }).join('');
+      };
+      sel.addEventListener('change', pre);
+      $$('[data-all]', d).forEach((y) => y.addEventListener('click', () => { all = Boolean(y.dataset.all); $$('[data-all]', d).forEach((z) => z.setAttribute('aria-pressed', String(z === y))); pre(); }));
+      pre();
+      $('[data-day]', d).addEventListener('click', () => { d.onclose = null; d.close(); openPlannerDay(b.date); });
+      $('[data-f]', d).addEventListener('submit', (event) => {
+        event.preventDefault();
+        const x = week();
+        d.onclose = null;
+        d.close();
+        if (x && (!cur || x.mon !== cur.mon)) { const n = setDayWeek(ids(), x); if (n) toast(`已换到第${x.w}周${n > 1 ? `，一共${n}天` : ''}。要退回，点“撤销”`); }
+        flash(id);
+      });
+    });
+  }
   async function askWeek() {
     const p = PL();
     if (!p) { toast('课表还没有读到，请稍后再试。'); return; }
@@ -5423,8 +5538,7 @@
       preview += `<h3>${esc(dateTitle(key))}${info.holiday && info.holiday.type === 'off' ? `（${esc(info.holiday.name)}）` : info.work ? '（调休上班）' : ''}</h3><ul>`;
       list.forEach((s) => {
         sessions += 1;
-        const extra = [s.final ? '期末考试' : '', s.exam === 'midterm' ? '期中考试' : '', s.makeup ? '调休补课' : '', s.moved ? '调课' : ''].filter(Boolean).join('、');
-        const text = [s.name, periodWords(s), s.room].filter(Boolean).join(' · ') + (extra ? `（${extra}）` : '');
+        const text = sessionHead(s);
         blocks.push(newBlock('h2', htmlOf([{ t: text }]), s.klass ? { k: String(s.klass), ...(at ? { w: at.w, wm: at.mon } : {}) } : {}));
         blocks.push(newBlock('todo'));
         preview += `<li>${esc(text)}</li>`;
