@@ -123,9 +123,9 @@
   }
   function paintBanner() {
     if (PREVIEW) banner('教师测试页：身份是“王不凡”，作答只保存在这台设备上，不交到后台。');
-    else if (relogin) banner(`请回“我的课堂”重新进入本次课：要核对身份（点名册＋个人口令）。<a href="${joinUrl()}">去“我的课堂”</a>`);
+    else if (relogin) banner(`请回“我的课堂”重新进入本次课：要核对身份（点名册＋个人密码）。<a href="${joinUrl()}">去“我的课堂”</a>`);
     else if (viewing) banner('这是以前的课堂：可以查看，不能递交。');
-    else if (!joined) banner(`还没有进入课堂：请在<a href="/">首页</a>用姓名、学号和个人口令登录，从“我的课堂”进入本次课，才能递交。`);
+    else if (!joined) banner(`还没有进入课堂：请在<a href="/">首页</a>用姓名、学号和个人密码登录，从“我的课堂”进入本次课，才能递交。`);
     else if (AUDIT) banner('你是旁听：可以看内容、做题，“递交”只在这台设备上锁定答案，不交给老师。');
     else if (closed) banner('本课堂已结束提交：可以查看，不能再递交。');
     else banner('');
@@ -307,7 +307,7 @@
       if (event.target.closest('[data-hub]')) { location.href = keyed(HUB); return; }
       if (event.target.closest('[data-fb-open]')) { openFeedbackDialog(); return; }
       if (event.target.closest('[data-leave]')) {
-        if (!window.confirm('退出这台设备上的登录？下次进入要重新输入姓名、学号和个人口令（公用电脑用完一定要退出）。')) return;
+        if (!window.confirm('退出这台设备上的登录？下次进入要重新输入姓名、学号和个人密码（公用电脑用完一定要退出）。')) return;
         try { await backend.rpc('ck_logout', {}); } catch (error) { /* 后台还没有 ck_logout 时照旧只退出本机 */ }   // 2026-12-09 阶段 377
         try { window.dispatchEvent(new CustomEvent('classlive:signout')); } catch (error) { /* 忽略 */ }   // 别的模块（如笔记缓存）跟着清掉本机的东西
         try { localStorage.removeItem(STORE); localStorage.removeItem(`${STORE}:${config.course}:${unit}`); } catch (error) { /* 忽略 */ }

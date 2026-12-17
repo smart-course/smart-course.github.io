@@ -339,7 +339,7 @@
     let server = null;
     if (!PREVIEW) {
       try { server = await api.load(room, me); } catch (error) { sync.offline = true; }
-      if (server && server.status === 'login') { overlay('请重新登录', `<p>这台设备还没有核对身份（课堂码＋点名册＋个人口令）。</p><a href="${joinUrl}">回首页登录</a>`); return; }
+      if (server && server.status === 'login') { overlay('请重新登录', `<p>这台设备还没有核对身份（课堂码＋点名册＋个人密码）。</p><a href="${joinUrl}">回首页登录</a>`); return; }
       if (server && !server.game) { location.replace(window.FimKey ? window.FimKey.href(HUB) : HUB); return; }
       if (server && server.game !== G.id) {
         const other = GAMES[server.game] || { name: server.game, page: server.game };

@@ -1,7 +1,7 @@
 /* 经营游戏 · 向新之城（2026-12-10 阶段 386）：习经第八章第一课时辩论赛前面的城市经营游戏（老师给的 chapter8-city-operations-v16.html，19 MB 的单文件网页）。
  * 老师原话：“帮我把这个设置为习经第八章里面的一个经营游戏，放在辩论赛前面。里面有统计学生分数的接口。”
  * 页面上的卡片（[data-city-game]，课程文件夹共用模块 城市经营/city_game.py 写的；离线版只有一句“这个经营游戏在课程网站上玩。”）在课程网站上换成：
- *   说明、“开始游戏”（点了才下载：约 19 MB，带进度）、游戏框（约 85vh，可全屏）、状态行、“我的成绩”（学生页）。
+ *   说明、“开始游戏”（点了才下载：约 1 MB，带进度；配音另存、播到哪段取哪段）、游戏框（约 85vh，可全屏；手机上直接铺满并按横屏画，见 immerse）、状态行、“我的成绩”（学生页）。
  * 游戏文件：构建时加密成 /files/city-v16.bin（tools/city_site.py，沿用 protected_files.py），钥匙在本页加密的配置 CLASS_LIVE_CONFIG.cityGame 里。
  *   取密文（第一次下载后存进 Cache Storage，以后不再下载；网址带密文指纹，换了游戏文件才重新下载）→ Web Crypto 解密（AES-GCM）→ 在 <head> 后面插一小段配置
  *   window.CityGradeConfig = { storageScope, allowedParentOrigins: [] }（游戏自己那句 CityGradeConfig = CityGradeConfig || {…} 会保留它）→ 做成 Blob 地址放进框里。
@@ -145,12 +145,12 @@
     throw new Error('游戏文件解不开');
   }
   // 在 <head> 后面插配置（不放在 doctype 前面：那样游戏会进怪异模式）。只在文件开头 64 KB 里按字节找（标签都是 ASCII，UTF-8 的多字节字符里不会有）
-  function gameUrl(bytes, scope) {
+  function gameUrl(bytes, scope, audio) {
     const head = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 65536)));
     const match = /<head[^>]*>/i.exec(head);
     if (!match) throw new Error('游戏文件不对（找不到 <head>）');
     const at = match.index + match[0].length;
-    const cfg = new TextEncoder().encode(`\n<script>window.CityGradeConfig = ${JSON.stringify({ storageScope: scope, allowedParentOrigins: [] })};</script>`);
+    const cfg = new TextEncoder().encode(`\n<script>window.CityGradeConfig = ${JSON.stringify({ storageScope: scope, allowedParentOrigins: [] })};window.CityAudioSource = ${JSON.stringify(audio ? { base: location.origin + audio.base, key: audio.key, v: audio.v } : null)};</script>`);   // 配音按需取（阶段 400）
     return URL.createObjectURL(new Blob([bytes.subarray(0, at), cfg, bytes.subarray(at)], { type: 'text/html;charset=utf-8' }));
   }
 
@@ -171,13 +171,13 @@
       <p class="cg-mode" data-cg-mode hidden></p>
       <div class="cg-start" data-cg-start>
         <button type="button" class="cg-go" data-cg-go>${screen ? '打开游戏演示' : '开始游戏'}</button>
-        <span class="cg-size">约 ${esc(meta.size || 19)} MB · 建议连 Wi-Fi（第一次要下载，以后浏览器会记住）</span>
+        <span class="cg-size">${PHONE() ? '点了会铺满屏幕，把手机横过来玩' : HAND() ? '点了会铺满屏幕' : `约 ${esc(meta.size || 1)} MB`}；配音播到哪段取哪段</span>
         <div class="cg-load" data-cg-load hidden><div class="cg-bar"><i data-cg-bar></i></div><span data-cg-load-text></span></div>
       </div>
       <p class="cg-status" data-cg-status role="status" aria-live="polite"></p>
       <div class="cg-stage" data-cg-stage hidden>
         <div class="cg-tools"><button type="button" data-cg-full>全屏</button><button type="button" data-cg-close>收起游戏</button>
-          <small>手机竖着放不下时，横过来或点“全屏”；进度自动保存在这台设备上。</small></div>
+          <small>进度自动保存在这台设备上。</small></div>
         <div class="cg-box" data-cg-box><button type="button" class="cg-exit" data-cg-exit hidden>退出全屏</button></div>
       </div>
       <div class="cg-mine" data-cg-mine hidden></div>
@@ -270,7 +270,7 @@
       const reporting = st.kind === 'live' || st.kind === 'check';
       const scope = reporting ? st.scope : 'local';
       if (st.url) URL.revokeObjectURL(st.url);
-      st.url = gameUrl(bytes, scope);
+      st.url = gameUrl(bytes, scope, st.meta.audio);
       const frame = document.createElement('iframe');
       frame.title = '经营游戏 · 向新之城';
       frame.setAttribute('allow', 'fullscreen; autoplay');
@@ -278,13 +278,14 @@
       st.frame = frame;
       st.bound = false;
       if (reporting) listen(st, frame, scope);
-      frame.addEventListener('load', () => { if (reporting && !st.bound) send(st, 'bind'); watchActivity(frame); });
+      frame.addEventListener('load', () => { if (reporting && !st.bound) send(st, 'bind'); watchActivity(frame); if (inGameExit(st)) st.$('[data-cg-exit]').hidden = true; });
       frame.src = st.url;
       st.$('[data-cg-box]').appendChild(frame);
       st.$('[data-cg-stage]').hidden = false;
       st.$('[data-cg-start]').hidden = true;
       load.hidden = true;
       bar.style.width = '0';
+      if (HAND()) fullscreen(st, true);   // 手机、平板：点“开始”就铺满屏幕；手机竖着拿也按横屏画（阶段 400）
       if (!reporting) status(st, st.kind === 'demo' ? '游戏已打开（演示，不上报）。' : '游戏已打开：这里玩的成绩只留在这台设备上，不上报。');
       else status(st, '正在连接游戏……');
     } catch (error) {
@@ -308,6 +309,7 @@
   function closeGame(st) {
     if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (error) { /* 忽略 */ } }
     fullscreen(st, false);
+    if (immersed === st) immerse(st, false);
     if (st.frame) { st.frame.remove(); st.frame = null; }
     if (st.url) { URL.revokeObjectURL(st.url); st.url = ''; }
     st.bound = false;
@@ -316,9 +318,44 @@
     st.$('[data-cg-go]').textContent = st.kind === 'demo' ? '再打开游戏演示' : '继续游戏';
     if (st.kind === 'live') status(st, '游戏已收起：进度保存在这台设备上，点“继续游戏”接着玩。');
   }
+  // ---- 手机（2026-12-17 阶段 400，老师：“手机上的体验不是很好，因为画面很小……是不是横屏可以显示更多？可以参照一些手游的布局”）----
+  // 铺满窗口；手机竖着拿时把整个框转 90 度，按横屏画（同手游：不用管系统的“锁定竖屏”）；系统自己转过来了就不再转。游戏里有“竖着玩／横着玩”按钮，选过的记在本机
+  const PHONE = () => (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) && Math.min(window.screen.width || 9999, window.screen.height || 9999) <= 520;
+  // 平板（手指操作为主）也直接铺满，只是不转画面；不用系统自带的全屏：iPad 上会在左上角多出一个系统的“×”，压住游戏的按钮
+  const HAND = () => PHONE() || ((navigator.maxTouchPoints > 0 || 'ontouchstart' in window) && Boolean(window.matchMedia) && window.matchMedia('(pointer: coarse)').matches);
+  const TURN = 'classlive-city-upright';   // '1'＝喜欢竖着玩
+  const upright = () => { try { return localStorage.getItem(TURN) === '1'; } catch (error) { return false; } };
+  const inGameExit = (st) => { try { return Boolean(st.frame && st.frame.contentDocument.getElementById('mExit')); } catch (error) { return false; } };
+  let immersed = null;
+  function fit() {
+    if (!immersed) return;
+    const box = immersed.$('[data-cg-box]');
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const turned = PHONE() && h > w && !upright();
+    box.classList.toggle('is-turned', turned);
+    box.style.width = `${turned ? h : w}px`;
+    box.style.height = `${turned ? w : h}px`;
+    box.style.transform = turned ? `translateX(${w}px) rotate(90deg)` : '';
+  }
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', () => setTimeout(fit, 250));
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', fit);
+  function immerse(st, on) {
+    const box = st.$('[data-cg-box]');
+    immersed = on ? st : null;
+    box.classList.toggle('is-max', on);
+    document.documentElement.classList.toggle('cg-immersed', on);
+    if (on) { document.documentElement.style.overflow = 'hidden'; fit(); } else { document.documentElement.style.removeProperty('overflow'); box.classList.remove('is-turned'); ['width', 'height', 'transform'].forEach((k) => box.style.removeProperty(k)); }
+    st.$('[data-cg-exit]').hidden = !on || inGameExit(st);
+  }
+  // 游戏里的“退出”“竖着玩”按钮叫这两个（city_shell.js）
+  const leave = () => { if (immersed) fullscreen(immersed, false); };
+  const turn = () => { try { localStorage.setItem(TURN, upright() ? '0' : '1'); } catch (error) { /* 记不住就只管这一次 */ } fit(); };
   function fullscreen(st, on) {
     const box = st.$('[data-cg-box]');
     const exit = st.$('[data-cg-exit]');
+    if (HAND()) { immerse(st, on); return; }
     if (!on) {
       box.classList.remove('is-max');
       exit.hidden = true;
@@ -583,7 +620,7 @@
     started = true;
     found.forEach(mount);
   }
-  window.ClassLiveCity = Object.freeze({
+  window.ClassLiveCity = Object.freeze({leave, turn, isUpright: () => upright(), immersed: () => Boolean(immersed), 
     teacherRoom,
     state: () => cards.map((st) => ({ kind: st.kind, room: st.room, scope: st.scope, open: st.open, bound: st.bound, frame: Boolean(st.frame),
       accepted: Array.from(st.accepted), rejected: Array.from(st.rejected), mine: st.mine, status: st.$ ? st.$('[data-cg-status]').textContent : '' })),
