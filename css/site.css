@@ -301,6 +301,12 @@ body { accent-color: var(--teal); }
 .hub-state.is-live i { background: #2f9e6a; box-shadow: 0 0 0 3px rgba(47, 158, 106, .16); }
 .hub-state.is-makeup, .hub-state.is-wait { color: var(--rust); }
 .hub-state.is-done { color: var(--teal); }
+/* 已发布、老师还没开放的课堂（2026-12-17 阶段 407）：看得到，点不进去 */
+.hub-state.is-wait { color: #7a6a52; }
+.hub-card.is-room.is-locked { cursor: not-allowed; border-top-color: #cfc4b4; background: #f6f1e9; box-shadow: none; transform: none; }
+.hub-card.is-room.is-locked .hub-ico { filter: grayscale(1); opacity: .6; }
+.hub-card.is-room.is-locked strong, .hub-card.is-room.is-locked .hub-body > span { color: #6d6259; }
+.hub-card.is-room.is-locked .hub-cta { background: #e7dfd3; color: #6d6259; box-shadow: none; }
 .hub-card.is-off { cursor: default; box-shadow: none; background: #fbf8f2; }
 .hub-card.is-off:hover { transform: none; border-color: var(--line); box-shadow: none; }
 .hub-card.is-off .hub-ico { filter: grayscale(.6); opacity: .75; }
