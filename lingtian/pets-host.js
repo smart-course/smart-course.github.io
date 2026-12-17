@@ -37,12 +37,23 @@
     if (!data.snapshot) return;
     // 没开放时后台只回 {enabled:false}：补成完整的空快照，界面不用到处判断
     snapshot = data.snapshot.enabled === false ? freeze({ ...emptySnapshot(), enabled: false, observer: !!data.snapshot.observer }) : freeze({ connectionError: '', lockConflict: false, ...data.snapshot });
-    emit(); syncEntry();
+    emit(); syncEntry(); watchPromo(data.serverTime);
     // 冬日礼物（阶段 380）：后台办好了、还没点“收下”的，进灵田后弹礼物对话框（winter-gift.js 自己挑时候，这一页只弹一次）
     try { global.SpiritWinterGift?.offer?.(snapshot, engine); } catch (_) { /* 礼物弹不出来不影响灵宠 */ }
+    // 进灵田的活动弹窗（阶段 402）：每个学习日最多一次，排在别的弹窗后面（pet-promo.js 自己挑时候）
+    try { global.SpiritPetPromo?.offer?.(snapshot, accountKey); } catch (_) { /* 弹不出来不影响灵宠 */ }
     // 冬日红绒帽（阶段 380）：现在是不是 12 月、帽子有没有、哪几只摘下了——交给 winter-hat.js（四态图和三维模型上的帽子跟着变）
     try { global.SpiritPetHat?.setState?.(snapshot); } catch (_) { /* 帽子画不出来不影响灵宠 */ }
     if (data.petSkills) noteSkills(data.petSkills, 'pets');   // 灵宠技能（阶段 384）：这一笔里顺带结算的浇水、偷采
+  }
+  // 限时活动（阶段 402）：活动结束的那一刻重读一遍，页面上换成原价（错开几秒，免得大家同时来读）；隔很久的先设到 12 小时后再看一次
+  let promoTimer = 0;
+  function watchPromo(serverTime) {
+    clearTimeout(promoTimer);
+    const p = snapshot?.ext?.promo, now = Number(serverTime) || Number(snapshot?.serverTime) || Date.now();
+    if (!p?.active || !(p.endsAt > now)) return;
+    const left = p.endsAt - now, far = left > 12 * 3600000;
+    promoTimer = setTimeout(() => { if (far) watchPromo(now + 12 * 3600000); else void refreshPets(); }, far ? 12 * 3600000 : left + 500 + Math.random() * 4000);
   }
   async function call(body) {
     const out = await bridge().request('/api/pets', body);
@@ -72,6 +83,7 @@
     };
     return enqueue(run);
   }
+  const priceArgs = (price, jade) => (price ? { stones: price.stones || 0, ...(jade ? { jade: price.jade || 0 } : {}) } : {});
   const engine = Object.freeze({
     getSnapshot, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }, refreshPets,
     // 包内界面原有的十个动作（结缘改走灵契，这里不再受理）
@@ -85,10 +97,11 @@
     buyPetWater: (waterId, quantity) => command('buyPetWater', { waterId, quantity: quantity ?? 1 }), givePetWater: (petId, waterId) => command('givePetWater', { petId, waterId }),
     revivePet: petId => command('revivePet', { petId }),
     buyCardPack: () => command('buyCardPack', {}),   // 道藏卡牌包（阶段 373）
-    startQuest: speciesId => command('startQuest', { speciesId }), rerollQuestCard: (speciesId, slot) => command('rerollQuestCard', { speciesId, slot }),
+    // price：同学在页面上看到的价（灵石、悟玉），云函数核对——现在更贵就不扣，请他看清再点（阶段 402）。旧云函数不认，界面那时不传
+    startQuest: (speciesId, price) => command('startQuest', { speciesId, ...priceArgs(price, true) }), rerollQuestCard: (speciesId, slot) => command('rerollQuestCard', { speciesId, slot }),
     beginQuestStage: (speciesId, stage) => command('beginQuestStage', { speciesId, stage }), advanceQuestStory: (speciesId, stage) => command('advanceQuestStory', { speciesId, stage }),
     answerQuestStage: (speciesId, stage, optionId) => command('answerQuestStage', { speciesId, stage, optionId }), playQuestCard: (speciesId, stage, cardId) => command('playQuestCard', { speciesId, stage, cardId }),
-    summonPet: speciesId => command('summonPet', { speciesId }), openChest: index => command('openChest', { index }), exchange: (side, jade) => command('exchange', { side, jade }),
+    summonPet: (speciesId, price) => command('summonPet', { speciesId, ...priceArgs(price, true) }), openChest: (index, price) => command('openChest', { index, ...priceArgs(price, false) }), exchange: (side, jade) => command('exchange', { side, jade }),
     listJade: (jade, price) => command('listJade', { jade, price }), cancelJadeListing: listingId => command('cancelJadeListing', { listingId }), buyJade: (listingId, jade) => command('buyJade', { listingId, jade }),
     ackDeerGift: () => command('ackDeerGift', {}),   // 冬日礼物对话框里点“收下”（阶段 380）
     buyWinterHat: () => command('buyWinterHat', {}), wearWinterHat: (speciesId, on) => command('wearWinterHat', { speciesId, on: !!on }),   // 冬日红绒帽（阶段 380）
@@ -165,7 +178,7 @@
       if (!global.SpiritPetsBundle) throw new Error('灵宠资源没有加载上，请刷新页面再试。');
       const loaded = await global.SpiritPetsBundle.load({ baseURL: BASE });
       const petUI = global.SpiritPetUI.create({ engine, container: container(), title: '灵宠', assetBase: loaded.assetBase, icon,
-        onFocus: openFocus, onQuest: speciesId => openQuest({ quest: speciesId }), onPack: pack => { void showPack(pack); }, onOpen: () => panelChanged(true), onClose: () => panelChanged(false) });
+        onFocus: openFocus, onQuest: speciesId => openQuest({ quest: speciesId }), onPack: pack => { void showPack(pack); }, onHome: goFarm, onMove: syncHistory, onOpen: () => panelChanged(true), onClose: () => panelChanged(false) });
       addPanelLinks(petUI);
       module = { loaded, petUI };
       attachScene();
@@ -217,7 +230,7 @@
       if (resumeView && !speciesId && global.SpiritPetQuestUI) { const view = resumeView; resumeView = null; openQuest(view); return; }
       // 一只都还没有：直接进灵契（阶梯总览），从第一只的挑战开始
       if (!(getSnapshot().pets?.collection || []).length && !speciesId && global.SpiritPetQuestUI) { openQuest('ladder'); return; }
-      await current.petUI.open({ returnLabel: '返回灵田', ...(speciesId ? { speciesId } : {}) });
+      await current.petUI.open(speciesId ? { speciesId } : {});
     } catch (error) { toast(error?.message || '灵宠暂时打不开，请稍后再试。', 'error'); }
     finally { entry?.classList.remove('is-loading'); }
   }
@@ -228,9 +241,69 @@
       // 去卡册、去卡牌坊市：先把灵契、灵宠面板收起来（它们盖着整屏），记下是从哪一章去的，再点“灵宠”就回到那一章
       openCards: cardId => { leaveFor(cardId); host()?.openCards?.(cardId); }, openCardMarket: cardId => { leaveFor(cardId); host()?.openCardsMarket?.(cardId); }, openFocus,
       showPack: (pack, view) => { void showPack(pack, view); },
-      openPets: speciesId => { questUI.close(); void openPets(speciesId); }, onOpen: () => panelChanged(true), onClose: () => panelChanged(false) });
+      openPets: speciesId => { questUI.close(); void openPets(speciesId); }, onUp: () => { void ladderUp(); }, onHome: goFarm, onMove: syncHistory, onOpen: () => panelChanged(true), onClose: () => panelChanged(false) });
     questUI.open(view || 'ladder');
   }
+  // ---------- 返回（阶段 402，2026-12-17 老师：“灵宠板块里面的返回逻辑修改一下，现在用得不是很顺，尤其是返回灵田的时候，一会儿在左边，一会儿在右边。”） ----------
+  // 每一页都一样：左上角“返回”＝回上一级，右上角“回灵田”＝一步回去。上一级由页面层级定，不看是从哪儿点进来的：
+  //   关卡 → 这一章 → 灵契阶梯 → 灵宠主页 → 灵田；宝箱、灵石换悟玉、悟玉集市 → 灵契阶梯；突破试炼 → 灵宠主页。
+  /** 一步回到灵田：灵契、灵宠主页都收起来 */
+  function goFarm() { resumeView = null; goingHome = false; questUI?.close?.(); module?.petUI.close(); syncHistory(); }
+  let goingHome = false;   // 正在从灵契阶梯回灵宠主页（第一次要载入灵宠包，可能要几秒）：这时就算在主页那一级了
+  /** 灵契阶梯的上一级是灵宠主页：主页就在底下的，收起灵契就是；直接进的灵契（从卡册回来、从弹窗进来）就把主页打开。一只都没有的同学没有主页，上一级就是灵田 */
+  async function ladderUp() {
+    if (!questUI?.isOpen()) return;
+    if (module?.petUI.isOpen()) { questUI.close(); module.petUI.element.querySelector('.lp-nav-back')?.focus({ preventScroll: true }); return; }
+    if (!(getSnapshot().pets?.collection || []).length) { goFarm(); return; }
+    if (goingHome) return;
+    goingHome = true; resumeView = null;
+    if (!module) questUI.wait('正在打开灵宠主页……');
+    try {
+      const current = await ensureModule();
+      if (!goingHome) return;   // 等的时候点了“回灵田”
+      questUI.wait('');
+      void current.petUI.open(); questUI.close();   // 先开主页、再收灵契，中间不露出灵田
+      current.petUI.element.querySelector('.lp-nav-back')?.focus({ preventScroll: true });
+    } catch (error) { questUI.wait(''); toast(error?.message || '灵宠主页暂时打不开，请稍后再试。', 'error'); }
+    finally { goingHome = false; syncHistory(); }
+  }
+  /** 灵宠主页里往上退一级；刚发布那几分钟浏览器里可能还是旧的 pet-ui.js（没有 back），那就直接收起来 */
+  function petsUp() { const ui = module?.petUI; if (ui) (ui.back || ui.close)(); }
+  // 手机的系统返回键（浏览器的后退、左滑返回）和左上角一致：在灵宠里每深一级，浏览记录里就多记一页（地址不变），退一页就回上一级；
+  // 用页面上的按钮回去时，多记的页一起退掉。到了灵田就一页不剩，再按返回键照原来的样子离开灵田。
+  const canHistory = (() => { try { return typeof global.history?.pushState === 'function' && global.location.protocol !== 'file:'; } catch (_) { return false; } })();
+  let moving = 0, movingTimer = 0, missed = 0;
+  const historyAt = () => Number(global.history.state?.lpDepth) || 0;
+  function petDepth() {
+    const quest = goingHome ? 0 : questUI?.depth?.() || 0, home = module?.petUI.depth?.() || 0;
+    if (quest) return quest + ((getSnapshot().pets?.collection || []).length ? 1 : 0);
+    return goingHome ? Math.max(1, home) : home;
+  }
+  function syncHistory() {
+    if (!canHistory || moving) return;
+    const want = petDepth(), have = historyAt();
+    if (want > have) { try { for (let d = have + 1; d <= want; d++) global.history.pushState({ ...(global.history.state || {}), lpDepth: d }, ''); } catch (_) { missed = 9; } }
+    else if (want < have && missed < 3) {
+      moving = have - want; clearTimeout(movingTimer);
+      movingTimer = setTimeout(() => { if (moving) { moving = 0; missed++; syncHistory(); } }, 1500);   // 一直没退动（浏览器不让）：试三次就算了
+      global.history.go(want - have);
+    }
+  }
+  global.addEventListener?.('popstate', () => {
+    const own = moving; moving = 0; clearTimeout(movingTimer); missed = 0;
+    if (!own) {   // 同学按了系统返回键：退了几级，就一级一级往上回
+      const hat = doc.querySelector('dialog.wh-panel[open]');
+      if (hat) hat.close();   // 红绒帽的小窗开着：先关它
+      else for (let i = 0, at = historyAt(); i < 6 && petDepth() > at; i++) { if (questUI?.isOpen() && !goingHome) questUI.back(); else if (module?.petUI.isOpen()) petsUp(); else break; }
+    }
+    syncHistory();
+  });
+  // Esc 也是回上一级：焦点在灵宠里时由各自的界面处理；点过的按钮被重画、焦点掉到页面上时在这里接住
+  doc.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || panelOpen <= 0 || container().contains(event.target) || doc.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    if (questUI?.isOpen()) questUI.back(); else petsUp();
+  });
   /** 买到一包道藏（阶段 373）：收起灵宠、灵契，用道藏自己的启封画面逐张揭晓（和每天免费的三卷一样）。view：从灵契哪一页买的，再点“灵宠”就回到那一页 */
   async function showPack(pack, view) {
     module?.petUI.close(); questUI?.close?.();
@@ -342,6 +415,7 @@
   // ---------- 五、启动：灵田进得去以后读一次；已经有灵宠跟着就在后台把包加载好 ----------
   async function start() {
     if (earlyNews.length) setTimeout(() => { for (const [news, from] of earlyNews.splice(0)) noteSkills(news, from); }, 1200);   // 灵宠技能（阶段 384）：进灵田时结算的那一份
+    if (canHistory && historyAt() > 0) syncHistory();   // 在灵宠里刷新了页面：浏览记录里多记的几页退掉，不然返回键要多按几下
     if (!bridge() || !global.SpiritPetCore) return;
     const first = await refreshPets();
     if (!first.ok) return;   // 读不到（比如还没起道号、后台还没更新）：不显示入口，不打扰种田
@@ -362,7 +436,7 @@
 
   // status()：田里那只灵宠现在的状态（模型加载、位置、动作），排查和自动测试用
   // showSkillNews：把一份 petSkills 当作刚收到的播一遍（只播样子、出提示，不碰存档），自测和出图用
-  global.LingtianPets = Object.freeze({ engine, openPets, openQuest, openHomes, icon, get snapshot() { return getSnapshot(); }, status() { try { return companionRef?.getStatus?.() || null; } catch (_) { return null; } },
+  global.LingtianPets = Object.freeze({ engine, openPets, openQuest, openHomes, goFarm, icon, get depth() { return petDepth(); }, get isOpen() { return panelOpen > 0; }, get snapshot() { return getSnapshot(); }, status() { try { return companionRef?.getStatus?.() || null; } catch (_) { return null; } },
     showSkillNews(news) { seenNews.clear(); noteSkills(news, 'test'); },
     plotPoint(index) { try { return layerSeams?.getPlotPoint?.(index) || null; } catch (_) { return null; } },
     get skillWalk() { return walkJob ? { plots: [...walkJob.plots], startedAt: walkJob.startedAt, walked: walkJob.walked, arrivedAt: walkJob.arrivedAt, doneAt: walkJob.doneAt } : null; } });

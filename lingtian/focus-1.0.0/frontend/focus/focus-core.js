@@ -178,6 +178,53 @@
     const unlocked = ensureProgress(state, now);
     return { ok: true, day: dayKey, free: !!target.free, left: makeupInfo(state, now).left, currentStreak: progressMeta(state, now).currentStreak, newUnlocks: unlocked.newUnlocks };
   }
+  // ---------- 修行录的统计（阶段 402，2026-12-17 老师：“在学生静修的修行录中增加静修数据的可视化，比如能看到周日均 月日均 用时（类似番茄todo的饼状图）”） ----------
+  // 三档：今天、本周（周一到周日）、本月。每天的时长和完成几段就取 state.days，和下面的日历、打卡是同一份数、同一种换日（北京时间 0 点），加起来一定对得上；
+  // 按立愿分的用时由 shares 给：[{ day, target, ms }]——云端从 focus_intervals 按天汇总（focus-progress-service.ts），本机从历史记录的 focusByDay 来（historyShares）。
+  // 日均＝这一档的总时长 ÷ 已经过去的天数（今天也算一天）；和上周、上月比的是“同期”：上周同样几天、上个月同样日期之前（上个月没有这一天就到月底）。
+  const STATS_TOP = 5;   // 环形图最多单列五类，其余并成“其他”
+  const shiftDay = (key, n) => new Date(Date.parse(key + 'T00:00:00.000Z') + n * DAY).toISOString().slice(0, 10);
+  /** 立愿当分类用：去掉首尾空白和句末的标点，“读教材”和“读教材。”算一类；空的归“未写内容” */
+  const statsLabel = target => typeof target === 'string' ? target.replace(/\s+/g, ' ').trim().replace(/[\s。．.！!，,、；;…]+$/, '') : '';
+  function historyShares(state) {
+    const rows = [...state.history], active = state.active, out = [];
+    if (active?.kind === 'focus' && !rows.some(row => row.id === active.id)) rows.unshift(active);
+    for (const row of rows) {
+      if (record(row.focusByDay)) for (const [key, ms] of Object.entries(row.focusByDay)) out.push({ day: key, target: row.target, ms });
+      else if (reviewTimestamp(row.startedAt) && reviewTimestamp(row.finishedAt) && row.finishedAt > 0 && day(row.startedAt) === day(row.finishedAt)) out.push({ day: day(row.startedAt), target: row.target, ms: row.elapsedMs });
+    }
+    return out;   // 更早的旧记录没写每天各走了多久，分不清的算在“未写内容”里
+  }
+  function stats(state, now = Date.now(), shares = historyShares(state)) {
+    const today = day(now), monday = shiftDay(today, -((new Date(today + 'T00:00:00.000Z').getUTCDay() + 6) % 7)), first = today.slice(0, 8) + '01';
+    const lastMonthEnd = shiftDay(first, -1), lastMonth = lastMonthEnd.slice(0, 8) + '01', monthEnd = shiftDay(first, 31).slice(0, 8) + '01';
+    const focusOf = key => state.days[key]?.focusMs || 0, sum = (from, to) => { let total = 0; for (let key = from; key <= to; key = shiftDay(key, 1)) total += focusOf(key); return total; };
+    const build = (from, to, previousFrom, previousTo, withBars) => {
+      const bars = []; let totalMs = 0, completed = 0, elapsedDays = 0;
+      for (let key = from; key <= to; key = shiftDay(key, 1)) {
+        const future = key > today, ms = future ? 0 : focusOf(key), done = future ? 0 : state.days[key]?.completed || 0;
+        if (!future) { elapsedDays++; totalMs += ms; completed += done; }
+        bars.push({ day: key, ms, completed: done, future });
+      }
+      const groups = new Map(); let named = 0;
+      for (const row of shares) {
+        if (!record(row) || row.day < from || row.day > today || !(row.ms > 0)) continue;
+        const label = statsLabel(row.target), key = label.toLowerCase(); if (!key) continue;
+        const group = groups.get(key) || { label, ms: 0 }; group.ms += row.ms; named += row.ms; groups.set(key, group);
+      }
+      const sorted = [...groups.values()].sort((a, b) => b.ms - a.ms || (a.label < b.label ? -1 : 1)), rest = sorted.slice(STATS_TOP);
+      const slices = sorted.slice(0, STATS_TOP).map(group => ({ kind: 'target', label: group.label, ms: group.ms }));
+      if (rest.length) slices.push({ kind: 'other', label: '其他', count: rest.length, ms: rest.reduce((total, group) => total + group.ms, 0) });
+      if (totalMs - named >= 1000) slices.push({ kind: 'none', label: '未写内容', ms: totalMs - named });
+      return { from, to, elapsedDays, totalMs, averageMs: Math.round(totalMs / elapsedDays), completed, previous: { from: previousFrom, to: previousTo, totalMs: sum(previousFrom, previousTo) }, slices, ...(withBars ? { bars } : {}) };
+    };
+    const sameDay = lastMonth.slice(0, 8) + today.slice(8), yesterday = shiftDay(today, -1);
+    return { today, ranges: {
+      day: build(today, today, yesterday, yesterday, false),
+      week: build(monday, shiftDay(monday, 6), shiftDay(monday, -7), shiftDay(today, -7), true),
+      month: build(first, shiftDay(monthEnd, -1), lastMonth, sameDay > lastMonthEnd ? lastMonthEnd : sameDay, true),
+    } };
+  }
   function progress(state, now = Date.now(), input = {}) {
     const query = progressQuery(now, input), count = new Date(Date.UTC(Number(query.month.slice(0, 4)), Number(query.month.slice(5, 7)), 0)).getUTCDate();
     const days = Array.from({ length: count }, (_, index) => {
@@ -190,7 +237,7 @@
       unlocked: own(state.achievements || {}, entry.id), unlockedAt: state.achievements?.[entry.id]?.unlockedAt ?? null }));
     return { timezone: 'Asia/Shanghai', ...query, checkInMs: CHECK_IN_MS, days,
       monthFocusMs: days.reduce((sum, row) => sum + row.focusMs, 0), monthQualifiedDays: days.filter(row => row.qualified && !row.inFuture).length,
-      summary, achievements, makeup: makeupInfo(state, now), ...progressRecords(state, query.day, now) };
+      summary, achievements, makeup: makeupInfo(state, now), stats: stats(state, now), ...progressRecords(state, query.day, now) };
   }
   // 智慧课堂（2026-12-02）：悟玉改为“每满 5 分钟专注得 1”（25 分钟得 5），与 pet-rules.js 的 SpiritPetRules.focusBase 同口径
   //（网页里本文件不一定在 pet-rules.js 之后加载，所以这里直接写公式；改数值时两处一起改）。新开始的专注段按新公式记下 reward。
@@ -423,5 +470,5 @@
     result.progressSummary = progressSummary(state, now);
     return result;
   }
-  global.SpiritFocusCore = Object.freeze({ VERSION, MINUTE, DAY, HISTORY_LIMIT, CHECK_IN_MS, empty, validate, normalizeSettings, normalizeIdentity, setIdentity, day, reward, touch, isLive, start, pause, resume, advance, cancel, startBreak, endBreak, setSettings, buy, equip, snapshot, ensureProgress, progress, legacyReward, knownReward, sessionReview, clone, fail, validProfile, MAKEUP, makeupInfo, makeup });
+  global.SpiritFocusCore = Object.freeze({ VERSION, MINUTE, DAY, HISTORY_LIMIT, CHECK_IN_MS, empty, validate, normalizeSettings, normalizeIdentity, setIdentity, day, reward, touch, isLive, start, pause, resume, advance, cancel, startBreak, endBreak, setSettings, buy, equip, snapshot, ensureProgress, progress, legacyReward, knownReward, sessionReview, clone, fail, validProfile, MAKEUP, makeupInfo, makeup, stats, STATS_TOP });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

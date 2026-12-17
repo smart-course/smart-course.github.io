@@ -10,13 +10,35 @@
   const uuid = () => global.crypto?.randomUUID?.() || 'focus-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 14);
   const clone = value => JSON.parse(JSON.stringify(value));
   const failure = error => ({ ok: false, code: error?.code || 'focus_network_error', message: error?.message || '静修连接已中断，计时已暂停。请重新连接后手动继续。' });
+  // 你在另一个页面（或另一台设备）打开了静修：这一页停下，点“在这里继续”再换回来（阶段 402）
+  const MOVED_TEXT = '你在另一个页面打开了静修，这一页先停下。';
+  // 页面标识（阶段 402）：云端按它认“哪一页在计时”。原来每次打开都用新的随机标识，刷新一下，云端就把上一次的自己当成“另一页面”。
+  // 现在存在 sessionStorage 里，刷新、后退回来都不换，指令的序号也接着往下数（离开时那条 close 迟到了，也不会把新打开的这一页关掉）。
+  // 用着的时候不留在 sessionStorage 里：“复制标签页”会把它一起带走，两页就成了同一个；离开页面时再写回去。新开的标签页（navigate）一律用新的。
+  const CLIENT_KEY = 'lingtian-focus-client';
+  let pageClientValue = null;
+  function pageClient() {
+    if (pageClientValue) return pageClientValue;
+    let kept = null;
+    try {
+      const raw = global.sessionStorage.getItem(CLIENT_KEY), kind = global.performance?.getEntriesByType?.('navigation')?.[0]?.type;
+      global.sessionStorage.removeItem(CLIENT_KEY);
+      const value = raw && kind !== 'navigate' ? JSON.parse(raw) : null;
+      if (value && /^[A-Za-z0-9_-]{8,96}$/.test(value.id) && Number.isSafeInteger(value.sequence) && value.sequence >= 0) kept = { id: value.id, sequence: value.sequence };
+    } catch (_) { /* 浏览器不让用 sessionStorage：照旧每次一个新的 */ }
+    pageClientValue = kept || { id: uuid(), sequence: 0 };
+    // 多留 100 号：离开时还会再发一条 close，排在这里记的号后面
+    global.addEventListener?.('pagehide', () => { try { global.sessionStorage.setItem(CLIENT_KEY, JSON.stringify({ id: pageClientValue.id, sequence: pageClientValue.sequence + 100 })); } catch (_) { /* 同上 */ } });
+    global.addEventListener?.('pageshow', event => { if (event.persisted) try { global.sessionStorage.removeItem(CLIENT_KEY); } catch (_) { /* 同上 */ } });
+    return pageClientValue;
+  }
   function makeError(code, message, status) { const error = new Error(message); error.code = code; error.status = status; return error; }
   function create(options = {}) {
     const Core = global.SpiritFocusCore;
     if (!Core) throw new Error('静修资源尚未准备完成。');
     const accountKey = String(options.accountKey || '');
     const profileId = String(options.profileId || 'cloud:' + accountKey);
-    const clientId = String(options.clientId || uuid());
+    const client = options.clientId ? { id: String(options.clientId), sequence: 0 } : pageClient();
     const nickname = String(options.nickname || '修习者').trim().slice(0, 40) || '修习者';
     const host = options.host || global, doc = options.document || global.document;
     const fetcher = options.fetch || (global.fetch && global.fetch.bind(global));
@@ -42,14 +64,14 @@
     let interval = null, pending = 0, interactivePending = 0, heartbeatPending = false, queue = Promise.resolve();
     let queuedMutations = 0, backgroundRequest = null, pauseRequest = null, lastRunSequence = 0;
     const runIntents = new Set();
-    let revision = -1, serverTime = 0, sequence = 0, epoch = 0, foregroundRevision = 0, latestSuccessfulSequence = 0, lastAcceptedAt = clock.mono();
+    let revision = -1, serverTime = 0, epoch = 0, foregroundRevision = 0, latestSuccessfulSequence = 0, lastAcceptedAt = clock.mono();
     let lastTickMono = clock.mono(), lastTickWall = clock.wall(), lastHeartbeatAt = clock.mono(), lastDirectoryAt = clock.mono();
     let displayAnchorAt = clock.mono(), displayAnchorElapsed = 0;
-    let pauseLatch = true, pauseReason = 'restore', frozenElapsed = null, lockConflict = false;
+    let pauseLatch = true, pauseReason = 'restore', frozenElapsed = null, lockConflict = false, movedAway = false;   // movedAway：被另一页接过去了
     let pauseInFlight = 0;
     let lastHistoryKey = '', frozenHistory = Object.freeze([]);
     const foreground = () => activeView && (!doc || (doc.visibilityState !== 'hidden' && (typeof doc.hasFocus !== 'function' || doc.hasFocus())));
-    const ownSession = () => !state.active?.ownerClientId || state.active.ownerClientId === clientId;
+    const ownSession = () => !state.active?.ownerClientId || state.active.ownerClientId === client.id;
     const running = () => state.active?.status === 'running' && ownSession() && !pauseLatch && !lockConflict && foreground() && connection === 'connected';
     function currentElapsed() {
       if (!state.active) return 0;
@@ -98,7 +120,7 @@
     }
     function getSnapshot() {
       const active = state.active ? { ...state.active } : null;
-      const effectiveLock = lockConflict || (!!active?.ownerClientId && active.ownerClientId !== clientId && active.status === 'running');
+      const effectiveLock = lockConflict || (!!active?.ownerClientId && active.ownerClientId !== client.id && active.status === 'running');
       if (active) {
         active.elapsedMs = currentElapsed(); active.remainingMs = Math.max(0, active.minutes * 60000 - active.elapsedMs);
         if (active.status === 'running' && (pauseLatch || effectiveLock || !foreground() || connection !== 'connected')) {
@@ -107,7 +129,7 @@
         active.pauseReason = active.status === 'paused' ? publicPauseReason(active.pauseReason) : '';
       }
       const projectedFocus = active?.kind === 'focus' ? Math.max(0, active.elapsedMs - (state.active?.elapsedMs || 0)) : 0;
-      return { ...state, active, online: true, profileId, clientId, activeView,
+      return { ...state, active, online: true, profileId, clientId: client.id, activeView, movedAway,
         connection, connected: connection === 'connected', connectionError, busy: interactivePending > 0 || queuedMutations > 0,
         storageError: '', protectedSave: false, lockConflict: effectiveLock,
         totalFocusMs: state.totalFocusMs + projectedFocus, todayFocusMs: state.todayFocusMs + projectedFocus,
@@ -145,7 +167,7 @@
       connectionError = failure(error).message; stopTimer(); emit();
     }
     function command(action, args = {}) {
-      return { accountKey, requestId: uuid(), action, args: { ...args, clientId, clientSequence: ++sequence } };
+      return { accountKey, requestId: uuid(), action, args: { ...args, clientId: client.id, clientSequence: ++client.sequence } };
     }
     function superseded() { return { ok: false, code: 'focus_request_superseded', message: '' }; }
     function cancelBackground() {
@@ -172,7 +194,7 @@
       if (timers.setTimeout) timeout = timers.setTimeout(() => interrupt(makeError('focus_timeout', '静修连接超时，计时已暂停。请重新连接后手动继续。')), REQUEST_TIMEOUT_MS);
       try {
         const transport = (async () => {
-          const url = body ? '/api/focus' : '/api/focus?clientId=' + encodeURIComponent(clientId) + '&accountKey=' + encodeURIComponent(accountKey);
+          const url = body ? '/api/focus' : '/api/focus?clientId=' + encodeURIComponent(client.id) + '&accountKey=' + encodeURIComponent(accountKey);
           const response = await fetcher(url, {
             method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', keepalive,
             headers: body ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
@@ -210,7 +232,7 @@
       }
       if (Object.hasOwn(next, 'rooms')) lastDirectoryAt = clock.mono();
       state = { ...state, ...next, revision, active, history: frozenHistory, profileId };
-      lockConflict = !!next.lockConflict || (!!active?.ownerClientId && active.ownerClientId !== clientId && active.status === 'running');
+      lockConflict = !!next.lockConflict || (!!active?.ownerClientId && active.ownerClientId !== client.id && active.status === 'running');
       lastAcceptedAt = clock.mono();
       // 普通设置响应不能推迟心跳，也不能令秒表向回跳；账本仍只采用服务器确认值。
       if (context.heartbeat) lastHeartbeatAt = lastAcceptedAt;
@@ -248,8 +270,9 @@
           if (isTransportError(error)) connectionFailure(error);
           else {
             if (error.code === 'focus_other_tab' || error.code === 'focus_session_owned') {
-              freeze('other_tab'); lockConflict = true; connection = 'disconnected'; connectionError = error.message; stopTimer();
-              // 读取当前进度供本人查看，不用 open 夺取另一设备的席位或会话。
+              // open 现在总是接得过来；还被拒绝的只有没更新的云函数，那时照它说的显示
+              movedAway = body.action !== 'open'; freeze('other_tab'); lockConflict = true; connection = 'disconnected'; connectionError = movedAway ? MOVED_TEXT : error.message; stopTimer();
+              // 读取当前进度供本人查看；不自动抢回来，等同学自己点“在这里继续”。
               try { const latest = await request(null); if (!destroyed) accept(latest); } catch (readError) { if (readError?.code === 'account_mismatch' || readError?.status === 401) connectionFailure(readError); }
             }
             if (error.payload?.snapshot && error.payload.accountKey === accountKey) { try { accept(error.payload); } catch (_) {} }
@@ -368,15 +391,18 @@
       if (destroyed) return { ok: false, code: 'focus_closed', message: '静修已关闭，请重新进入。' };
       if (!foreground()) return waitForForeground();
       const requestedForeground = foregroundRevision;
-      freeze('restore'); cancelBackground(); connection = 'connecting'; connectionError = ''; stopTimer(); emit();
+      freeze('restore'); cancelBackground(); movedAway = false; connection = 'connecting'; connectionError = ''; stopTimer(); emit();
       // 旧暂停/离室失败会改变 epoch。先收束此前命令，再建立本次显式 open，
-      // 避免把旧连接错误直接当成重连结果；活跃的另一页面仍由服务器拒绝接管。
+      // 避免把旧连接错误直接当成重连结果；别的页面还开着时，云端让它停下、换到这一页（阶段 402）。
       await queue;
       while (pauseRequest) await pauseRequest.promise;
       if (destroyed) return { ok: false, code: 'focus_closed', message: '静修已关闭，请重新进入。' };
       if (!foreground() || requestedForeground !== foregroundRevision) return waitForForeground();
       const openingEpoch = epoch; connection = 'connecting'; connectionError = ''; emit();
-      const result = await perform('open', {}, { connect: true, needsForeground: true });
+      movedAway = false;   // 刚才收束的旧命令可能又被挡了一次
+      let result = await perform('open', {}, { connect: true, needsForeground: true });
+      // 这个标识以前发到过更后面的号（比如恢复了很久以前关掉的标签页）：云端不认这一条，换个新标识再连一次
+      if (result.ok && result.result?.stale && !destroyed) { client.id = uuid(); result = await perform('open', {}, { connect: true, needsForeground: true }); }
       // 资源懒加载、排队或网络响应期间失焦，也必须离开“连接中”，让返回后的用户能手动重连。
       if (!destroyed && (result.code === 'focus_not_foreground' || (result.ok && openingEpoch !== epoch))) return waitForForeground();
       if (!result.ok && connection === 'connecting') { connection = 'disconnected'; connectionError = result.message || '连接未完成，请点击重新连接。'; emit(); }
@@ -395,6 +421,13 @@
         activeView = true; return reconnect();
       },
       reconnect,
+      /** “在这里继续”（阶段 402）：从另一个页面换回来，那边正走着的一段由云端先暂停、记好时间；换回来以后这一段接着走（resume: false 时只换回来） */
+      async continueHere({ resume = true } = {}) {
+        const result = await reconnect();
+        if (!result.ok || !resume) return result;
+        if (state.active?.status !== 'paused' || !state.room || !Number.isInteger(state.seatId)) return result;
+        return perform('resume', {}, { needsForeground: true, allowRun: true });
+      },
       selectScene(sceneId) { return pauseAndPerform('scene', 'selectScene', { sceneId }); },
       selectSeat(seatId) { return state.seatId !== seatId ? pauseAndPerform('seat', 'selectSeat', { seatId }) : perform('selectSeat', { seatId }); },
       start(input = {}) { const mode = input.mode || 'pomodoro'; return perform('start', { target: input.target, minutes: input.minutes ?? (mode === 'pomodoro' ? state.settings.pomodoroFocusMinutes : 25), mode }, { needsForeground: true, allowRun: true }); },

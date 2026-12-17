@@ -41,8 +41,6 @@
 .pq-realm { font-size: 13px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(232, 196, 106, .2); border: 1px solid rgba(232, 196, 106, .5); color: #fbeab6; white-space: nowrap; }
 .pq-head .pq-btn { color: #f7efd9; background: rgba(12, 32, 25, .35); border-color: rgba(232, 196, 106, .35); }
 .pq-head .pq-btn:hover:not(:disabled) { background: rgba(12, 32, 25, .6); }
-.pq-head-back span { display: none; }
-.pq-head-close, .pq-head-back { flex: none; }
 
 /* 数额：图标＋数字 */
 .pq-amt { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; vertical-align: middle; }
@@ -171,6 +169,41 @@
 .pq-fee td small { display: block; font-size: 13px; font-weight: 700; }
 .pq-fee tr.is-short td, .pq-fee tr.is-short th { color: var(--pq-red); }
 .pq-confirm-list { padding-left: 1.2em !important; list-style: disc !important; }
+/* ---- 限时活动的划价（阶段 402，2026-12-17 老师：“做一个划去旧价格，下面增加新价格的打折效果”）：旧价灰、划一道线，下面一行新价用朱红加大；旁边一枚朱红小签写到哪一天 ---- */
+.pq-price { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.3; vertical-align: middle; }
+.pq-price-old { color: #6f675a; font-family: var(--pq-font-num); font-size: 14px; font-weight: 600; text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: #b4492f; }
+.pq-price.is-cut .pq-price-old { padding-left: 24px; }
+.pq-price.is-cut .pq-price-now { color: #bd3717; }
+.pq-price.is-cut .pq-price-now b { font-size: 1.2em; }
+.pq-price-new { color: #bd3717; font-family: var(--pq-font-num); font-weight: 800; font-size: 1.14em; }
+.pq-fee td .pq-price-old, .pq-fee td .pq-price-new { display: block; line-height: 1.35; }
+.pq-fee td .pq-price-new { font-size: 18px; }
+.pq-fee .pq-later { display: block; color: #2f6b4a; font-family: var(--pq-font-label); font-weight: 700; }
+.pq-fee td small.pq-later-when { color: var(--pq-muted); font-family: var(--pq-font-body); font-weight: 600; }
+.pq-promo-tag { display: inline-block; padding: 1px 9px; border-radius: 999px; background: #bd3717; color: #fff7e6; font-family: var(--pq-font-label); font-size: 13px; font-weight: 700; line-height: 1.6; white-space: nowrap; }
+.pq-fee th .pq-promo-tag { display: block; width: max-content; margin-top: 3px; }
+.pq-promo-note { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border: 1px solid #e3a98f; border-radius: 12px; background: #fff3ea; color: #5e3413; font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
+.pq-promo-note .pq-promo-tag { flex: none; margin-top: 1px; }
+.pq-promo-note > span:last-child { text-wrap: pretty; }
+.pq-price-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 14px; }
+.pq-reward .pq-price-row { flex: 1 0 100%; padding: 4px 0 2px; }
+.pq-reward-more { flex: 1 0 100%; font-size: 14px; color: #6b4a10; }
+.pq-confirm .pq-price-row { font-size: 17px; }
+.pq-summon .pq-fee { max-width: 420px; text-align: right; }
+.pq-owed { display: flex; flex-direction: column; }
+.pq-owed li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 2px; border-bottom: 1px dashed #e4dcc6; }
+.pq-owed li > span { display: flex; flex-direction: column; min-width: 0; line-height: 1.4; }
+.pq-owed li > span:last-child { text-align: right; align-items: flex-end; flex: none; }
+.pq-owed b { font-family: var(--pq-font-num); font-size: 16px; }
+.pq-owed li > span:first-child b { font-family: var(--pq-font-title); font-size: 17px; color: var(--pq-green); }
+.pq-owed small { font-size: 14px; color: var(--pq-muted); }
+.pq-owed li > span:last-child small { font-size: 13px; white-space: nowrap; }
+.pq-owed-sum { align-items: center; font-size: 16px; font-weight: 600; }
+.pq-owed-sum small { font-size: 14px; color: var(--pq-muted); font-weight: 600; }
+@media (max-width: 420px) { .pq-promo-note { flex-direction: column; gap: 5px; } }
+.pq-root .pq-reward { display: block; }   /* 一行图标＋文字，下面可以再接一行价 */
+.pq-reward > .pq-ic { margin-right: 4px; }
+.pq-reward-more { display: block; }
 .pq-lineup { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .pq-lcard { position: relative; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--pq-r) 55%, #fff); background: linear-gradient(180deg, color-mix(in srgb, var(--pq-r) 12%, #fffdf5), #fffdf5 60%);
   padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -194,7 +227,7 @@
 .pq-stage-text small { font-size: 12px; color: var(--pq-muted); }
 .pq-stage-go { display: flex; justify-content: flex-end; }
 .pq-summoned { background: linear-gradient(180deg, #fff8e2, #fffdf5); border-color: #e4c879; }
-.pq-summon p { max-width: 36em; }
+.pq-summon p { max-width: 36em; text-wrap: balance; }
 
 /* 故事 */
 .pq-scene { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; }
@@ -336,8 +369,6 @@
 
 /* ---------- 放宽：平板与桌面 ---------- */
 @media (min-width: 640px) {
-  .pq-head-back span { display: inline; }
-  .pq-head-back { padding: 0 14px; width: auto; }
   .pq-ladder { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pq-ladder-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pq-step { grid-template-columns: 1fr; justify-items: center; text-align: center; min-height: 200px; padding: 16px 12px; }
@@ -647,11 +678,13 @@ button.pq-chest-btn:hover .pq-chest-glow, button.pq-chest-btn:focus-visible .pq-
 .pq-mk-info b { font-size: 16px; }
 .pq-mk-info small { font-size: 14px; color: var(--pq-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pq-mk-act { display: inline-flex; align-items: center; gap: 8px; }
+.pq-mk-act .pq-btn { flex: none; white-space: nowrap; }   /* 窄手机上“买入”不拆成两行（阶段 402） */
 .pq-mk-act input, .pq-mk-form input { width: 76px; min-height: 40px; padding: 6px 8px; border: 1px solid #cfc7ad; border-radius: 10px; background: #fff; font: inherit; text-align: center; color: var(--pq-ink); }
 .pq-mk-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin-top: 4px; padding-top: 12px; border-top: 1px dashed var(--pq-line); }
 .pq-mk-form label { display: flex; flex-direction: column; gap: 4px; font-size: 15px; font-weight: 600; color: var(--pq-muted); }
 .pq-mk-form input { width: 120px; text-align: left; }
 @media (max-width: 520px) { .pq-mk li { grid-template-columns: 1fr auto; } .pq-mk-info { grid-column: 1; } .pq-mk-act { grid-column: 2; grid-row: 1 / span 2; } .pq-mk-form input { width: 104px; } }
+@media (max-width: 380px) { .pq-mk li .pq-mk-act input { width: 58px; } }
 
 /* 试玩身份的说明条（2026-12-03）：老师的测试账号在灵契阶梯上看到的提示，配色同“可挑战”的小牌 */
 .pq-trial { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border: 1px solid #e6c877; border-radius: 12px; background: #fdf6dc; color: #5c4010; font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
@@ -907,3 +940,70 @@ button.pq-chest-btn:hover .pq-chest-glow, button.pq-chest-btn:focus-visible .pq-
 /* 阵图下面：买一包道藏（阶段 373） */
 .pq-packrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-top: 12px; border-top: 1px dashed var(--pq-line); }
 .pq-packrow .pq-note { flex: 1 1 260px; }
+
+/* ================= 返回和回灵田（阶段 402，2026-12-17） =================
+   左上角“返回”、右上角“回灵田”每一页都一样（.lp-nav，在 pets-host.css）；顶栏给它们让出两边。
+   手机竖着时分两行：第一行 返回｜标题｜回灵田，第二行境界、灵石、悟玉；手机横着、电脑一行。 */
+.pq-head { min-height: 62px; padding-left: calc(max(12px, env(safe-area-inset-left)) + 108px); padding-right: calc(max(12px, env(safe-area-inset-right)) + 108px); }
+@media (max-width: 560px) {
+  .pq-head { flex-direction: column; justify-content: flex-start; gap: 5px; padding-bottom: 7px; }
+  .pq-brand, .pq-brand h1, .pq-brand > p { text-align: center; }
+  .pq-brand { display: flex; flex-direction: column; justify-content: center; align-items: center; min-height: 44px; max-width: 100%; flex: none; }
+  .pq-brand h1 { font-size: 21px; letter-spacing: .14em; text-indent: .14em; }
+  .pq-brand > p:not(.pq-brand-realm) { max-width: 100%; line-height: 1.35; }
+  .pq-brand .pq-brand-realm { display: none; }
+  .pq-wallet { flex-direction: row; align-items: center; justify-content: center; gap: 8px; }
+  .pq-wallet .pq-realm { display: inline-block; font-size: 13px; padding: 1px 10px; }
+  .pq-immersive .pq-wallet { display: none; }   /* 正在读故事、论道：用不着看余额，这一行让给画面和题目 */
+  .pq-toast { top: calc(max(8px, env(safe-area-inset-top)) + 92px); }   /* 顶栏是两行：小提示让到它下面，不盖住灵石和悟玉 */
+  .pq-immersive .pq-toast { top: calc(max(8px, env(safe-area-inset-top)) + 60px); }
+}
+@media (max-height: 520px) and (orientation: landscape) { .pq-head { min-height: 56px; padding-bottom: 4px; } }
+@media (max-width: 380px) { .pq-page[data-theme] .pq-hero h2 { font-size: 22px; letter-spacing: .02em; white-space: nowrap; } }   /* 很窄的手机：章名一行放下 */
+
+/* ================= 进灵田的活动弹窗（pet-promo.js，阶段 402，2026-12-17） =================
+   底子和灵契的卡片、冬日礼物的对话框一样：米白的底、金线、墨绿的字，左边（手机竖着在上面）是灵宠的立像。对话框不在 .pq-root 里，字体和颜色的变量再定义一遍 */
+.pq-promo { --pq-ink: #2c4a3c; --pq-muted: #4f6157; --pq-green: #1f3a2f; --pq-green2: #3f6658; --pq-paper: #fffdf5; --pq-line: #e2d9bf;
+  --pq-font-title: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  --pq-font-label: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  --pq-font-body: "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  --pq-font-num: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  width: min(620px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 16px); margin: auto; padding: 0; border: 0; border-radius: 22px; background: transparent; color: var(--pq-ink);
+  font-family: var(--pq-font-body); font-size: 16px; line-height: 1.65; overflow: auto; overscroll-behavior: contain; -webkit-text-size-adjust: 100%; }
+.pq-promo::backdrop { background: rgba(14, 30, 26, .58); }
+.pq-promo *, .pq-promo *::before { box-sizing: border-box; }
+:where(.pq-promo) :where(h2, p) { margin: 0; padding: 0; }
+:where(.pq-promo) :where(button) { font: inherit; color: inherit; }
+.pq-promo :focus-visible { outline: 3px solid #e49d5b; outline-offset: 2px; }
+.pq-promo-card { position: relative; display: grid; grid-template-columns: 210px minmax(0, 1fr); border: 1px solid #e0cf9d; border-radius: 22px; overflow: hidden; background: linear-gradient(160deg, #fffdf5 0%, #fdf6e3 100%); box-shadow: inset 0 0 0 4px #fffdf5, inset 0 0 0 5px rgba(201, 165, 74, .4); }
+.pq-promo-pic { position: relative; display: grid; grid-template-columns: 100%; place-items: end center; overflow: hidden; margin: 5px 0 5px 5px; border-radius: 16px 0 0 16px; padding: 14px 0 20px; background: radial-gradient(ellipse at 50% 42%, #f4f8e4 0, #d8e8cf 62%, #bcd5c0 100%); }
+.pq-promo-pic img { width: 262px; max-width: none; height: auto; }   /* 立像四周本来留着空，放大一点、多出来的是透明边 */
+.pq-promo-text { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; padding: 22px 22px 20px; }
+.pq-promo h2 { padding-right: 40px; font-family: var(--pq-font-title); font-size: 27px; font-weight: 700; letter-spacing: .06em; line-height: 1.25; color: var(--pq-green); }
+.pq-promo p { overflow-wrap: anywhere; }
+.pq-promo p b { color: #bd3717; font-weight: 800; }
+.pq-promo-sample { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px 16px; width: 100%; margin: 2px 0; padding: 8px 12px 9px; border: 1px solid #efd99b; border-radius: 12px; background: #fdf4d9; }
+.pq-promo-sample > span:first-child { flex: 1 0 100%; font-family: var(--pq-font-label); font-weight: 700; color: #6b4a10; }
+.pq-promo-small { font-size: 14px; color: var(--pq-muted); }
+.pq-promo-actions { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; margin-top: 5px; }
+.pq-promo-actions .pq-btn { flex: 1 1 120px; }
+.pq-promo-x { position: absolute; z-index: 1; right: 10px; top: 10px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: #6d6450; cursor: pointer; }
+.pq-promo-x:hover { background: #f3e9cf; }
+.pq-promo-x svg { width: 22px; height: 22px; }
+@media (max-width: 560px) {
+  .pq-promo-card { grid-template-columns: 1fr; }
+  .pq-promo-pic { margin: 5px 5px 0; border-radius: 16px 16px 0 0; padding: 14px 8px 8px; }
+  .pq-promo-pic img { width: auto; height: 190px; margin-top: -56px; }
+  .pq-promo-text { padding: 14px 18px 18px; }
+  .pq-promo h2 { padding-right: 0; font-size: 25px; }
+  .pq-promo-x { color: #3f5348; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .pq-promo { width: min(700px, calc(100vw - 24px)); line-height: 1.5; }
+  .pq-promo-pic img { width: 222px; margin-top: -20px; }
+  .pq-promo-text { gap: 4px; padding: 14px 20px 14px; }
+  .pq-promo h2 { font-size: 23px; }
+  .pq-promo-sample { padding: 5px 12px 6px; }
+  .pq-promo-sample > span:first-child { flex: 0 0 auto; align-self: center; }
+}
+@media (prefers-reduced-motion: no-preference) { .pq-promo[open] { animation: pq-rise .28s ease-out; } }   /* 动整个对话框，不动里面的卡片：里面动的话会闪一下滚动条 */

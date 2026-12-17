@@ -48,8 +48,6 @@ body.lp-panel-open { overflow: hidden; }
   .pet-home .pet-wallet strong { font-size: 16px; }
   .pet-home .pet-money-icon .lp-icon { width: 17px; height: 17px; }
   .pet-home .pet-wallet > .pet-money-icon { display: inline-flex; }   /* 包内样式在 380px 以下把钱包里的 span 全藏了：图标要留着 */
-  .pet-home .pet-home-back { white-space: nowrap; padding-left: 9px; padding-right: 11px; }
-  .pet-home .pet-home-back span { max-width: none; }
   .pet-home .lp-panel-links { gap: 6px; padding-top: 4px; }
   .pet-home .lp-panel-links .pet-button { flex: 1 1 30%; padding: 6px 8px; }
   .pet-home .lp-panel-links .lp-long { display: none; }
@@ -78,9 +76,9 @@ body.lp-panel-open { overflow: hidden; }
    快乐体、漫黑只有一种字重，写成 100—900，免得浏览器自己加粗变糊；全圆体只写 400，题干一类要加粗的地方由浏览器加粗。
    快乐体的英文字母和数字是手绘变形的（选项的 A、B、C 认不清，“0”像“D”），用 unicode-range 只让它管汉字和中文标点，字母、数字落到全圆体。
    快乐体的汉字字面只有 0.83 个字宽（全圆体 0.89），同样字号看着小一号，用 size-adjust: 108% 补齐（不支持的旧浏览器照原样显示）。 */
-@font-face { font-family: "LingtianPetTitle"; src: url("fonts/pet-title.woff2?v=b8e0c14eb2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; size-adjust: 108%; unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
-@font-face { font-family: "LingtianPetBody"; src: url("fonts/pet-body.woff2?v=8dc0eb0f36") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: "LingtianPetStory"; src: url("fonts/pet-story.woff2?v=1c1b8b5293") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "LingtianPetTitle"; src: url("fonts/pet-title.woff2?v=4c4b761aa3") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; size-adjust: 108%; unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
+@font-face { font-family: "LingtianPetBody"; src: url("fonts/pet-body.woff2?v=7a4d1a78ae") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "LingtianPetStory"; src: url("fonts/pet-story.woff2?v=2f933eda0f") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 #lp-host .pet-home {
   --lp-font-title: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);   /* 页面标题、灵宠名字、各块标题、宠粮名 */
   --lp-font-label: "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);   /* 按钮、小牌、标签 */
@@ -93,7 +91,6 @@ body.lp-panel-open { overflow: hidden; }
   font-family: var(--lp-font-body);
 }
 /* 顶栏 */
-#lp-host .pet-home .pet-home-back { font-family: var(--lp-font-label); font-size: 16px; font-weight: 700; color: #4f4a36; }
 #lp-host .pet-home .pet-home-seal { font-family: var(--lp-font-title); }
 #lp-host .pet-home .pet-home-brand h1 { font-family: var(--lp-font-title); font-size: 29px; font-weight: 700; color: #34492f; }
 #lp-host .pet-home .pet-home-brand p { font-size: 14px; color: var(--lp-muted); }
@@ -200,7 +197,6 @@ body.lp-panel-open { overflow: hidden; }
 #lp-host .pet-home .pet-trial-loading > p { font-size: 15px !important; color: var(--lp-muted); }
 /* 手机竖屏 */
 @media (max-width: 700px) {
-  #lp-host .pet-home .pet-home-back { font-size: 15px; }
   #lp-host .pet-home .pet-home-brand h1 { font-size: 24px; }
   #lp-host .pet-home .pet-home-notice { font-size: 14px; }
   #lp-host .pet-home .lp-panel-links .pet-button { font-size: 15px !important; }
@@ -234,7 +230,6 @@ body.lp-panel-open { overflow: hidden; }
 }
 /* 手机横屏（矮屏）：观灵台和一排灵宠本来就挤，标题收一点，正文不小于 15px */
 @media (max-height: 540px) and (min-width: 640px) {
-  #lp-host .pet-home .pet-home-back { font-size: 15px; }
   #lp-host .pet-home .pet-home-brand h1 { font-size: 23px; }
   #lp-host .pet-home .pet-species-card strong { font-size: 16px; }
   #lp-host .pet-home .pet-species-card small { font-size: 13px; font-weight: 700; }
@@ -417,4 +412,41 @@ body.lp-panel-open { overflow: hidden; }
   #lp-host .pet-home .lp-skill-confirm { width: min(620px, 100%); max-height: 100%; gap: 6px; padding: 12px 14px; }
   #lp-host .pet-home .lp-skill-confirm-body ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #lp-host .pet-home .lp-skill-confirm-body li { font-size: 13px; line-height: 1.5; }
+}
+
+/* ================= 返回和回灵田（阶段 402，2026-12-17） =================
+   老师：“灵宠板块里面的返回逻辑修改一下，现在用得不是很顺，尤其是返回灵田的时候，一会儿在左边，一会儿在右边。”
+   灵宠主页（pet-ui.js）和灵契各页（pet-quest-ui.js）共用这两颗：左上角“返回”、右上角“回灵田”，钉在整屏的两个角上，
+   每一页、电脑、手机竖着横着，位置、大小、图标、文字都一样。顶栏里别的东西（标题、境界、灵石悟玉）给它们让出两边。 */
+.lp-nav { position: absolute; z-index: 4; top: max(8px, env(safe-area-inset-top)); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 96px; height: 44px; margin: 0; padding: 0 6px;
+  border: 1px solid #d3b36a; border-radius: 14px; background: #fffaf0; color: #2c4a3c; font: 700 16px/1 "LingtianPetTitle", "LingtianPetBody", var(--sans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif); white-space: nowrap; cursor: pointer;
+  box-shadow: 0 2px 6px rgba(26, 44, 34, .14); -webkit-tap-highlight-color: transparent; }
+.lp-nav:hover { background: #fff1d2; }
+.lp-nav:active { transform: translateY(1px); }
+.lp-nav:focus-visible { outline: 3px solid #e49d5b; outline-offset: 2px; }
+.lp-nav > svg { width: 20px; height: 20px; flex: none; }
+.lp-nav-home > svg { color: #3f7d4a; }
+.lp-nav-back { left: max(12px, env(safe-area-inset-left)); }
+.lp-nav-home { right: max(12px, env(safe-area-inset-right)); }
+/* 灵宠主页的顶栏：和灵契各页同样高低，标题在“返回”右边，灵石悟玉在“回灵田”左边 */
+#lp-host .pet-home .pet-home-shell { padding-top: max(8px, env(safe-area-inset-top)); }
+#lp-host .pet-home .pet-home-header { max-width: none; min-height: 52px; padding: 0 112px 8px; gap: 12px; box-sizing: border-box; }
+#lp-host .pet-home .pet-home-brand { min-width: 0; min-height: 44px; }
+#lp-host .pet-home .pet-home-brand h1 { white-space: nowrap; line-height: 1.15; }
+#lp-host .pet-home .pet-home-brand p { margin-top: 0; white-space: nowrap; }
+#lp-host .pet-home .pet-home-seal { width: 40px; height: 40px; font-size: 24px; }
+#lp-host .pet-home .pet-wallet { min-height: 0; padding: 7px 12px; }
+#lp-host .pet-home .pet-trial-navigation { justify-content: center; }
+/* 手机竖着：灵田的小提示（“灵田小记”）原来贴着屏幕顶上，会把“返回”盖住几秒；在灵宠里让到顶栏下面 */
+@media (max-width: 700px) { body.lp-panel-open #toast-stack { top: calc(max(8px, env(safe-area-inset-top, 0px)) + 90px); } }
+@media (max-width: 700px) {
+  #lp-host .pet-home .pet-home-header { flex-direction: column; align-items: center; justify-content: flex-start; gap: 5px; padding: 0 104px 7px; }
+  #lp-host .pet-home .pet-home-brand h1 { font-size: 24px; letter-spacing: .12em; text-indent: .12em; }
+  #lp-host .pet-home .pet-home-seal { display: none; }
+  #lp-host .pet-home .pet-home-tools { flex-direction: row; justify-content: center; gap: 8px; }
+  #lp-host .pet-home .pet-wallet { padding: 3px 11px 3px 8px; }
+}
+@media (max-height: 540px) and (min-width: 640px) {
+  #lp-host .pet-home .pet-home-header { min-height: 50px; padding: 0 112px 5px; }
+  #lp-host .pet-home .pet-home-brand p { display: none; }
 }

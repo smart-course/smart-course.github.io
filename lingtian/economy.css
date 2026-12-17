@@ -333,10 +333,9 @@
 @media (max-height: 520px) and (orientation: landscape) {
   .econ-rich-entry { margin-bottom:6px; }
 }
-}
 
-/* 坊市集市日、被动成交提醒、炼丹缺药时的坊市价（2026-11-26） */
-.econ-market-day { display:flex; align-items:center; gap:8px; margin:0 0 10px; padding:7px 12px; border-radius:10px; border:1px solid #dfe4d0; background:#f4f6ec; color:#6a785c; font-size:12px; line-height:1.6; }
+/* 坊市集市日、被动成交提醒、炼丹缺药时的坊市价（2026-11-26；阶段 402：上面原来多了一个右括号，这一条一直没生效，“集”字圆标挤着后面的字；字号、颜色照一直看到的样子） */
+.econ-shell .econ-market-day { display:flex; align-items:center; gap:8px; margin:0 0 10px; padding:7px 12px; border-radius:10px; border:1px solid #dfe4d0; background:#f4f6ec; color:#355b48; font-size:13px; line-height:1.6; }
 .econ-market-day b { display:inline-grid; place-items:center; flex:0 0 auto; width:20px; height:20px; border-radius:50%; background:#cfd8bd; color:#4d6a4f; font:600 11px/1 var(--serif, serif); }
 .econ-market-day.is-today { border-color:#ddce9d; background:#f8f0da; color:#7d6534; font-weight:600; }
 .econ-market-day.is-today b { background:#b89755; color:#fffdf1; }
@@ -354,7 +353,7 @@
 .econ-ingredient-quote b { font-weight:700; }
 .econ-ingredient-quote em { font-style:normal; color:#966d4c; }
 @media (max-width: 600px) {
-  .econ-market-day { font-size:11px; padding:6px 10px; }
+  .econ-shell .econ-market-day { font-size:11.5px; padding:6px 10px; }
   .econ-fills li { flex-direction:column; gap:0; }
   .econ-quote-link { min-height:32px; padding:5px 12px; }
 }

@@ -153,6 +153,17 @@
 .pq-st-hand-title:focus { outline: none; }
 .pq-st-hand.pq-handcards.pq-cardhost.cards-host { display: flex; flex-wrap: nowrap; gap: 12px; overflow-x: auto; overflow-y: visible; margin: 0; padding: 10px 4px 8px; scroll-snap-type: x proximity; scrollbar-width: thin; }
 .pq-st-hand li { flex: 0 0 128px; scroll-snap-align: start; }
+/* 手牌只有一百来点宽，字和品级牌用手机竖着时那一号，不然手机横着、平板上“SSR”在右边被切掉（阶段 402；那时窗口宽，cards.css 不会自己缩） */
+@media (max-width: 1000px) {
+  .cards-host.pq-st-hand .dz-card-inner { padding: 8px; grid-template-rows: 34px minmax(0, 1fr) 37px 16px 15px; gap: 4px; }
+  .cards-host.pq-st-hand .dz-card-top > .dz-grade-badge { width: 47px; flex-basis: 47px; height: 36px; padding: 0 2px 2px; }
+  .cards-host.pq-st-hand .dz-card-top > span:first-child { max-width: calc(100% - 49px); font-size: 7px; letter-spacing: .3px; }
+  .cards-host.pq-st-hand .dz-card-top > span:first-child small { font-size: 8px; letter-spacing: .5px; }
+  .cards-host.pq-st-hand .dz-grade-code { font-size: 23px; }
+  .cards-host.pq-st-hand .dz-grade-badge em { font-size: 8px; letter-spacing: 2px; margin-left: 2px; }
+  .cards-host.pq-st-hand .dz-card-title { font-size: 14px; max-height: 37px; }
+  .cards-host.pq-st-hand .dz-card-foot > b > span { display: none; }
+}
 .pq-st-hand .pq-hand-meta { padding: 2px 6px; border-radius: 8px; background: rgba(255, 252, 243, .92); }
 /* 过关的印 */
 .pq-st-stamp { align-self: center; display: grid; place-items: center; margin: 2px 0 -2px; }
@@ -287,6 +298,8 @@
   .pq-st-answers.has-played { grid-template-columns: 84px minmax(0, 1fr); gap: 10px; }
   .pq-st-played.pq-cardhost.cards-host { width: 84px; }
   .pq-st-hand li { flex-basis: 108px; }
+  .pq-st-hand.pq-handcards.pq-cardhost.cards-host { flex: none; }   /* 阶段 402：同竖屏，手牌整张露出来，旁白往下滑着看 */
+  .cards-host.pq-st-hand .dz-card-inner { grid-template-rows: 34px minmax(0, 1fr) 32px 0 14px; aspect-ratio: .7; }   /* 矮一点，“道韵”“还能出几次”也露出来 */
   .pq-st-stamp span { font-size: 24px; padding: 4px 14px 4px 20px; }
   .pq-st-review { top: 52px; max-height: 60%; }
 }
@@ -323,6 +336,7 @@
   .pq-st-answers.has-played { grid-template-columns: 76px minmax(0, 1fr); gap: 10px; }
   .pq-st-played.pq-cardhost.cards-host { width: 76px; }
   .pq-st-hand li { flex-basis: 112px; }
+  .pq-st-hand.pq-handcards.pq-cardhost.cards-host { flex: none; }   /* 阶段 402：手牌整张露出来（原来被下面的旁白挤得只剩一截，矮一点的手机几乎看不见），旁白往下滑着看 */
   .pq-st-review { left: 10px; right: 10px; width: auto; top: 96px; max-height: 60%; }
 }
 @media (orientation: portrait) and (max-width: 380px) {

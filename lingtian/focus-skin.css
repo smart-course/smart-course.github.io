@@ -219,3 +219,85 @@
   .fx-header .fx-select::after { right: 8px; }
   .fx-header-tools { gap: 4px; }
 }
+
+/* ---------- 你在另一个页面打开了静修（阶段 402，2026-12-17）：说明在计时卡上，可以折行；右上角的连接小字不再重复；手机上场景里那一条收起来（会盖住同修的名牌） ---------- */
+.focus-root[data-moved="true"] .fx-console-caption > span { overflow: visible; white-space: normal; text-wrap: balance; line-height: 1.45; font-weight: 600; color: #8f4a20; }
+.focus-root[data-moved="true"] .fx-connection { display: none; }
+@media (max-width: 720px), (max-height: 560px) { .focus-root[data-moved="true"] .fx-inline-notice { display: none; } }
+
+/* ================= 修行录顶上的统计（阶段 402，2026-12-17） =================
+   老师：“在学生静修的修行录中增加静修数据的可视化，比如能看到周日均 月日均 用时（类似番茄todo的饼状图）。”
+   三档切换；四个数；环形图（左）和各类用时（右，手机上在下面）；每天一根的柱状图，一条日均虚线。底色、边线、衬线数字沿用修行录里现成的，小字不小于 12px */
+.focus-root .fx-stats { margin-bottom: 26px; padding: 18px 20px 14px; border: 1px solid #dce2cb; border-radius: 16px; background: linear-gradient(150deg, #f3f6e8, #fffdf5 55%); color: #344b43; }
+.focus-root .fx-stats > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 14px; }
+.focus-root .fx-stats h3 { font: 500 20px/1.4 var(--fx-serif); color: #466d50; letter-spacing: 1px; }
+.focus-root .fx-stats h4 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; margin: 0 0 10px; font-size: 15px; font-weight: 600; color: #3f5f48; }
+.focus-root .fx-stats h4 small { font-size: 12px; font-weight: 400; color: #5f6b56; }
+.focus-root .fx-stats-range { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid #d5ddc3; border-radius: 12px; background: #ecf0df; }
+.focus-root .fx-stats-range button { min-width: 66px; min-height: 38px; padding: 5px 14px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: #56674c; font: 500 14px/1 var(--fx-sans); cursor: pointer; }
+.focus-root .fx-stats-range button[aria-pressed="true"] { border-color: #cfdabd; background: #fffdf3; color: #2f5a44; box-shadow: 0 2px 6px rgba(83, 107, 66, .12); }
+.focus-root .fx-stats-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.focus-root .fx-stats-cells.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.focus-root .fx-stats-cells > div { min-width: 0; padding: 12px 13px 11px; border: 1px solid #dfe5d0; border-radius: 12px; background: rgba(255, 255, 255, .62); }
+.focus-root .fx-stats-cells span { display: block; font-size: 13px; color: #5f6b56; }
+.focus-root .fx-stats-cells strong { display: block; margin-top: 3px; font: 500 21px/1.35 var(--fx-serif); color: #35573f; }
+.focus-root .fx-stats-cells small { display: block; margin-top: 3px; font-size: 12px; line-height: 1.5; color: #5f6b56; }
+.focus-root .fx-stats-cells em { display: inline-block; font-style: normal; white-space: nowrap; }
+.focus-root .fx-stats-part { margin-top: 18px; padding-top: 15px; border-top: 1px dashed #d9dfc8; }
+.focus-root .fx-stats-share { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 22px; align-items: center; }
+.focus-root .fx-stats-ring { position: relative; width: 190px; height: 190px; margin: 0 auto; }
+.focus-root .fx-stats-ring svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.focus-root .fx-stats-arc { fill: none; stroke-width: 26; transform: rotate(-90deg); transform-origin: 90px 90px; pointer-events: stroke; cursor: pointer; transition: opacity .15s, stroke-width .15s; }
+.focus-root .fx-stats-arc:hover, .focus-root .fx-stats-arc.is-picked { stroke-width: 31; }
+.focus-root .fx-stats-arc.is-dim { opacity: .3; }
+.focus-root .fx-stats-ring text { font: 700 13px/1 var(--fx-sans); text-anchor: middle; pointer-events: none; }
+.focus-root .fx-stats-center { position: absolute; inset: 39px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; pointer-events: none; }
+.focus-root .fx-stats-center span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 90px; font-size: 12.5px; line-height: 1.35; color: #5f6b56; overflow-wrap: anywhere; }
+.focus-root .fx-stats-center strong { font: 500 18px/1.3 var(--fx-serif); color: #35573f; }
+.focus-root .fx-stats-center em { font-style: normal; font-size: 12.5px; color: #5f6b56; }
+.focus-root .fx-stats-legend { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.focus-root .fx-stats-legend button { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 46px; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 5px 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; font: 14px/1.4 var(--fx-sans); text-align: left; cursor: pointer; }
+.focus-root .fx-stats-legend button:hover { background: #eff4e2; }
+.focus-root .fx-stats-legend button[aria-pressed="true"] { border-color: #c9d6b4; background: #eaf1dc; }
+.focus-root .fx-stats-legend button.is-dim { opacity: .55; }
+.focus-root .fx-stats-legend i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; font: 700 12px/1 var(--fx-sans); font-style: normal; }
+.focus-root .fx-stats-legend span { overflow-wrap: anywhere; }
+.focus-root .fx-stats-legend span small { display: block; font-size: 12px; color: #5f6b56; }
+.focus-root .fx-stats-legend b { font-weight: 500; white-space: nowrap; color: #35573f; }
+.focus-root .fx-stats-legend em { font-style: normal; text-align: right; white-space: nowrap; color: #5f6b56; font-variant-numeric: tabular-nums; }
+/* 柱状图：柱子不超过 24px 宽，顶上圆角、底下齐平；日均线在柱子上面 */
+.focus-root .fx-stats-key { display: inline-flex; align-items: center; gap: 6px; }
+.focus-root .fx-stats-key i { display: inline-block; width: 22px; border-top: 1.5px dashed #7d6a3c; }
+.focus-root .fx-stats-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; }
+.focus-root .fx-stats-axis { display: flex; flex-direction: column; justify-content: space-between; height: 148px; margin: -8px 0; font-size: 12px; line-height: 16px; text-align: right; color: #5f6b56; white-space: nowrap; }
+.focus-root .fx-stats-columns { position: relative; display: flex; align-items: stretch; height: 132px; background: linear-gradient(#e3e8d6, #e3e8d6) 0 0 / 100% 1px no-repeat, linear-gradient(#e3e8d6, #e3e8d6) 0 50% / 100% 1px no-repeat, linear-gradient(#b9c3a6, #b9c3a6) 0 100% / 100% 1px no-repeat; }
+.focus-root .fx-stats-col { position: relative; flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; min-width: 0; padding: 0; border: 0; border-radius: 6px 6px 0 0; background: transparent; cursor: pointer; }
+.focus-root .fx-stats-col i { display: block; width: min(24px, calc(100% - 2px)); border-radius: 4px 4px 0 0; background: #8fb593; }
+.focus-root .fx-stats-col.is-today i { background: #3f7a5c; }
+.focus-root .fx-stats-col:not(:disabled):hover { background: rgba(112, 144, 92, .12); }
+.focus-root .fx-stats-col.is-picked { background: rgba(112, 144, 92, .2); }
+.focus-root .fx-stats-col:disabled { cursor: default; }
+.focus-root .fx-stats-col:focus-visible { outline: 2px solid #55826b; outline-offset: -2px; }
+.focus-root .fx-stats-average { position: absolute; left: 0; right: 0; border-top: 1.5px dashed #7d6a3c; pointer-events: none; }
+.focus-root .fx-stats-labels { grid-column: 2; display: flex; padding-top: 7px; font-size: 12.5px; line-height: 1.35; color: #5f6b56; }
+.focus-root .fx-stats-labels > span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; }
+.focus-root .fx-stats-labels small { display: block; font-size: 12px; }
+.focus-root .fx-stats-labels .is-today { font-weight: 700; color: #2f5a44; }
+.focus-root .fx-stats-plot.is-month .fx-stats-labels > span { display: flex; justify-content: center; font-size: 12px; }
+.focus-root .fx-stats-read { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: #eef3e0; font-size: 14px; line-height: 1.6; color: #35573f; }
+.focus-root .fx-stats-note { margin-top: 12px; font-size: 12px; line-height: 1.7; color: #5f6b56; text-wrap: pretty; }
+.focus-root .fx-stats-none { display: flex; align-items: flex-start; gap: 9px; margin: 0; padding: 13px 14px; border-radius: 12px; background: #eef3e0; font-size: 14px; line-height: 1.75; color: #46583f; }
+.focus-root .fx-stats-none .fx-icon { flex: none; width: 18px; height: 18px; margin-top: 3px; color: #6f8f5e; }
+@media (max-width: 620px) {
+  .focus-root .fx-stats { margin-bottom: 20px; padding: 14px 13px 12px; border-radius: 14px; }
+  .focus-root .fx-stats > header { margin-bottom: 11px; }
+  .focus-root .fx-stats-range button { min-width: 54px; min-height: 40px; padding: 5px 10px; }
+  .focus-root .fx-stats-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .focus-root .fx-stats-cells.is-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .focus-root .fx-stats-cells.is-three > div:last-child { grid-column: 1 / -1; }
+  .focus-root .fx-stats-cells > div { padding: 10px 11px 9px; }
+  .focus-root .fx-stats-cells strong { font-size: 19px; }
+  .focus-root .fx-stats-share { grid-template-columns: 1fr; gap: 12px; }
+  .focus-root .fx-stats-legend button { min-height: 44px; padding: 5px 4px; gap: 9px; grid-template-columns: 22px minmax(0, 1fr) auto 42px; }
+}
+@media (max-width: 389px) { .focus-root .fx-stats-cells strong { font-size: 17px; } }

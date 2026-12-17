@@ -148,6 +148,8 @@
     let progressTab='calendar',progressMonth=beijingDay().slice(0,7),progressDay=beijingDay(),progressData=null,progressReadAt=0;
     let progressStatus='idle',progressError='',progressRequest=0,progressVersion=0,progressContext='',achievementFocus='';
     let progressTimer=null;
+    // 修行录顶上的统计（阶段 402）：看哪一档、点了环形图的哪一类、柱状图的哪一天。翻日历的月份时统计不跟着变，所以单独留一份
+    let statsRange='week',statsPick='',statsDay='',statsData=null;
     const progressCache=new Map();
     let openingView=false,achievementToastPrimed=false;
     const seenAchievementRewards=new Set();
@@ -208,7 +210,7 @@
     }
 
     const operationLabels={
-      reconnect:'正在连接雅室…','refresh-rooms':'正在更新雅室…','join-room':'正在入室…','join-invite':'正在入室…',
+      reconnect:'正在连接雅室…','continue-here':'正在换回这一页…','refresh-rooms':'正在更新雅室…','join-room':'正在入室…','join-invite':'正在入室…',
       'create-room':'正在开设雅室…','leave-room':'正在离开雅室…','rotate-invite':'正在更换邀请码…',
       'friend-request':'正在递出邀帖…','friend-person':'正在递出邀帖…','friend-accept':'正在确认道友…',
       'friend-decline':'正在回应邀帖…','friend-remove':'正在更新道友…',
@@ -223,7 +225,7 @@
     }
     function pendingMessage() {return pendingOperation?.label||'';}
     function renderInteractionStatus() {
-      const warning=snapshot.connectionError||snapshot.storageError||(snapshot.lockConflict?'另一页面正在静修，请先结束或暂停那里的计时。':'');
+      const warning=snapshot.connectionError||snapshot.storageError||(snapshot.movedAway?'你在另一个页面打开了静修，这一页先停下。':'');
       const pending=pendingMessage()||(panelPausePending?'专注已在本页暂停，正在同步记录…':'');
       const message=warning||pending||(online&&snapshot.connection!=='connected'?connectionMessage():'');
       const key=[message,pending,warning?'error':'pending',panelName].join('|');
@@ -259,7 +261,7 @@
     async function perform(action, successMessage='', context={}) {
       if(destroyed)return {ok:false,code:'focus_closed'};
       if(busy){showToast(pendingMessage()||'上一项操作仍在处理中，请稍候。');return {ok:false,code:'focus_action_pending'};}
-      if(online&&snapshot.connection!=='connected'&&context.action!=='reconnect'&&context.action!=='pause'){
+      if(online&&snapshot.connection!=='connected'&&!['reconnect','continue-here','pause'].includes(context.action)){
         const message=connectionMessage();showToast(message);return {ok:false,code:'focus_not_connected',message};
       }
       const operation={id:++operationSequence,action:context.action||'',button:context.button,
@@ -401,23 +403,26 @@
     function renderActions() {
       if(destroyed)return;
       const a=displayActive(), seated=Number.isInteger(snapshot.seatId), disabled=busy?' disabled':'';
-      const key=[a?.id,a?.kind,a?.status,a?.settlementPending,preparingNext,consoleExpanded,busy,seated,snapshot.lockConflict,snapshot.connection,snapshot.room?.id,snapshot.pomodoro?.nextBreakMinutes,settings().shortBreakMinutes,jadeFull()].join(':');
+      const key=[a?.id,a?.kind,a?.status,a?.settlementPending,preparingNext,consoleExpanded,busy,seated,snapshot.movedAway,snapshot.connection,snapshot.room?.id,snapshot.pomodoro?.nextBreakMinutes,settings().shortBreakMinutes,jadeFull()].join(':');
       if(key===actionsKey)return; actionsKey=key;
       let html='', note='';
-      if(online&&snapshot.connection!=='connected'){
+      if(snapshot.movedAway){   // 你在另一个页面（或另一台设备）打开了静修（阶段 402）：点了就换回来，那边会先停下
+        html=actionButton('continue-here',icon('play')+'在这里继续',disabled,'primary');
+        note='点了以后，另一个页面会停下，学过的时间不会丢';
+      }else if(online&&snapshot.connection!=='connected'){
         html=actionButton('reconnect',icon('refresh')+(snapshot.connection==='connecting'?'正在连接':'重新连接'),disabled+(snapshot.connection==='connecting'?' disabled':''),'primary');
         note='连接恢复后，手动开始或继续静修';
       }else if(online&&!snapshot.room){
         html=actionButton('rooms',icon('people')+'选择同修雅室',disabled,'primary');
         note='选一间雅室，与同窗各自用功';
       }else if(!a){
-        html=actionButton('start',icon('play')+(consoleExpanded?'开始静修':'立愿静修'),disabled+(seated&&!snapshot.lockConflict?'':' disabled'),'primary');
+        html=actionButton('start',icon('play')+(consoleExpanded?'开始静修':'立愿静修'),disabled+(seated?'':' disabled'),'primary');
         note=seated?(jadeFull()?'今天的悟玉已经领满，专注时长照常记':'离开自动暂停 · 返回点击继续'):'先点选一处空席，再立愿静修';
       }else if(a.status==='running'){
         html=actionButton('pause',icon('pause')+'暂歇片刻',disabled,'primary')+actionButton(a.kind==='break'?'end-break':'cancel',a.kind==='break'?'结束休息':'结束本段',disabled,'quiet');
         note=a.kind==='break'?'休息不累计专注时长与悟玉':jadeFull()?'今天的悟玉已经领满，专注时长照常记':'离开自动暂停 · 已学进度保留';
       }else if(a.status==='paused'){
-        html=actionButton('resume',icon('play')+(a.kind==='break'?'继续小憩':'继续静修'),disabled+(seated&&!snapshot.lockConflict?'':' disabled'),'primary')+actionButton(a.kind==='break'?'end-break':'cancel',a.kind==='break'?'结束休息':'结束本段',disabled,'quiet');
+        html=actionButton('resume',icon('play')+(a.kind==='break'?'继续小憩':'继续静修'),disabled+(seated?'':' disabled'),'primary')+actionButton(a.kind==='break'?'end-break':'cancel',a.kind==='break'?'结束休息':'结束本段',disabled,'quiet');
         note=seated?'准备好了，就接着学':'先选一处座位，再继续';
       }else if(a.status==='completed'&&a.kind==='focus'&&a.settlementPending){
         html=actionButton('settling',icon('gem')+'正在结算悟玉','disabled','secondary');
@@ -441,7 +446,7 @@
       const people=online?(snapshot.participants||[]).map(participantView):null;
       // 秒表与其余界面分别刷新，四次心跳式计时不再重复改写座位、按钮和奖励内容。
       const nextLayoutKey=JSON.stringify([snapshot.sceneId,snapshot.seatId,snapshot.nickname,currentIdentity(),snapshot.jade,
-        duration(snapshot.todayFocusMs),snapshot.todayCompletedCount,jadeToday(),snapshot.lockConflict,snapshot.connection,
+        duration(snapshot.todayFocusMs),snapshot.todayCompletedCount,jadeToday(),snapshot.lockConflict,snapshot.movedAway,snapshot.connection,
         snapshot.connectionError,snapshot.storageError,roomView(snapshot.room),st,snapshot.pomodoro,
         a&&[a.id,a.kind,a.status,a.target,a.minutes,a.breakKind,a.pauseReason,a.reward,a.earnedReward,
           a.friendBonus,a.bonusReward,a.capped,a.settlementPending,a.round,a.cycle,a.roundsPerCycle,a.shortBreakMinutes],
@@ -449,8 +454,9 @@
       if(nextLayoutKey!==layoutKey){
         layoutKey=nextLayoutKey;
         refs.console.dataset.phase=a? a.kind+'-'+a.status:'ready';
-        setText(refs['console-label'],a?.kind==='break'?'茶歇片刻':a?.target||'立愿 · 开始一段静修');
-        root.dataset.scene=snapshot.sceneId;
+        // 被另一个页面接过去了（阶段 402）：说明写在计时卡上、紧挨着“在这里继续”；手机上就不再另外浮一条，免得盖住同修的名牌（focus-skin.css）
+        setText(refs['console-label'],snapshot.movedAway?'你在另一个页面打开了静修，这一页先停下。':a?.kind==='break'?'茶歇片刻':a?.target||'立愿 · 开始一段静修');
+        root.dataset.scene=snapshot.sceneId;root.dataset.moved=String(!!snapshot.movedAway);
         setText(refs.jade,number(snapshot.jade));
         const portrait=selfPortrait(),appearance=global.FocusCharacters?.appearanceKey?.(portrait)||JSON.stringify([selfAvatarId(),snapshot.equipped]);
         if(companionKey!==appearance&&global.FocusCharacters){companionKey=appearance;refs.companion.innerHTML=global.FocusCharacters.portraitMarkup(portrait);}
@@ -458,7 +464,7 @@
         setText(refs['scene-description'],sceneInfo.description || (snapshot.sceneId==='rain'?'听一窗雨，读一卷书':'灯火温柔，书卷常新'));
         if(online){
           setText(refs['room-caption'],snapshot.room?(snapshot.room.title+' · '+integer(snapshot.room.onlineCount)+' / 8'):'选择同修雅室');
-          const connectionText=snapshot.connection==='connected'?'已连接 · 同修状态约 10 秒同步':snapshot.connection==='connecting'?'正在连接雅室…':snapshot.connection==='auth_required'?'请返回灵田重新登录':'连接中断 · 计时已暂停';
+          const connectionText=snapshot.connection==='connected'?'已连接 · 同修状态约 10 秒同步':snapshot.connection==='connecting'?'正在连接雅室…':snapshot.connection==='auth_required'?'请返回灵田重新登录':snapshot.movedAway?'已在另一个页面打开 · 这一页停下':'连接中断 · 计时已暂停';
           setText(refs.connection,connectionText);refs.connection.dataset.state=snapshot.connection||'connecting';
           refs['scene-select'].title=snapshot.room?'切换场景将离开当前雅室，专注会暂停':'选择喜欢的静修场景';
         }
@@ -477,7 +483,7 @@
         if(a){
           setText(refs['summary-eyebrow'],a.kind==='break'?'茶烟轻起':a.status==='completed'?'此番修习已成':'此番立愿');
           setText(refs['summary-title'],a.kind==='break'?(a.breakKind==='long'?'四时有序，长歇片刻':'小憩片刻，再启书卷'):a.target);
-          setText(refs['summary-note'],a.kind==='break'?'放松肩颈，看看远处。休息结束后，主动开始下一段。':a.status==='paused'?pausedReason(a.pauseReason):a.status==='completed'?'每一分专注，都已留在修行录。':'一灯一卷，只做好眼前这一件事。');
+          setText(refs['summary-note'],snapshot.movedAway?'学过的时间都记好了。':a.kind==='break'?'放松肩颈，看看远处。休息结束后，主动开始下一段。':a.status==='paused'?pausedReason(a.pauseReason):a.status==='completed'?'每一分专注，都已留在修行录。':'一灯一卷，只做好眼前这一件事。');
           const bonus=integer(a.friendBonus??a.bonusReward??0), cofocus=online&&a.kind==='focus'&&a.status==='running'&&(snapshot.participants||[]).some(p=>p.isFriend&&['focus','focusing','running'].includes(p.status));
           const benefit=a.kind==='break'?icon('tea')+'休息不产生悟玉':a.status==='completed'?(a.settlementPending?icon('gem')+'正在核对悟玉与共修加成…':icon('gem')+'<strong>+'+number(a.earnedReward)+'</strong> 悟玉已入囊'+(bonus?' <small>含加成 +'+number(bonus)+'</small>':'')+(a.capped?' <small>今日已领满</small>':'')):icon('gem')+'本段基础 <strong>'+number(a.reward)+'</strong> 悟玉'+(cofocus?'<span class="fx-cofocus">'+icon('star')+'道友同室 每满 25 分钟 +1</span>':'')+(online&&snapshot.room?.sectBonus?'<span class="fx-cofocus">'+icon('star')+'本宗 +1</span>':'');
           if(benefitKey!==benefit){benefitKey=benefit;refs['session-benefit'].innerHTML=benefit;}
@@ -626,7 +632,7 @@
       const room=snapshot.room, people=snapshot.participants||[], connected=snapshot.connection==='connected';
       const tabNames=[['public','同修雅室'],['invite','凭帖相邀'],['friends','我的道友']];
       const tabs='<nav class="fx-room-tabs" aria-label="同修功能">'+tabNames.map(([id,label])=>'<button type="button" data-fx-action="room-tab" data-tab="'+id+'" aria-pressed="'+(roomTab===id)+'">'+label+'</button>').join('')+'</nav>';
-      const connection=(connected?'':'<div class="fx-room-alert"><p>'+E(snapshot.connectionError||'连接尚未恢复，静修已暂停。')+'</p>'+actionButton('reconnect',icon('refresh')+'重新连接',snapshot.connection==='connecting'?'disabled':'')+'</div>')+(snapshot.localRecoveryAvailable?'<div class="fx-legacy-note"><p>现在开始云端修习，悟玉与衣装按云端账本记录。此前的本机进度完整保留，可回顾、导出并继续用于离线版。</p>'+actionButton('legacy-history','查看本机旧录','','quiet')+'</div>':'');
+      const connection=(connected?'':'<div class="fx-room-alert"><p>'+E(snapshot.connectionError||'连接尚未恢复，静修已暂停。')+'</p>'+(snapshot.movedAway?actionButton('continue-here',icon('play')+'在这里继续'):actionButton('reconnect',icon('refresh')+'重新连接',snapshot.connection==='connecting'?'disabled':''))+'</div>')+(snapshot.localRecoveryAvailable?'<div class="fx-legacy-note"><p>现在开始云端修习，悟玉与衣装按云端账本记录。此前的本机进度完整保留，可回顾、导出并继续用于离线版。</p>'+actionButton('legacy-history','查看本机旧录','','quiet')+'</div>':'');
       if(roomTab==='friends')return tabs+connection+friendsMarkup();
       if(roomTab==='invite')return tabs+connection+ownedRoomsMarkup()+
         '<div class="fx-invite-layout"><section class="fx-room-form"><span class="fx-eyebrow">一纸邀帖，共读一卷</span><h3>凭邀请码入室</h3><p>向同学索取雅室邀请码，输入后便可相见。</p><label for="'+uid+'invite">雅室邀请码</label><div class="fx-inline-field"><input id="'+uid+'invite" data-fx-room-field="inviteCode" value="'+E(roomDraft.inviteCode)+'" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="输入邀请码">'+actionButton('join-invite','入室',connected?'':'disabled','primary')+'</div></section>'+
@@ -698,11 +704,13 @@
       const request=++progressRequest,context=progressSourceContext(),query={month:progressMonth,day:progressDay};
       const cacheKey=context+':'+query.month+':'+query.day,cached=progressCache.get(cacheKey);
       if(progressContext!==context||progressData?.month!==query.month)progressData=null;
+      if(statsData&&statsData.context!==context)statsData=null;
       progressContext=context;progressStatus='loading';progressError='';progressVersion++;renderPanel();
       const stillCurrent=()=>!destroyed&&opened&&panelName==='history'&&request===progressRequest&&context===progressSourceContext();
       const accept=(value,readAt)=>{
         if(!stillCurrent())return;
         progressData=value;progressReadAt=readAt;progressStatus='ready';progressError='';progressVersion++;
+        if(value.stats?.ranges)statsData={context,value:value.stats};   // 没更新的云函数不给这一项，就不显示
         snapshot=engine.getSnapshot();renderPanel();
         if(achievementFocus&&progressTab==='achievements'){
           const target=Array.from(refs['panel-content'].querySelectorAll('[data-fx-achievement]')).find(node=>node.dataset.fxAchievement===achievementFocus);
@@ -735,7 +743,7 @@
 
     function progressStateMarkup() {
       if(progressStatus==='connecting')return '<div class="fx-progress-state" role="status"><span class="fx-progress-loading" aria-hidden="true"></span><h3>正在连接修行录</h3><p>连通后会自动展开，你也可以先返回其他页面。</p></div>';
-      if(progressStatus==='disconnected')return '<div class="fx-progress-state" role="status">'+icon('book')+'<h3>修行录等待连接</h3><p>'+E(connectionMessage())+'</p>'+actionButton('reconnect',icon('refresh')+'重新连接')+'</div>';
+      if(progressStatus==='disconnected')return '<div class="fx-progress-state" role="status">'+icon('book')+'<h3>修行录等待连接</h3><p>'+E(connectionMessage())+'</p>'+(snapshot.movedAway?actionButton('continue-here',icon('play')+'在这里继续'):actionButton('reconnect',icon('refresh')+'重新连接'))+'</div>';
       if(progressStatus==='interrupted')return '<div class="fx-progress-state" role="status">'+icon('book')+'<h3>修行录稍候再续</h3><p>刚才的读取已让位给新的操作，点按即可继续读取。</p>'+actionButton('progress-retry',icon('refresh')+'继续读取')+'</div>';
       return progressStatus==='error'?'<div class="fx-progress-state is-error" role="status">'+icon('book')+'<h3>卷页暂未取回</h3><p>'+E(progressError)+'</p>'+actionButton('progress-retry',icon('refresh')+'重新读取')+'</div>':'<div class="fx-progress-state" role="status" aria-live="polite"><span class="fx-progress-loading" aria-hidden="true"></span><h3>正在展开修行录</h3><p>专注已暂停，安心翻阅。</p></div>';
     }
@@ -743,6 +751,88 @@
     function progressSummaryMarkup(data) {
       const summary=data?.summary||{};
       return '<div class="fx-record-stats fx-progress-stats"><div><span>累计有效静修</span><strong>'+E(duration(summary.totalFocusMs))+'</strong></div><div><span>当前连续打卡</span><strong>'+number(summary.currentStreak)+'<small> 天</small></strong></div><div><span>最长连续打卡</span><strong>'+number(summary.bestStreak)+'<small> 天</small></strong></div></div>';
+    }
+
+    // ---------- 修行录顶上的统计（阶段 402，2026-12-17 老师：“能看到周日均 月日均 用时（类似番茄todo的饼状图）”） ----------
+    // 数都是 focus-core.js 的 stats() 算好的。环形图的五个色和静修页的竹青、杏黄是一路的，两两之间色弱也分得开（用 OKLab 距离核对过：红绿色弱最近的一对 13，一般人最近的一对 21）；
+    // 图上、图例里都标着编号，不只靠颜色认。同一类在今天、本周、本月里颜色不变
+    const STATS_COLORS=['#24956b','#cdae50','#265b9b','#8f401e','#b285ca'],STATS_INK=['#fff','#33301c','#fff','#fff','#2b1c33'],STATS_NAMES={day:'今天',week:'本周',month:'本月'};
+    const WEEKDAYS=['一','二','三','四','五','六','日'],weekdayOf=key=>WEEKDAYS[(new Date(key+'T00:00:00Z').getUTCDay()+6)%7];
+    function statsColorsOf(ranges,name) {
+      const fixed=new Map();let mine=new Map();
+      for(const range of ['month','week','day']){
+        const keys=(ranges[range]?.slices||[]).filter(slice=>slice.kind==='target').map(slice=>slice.label.toLowerCase()),used=new Set();mine=new Map();
+        for(const key of keys){const index=fixed.get(key);if(index!==undefined&&!used.has(index)){used.add(index);mine.set(key,index);}}
+        for(const key of keys)if(!mine.has(key)){let index=0;while(used.has(index))index++;used.add(index);mine.set(key,index);if(!fixed.has(key))fixed.set(key,index);}
+        if(range===name)break;
+      }
+      return mine;
+    }
+    /** 百分比取整以后正好加到 100（余数大的先进一） */
+    function statsPercents(values) {
+      const total=values.reduce((sum,value)=>sum+value,0),exact=values.map(value=>total>0?value/total*100:0),out=exact.map(Math.floor);
+      exact.map((value,index)=>[value-out[index],index]).sort((a,b)=>b[0]-a[0]).slice(0,total>0?100-out.reduce((sum,value)=>sum+value,0):0).forEach(([,index])=>{out[index]++;});
+      return out;
+    }
+    // 放不下要换行时，只在“小时”后面、小字的截与截之间换，不把“54 分”拆开
+    const statsPieces=list=>list.map(part=>'<em>'+E(part)+'</em>').join(' '),statsHalves=value=>{const found=/^(.*小时) (.+)$/.exec(value);return found?[found[1],found[2]]:[value];};
+    const statsCell=(label,value,note=[])=>'<div><span>'+label+'</span><strong>'+statsPieces(statsHalves(value))+'</strong>'+(note.length?'<small>'+statsPieces(note)+'</small>':'')+'</div>';
+    function statsSpan(name,previous) {   // “上周一到周四”“上月 1—17 日”
+      if(name==='week'){const a=weekdayOf(previous.from),b=weekdayOf(previous.to);return a===b?'上周'+a:'上周'+a+'到周'+b;}
+      const a=Number(previous.from.slice(8)),b=Number(previous.to.slice(8));return '上月 '+(a===b?a:a+'—'+b)+' 日';
+    }
+    function statsTiles(name,data) {
+      const diff=data.totalMs-data.previous.totalMs,about=Math.abs(diff)<60000,change=about?'差不多':(diff>0?'多 ':'少 ')+duration(Math.abs(diff)),total=statsCell(STATS_NAMES[name]+'总时长',duration(data.totalMs));
+      const done=statsCell('完成',number(data.completed)+' 段',['学满时长才算一段']);
+      if(name==='day')return total+done+statsCell('比昨天',change,['昨天 '+duration(data.previous.totalMs)]);
+      return total+statsCell((name==='week'?'周':'月')+'日均',duration(data.averageMs),[duration(data.totalMs),'÷ '+number(data.elapsedDays)+' 天'])+done+statsCell(name==='week'?'比上周同期':'比上月同期',change,[statsSpan(name,data.previous),duration(data.previous.totalMs)]);
+    }
+    function statsRing(name,data,ranges) {
+      const slices=data.slices,colors=statsColorsOf(ranges,name),percents=statsPercents(slices.map(slice=>slice.ms)),sum=slices.reduce((total,slice)=>total+slice.ms,0),length=2*Math.PI*70,gap=slices.length>1?2.5:0;
+      const keyOf=slice=>slice.kind==='target'?'t:'+slice.label.toLowerCase():slice.kind,picked=slices.find(slice=>keyOf(slice)===statsPick),percentText=index=>percents[index]?percents[index]+'%':'不到 1%';
+      let offset=0;const arcs=[],marks=[];
+      slices.forEach((slice,index)=>{
+        const colorIndex=colors.get(slice.label.toLowerCase()),color=slice.kind==='target'?STATS_COLORS[colorIndex]:slice.kind==='other'?'#878b7c':'#c6c9b8',ink=slice.kind==='target'?STATS_INK[colorIndex]:slice.kind==='other'?'#fff':'#33382a';
+        const share=slice.ms/sum*length,size=Math.max(1,share-gap),key=keyOf(slice),middle=(offset+share/2)/length*2*Math.PI-Math.PI/2;
+        arcs.push('<circle class="fx-stats-arc'+(picked&&picked!==slice?' is-dim':'')+(picked===slice?' is-picked':'')+'" data-fx-action="stats-slice" data-item="'+E(key)+'" cx="90" cy="90" r="70" stroke="'+color+'" stroke-dasharray="'+size.toFixed(2)+' '+(length-size).toFixed(2)+'" stroke-dashoffset="'+(-(offset+gap/2)).toFixed(2)+'"><title>'+E(slice.label+'，'+duration(slice.ms)+'，'+percentText(index))+'</title></circle>');
+        if(share>=24)marks.push('<text x="'+(90+70*Math.cos(middle)).toFixed(1)+'" y="'+(90+70*Math.sin(middle)+4.5).toFixed(1)+'" fill="'+(picked&&picked!==slice?'#5b6452':ink)+'">'+(index+1)+'</text>');
+        offset+=share;
+      });
+      const rows=slices.map((slice,index)=>{
+        const colorIndex=colors.get(slice.label.toLowerCase()),color=slice.kind==='target'?STATS_COLORS[colorIndex]:slice.kind==='other'?'#878b7c':'#c6c9b8',ink=slice.kind==='target'?STATS_INK[colorIndex]:slice.kind==='other'?'#fff':'#33382a',on=picked===slice;
+        return '<li><button type="button" data-fx-action="stats-slice" data-item="'+E(keyOf(slice))+'" aria-pressed="'+on+'"'+(picked&&!on?' class="is-dim"':'')+'><i style="background:'+color+';color:'+ink+'">'+(index+1)+'</i><span>'+E(slice.label)+(slice.kind==='other'?'<small>另外 '+number(slice.count)+' 类</small>':'')+'</span><b>'+E(duration(slice.ms))+'</b><em>'+percentText(index)+'</em></button></li>';
+      }).join('');
+      const at=picked?slices.indexOf(picked):-1,center=picked?'<span>'+E(picked.label)+'</span><strong>'+E(duration(picked.ms))+'</strong><em>占 '+percentText(at)+'</em>':'<span>'+STATS_NAMES[name]+'</span><strong>'+E(duration(data.totalMs))+'</strong>';
+      return '<div class="fx-stats-part"><h4>修习内容 <small>按立愿分，点一类看占多少</small></h4><div class="fx-stats-share"><div class="fx-stats-ring"><svg viewBox="0 0 180 180" aria-hidden="true">'+arcs.join('')+marks.join('')+'</svg><div class="fx-stats-center" aria-live="polite">'+center+'</div></div><ol class="fx-stats-legend" aria-label="各类用时">'+rows+'</ol></div></div>';
+    }
+    const statsDayText=(bar,today)=>dayLabel(bar.day)+'，周'+weekdayOf(bar.day)+(bar.day===today?'（今天）':'')+'：'+(bar.future?'还没到':bar.ms?duration(bar.ms)+'，完成 '+number(bar.completed)+' 段':'没有静修');
+    function statsBars(name,data,today) {
+      const bars=data.bars||[],high=Math.max(...bars.map(bar=>bar.ms),data.averageMs),steps=[10,20,30,60,90,120,180,240,360,480,600,720,960,1440].map(minutes=>minutes*60000),top=steps.find(step=>step>=high)||86400000;
+      const tick=ms=>ms>=3600000?(ms/3600000).toLocaleString('zh-CN',{maximumFractionDigits:1})+' 小时':ms/60000+' 分',picked=bars.find(bar=>bar.day===statsDay)||bars.find(bar=>bar.day===today)||bars[0],month=name==='month';
+      const last=bars.length,dayNo=bar=>Number(bar.day.slice(8)),near=bars.findIndex(bar=>bar.day===today)+1;
+      const columns=bars.map(bar=>{
+        const on=bar===picked,isToday=bar.day===today,text=statsDayText(bar,today);
+        return '<button type="button" class="fx-stats-col'+(isToday?' is-today':'')+(on?' is-picked':'')+'" data-fx-action="stats-day" data-day="'+E(bar.day)+'" aria-pressed="'+on+'" tabindex="'+(on?0:-1)+'" aria-label="'+E(text)+'" title="'+E(text)+'"'+(bar.future?' disabled':'')+'><i style="height:'+(bar.ms?Math.max(2.5,bar.ms/top*100):0).toFixed(2)+'%"></i></button>';
+      }).join('');
+      const labels=bars.map((bar,index)=>{
+        const isToday=bar.day===today,no=dayNo(bar);
+        if(!month)return '<span class="'+(isToday?'is-today':'')+'">'+(isToday?'今天':'周'+WEEKDAYS[index])+'<small>'+no+' 日</small></span>';
+        const show=isToday||(no===1||no===last||no%5===0&&last-no>2)&&Math.abs(no-near)>1;   // 每五天标一个，月底那天也标，今天单独标；挨着今天的让开
+        return '<span class="'+(isToday?'is-today':'')+'">'+(show?no:'')+'</span>';
+      }).join('');
+      return '<div class="fx-stats-part"><h4>每天的时长 <small class="fx-stats-key"><i aria-hidden="true"></i>日均 '+E(duration(data.averageMs))+'</small></h4><div class="fx-stats-plot'+(month?' is-month':'')+'"><div class="fx-stats-axis" aria-hidden="true"><span>'+tick(top)+'</span><span>'+tick(top/2)+'</span><span>0</span></div>'+
+        '<div class="fx-stats-columns" role="group" aria-label="'+STATS_NAMES[name]+'每天的静修时长，左右方向键换一天">'+columns+(data.averageMs?'<span class="fx-stats-average" aria-hidden="true" style="bottom:'+(data.averageMs/top*100).toFixed(2)+'%"></span>':'')+'</div><div class="fx-stats-labels" aria-hidden="true">'+labels+'</div></div><p class="fx-stats-read" data-fx-stats-read aria-live="polite">'+E(statsDayText(picked,today))+'</p></div>';
+    }
+    function statsMarkup() {
+      const value=statsData?.value;if(!value)return '';
+      const ranges=value.ranges,data=ranges[statsRange]||ranges.week,name=ranges[statsRange]?statsRange:'week';
+      const head='<header><h3>静修统计</h3><div class="fx-stats-range" role="group" aria-label="看哪一段时间">'+['day','week','month'].map(id=>'<button type="button" data-fx-action="stats-range" data-tab="'+id+'" aria-pressed="'+(id===name)+'">'+STATS_NAMES[id]+'</button>').join('')+'</div></header>';
+      if(!data.totalMs){   // 没有数据：写一句话，不画空图
+        const before=data.previous.totalMs?(name==='day'?'昨天静修了 ':statsSpan(name,data.previous)+'静修了 ')+duration(data.previous.totalMs)+'。':'';
+        return '<section class="fx-stats" aria-label="静修统计">'+head+'<p class="fx-stats-none">'+icon('leaf')+'<span>'+STATS_NAMES[name]+'还没有静修记录。'+E(before)+'入席立愿，学上几分钟，这里就会有图。</span></p></section>';
+      }
+      return '<section class="fx-stats" aria-label="静修统计">'+head+'<div class="fx-stats-cells'+(name==='day'?' is-three':'')+'">'+statsTiles(name,data)+'</div>'+statsRing(name,data,ranges)+(name==='day'?'':statsBars(name,data,value.today))+
+        '<p class="fx-stats-note">'+(name==='day'?'':'日均是总时长除以已经过去的天数，今天也算一天。')+'只算专注的时间，暂停和小憩不算；每天从北京时间 0 点算起，和下面的日历、打卡一致。</p></section>';
     }
 
     function dateNavigationMarkup(kind) {
@@ -879,7 +969,7 @@
     function historyMarkup() {
       const legacy=online&&historySource==='legacy';
       const tabs=[['calendar','calendar','修行日历'],['records','book','修习记录'],['achievements','trophy','修行成就'],['leaderboard','people','同室周榜']];
-      const content=progressTab==='calendar'?calendarMarkup(progressData):progressTab==='records'?recordsMarkup(progressData):progressTab==='achievements'?achievementsMarkup(progressData):leaderboardMarkup(progressData);
+      const content=progressTab==='calendar'?statsMarkup()+calendarMarkup(progressData):progressTab==='records'?recordsMarkup(progressData):progressTab==='achievements'?achievementsMarkup(progressData):leaderboardMarkup(progressData);
       return (online&&snapshot.localRecoveryAvailable?'<nav class="fx-room-tabs fx-history-source" aria-label="修行录来源">'+[['cloud','云端修行录'],['legacy','本机旧录']].map(([id,label])=>'<button type="button" data-fx-action="history-source" data-source="'+id+'" aria-pressed="'+(historySource===id)+'">'+label+'</button>').join('')+'</nav>':'')+
         '<nav class="fx-progress-tabs" aria-label="修行录内容">'+tabs.map(([id,symbol,label])=>'<button type="button" data-fx-action="progress-tab" data-tab="'+id+'" aria-pressed="'+(progressTab===id)+'" aria-controls="'+uid+'progress-view">'+icon(symbol)+'<span>'+label+'</span></button>').join('')+'</nav><section class="fx-progress-view" id="'+uid+'progress-view" aria-label="'+E(tabs.find(tab=>tab[0]===progressTab)?.[2])+'" aria-busy="'+(progressStatus==='loading')+'">'+content+'</section>'+
         '<p class="fx-record-note fx-progress-source-note">'+icon('info')+'<span>'+(legacy?'本机旧录仅供回顾，原有悟玉、衣装与修习记录继续保留，不计入云端进度。':online?'云端记录随当前账号保存。日历与打卡统一按北京时间划分，完整完成专注段后结算悟玉。':'修行记录保存在当前设备，日历与打卡统一按北京时间划分。完整完成专注段后发放悟玉。')+'</span></p><div class="fx-record-footer">'+actionButton(legacy?'export-legacy':'export',icon('download')+(legacy?'导出本机旧存档':'导出静修记录'))+'<small>翻阅期间已暂停，关闭后由你主动继续。</small></div>';
@@ -916,7 +1006,7 @@
       if(panelName==='history'&&progressContext&&progressContext!==progressSourceContext()){loadProgress({refresh:true});return;}
       let key=panelName;
       if(panelName==='shop'||panelName==='wardrobe')key += ':'+[selfAvatarId(),panelSlot,previewItem,snapshot.jade,(snapshot.owned||[]).join(','),JSON.stringify(snapshot.equipped)].join(':');
-      else if(panelName==='history')key += ':'+[historySource,progressTab,progressMonth,progressDay,progressVersion,historyPage,achievementFocus,(snapshot.owned||[]).join(','),JSON.stringify(snapshot.equipped)].join(':');
+      else if(panelName==='history')key += ':'+[historySource,progressTab,progressMonth,progressDay,progressVersion,historyPage,achievementFocus,statsRange,statsPick,statsDay,(snapshot.owned||[]).join(','),JSON.stringify(snapshot.equipped)].join(':');
       else if(panelName==='rooms')key += ':'+JSON.stringify([roomTab,roomView(snapshot.room),(snapshot.rooms||[]).map(roomView),
         (snapshot.participants||[]).map(participantView),(snapshot.friends||[]).map(p=>[p.id,p.friendshipId,p.nickname,p.avatarId,p.equipped,p.online]),
         (snapshot.friendRequests||[]).map(p=>[p.id,p.friendshipId,p.participantId,p.nickname,p.avatarId,p.equipped,p.direction]),snapshot.friendCode,snapshot.connection,snapshot.connectionError,snapshot.localRecoveryAvailable]);
@@ -1089,6 +1179,8 @@
       if(['shop','wardrobe','history','settings','rooms'].includes(action)){if(action!=='rooms'||online)await openPanel(action);return;}
       if(hostPanel(action)){await openPanel(action);return;}
       if(action==='reconnect'){await run(()=>engine.reconnect());return;}
+      // 换回这一页（阶段 402）：雅室里点就接着计时；在面板里点只换回来，不在看面板时计时
+      if(action==='continue-here'){await run(()=>engine.continueHere({resume:!panelName}));return;}
       if(action==='room-tab'){roomTab=button.dataset.tab;panelKey='';renderPanel(true);refs['panel-content'].scrollTop=0;return;}
       if(action==='refresh-rooms'){await run(()=>engine.refreshRooms());return;}
       // 智慧课堂（阶段 362）：点“未解锁”的宗门静修处，只给说明（和卡片上写的一样），不进房间
@@ -1127,6 +1219,10 @@
         if(!['calendar','records','achievements','leaderboard'].includes(button.dataset.tab))return;
         progressTab=button.dataset.tab;historyPage=0;achievementFocus='';renderPanel();refs['panel-content'].scrollTop=0;return;
       }
+      // 修行录顶上的统计（阶段 402）
+      if(action==='stats-range'){if(STATS_NAMES[button.dataset.tab]&&button.dataset.tab!==statsRange){statsRange=button.dataset.tab;statsDay='';renderPanel();}return;}
+      if(action==='stats-slice'){statsPick=statsPick===button.dataset.item?'':button.dataset.item||'';renderPanel();return;}
+      if(action==='stats-day'){statsDay=button.dataset.day||'';renderPanel();return;}
       if(action==='progress-month-prev'||action==='progress-month-next'){changeProgressDate('month',action.endsWith('next')?1:-1);return;}
       if(action==='progress-day-prev'||action==='progress-day-next'){changeProgressDate('day',action.endsWith('next')?1:-1);return;}
       if(action==='progress-select-day'){
@@ -1257,6 +1353,11 @@
         if(refs['sound-menu'].open){refs['sound-menu'].open=false;return;}
         if(panelName)closePanel();else{close().then(()=>options.onClose?.());}return;
       }
+      // 柱状图：左右方向键换一天（阶段 402）
+      if((event.key==='ArrowLeft'||event.key==='ArrowRight')&&event.target.dataset?.fxAction==='stats-day'){
+        let next=event.target;do{next=event.key==='ArrowLeft'?next.previousElementSibling:next.nextElementSibling;}while(next&&next.tagName==='BUTTON'&&next.disabled);
+        if(next?.dataset?.fxAction==='stats-day'&&!next.disabled){event.preventDefault();next.click();refs['panel-content'].querySelector('[data-fx-action="stats-day"][data-day="'+next.dataset.day+'"]')?.focus({preventScroll:true});}return;
+      }
       if(event.key==='Enter'&&event.target===refs.goal){event.preventDefault();root.querySelector('[data-fx-action="start"]')?.click();return;}
       if(event.key!=='Tab')return;
       const area=panelName?refs.panel:app;
@@ -1271,6 +1372,14 @@
     function onResize(){cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{resizeFrame=null;if(opened){scene?.setViewportInsets?.(sceneInsets());scene?.resize();avatarPreview?.resize();}});}
     function stopPropagation(event){event.stopPropagation();}
     root.addEventListener('click',onClick);root.addEventListener('click',stopPropagation);
+    // 鼠标停在柱子上：下面那一行先说这一天的，移开再换回点过的那一天（阶段 402）
+    let statsHoverAt='';   // 鼠标没动、只是画面重画了也会来一次：不算停住，免得盖掉用方向键换到的那一天
+    function onStatsHover(event){
+      const read=event.pointerType==='mouse'&&panelName==='history'?refs['panel-content'].querySelector('[data-fx-stats-read]'):null,at=event.clientX+','+event.clientY;if(!read||at===statsHoverAt)return;statsHoverAt=at;
+      const column=event.target.closest?.('[data-fx-action="stats-day"]')||refs['panel-content'].querySelector('.fx-stats-col.is-picked');
+      if(column)setText(read,column.getAttribute('aria-label'));
+    }
+    root.addEventListener('pointerover',onStatsHover);
     root.addEventListener('change',onChange);root.addEventListener('input',onInput);root.addEventListener('keydown',onKeydown);
     document.addEventListener('visibilitychange',onVisibility);global.addEventListener('resize',onResize);
     global.addEventListener('focus-model-preview-ready',syncAvatarPreview);

@@ -455,17 +455,27 @@
     const gap = 10, edge = 8, readable = 240, W = window.innerWidth, H = window.innerHeight;
     const hits = (a, b) => a.left < b.right + 4 && a.right > b.left - 4 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
     const put = (style) => Object.entries(style).forEach(([key, value]) => stack.style.setProperty(key, value));
+    // 阶段 402：提示叫人去点“同步进度”，自己就别盖住那颗按钮（前面还压着一条别的提示时，会往下挪到它身上）：整摞放到按钮下面，放不下就放到它左边
+    const clearSync = () => {
+      const b = [...document.querySelectorAll('[data-cards-action="sync"], [data-study-action="sync"]')].map(boxOf).find(Boolean), s = stack.getBoundingClientRect();
+      if (!b || !s.width || !s.height || !hits(s, b)) return;
+      if (b.bottom + gap + s.height <= H - edge) { put({top:`${Math.round(b.bottom + gap)}px`,bottom:'auto'}); return; }
+      const room = b.left - gap - edge;
+      if (room >= readable) put({left:'auto',right:`${Math.round(W - b.left + gap)}px`,width:`${Math.round(Math.min(s.width, room))}px`,transform:'none'});
+    };
     // 2026-12-02 对话框开着时（比如在乾坤袋里卖完灵草），提示让开对话框右上角的“×”：放到“×”左边，左边放不下就放到“×”下面
     if ($('game-dialog')?.open) {
       const close = $('dialog-close'), s = stack.getBoundingClientRect();
       const c = close && !close.hidden ? close.getBoundingClientRect() : null;
-      if (!c || !c.width || !s.width || !s.height || !hits(s, c)) return;
-      const room = c.left - gap - edge;
-      if (room >= readable) put({left:'auto',right:`${Math.round(W - c.left + gap)}px`,width:`${Math.round(Math.min(s.width, room))}px`,transform:'none'});
-      else put({top:`${Math.round(c.bottom + gap)}px`,bottom:'auto'});
+      if (c && c.width && s.width && s.height && hits(s, c)) {
+        const room = c.left - gap - edge;
+        if (room >= readable) put({left:'auto',right:`${Math.round(W - c.left + gap)}px`,width:`${Math.round(Math.min(s.width, room))}px`,transform:'none'});
+        else put({top:`${Math.round(c.bottom + gap)}px`,bottom:'auto'});
+      }
+      clearSync();
       return;
     }
-    if (!detail || detail.hidden) return;
+    if (!detail || detail.hidden) { clearSync(); return; }
     const d = detail.getBoundingClientRect(), s = stack.getBoundingClientRect();
     const x = (detail.querySelector('[data-close-plot]') || detail).getBoundingClientRect();
     if (!d.width || !d.height || !s.width || !s.height) return;
@@ -1242,6 +1252,8 @@
     requestAnimationFrame(() => { if (cardsUI.isOpen() && !$('fullscreen-orientation').open) focusMainPage(); });
   }
   function canOpenDailyCards() {
+    // 阶段 402：别的弹窗（活动、冬日礼物、起道号）开着，或者已经点进灵宠、静修时，先不在它底下打开；每秒会再试，收起来以后接着弹
+    if (document.querySelector('dialog[open]:not(#fullscreen-orientation)') || document.body.classList.contains('lp-panel-open') || document.body.dataset.focusOpen==='1') return false;
     return activePage==='garden'&&mode==='home'&&!fullscreenPanel&&!farmOperation&&!$('game-dialog').open&&!cardsUI?.isOpen()&&!decorEditor?.isOpen()&&!engine.pendingChallenge;
   }
   function openDailyCards() {

@@ -211,14 +211,16 @@
         }
       }
       connected = false; changed();
-      const text = '这次操作的结果尚未确认。请点“同步云端”重试；同一请求只会结算一次。';
+      const text = `这次操作的结果尚未确认。请点“${syncName(action.path)}”重试；同一请求只会结算一次。`;
       message(text,'error'); return {ok:false,pending:true,message:text,cause:lastError?.message};
     }
+    /** 结果等着确认时该点哪颗按钮：道藏、研习那几页叫“同步进度”，灵田里叫“同步云端”（阶段 402） */
+    function syncName(path) { return path==='/api/cards'||path==='/api/study'?'同步进度':'同步云端'; }
     async function write(path,body) {
       if(authRequired) { const text='请重新登录后同步，待确认操作已保留。'; message(text,'error'); return {ok:false,pending:!!pending,message:text}; }
       if(accountChanged) { const text='登录身份已变化，请刷新页面后继续。'; message(text,'error'); return {ok:false,message:text}; }
       if (busy) return {ok:false,message:'上一项操作正在确认，请稍候。'};
-      if (pending) { const text='还有一项操作待确认，请先点“同步云端”。'; message(text,'info'); return {ok:false,pending:true,message:text}; }
+      if (pending) { const text=`还有一项操作待确认，请先点“${syncName(path)}”。`; message(text,'info'); return {ok:false,pending:true,message:text}; }
       busy=true; changed();
       const action={path,body:{...body,requestId:crypto.randomUUID(),accountKey},alias:account?.alias};
       rememberPending(action);

@@ -30,6 +30,8 @@
     cake:'<path d="M3 10c0-3 4-6 9-6s9 3 9 6v8c0 5-18 5-18 0Zm0 0c0 5 18 5 18 0M3 14c0 5 18 5 18 0m-9-6v5m-3-3h6"/>'
   };
   const icon = (name, fill = false) => '<svg class="pet-icon" viewBox="0 0 24 24" fill="'+(fill?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(glyphs[name] || glyphs.paw)+'</svg>';
+  // 智慧课堂（阶段 402）：左上角“返回”、右上角“回灵田”，和灵契各页（pet-quest-ui.js）是同样的两颗，样式 .lp-nav 在宿主的 pets-host.css；改一处两处一起改
+  const NAV_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5.5 4.5 12l6.5 6.5M5 12h14.5"/></svg>', NAV_HOME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18.5v-7.6"/><path d="M12 12.4C7.6 12.6 5 10 4.8 5.6 9.300 5.500 11.900 8 12 12.400Z"/><path d="M12 10.200c.100-3.700 2.500-6 6.800-6-.100 4.200-2.600 6.300-6.800 6Z"/><path d="M4.500 20c2-1.700 4.500-2.500 7.500-2.500s5.500.800 7.500 2.500"/></svg>';
   let instanceCount = 0;
   function create(options = {}) {
     const engine = options.engine;
@@ -40,7 +42,7 @@
     root.className = 'pet-home'; root.hidden = true; root.dataset.petHome = uid;
     const host = options.container || document.body; host.appendChild(root);
     root.innerHTML = '<div class="pet-home-shell" role="dialog" aria-modal="true" aria-labelledby="'+uid+'-title" tabindex="-1">'+
-      '<header class="pet-home-header"><button type="button" class="pet-home-back" data-pet-action="close">'+icon('back')+'<span data-pet-ref="return-label">返回灵田</span></button><div class="pet-home-brand"><span class="pet-home-seal">灵</span><div><h1 id="'+uid+'-title">'+E(options.title||'灵宠')+'</h1><p data-pet-ref="catalog-summary">灵契相逢 · 静心相伴</p></div></div><div class="pet-home-tools"><div class="pet-wallet pet-wallet-stones">'+money('stone')+'<strong data-pet-ref="stones">0</strong><span>灵石</span></div><div class="pet-wallet">'+money('jade')+'<strong data-pet-ref="jade">0</strong><span>悟玉</span></div></div></header>'+
+      '<header class="pet-home-header"><button type="button" class="lp-nav lp-nav-back" data-pet-action="back" data-pet-ref="back" aria-label="返回灵田" title="返回灵田">'+NAV_BACK+'<span>返回</span></button><div class="pet-home-brand"><span class="pet-home-seal">灵</span><div><h1 id="'+uid+'-title">'+E(options.title||'灵宠')+'</h1><p data-pet-ref="catalog-summary">灵契相逢 · 静心相伴</p></div></div><div class="pet-home-tools"><div class="pet-wallet pet-wallet-stones">'+money('stone')+'<strong data-pet-ref="stones">0</strong><span>灵石</span></div><div class="pet-wallet">'+money('jade')+'<strong data-pet-ref="jade">0</strong><span>悟玉</span></div></div><button type="button" class="lp-nav lp-nav-home" data-pet-action="home" aria-label="回灵田" title="一步回到灵田">'+NAV_HOME+'<span>回灵田</span></button></header>'+
       '<div class="pet-home-notice" data-pet-ref="notice" role="status" aria-live="polite" hidden><span data-pet-ref="notice-copy"></span><button type="button" class="pet-button" data-pet-action="retry" data-pet-ref="retry" hidden>重新读取</button></div><main class="pet-home-content" data-pet-ref="content"></main>'+
       '<footer class="pet-home-footer"><div>'+icon('book')+'<span>'+E(options.footerText||(typeof options.onFocus==='function'?'静修得悟玉，灵石买宠粮和水；每天来看看它。':'悉心喂养，伴它慢慢长大。'))+'</span></div>'+(typeof options.onFocus==='function'?'<button type="button" class="pet-button pet-button-soft" data-pet-action="focus">去静修</button>':'')+'</footer>'+
       '<div class="pet-home-toast" data-pet-ref="toast" role="status" aria-live="polite" hidden></div></div>';
@@ -53,7 +55,7 @@
     const PILL_NAMES = {yangyuan:'养元丹',qingling:'清灵丹',juqi:'聚气丹',ningshen:'凝神丹',peiyuan:'培元丹',yusui:'玉髓丹',guizhen:'归真丹',jiuzhuan:'九转玄元丹'};
     let snapshot = engine.getSnapshot(), opened = false, destroyed = false, busy = false, reading = false;
     let selectedId = '', pendingSelection = '', renderKey = '', returnFocus = null, epoch = 0, toastTimer = null, feedbackTimer = null, moodTimer = null;
-    let error = '', notice = '', pendingAction = '', feedback = '', renaming = false, nameDraft = '', returnLabel = '返回灵田';
+    let error = '', notice = '', pendingAction = '', feedback = '', renaming = false, nameDraft = '';
     let trialMode = false, trialSelected = '', trialQuestionId = '', trialAcknowledged = '', trialLastQuestion = null;
     let showroom = null, showroomHost = null, showroomPetKey = '', showroomOwner = '', showroomAutoRotate = false;
     let packAsk = false, packAskTimer = null, packAskAt = 0;   // 智慧课堂（阶段 373）：道藏卡牌包点了第一下、等着确认（隔半秒以上再点才算确认，手快连点两下不会误买）
@@ -72,7 +74,7 @@
     function questLabel(s) {
       const step = ladderOf(s.speciesId || s.id);
       if (!step) return '灵契 · 待开启';
-      return ({locked:'修为到'+step.realmName+'可挑战',available:step.poolReady?'灵契 · 可挑战':'等老师讲到这一章',running:'挑战进行中',summonable:'可召唤 · '+fmt(step.summonJade)+' 悟玉',cleared:'已留印记 · 等开宝箱',closed:'这一轮不再开放',owned:'已结缘'})[step.status] || '灵契';
+      return ({locked:'修为到'+step.realmName+'可挑战',available:step.poolReady?'灵契 · 可挑战':'等老师讲到这一章',running:'挑战进行中',summonable:'可召唤'+(step.summon&&step.summon.stones?' · '+fmt(step.summon.stones)+' 灵石':'')+' · '+fmt(step.summonJade)+' 悟玉',cleared:'已留印记 · 等开宝箱',closed:'这一轮不再开放',owned:'已结缘'})[step.status] || '灵契';
     }
     function view() { return snapshot.pets || { collection: [], inventory: {}, activeId: null, starterClaimed: false, effectiveFocusMinutes: 0 }; }
     function catalog() { return global.SpiritPetCore.catalogFor(view()); }
@@ -299,7 +301,7 @@
       } else {
         card = '<section class="pet-trial-card pet-trial-loading"><span class="pet-trial-emblem">'+icon('book')+'</span><h2 id="'+uid+'-trial-title" tabindex="-1">'+(busy?'正在翻开题库':'题库暂未准备好')+'</h2><p>'+(busy?'请稍候，正在读取这次突破的课程题目。':'请重试读取现有课程题库；不会使用临时编造的题目代替。')+'</p>'+(!busy?button('trial-start','重新读取试炼',disabled(reading),'pet-button-primary'):'')+'</section>';
       }
-      return '<div class="pet-trial-view"><div class="pet-trial-navigation">'+button('trial-exit',icon('back')+'返回'+E(options.title||'灵宠'),'','pet-button-soft')+'<span>一起迎接这次突破</span></div><div class="pet-trial-layout"><aside class="pet-trial-companion">'+art(pet.speciesId,pet.stage,'pet-trial-form',pet.name)+'<p class="pet-eyebrow">与 '+E(pet.name)+' 一起突破</p><h3>连续答对 <strong>'+target+'</strong> 题</h3><div class="pet-trial-progress" role="progressbar" aria-label="连续答对题数" aria-valuemin="0" aria-valuemax="'+target+'" aria-valuenow="'+streak+'"><strong>'+streak+'<small> / '+target+'</small></strong><span>'+(trial?.passed?'已经通关':'灵息积累中')+'</span></div><ol class="pet-trial-beads">'+beads+'</ol><p class="pet-trial-rules">答错后连续正确数归零。<br>退出或刷新会保留已确认进度。</p><p class="pet-trial-course">'+E(trial?.courseName || '现有课程题库')+' · '+(snapshot.online?'云端判定':'本机练习')+'</p></aside>'+card+'</div><p class="pet-trial-focus-note">'+icon('book')+'静修计时保持暂停，试炼答题不计入有效静修时间。</p></div>';
+      return '<div class="pet-trial-view"><div class="pet-trial-navigation"><span>一起迎接这次突破</span></div><div class="pet-trial-layout"><aside class="pet-trial-companion">'+art(pet.speciesId,pet.stage,'pet-trial-form',pet.name)+'<p class="pet-eyebrow">与 '+E(pet.name)+' 一起突破</p><h3>连续答对 <strong>'+target+'</strong> 题</h3><div class="pet-trial-progress" role="progressbar" aria-label="连续答对题数" aria-valuemin="0" aria-valuemax="'+target+'" aria-valuenow="'+streak+'"><strong>'+streak+'<small> / '+target+'</small></strong><span>'+(trial?.passed?'已经通关':'灵息积累中')+'</span></div><ol class="pet-trial-beads">'+beads+'</ol><p class="pet-trial-rules">答错后连续正确数归零。<br>退出或刷新会保留已确认进度。</p><p class="pet-trial-course">'+E(trial?.courseName || '现有课程题库')+' · '+(snapshot.online?'云端判定':'本机练习')+'</p></aside>'+card+'</div><p class="pet-trial-focus-note">'+icon('book')+'静修计时保持暂停，试炼答题不计入有效静修时间。</p></div>';
     }
     function foodMarkup(pet) {
       // 智慧课堂：宠粮和水用灵石买（价目在 ext.care，没有时退回包内悟玉价的写法只读不卖）；吃饱、喝足（到 fullLine）就不再喂
@@ -433,7 +435,7 @@
       if (!ownedList().some(s=>s.id===selectedId)) selectedId = view().collection?.find(p=>p.id===view().activeId)?.speciesId || view().collection?.[0]?.speciesId || listings()[0]?.id || C.species[0].id;   // 智慧课堂：一只都没有时先看等级最低的那只
       refs.jade.textContent = fmt(snapshot.jade); if (refs.stones) refs.stones.textContent = fmt(stones());
       refs['catalog-summary'].textContent = '已结缘 '+(view().collection || []).length+' 只'+(ext()?.realmName?' · 境界 '+ext().realmName:'');
-      refs['return-label'].textContent = returnLabel;
+      { const up = trialMode ? '返回灵宠主页' : '返回灵田'; if (refs.back.title !== up) { refs.back.title = up; refs.back.setAttribute('aria-label', up); } }   // 智慧课堂（阶段 402）：突破试炼的上一级是灵宠主页，灵宠主页的上一级就是灵田
       const connectionError = snapshot.online && ['auth_required','account_changed'].includes(snapshot.connection) ? snapshot.connectionError || '请重新登录后查看灵宠。' : '';
       const text = error || connectionError || notice || (reading?'正在读取灵宠与悟玉账簿…':busy?pendingAction:'');
       refs['notice-copy'].textContent = text; refs.notice.hidden = !text; refs.retry.hidden = !(error || connectionError) || busy || reading; refs.notice.dataset.kind = error||connectionError?'error':'info';
@@ -447,7 +449,7 @@
       const key = JSON.stringify([show3D,shopOpen,packAsk,ext()?.care?.pack,snapshot.profileId,snapshot.accountKey,selectedId,view().collection,view().inventory,view().activeId,view().starterClaimed,view().effectiveFocusMinutes,view().forage,snapshot.jade,snapshot.connection,busy,reading,feedback,renaming,quantities,mood(pet),trialMode,trialSelected,trialAcknowledged,stones(),ext()?.care?.pets,ext()?.care?.waters?.map(w=>w.owned),ext()?.ladder?.map(i=>i.status),ext()?.skills,skillAsk]);   // 智慧课堂（阶段 384）：技能、确认框
       if (!force && renderKey === key) return;
       if(showroom?.getStatus?.().gestureActive&&!identityChanged&&!connectionError&&!trialMode){pendingShowroomRender=true;return;}
-      renderKey = key;
+      renderKey = key; moved();
       const focus = document.activeElement;
       const viewerFocus = showroomHost?.contains(focus) ? focus : null;
       const focusToken = root.contains(focus)?{action:focus.dataset?.petAction,food:focus.dataset?.food,quantity:focus.dataset?.petQuantity,name:focus.hasAttribute?.('data-pet-name'),species:focus.dataset?.species,trialOption:focus.dataset?.petTrialOption,trialTitle:focus.id===uid+'-trial-title'}:null;
@@ -508,14 +510,24 @@
       } catch (caught) {error=caught?.message||'连接暂时中断，请稍后再试。';say(error,'error');return {ok:false,message:error};}
       finally {busy=false;pendingAction='';if(!destroyed)render(engine.getSnapshot(),true);}
     }
+    function exitTrial() {trialMode=false;renderKey='';render();refs.content.scrollTop=0;root.querySelector('[data-pet-action="trial-start"]')?.focus({preventScroll:true});}
+    // 智慧课堂（阶段 402）：返回上一级——确认框先关，突破试炼回灵宠主页（答到哪云端记着），灵宠主页回灵田。左上角的按钮、Esc、手机的系统返回键都走这里
+    function back() {
+      if(skillAsk){const id=skillAsk;skillAsk='';renderKey='';render();root.querySelector('[data-pet-action="skill-learn"][data-skill="'+id+'"]')?.focus({preventScroll:true});}
+      else if(trialMode)exitTrial();else close();
+    }
+    const depth = () => opened ? 1+(skillAsk||trialMode?1:0) : 0;
+    const moved = () => { try { options.onMove?.(); } catch (_) { /* 宿主记返回键出错不影响面板 */ } };
     async function onClick(event) {
       const target = event.target.closest?.('[data-pet-action]');
       if (!target || !root.contains(target) || target.disabled) return;
       event.preventDefault();event.stopPropagation();
       const action = target.dataset.petAction, pet = owned();
       if (action==='close') {close();return;}
+      if (action==='back') {back();return;}
+      if (action==='home') {if(typeof options.onHome==='function')options.onHome();else close();return;}
       if (action==='focus') {close();await options.onFocus?.();return;}
-      if (action==='trial-exit') {trialMode=false;renderKey='';render();refs.content.scrollTop=0;root.querySelector('[data-pet-action="trial-start"]')?.focus({preventScroll:true});return;}
+      if (action==='trial-exit') {exitTrial();return;}
       if (action==='view-3d' || action==='view-2d') {show3D=action==='view-3d';renderKey='';render();root.querySelector('[data-pet-action="'+(show3D?'view-2d':'view-3d')+'"]')?.focus({preventScroll:true});return;}
       if (action==='shop-toggle') {shopOpen=!shopOpen;renderKey='';render();if(shopOpen)root.querySelector('.pet-food-section')?.scrollIntoView({block:'nearest',behavior:'smooth'});return;}
       if(action.startsWith('view-')){
@@ -589,7 +601,7 @@
     }
     function onKeydown(event) {
       event.stopPropagation();
-      if(event.key==='Escape'){event.preventDefault();if(skillAsk){const id=skillAsk;skillAsk='';renderKey='';render();root.querySelector('[data-pet-action="skill-learn"][data-skill="'+id+'"]')?.focus({preventScroll:true});}else if(trialMode){trialMode=false;renderKey='';render();refs.content.scrollTop=0;root.querySelector('[data-pet-action="trial-start"]')?.focus({preventScroll:true});}else if(renaming){renaming=false;renderKey='';render();}else close();return;}
+      if(event.key==='Escape'){event.preventDefault();if(renaming&&!skillAsk&&!trialMode){renaming=false;renderKey='';render();}else back();return;}
       if(event.key!=='Tab')return;
       const list=Array.from(shell.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]')).filter(n=>!n.hidden&&!n.closest?.('[hidden],[inert]')&&(!n.getClientRects||n.getClientRects().length));
       if(!list.length){event.preventDefault();shell.focus();return;}
@@ -600,10 +612,10 @@
     async function open(input = {}) {
       if(destroyed)return {ok:false};
       if(opened){if(input.speciesId){selectedId=input.speciesId;pendingSelection=reading?input.speciesId:'';renderKey='';render();}return {ok:true};}
-      const intent=++epoch;returnFocus=document.activeElement;returnLabel=input.returnLabel||'返回灵田';
+      const intent=++epoch;returnFocus=document.activeElement;
       if(input.speciesId){selectedId=input.speciesId;pendingSelection=input.speciesId;}
       opened=true;root.hidden=false;reading=true;error='';notice='';lastCareAt=Date.now();document.body.classList.add('spirit-pets-open');
-      options.onOpen?.();render(engine.getSnapshot(),true);root.querySelector('[data-pet-action="close"]')?.focus({preventScroll:true});
+      options.onOpen?.();render(engine.getSnapshot(),true);refs.back.focus({preventScroll:true});
       if(moodTimer===null)moodTimer=setInterval(()=>{if(opened&&!document.hidden){render();tickSkills();}},1500);   // 智慧课堂（阶段 384）：技能卡的倒计时一起走
       try {
         const current=engine.getSnapshot();
@@ -619,7 +631,7 @@
       if(!opened)return;
       epoch++;opened=false;reading=false;pendingSelection='';renaming=false;show3D=false;shopOpen=false;packAsk=false;skillAsk='';syncSkillLayer();clearTimeout(packAskTimer);feedback='';feedbackUntil=0;touchCount=0;trialMode=false;root.hidden=true;releaseShowroom();
       clearInterval(moodTimer);moodTimer=null;clearTimeout(feedbackTimer);document.body.classList.remove('spirit-pets-open');
-      options.onClose?.();
+      options.onClose?.();moved();
       if(returnFocus?.isConnected&&!returnFocus.closest?.('[inert]'))returnFocus.focus({preventScroll:true});returnFocus=null;
     }
     function destroy() {
@@ -628,7 +640,7 @@
     }
     root.addEventListener('click',onClick);root.addEventListener('input',onInput);root.addEventListener('change',onChange);root.addEventListener('submit',onSubmit);root.addEventListener('keydown',onKeydown);
     const unsubscribe=engine.subscribe(value=>render(value));
-    return {open,close,destroy,render,isOpen:()=>opened,getEngine:()=>engine,element:root};
+    return {open,close,back,depth,destroy,render,isOpen:()=>opened,getEngine:()=>engine,element:root};
   }
   global.SpiritPetUI=Object.freeze({create});
 })(typeof window!=='undefined'?window:globalThis);

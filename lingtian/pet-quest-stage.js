@@ -696,6 +696,8 @@
     const onVisible = () => root.classList.toggle('pq-st-paused', !!doc.hidden);
     doc.addEventListener('visibilitychange', onVisible);
     if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener('loadingdone', () => { if (active) layout(); });
+    // 守关者的图晚到（网慢、第一次见）：没到以前量不出它多宽，手牌那一栏会摆到它身上；图一到就重摆一次（阶段 402）
+    scenery.addEventListener('load', event => { if (active && event.target.closest && event.target.closest('.ps-guard')) layout(); }, true);
     function pause() { stopTalk(); fxLayer.textContent = ''; }
     function destroy() {
       destroyed = true; stopTalk();

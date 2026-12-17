@@ -45,7 +45,7 @@
     return adapterLoading;
   }
   // 静修界面的版式调整（focus-skin.css，2026-11-23）：要排在模块自己的 focus.css 后面，所以等模块的样式加载完再加
-  const SKIN = new URL('focus-skin.css', (document.currentScript && document.currentScript.src) || global.location.href).href;   // 同上，加载器执行时退回本页地址
+  const SKIN = new URL('focus-skin.css?v=20261217', (document.currentScript && document.currentScript.src) || global.location.href).href;   // 同上，加载器执行时退回本页地址
   function addSkin() {
     if (document.querySelector('link[data-fh-skin]')) return;
     const link = document.createElement('link');
@@ -199,14 +199,14 @@
     ['入席', '进了雅室会替你选好一个空座；想换座，点场景里别的空席。'],
     ['立愿', '在“立愿”里写下这一段修习什么，比如“复习第五章，读懂一个概念”。同室的同学能看到你的立愿。'],
     ['计时', '选“番茄静修”（专注 25 分钟、小憩 5 分钟，每 4 轮长休息一次，时长可在右上角的设置里改）或“自由静修”（25、40、50 分钟或自定 5—120 分钟），点“开始静修”。'],
-    ['专心', '只有静修页面开着、在前台时才计时：切到别的页面、锁屏、断网都会暂停，回来点“继续静修”。中途点“结束本段”，专注过的时间照样记下，只是这一段不得悟玉。'],
+    ['专心', '只有静修页面开着、在前台时才计时：切到别的页面、锁屏、断网都会暂停，回来点“继续静修”。中途点“结束本段”，专注过的时间照样记下，只是这一段不得悟玉。手机和电脑都打开了静修时，以最后打开的那一页为准，另一页会停下，点“在这里继续”就换回来。'],
     // 智慧课堂（2026-12-02）：悟玉新规则（每满 5 分钟 1；道友同室、本宗静室各每满 25 分钟加 1；每天最多 21）
     ['悟玉与衣装', '到时完成一段得悟玉：每满 5 分钟专注得 1（25 分钟得 5）；和道友同室专注，每满 25 分钟再加 1；在本宗主殿专注，每满 25 分钟再加 1。休息不算。每天最多得 21 悟玉，到了上限照常计时、照常记专注时长。悟玉在底栏“衣装坊”置办衣装，“衣橱”里换穿，灵田左上角的头像也跟着换；老师开放了灵宠的课程，悟玉还用来召唤灵宠、挑战后四章；灵石可以在“灵宠 → 灵石换悟玉”里换成悟玉（悟玉不能换回灵石）。'],
     // 阶段 362（2026-12-03 用户：“同修中显示宗门静修室，如果没建好的话显示未解锁状态。”）
     ['宗门静修处', '每个宗门有一间自己的静修处，就是本宗的主殿（千里修业阁、明辨藏经阁、会友讲学堂、精微观星阁），只有本宗弟子看得到、进得去。底栏“同修”的雅室列表里一直有本宗这一间：这学期主殿还没建成时，卡片标着“未解锁”，写着宗门共建到了哪一步；宗门共建把主殿建成以后就能进（标着“本宗 +1”）。'],
     // 阶段 374（2026-12-09 老师：“在静修里面设置考试计划的功能，最好能一键上传考试时间以及安排表，然后生成考试复习计划等。”）
     ['考试计划', '底栏“考试计划”：拍一张考试安排表，或者选一份 Excel、Word，课程、时间、地点就认出来了（也可以粘贴文字、手动添加）；再选每天复习多久，就排好每一天复习什么。首页会显示最近一场考试还有几天、今天要复习什么，点“▶”就用这门课的名字开始静修，学完自动打勾。考试信息只存在这台设备上。'],
-    ['修行录', '底栏“修行录”看每天静修了多久：一天满 25 分钟算打卡，累计时长和连续打卡能解锁限定衣装。漏了打卡，最近 3 天里的可以在日历下面补签（每月 2 次，今天要先打卡），只接上连续天数。'],
+    ['修行录', '底栏“修行录”最上面是静修统计：今天、本周、本月一共学了多久、平均每天多久，各类修习内容占多少，每天一根柱子。下面的日历看每天静修了多久：一天满 25 分钟算打卡，累计时长和连续打卡能解锁限定衣装。漏了打卡，最近 3 天里的可以在日历下面补签（每月 2 次，今天要先打卡），只接上连续天数。'],
     ['同修与道友', '同室的同学看到的是你的道号、化身和立愿。在底栏“同修”的“我的道友”里交换道友码就能结为道友；“凭帖相邀”里可以自己建一间静室，邀同学来一起修习。'],
   ];
   const GUIDE_KEY = 'lingtian-focus-guide:';
@@ -540,21 +540,24 @@
     $s('[data-fh-stage-time]').textContent = timeText;
     $s('[data-fh-stage-time]').dataset.long = String(timeText.length > 5);   // 100 分钟以上多一位，字号收一点
     $s('[data-fh-stage-ring]').style.strokeDashoffset = String(339.29 * (1 - Math.min(1, Math.max(0, a ? (a.elapsedMs || 0) / total : 0))));
+    const moved = !!snap.movedAway;   // 你在另一个页面（或另一台设备）打开了静修（阶段 402）：这一页停下，可以换回来
+    if (moved) stage.confirmEnd = false;
     const away = status === 'paused' && STAGE_AWAY.has(a.pauseReason);
-    $s('[data-fh-stage-label]').textContent = !a ? '待进修' : status === 'completed' ? (kind === 'focus' ? '修习已成' : '小憩已毕') : status === 'paused' ? (away ? '切出暂停' : '已暂停') : kind === 'break' ? '小憩中' : '进修中';
+    $s('[data-fh-stage-label]').textContent = moved ? '这一页停下了' : !a ? '待进修' : status === 'completed' ? (kind === 'focus' ? '修习已成' : '小憩已毕') : status === 'paused' ? (away ? '切出暂停' : '已暂停') : kind === 'break' ? '小憩中' : '进修中';
     $s('[data-fh-stage-sub]').textContent = !a ? '' : kind === 'break' ? `小憩 ${a.minutes} 分钟，不计入专注` : status === 'completed' ? `专注 ${a.minutes} 分钟${examNote(a)}` : `共 ${a.minutes} 分钟 · 已学 ${Math.floor((a.elapsedMs || 0) / 60000)} 分钟`;
     $s('[data-fh-stage-goal]').textContent = a && a.kind === 'focus' ? a.target : kind === 'break' ? '放松肩颈，看看远处' : '';
     const p = snap.pomodoro || {};
     $s('[data-fh-stage-mode]').textContent = a && a.mode === 'pomodoro' ? `番茄静修 · 第 ${a.cycle || p.cycle || 1} 组第 ${a.round || p.round || 1}/${a.roundsPerCycle || 4} 轮` : a ? '自由静修' : '';
     // 按钮：计时中可以暂歇、结束本段；暂停时继续；完成后小憩或回雅室
     const actions = $s('[data-fh-stage-actions]');
-    const want = stage.confirmEnd ? 'confirm' : !a ? 'none' : status === 'running' ? `run-${kind}` : status === 'paused' ? 'paused' : status === 'completed' ? `done-${kind}` : 'none';
+    const want = moved ? 'moved' : stage.confirmEnd ? 'confirm' : !a ? 'none' : status === 'running' ? `run-${kind}` : status === 'paused' ? 'paused' : status === 'completed' ? `done-${kind}` : 'none';
     if (actions.dataset.mode !== want || stage.busyChanged) {
       stage.busyChanged = false;
       actions.dataset.mode = want;
       const nextBreak = p.nextBreakMinutes || 5;
       actions.innerHTML = {
         confirm: '<p class="fh-stage-confirm">结束这一段？专注过的时间照样记下，只是这一段不得悟玉。</p><button type="button" class="fh-btn fh-danger" data-fh-stage="end-yes">结束本段</button><button type="button" class="fh-btn fh-primary" data-fh-stage="end-no">再坚持一下</button>',
+        moved: '<button type="button" class="fh-btn fh-primary fh-big" data-fh-stage="here">在这里继续</button><button type="button" class="fh-btn fh-quiet" data-fh-stage="close">回到雅室</button>',
         'run-focus': '<button type="button" class="fh-btn" data-fh-stage="pause">暂歇片刻</button><button type="button" class="fh-btn fh-quiet" data-fh-stage="end">结束本段</button>',
         'run-break': '<button type="button" class="fh-btn" data-fh-stage="end-break">结束小憩</button>',
         paused: '<button type="button" class="fh-btn fh-primary fh-big" data-fh-stage="resume">继续静修</button><button type="button" class="fh-btn fh-quiet" data-fh-stage="end">结束本段</button>',
@@ -597,7 +600,8 @@
     const racers = list.filter(x => rank.has(x.id));
     const first = racers[0];
     const lead = $s('[data-fh-stage-lead]');
-    lead.textContent = !first ? (list.length > 1 ? '同室还没有人在计时。' : '独自静修中，同室来了同修会显示在旁边。')
+    if (moved) { if (!lead.querySelector('.fh-nobr')) lead.innerHTML = '你在另一个页面打开了静修，这一页先停下。学过的时间都在，点<span class="fh-nobr">“在这里继续”</span>就换回来。'; }   // 按钮的名字不拆成两行
+    else lead.textContent = !first ? (list.length > 1 ? '同室还没有人在计时。' : '独自静修中，同室来了同修会显示在旁边。')
       : first.status === 'completed' ? `第一个完成：${first.isSelf ? '你' : first.nickname}${racers.filter(x => x.status === 'completed').length > 1 ? `，已有 ${racers.filter(x => x.status === 'completed').length} 人完成` : ''}`
       : racers.length > 1 ? `领先：${first.isSelf ? '你' : first.nickname} · 还剩 ${clockText(left(first))}` : '同室只有你在计时，到时就是第一个完成。';
   }
@@ -612,6 +616,7 @@
     try {
       if (action === 'pause') out = await engine.pause('manual');
       else if (action === 'resume') out = await engine.resume();
+      else if (action === 'here') out = await engine.continueHere();
       else if (action === 'end-yes') { stage.confirmEnd = false; out = await engine.cancel(); }
       else if (action === 'break') out = await engine.startBreak();
       else if (action === 'end-break') out = await engine.endBreak();

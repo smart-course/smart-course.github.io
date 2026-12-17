@@ -94,7 +94,8 @@
   function leave() {
     // 游戏里的“返回课程页面”：这一页是从课程页面新开的标签页（只有一页历史）时直接关掉，否则后退
     leaveFullscreen();
-    if (history.length <= 1) { window.close(); setTimeout(function () { if (!window.closed) location.href = '/'; }, 300); return; }
+    var first = null; try { first = sessionStorage.getItem('lingtian-first-page'); } catch (_) { /* 没记 */ }   // 打开游戏时记下的（lingtian-bridge.js）
+    if (first === '1' || (first !== '0' && history.length <= 1)) { window.close(); setTimeout(function () { if (!window.closed) location.href = '/'; }, 300); return; }
     history.back();
   }
   ask.addEventListener('click', function (event) {

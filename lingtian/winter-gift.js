@@ -185,5 +185,5 @@
     };
     waiting = setTimeout(attempt, 1500);
   }
-  global.SpiritWinterGift = Object.freeze({ offer, open, close, get isOpen() { return !!dialog; } });
+  global.SpiritWinterGift = Object.freeze({ offer, open, close, get isOpen() { return !!dialog; }, get shown() { return shown; } });   // shown：这一页里弹过了（阶段 402 的活动弹窗排在它后面）
 })(typeof window !== 'undefined' ? window : globalThis);

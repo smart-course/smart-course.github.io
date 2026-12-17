@@ -147,10 +147,21 @@
   }
 
   // 从课程页面“进入云间灵田”是新开的标签页（只有这一页历史，可以由脚本关闭）：关掉回到课程页面；否则后退
+  // 是不是这个标签页的第一页（从课程页面新开的标签页）：打开页面时就记下（阶段 402）。灵宠里每深一级会往浏览记录里多记一页（手机返回键用），
+  // 退回来以后后面那几页还在，history.length 就不准了。刷新、后退进来的沿用上次记的；记在本标签页里，landscape.html 也读它
+  const FIRST_KEY = 'lingtian-first-page';
+  (function () {
+    try {
+      if (global.parent !== global) return;
+      const entry = global.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0], type = entry && entry.type;
+      if (type === 'navigate' || type === 'prerender' || sessionStorage.getItem(FIRST_KEY) === null) sessionStorage.setItem(FIRST_KEY, history.length <= 1 ? '1' : '0');
+    } catch (error) { /* 记不了就照原来的办法猜 */ }
+  })();
+  function firstPage() { try { const value = sessionStorage.getItem(FIRST_KEY); if (value) return value === '1'; } catch (error) { /* 同上 */ } return history.length <= 1; }
   function goBack() {
     // 手机“旋转画面”的横屏：游戏在 landscape.html 的框里，关页面、后退都要由外面那一页来做
     if (global.LingtianFrame && global.LingtianFrame.framed) return global.LingtianFrame.close();
-    if (history.length <= 1) { global.close(); setTimeout(() => { if (!global.closed) location.href = '/'; }, 300); return; }
+    if (firstPage()) { global.close(); setTimeout(() => { if (!global.closed) location.href = '/'; }, 300); return; }
     history.back();
   }
 

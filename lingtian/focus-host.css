@@ -136,6 +136,8 @@ dialog.fh-picker::backdrop { background: transparent; }
 .fh-stage-clock small { font-size: 14px; color: #6f7a63; }
 .fh-stage-lead { min-height: 1.5em; margin: 0; padding: 6px 16px; border-radius: 999px; background: #fff8e3; color: #8a6418; font-size: 16px; font-weight: 700; }
 .fh-stage-lead:empty { display: none; }
+.fh-stage-lead, .fh-stage-hint { text-wrap: balance; }   /* 阶段 402：折行匀着折，不留一两个字单独一行 */
+.fh-nobr { white-space: nowrap; }
 .fh-stage-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; width: 100%; max-width: 520px; }
 .fh-stage-actions .fh-btn { min-height: 48px; padding: 10px 22px; font-size: 16px; border-radius: 14px; }
 .fh-stage-actions .fh-big { min-width: 180px; }
@@ -259,6 +261,8 @@ dialog.fh-picker::backdrop { background: transparent; }
   .fh-stage-goal b { font-size: 16px; }
   .fh-stage-hint { display: none; }
   .fh-stage-room { align-self: stretch; max-height: calc(100dvh - 90px); }
+  .fh-desks { overflow: auto; margin: -3px; padding: 3px; }   /* 阶段 402：在框里滑，不伸出框外（上面 900 以下那一条给的是 visible） */
+  .fh-stage-clock small { max-width: 7em; line-height: 1.35; text-wrap: balance; }   /* “共 25 分钟 · 已学 0 分钟”折成两行，不压在圆环上 */
 }
 /* 倒计时数字更大更醒目（2026-11-23 用户：“倒计时的数字可以更大更明显一些”）：数字按圆环大小走（约圆环宽的 29%，
    手机约 60px、电脑约 105px、iPad 竖屏约 115px），加粗、颜色更深；圆环里上下两行小字也跟着放大一点。

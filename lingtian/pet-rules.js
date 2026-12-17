@@ -97,6 +97,11 @@
     // 灵宠技能（阶段 384，老师：“学习技能的费用为10000和20000灵石”）：浇水、偷采各学一次的灵石（按账号学，不另收续费）；
     // 浇水每轮隔几分钟、每轮最多浇几块（按跟着那只的成长阶段：初生、觉醒、蜕变、化境，25 就是全部）；偷采每趟隔几分钟、每个学习日最多几趟、收成是手动偷采的百分之几
     skills: { water: { stones: 10000, cooldownMinutes: 120, plots: [3, 6, 10, 25] }, steal: { stones: 20000, cooldownMinutes: 240, dailyTrips: 3, yieldPct: 50 } },
+    // 限时活动（阶段 402，2026-12-17 老师：“做任务不需要灵石，召唤的时候需要灵石和悟玉……截止到12月30号召唤需要的灵石价格和悟玉价格减半”；
+    // 同日更正：“闯关只是暂时不收灵石，其它还是要的”“换阵图卡也还是要收的”）。老师在工作台“云间灵田 → 灵宠”里改这三项：
+    //   until：活动到哪一天（北京时间，这一天 24:00 结束；空串＝没有活动）。日期写成“2026-12-30”这样的文字，合并参数时单独核对（不是数字，别被当成不认识的丢掉）；
+    //   pct：活动里召唤的灵石、悟玉（和凤麟龙兔开章的悟玉）按原价的百分之几收，50 就是半价；questStones：活动里开章还收不收灵石，0 暂时不收（召唤时再收）、1 照收。
+    promo: { until: '2026-12-30', pct: 50, questStones: 0 },
     // 成长试炼（连续答对 5／10／15 题）开一次收的灵石和丹药
     trial: { 2: { stones: 5000, pills: { juqi: 1 } }, 3: { stones: 15000, pills: { peiyuan: 1 } }, 4: { stones: 30000, pills: { yusui: 2 } } }
   });
@@ -113,6 +118,7 @@
       if (record(value)) out[key] = mergeNumbers(value, next, limits);
       else if (Array.isArray(value)) out[key] = Array.isArray(next) && next.length === value.length && next.every(n => Number.isFinite(n) && n >= 0 && n <= 1e7) ? next.map(n => Math.round(n)) : value.slice();
       else if (typeof value === 'boolean') out[key] = typeof next === 'boolean' ? next : value;
+      else if (typeof value === 'string') out[key] = typeof next === 'string' ? next : value;   // 活动的截止日期（阶段 402）：是不是真日期在 config 里核对
       else out[key] = Number.isFinite(next) && next >= 0 && next <= 1e7 ? next : value;
     }
     return out;
@@ -148,17 +154,67 @@
     for (let i = 1; i < sk.water.plots.length; i++) sk.water.plots[i] = Math.max(sk.water.plots[i], sk.water.plots[i - 1]);
     sk.steal.dailyTrips = Math.min(10, Math.max(0, Math.round(sk.steal.dailyTrips)));
     sk.steal.yieldPct = Math.min(100, Math.max(1, Math.round(sk.steal.yieldPct)));
+    // 限时活动（阶段 402）：截止日期要么空着（没有活动）、要么是真日期，写错的按默认；折扣 10%—100%；开章收不收灵石只有 0、1
+    const promo = merged.promo;
+    if (promo.until !== '' && !promoEnds(promo.until)) promo.until = DEFAULTS.promo.until;
+    promo.pct = Math.min(100, Math.max(10, Math.round(promo.pct)));
+    promo.questStones = promo.questStones ? 1 : 0;
     return merged;
   }
+  // ---------- 限时活动：召唤半价、闯关暂时不收灵石（阶段 402，2026-12-17） ----------
+  // 一句话：每一章的灵石只收一次。平时在开章时收；活动期间开章不收，改到召唤（凤、麟、龙、兔是开宝箱）时收，而且打折。
+  //   每一轮挑战都记着这一轮的灵石收没收过（quest.stonesPaid：true 收过、false 还没收）；旧存档里没有这一项的一律当已经收过。
+  //   活动结束以后自动回到原规矩；活动里开的、还没召唤的章，召唤时按原价补收。草药、丹药、换阵图卡的灵石不在活动里，照旧。
+  // 是不是在活动里只看云函数给的时刻（env.promo），网页只管显示。
+  /** 截止日期（北京时间）那一天 24:00 的毫秒数；空串、不是真日期的返回 0 */
+  function promoEnds(until) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof until === 'string' ? until : '');
+    if (!m) return 0;
+    const at = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return new Date(at).toISOString().slice(0, 10) === until && at > 0 ? at + 24 * HOUR - 8 * HOUR : 0;
+  }
+  /** 折扣的说法：50 是“半价”，80 是“8 折”，85 是“8.5 折”；不打折是空串 */
+  const promoLabel = pct => pct >= 100 ? '' : pct === 50 ? '半价' : (pct % 10 ? (pct / 10).toFixed(1) : String(pct / 10)) + ' 折';
+  /** ms 这一刻的活动：active 在不在活动里；pct 按百分之几收；deferStones 开章的灵石是不是留到召唤时再收；endsAt 到什么时刻结束 */
+  function promoAt(cfg, ms) {
+    const p = cfg.promo, endsAt = promoEnds(p.until), on = endsAt > 0 && Number.isFinite(ms) && ms < endsAt, defer = on && !p.questStones, pct = on ? p.pct : 100;
+    const active = on && (defer || pct < 100);
+    return { active, pct, deferStones: defer, endsAt, until: p.until, label: promoLabel(pct), day: p.until ? Number(p.until.slice(5, 7)) + ' 月 ' + Number(p.until.slice(8, 10)) + ' 日' : '' };
+  }
+  const NO_PROMO = freeze({ active: false, pct: 100, deferStones: false, endsAt: 0, until: '', label: '', day: '' });
+  const promoOf = (env, now) => record(env.promo) ? env.promo : promoAt(env.config, now);
+  /** 活动里的价：按百分之几收，不是整数的往上取整 */
+  const cut = (value, promo) => promo.pct >= 100 ? value : Math.ceil(value * promo.pct / 100);
+  /** 这一轮的灵石是不是还没收（活动期间开的章）；旧存档没有这个记号，当已经收过 */
+  const stonesOwed = quest => record(quest) && quest.stonesPaid === false;
   const stonesOf = (value, cfg) => Math.max(0, Math.round(value * cfg.scale.stones / 10) * 10);
   const jadeOf = (value, cfg) => Math.max(0, Math.round(value * cfg.scale.jade));
-  /** 这只灵宠开一轮挑战要缴什么（已按比例换算）。account：给了就看冬日礼物——送过鹿以后鹿那一章不收费 */
-  function feeOf(speciesId, cfg, account) {
-    const item = LADDER_MAP[speciesId];
+  /** 这只灵宠开一轮挑战要缴什么（已按比例换算）。account：给了就看冬日礼物——送过鹿以后鹿那一章不收费。
+   *  promo：给了就按限时活动算（阶段 402）——灵石留到召唤时再收的写 0，凤麟龙兔的悟玉打折；不给就是原价 */
+  function feeOf(speciesId, cfg, account, promo) {
+    const item = LADDER_MAP[speciesId], p = promo || NO_PROMO;
     if (speciesId === 'deer' && deerGifted(account)) return { stones: 0, herbs: {}, pills: {}, jade: 0 };
-    return { stones: cfg.stones[speciesId], herbs: { ...item.fee.herbs }, pills: { ...item.fee.pills }, jade: CHEST_SPECIES.includes(speciesId) ? jadeOf(cfg.jade[speciesId], cfg) : 0 };
+    return { stones: p.deferStones ? 0 : cut(cfg.stones[speciesId], p), herbs: { ...item.fee.herbs }, pills: { ...item.fee.pills }, jade: CHEST_SPECIES.includes(speciesId) ? cut(jadeOf(cfg.jade[speciesId], cfg), p) : 0 };
   }
-  const summonJadeOf = (speciesId, cfg, account) => (CHEST_SPECIES.includes(speciesId) || (speciesId === 'deer' && deerGifted(account)) ? 0 : jadeOf(cfg.jade[speciesId], cfg));
+  /** 召唤要的悟玉（原价；promo 给了就按活动价） */
+  const summonJadeOf = (speciesId, cfg, account, promo) => (CHEST_SPECIES.includes(speciesId) || (speciesId === 'deer' && deerGifted(account)) ? 0 : cut(jadeOf(cfg.jade[speciesId], cfg), promo || NO_PROMO));
+  /** 鹿、狐、虎召唤要缴什么（阶段 402）：悟玉，加上这一章还没收的灵石。stonesPaid：这一轮的灵石开章时收过没有；还没开章的，按现在开章会怎样算 */
+  function summonCost(account, speciesId, cfg, promo) {
+    const quest = account.quests[speciesId], gift = speciesId === 'deer' && deerGifted(account), owed = !gift && (quest ? stonesOwed(quest) : promo.deferStones);
+    const full = { stones: owed ? cfg.stones[speciesId] : 0, jade: summonJadeOf(speciesId, cfg, account) };
+    return { stones: cut(full.stones, promo), jade: cut(full.jade, promo), full, stonesPaid: !owed };
+  }
+  /** 开这一轮宝箱要缴的灵石（阶段 402）：凤、麟、龙、兔里活动期间开的、灵石还没收的那几章，原价合起来再打折（悟玉开章时已经缴过，不再收）。
+   *  owed 还没收的是哪几章，paid 开章时收过的是哪几章；这一轮还没开的章两边都不算 */
+  function chestCost(account, cfg, promo, trial) {
+    const info = chestInfo(account, cfg, trial), owed = [], paid = [];
+    if (!info.closed) for (const id of CHEST_SPECIES) {
+      const quest = account.quests[id];
+      if (record(quest) && (trial === true || quest.round >= info.round)) (stonesOwed(quest) ? owed : paid).push(id);
+    }
+    const full = owed.reduce((sum, id) => sum + cfg.stones[id], 0);
+    return { stones: cut(full, promo), full, owed, paid };
+  }
 
   // ---------- 三、档案 ----------
   function emptyAccount(now) {
@@ -170,6 +226,7 @@
   const QUEST_STATUS = ['running', 'cleared'], STAGE_STATUS = ['locked', 'open', 'active', 'done'];
   /** 一组挑战记录（物种 → 这一章的记录）合不合法：account.quests 和 account.parked 里每门课的那一组都用它 */
   const validQuests = quests => Object.entries(quests).every(([speciesId, q]) => own(LADDER_MAP, speciesId) && record(q) && integer(q.round, 1, 2) && QUEST_STATUS.includes(q.status)
+    && (q.stonesPaid === undefined || typeof q.stonesPaid === 'boolean')   // 这一轮的灵石收没收过（阶段 402）：以前的档案没有这一项，照常合法、当已经收过
     && typeof q.runId === 'string' && Array.isArray(q.lineup) && Array.isArray(q.stages) && q.stages.length === LADDER_MAP[speciesId].stages.length
     && !q.stages.some((s, i) => !record(s) || s.type !== LADDER_MAP[speciesId].stages[i] || !STAGE_STATUS.includes(s.status)));
   const validParked = parked => record(parked) && Object.keys(parked).length <= 8
@@ -287,11 +344,13 @@
     const previous = account.quests[speciesId], round = previous ? (trial ? Math.min(2, previous.round + 1) : previous.round + 1) : 1;
     if (round > 2) fail('pet_quest_state', '这一章最多挑战两轮。');
     const runId = 'pq.' + speciesId + '.' + round + '.' + Math.floor(now).toString(36);
-    const quest = { round, status: 'running', runId, courseId: env.courseId, startedAt: Math.floor(now), clearedAt: 0, awarded: previous ? previous.awarded === true : false, rerolls: 0, seed: String(env.seed),
+    // 限时活动（阶段 402）：开章不收灵石的，记下这一轮还没收（stonesPaid: false），召唤、开宝箱时再收；本来就不要灵石的（入门故事、老师设成 0）当已经收过
+    const promo = promoOf(env, now), fee = feeOf(speciesId, env.config, account, promo), full = feeOf(speciesId, env.config, account), later = promo.deferStones ? full.stones : 0;
+    const quest = { round, status: 'running', runId, stonesPaid: later <= 0, courseId: env.courseId, startedAt: Math.floor(now), clearedAt: 0, awarded: previous ? previous.awarded === true : false, rerolls: 0, seed: String(env.seed),
       lineup: drawLineup(speciesId, env.pool, env.seed + ':lineup:0'), seen: [],
       stages: item.stages.map((type, index) => ({ type, status: index === 0 ? 'open' : 'locked', tries: { day: '', count: 0 }, play: null })) };
     account.quests[speciesId] = quest; touch(account, now);
-    return { ok: true, speciesId, round, runId, fee: feeOf(speciesId, env.config, account) };
+    return { ok: true, speciesId, round, runId, fee, stonesLater: later };
   }
   /** 换掉阵图里的一张（同档里再抽一张不重复的）；费用由云函数扣灵石 */
   function rerollCard(account, speciesId, slot, env, now) {
@@ -524,13 +583,14 @@
     touch(account, now);
     return { petId: speciesId, gifts };
   }
-  /** 鹿、狐、虎：完成本章以后用悟玉召唤（悟玉由云函数在同一笔事务里扣） */
+  /** 鹿、狐、虎：完成本章以后召唤，缴悟玉；活动期间开的章，灵石也在这时收（阶段 402）。灵石、悟玉由云函数在同一笔事务里扣 */
   function summonPet(account, speciesId, env, now) {
     if (!own(LADDER_MAP, speciesId) || CHEST_SPECIES.includes(speciesId)) fail('pet_summon_chest', '这只灵宠要集齐四章、从宝箱里得。');
     if (owns(account, speciesId)) fail('pet_already_owned', '这只灵宠已经与你结缘。');
     if (account.quests[speciesId]?.status !== 'cleared') fail('pet_summon_locked', '先完成这一章的挑战，才能召唤。');
-    const granted = grantPet(account, speciesId, now);
-    return { ok: true, ...granted, jade: summonJadeOf(speciesId, env.config, account) };
+    const cost = summonCost(account, speciesId, env.config, promoOf(env, now)), granted = grantPet(account, speciesId, now);
+    if (stonesOwed(account.quests[speciesId])) account.quests[speciesId].stonesPaid = true;   // 这一章的灵石收过了，只收这一次
+    return { ok: true, ...granted, jade: cost.jade, stones: cost.stones, full: cost.full };
   }
   /** 冬日礼物（阶段 380）：还没结缘的送一只瑶光鹿（从幼年养起；已经有灵宠跟着的，跟着的那只不换），记下这次退回了什么。
    *  refund：{stones, herbs, pills, jade}，由云函数按操作记录算好，并在同一笔事务里加回灵田存档和静修账簿；records：从几条记录里算出来的。每人只办一次 */
@@ -603,6 +663,7 @@
     if (!integer(index, 0, 2)) fail('pet_chest_index', '请选三个宝箱里的一个。');
     if (info.closed) fail('pet_chest_closed', env.trial === true ? '这四只灵宠都已经结缘了。' : `宝箱最多开两轮，这四只灵宠每人最多拥有 ${cfg.chest.maxOwned} 只。`);
     if (!info.eligible) fail('pet_chest_locked', '凤、麟、龙、兔四章的挑战都完成这一轮，才能开宝箱。');
+    const cost = chestCost(account, cfg, promoOf(env, now), env.trial === true);   // 活动期间开的章，灵石在开宝箱时收（阶段 402）；由云函数在同一笔事务里扣
     let roll = env.random() * 100, result = info.odds[info.odds.length - 1].speciesId;
     for (const item of info.odds) { if (roll < item.pct) { result = item.speciesId; break; } roll -= item.pct; }
     const rest = shuffled(info.odds.map(item => item.speciesId).filter(id => id !== result), env.random);
@@ -612,8 +673,9 @@
     const bonus = result === 'rabbit' ? null : { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi === true };
     if (bonus?.doubleQi) account.buffs.doubleQiDay = env.day;
     account.chest.rounds.push({ at: Math.floor(now), round: info.round, pick: index, result, boxes, bonus });
+    for (const id of cost.owed) account.quests[id].stonesPaid = true;   // 这一轮四章的灵石都收过了，只收这一次
     touch(account, now);
-    return { ok: true, round: info.round, pick: index, result, boxes, bonus, ...granted };
+    return { ok: true, round: info.round, pick: index, result, boxes, bonus, ...granted, stones: cost.stones, full: cost.full, owed: cost.owed };
   }
 
   // ---------- 七、灵石 ⇄ 悟玉 ----------
@@ -956,16 +1018,20 @@
   }
 
   // ---------- 十、给界面的公开视图（不含答案） ----------
-  /** env：{ realm, config, day, courseId, pools:{物种: 卡池}, holdings, stones, bag, pills, jade, rate, exchangeDay } */
+  /** env：{ realm, config, day, courseId, pools:{物种: 卡池}, holdings, stones, bag, pills, jade, rate, exchangeDay, promo } */
   function view(account, env, now) {
-    const Pets = global.SpiritPetCore, cfg = env.config, stories = global.SpiritPetStories?.species || {}, trial = env.trial === true;
+    const Pets = global.SpiritPetCore, cfg = env.config, stories = global.SpiritPetStories?.species || {}, trial = env.trial === true, promo = promoOf(env, now), draws = account.chest.rounds.length;
     const ladder = LADDER.map(item => {
-      const quest = account.quests[item.speciesId], status = ladderStatus(account, item.speciesId, env.realm, trial), pool = env.pools?.[item.speciesId] || [], fee = feeOf(item.speciesId, cfg, account);
+      const quest = account.quests[item.speciesId], status = ladderStatus(account, item.speciesId, env.realm, trial), pool = env.pools?.[item.speciesId] || [], fee = feeOf(item.speciesId, cfg, account, promo);
+      const full = feeOf(item.speciesId, cfg, account), top = CHEST_SPECIES.includes(item.speciesId), running = quest && (!top || trial || quest.round > draws);   // running：这一轮的挑战记录（第二轮还没开的，手里那份是上一轮的，不算）
       const hidden = item.speciesId === 'rabbit' && !owns(account, 'rabbit');
       return { speciesId: item.speciesId, tier: item.tier, name: hidden ? '神秘灵契' : Pets.SPECIES_MAP[item.speciesId].name, hidden, owned: owns(account, item.speciesId), realm: item.realm, realmName: REALM_NAMES[item.realm], title: item.title,
         intro: stories[item.speciesId]?.intro || '', status, poolReady: poolEnough(item.speciesId, pool), chest: CHEST_SPECIES.includes(item.speciesId),
         gift: item.speciesId === 'deer' && deerGifted(account),   // 冬日礼物以后的鹿那一章：入门故事，不收费、不用召唤（阶段 380）
-        fee, summonJade: summonJadeOf(item.speciesId, cfg, account), qi: item.qi, lineupSpec: { ...item.lineup, needHighName: STUDY_STAGES[item.lineup.needHigh], needLowName: STUDY_STAGES[item.lineup.needLow] },
+        fee, summonJade: summonJadeOf(item.speciesId, cfg, account, promo), qi: item.qi,
+        // 限时活动（阶段 402）：fee 是现在开章真要缴的，feeFull 是原价的灵石和悟玉，stonesLater 是留到召唤（开宝箱）时再收的灵石原价；summon 是狐、虎召唤要缴的；
+        // stonesPaid：这一轮的灵石开章时收过没有（null＝这一轮还没开）
+        feeFull: { stones: full.stones, jade: full.jade }, stonesLater: promo.deferStones ? full.stones : 0, summon: top ? null : summonCost(account, item.speciesId, cfg, promo), stonesPaid: running ? !stonesOwed(quest) : null, lineupSpec: { ...item.lineup, needHighName: STUDY_STAGES[item.lineup.needHigh], needLowName: STUDY_STAGES[item.lineup.needLow] },
         stageTypes: item.stages.slice(), round: quest?.round || 0, awarded: quest?.awarded === true,
         quest: quest ? { runId: quest.runId, round: quest.round, status: quest.status, courseName: global.SpiritCards?.getCourse(quest.courseId)?.name || '', elsewhere: !!env.courseId && quest.courseId !== env.courseId, rerolls: quest.rerolls, rerollCosts: cfg.quest.rerolls.map(n => stonesOf(n, cfg)),
           lineup: lineupView(quest, env.holdings || {}), stages: quest.stages.map((stage, index) => publicStage(stage, index, item.speciesId, cfg, env.day, trial)), clearedAt: quest.clearedAt } : null };
@@ -975,7 +1041,9 @@
       pets: Object.fromEntries(account.pets.collection.map(pet => [pet.id, { hydration: hydrationAt(account, pet.id, now, cfg), ...condition(account, pet, now, cfg) }])) };
     care.pack = { ...packInfo(account, cfg, env.day), ready: env.packReady !== false };   // ready：本班道藏有启用的卡（没有就开不出来）
     const mine = account.exchange.day === env.day ? account.exchange : { bought: 0, sold: 0 };
-    return { version: VERSION, trial, realm: env.realm, realmName: Number.isInteger(env.realm) ? REALM_NAMES[env.realm] : '', ladder, chest: { ...chestInfo(account, cfg, trial), history: account.chest.rounds.map(item => ({ ...item })), bonus: { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi } },
+    // 进灵田的弹窗举例用：这会儿从头闯一只狐、一只虎，召唤要多少（原价、现在的价）
+    const samples = promo.active ? ['cloudfox', 'tiger'].map(id => { const full = { stones: cfg.stones[id], jade: jadeOf(cfg.jade[id], cfg) }; return { speciesId: id, name: Pets.SPECIES_MAP[id].name, full, stones: cut(full.stones, promo), jade: cut(full.jade, promo) }; }) : [];
+    return { version: VERSION, trial, promo: { ...promo, samples }, realm: env.realm, realmName: Number.isInteger(env.realm) ? REALM_NAMES[env.realm] : '', ladder, chest: { ...chestInfo(account, cfg, trial), cost: chestCost(account, cfg, promo, trial), history: account.chest.rounds.map(item => ({ ...item })), bonus: { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi } },
       care, trialFees: Object.fromEntries([2, 3, 4].map(stage => [stage, trialFee(stage, cfg)])),
       exchange: { rate: env.rate, buyPrice: quote(env.rate, 'buy', 1, cfg), sellPrice: quote(env.rate, 'sell', 1, cfg), dailyBuy: cfg.exchange.dailyBuy, dailySell: cfg.exchange.dailySell, bought: mine.bought, sold: mine.sold,
         market: env.exchangeDay || null, spreadPct: cfg.exchange.spreadPct, stepPct: cfg.exchange.stepPct, oneWay: cfg.exchange.dailySell <= 0, targetDaily: cfg.exchange.targetDaily },
@@ -991,7 +1059,7 @@
 
   global.SpiritPetRules = Object.freeze({ VERSION, LADDER, LADDER_MAP, CHEST_SPECIES, DEFAULTS, WATERS, WATER_MAP, REALM_NAMES, STUDY_STAGES, POWER,
     DEER_GIFT_FROM, deerGiftOpen, deerGifted, giveDeer, ackDeerGift, deerGiftView, buyHat, wearHat,
-    config, feeOf, summonJadeOf, emptyAccount, validAccount, owns, chapterPool, poolEnough, drawLineup, lineupView, ladderStatus, startQuest, rerollCard,
+    config, feeOf, summonJadeOf, summonCost, chestCost, promoAt, promoEnds, promoLabel, stonesOwed, emptyAccount, validAccount, owns, chapterPool, poolEnough, drawLineup, lineupView, ladderStatus, startQuest, rerollCard,
     mendLineup, hasStray, alignQuests, beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,
     hydrationAt, condition, buyFood, buyWater, packInfo, buyPack, feed, giveWater, revive, trialFee, focusBase, focusBonus, listingCheck, marketFee, view, seeded,
     SKILLS, SKILL_IDS, SKILL_RULES, validSkills, petKnows, followingPet, workState, learnSkill, nightAt, nightEnd, dayOf, nextDayAt, spanText,

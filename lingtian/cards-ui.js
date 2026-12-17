@@ -365,12 +365,12 @@
       else if(detailId){host.removeAttribute('aria-labelledby');host.setAttribute('aria-label',getCard(detailId)?.title+' · 道藏赏鉴');}
       else {host.removeAttribute('aria-label');host.setAttribute('aria-labelledby',immersive?'daozang-cinema-title':'daozang-title');}
       if(embeddedMarket&&!detailId&&host.firstElementChild?.classList.contains('dz-body')&&host.childElementCount===1){
-        const next=document.createElement('div');next.innerHTML=`<div class="dz-body" tabindex="-1">${statusNotices()}${content}</div>`;
+        const next=document.createElement('div');next.innerHTML=`<div class="dz-body" tabindex="-1"><div class="dzm-notices">${statusNotices()}</div>${content}</div>`;   // 提示单独包一层（阶段 402）：morph 按第几个对号，提示多一条少一条不能让后面的输入框换掉、丢了焦点
         const tabsLeft=host.querySelector('.dzm-tabs')?.scrollLeft||0;morph(host.firstElementChild,next.firstElementChild);
         const strip=host.querySelector('.dzm-tabs');if(strip&&tabsLeft)strip.scrollLeft=tabsLeft;
         bindMarketChart();return;
       }
-      host.innerHTML=embeddedMarket?`<div class="dz-body" tabindex="-1">${statusNotices()}${content}</div>`:`<div class="dz-backdrop" data-cards-action="close"></div><div class="daozang-window" data-cards-view="${showingExhibit()?'detail':available()?(detailId?'detail':tab):'closed'}" data-pack-immersive="${immersive}" data-pack-reading="${isPackDetail()}">${banner()}${available()?tabs():''}${immersive?packCinemaHeader():''}<div class="dz-body" tabindex="-1">${detailId||immersive?'':statusNotices()}${content}</div><div class="dz-live dz-sr-only" role="status" aria-live="polite">${busyAction==='open'?'正在启封，等待确认':revealing?'封印缓缓解开，首张即将揭晓':''}</div></div>`;
+      host.innerHTML=embeddedMarket?`<div class="dz-body" tabindex="-1"><div class="dzm-notices">${statusNotices()}</div>${content}</div>`:`<div class="dz-backdrop" data-cards-action="close"></div><div class="daozang-window" data-cards-view="${showingExhibit()?'detail':available()?(detailId?'detail':tab):'closed'}" data-pack-immersive="${immersive}" data-pack-reading="${isPackDetail()}">${banner()}${available()?tabs():''}${immersive?packCinemaHeader():''}<div class="dz-body" tabindex="-1">${detailId||immersive?'':statusNotices()}${content}</div><div class="dz-live dz-sr-only" role="status" aria-live="polite">${busyAction==='open'?'正在启封，等待确认':revealing?'封印缓缓解开，首张即将揭晓':''}</div></div>`;
       if(studyUI?.isActive()){
         host.querySelector('.daozang-window')?.setAttribute('inert','');
         host.querySelector('.daozang-window')?.setAttribute('aria-hidden','true');
@@ -412,7 +412,9 @@
     }
     /** 坊市嵌在“云间坊市”对话框里，真正滚动的是对话框的内容区 */
     const scroller=()=>embeddedMarket?host.closest?.('#dialog-content')||host.querySelector('.dz-body'):host.querySelector('.dz-body');
-    function showTop(){const box=scroller(),top=host.querySelector('.dzm-back');if(box&&top)box.scrollTop+=top.getBoundingClientRect().top-box.getBoundingClientRect().top-10;}
+    function showTop(){const box=scroller(),top=host.querySelector('.dzm-back');if(box&&top)box.scrollTop+=top.getBoundingClientRect().top-box.getBoundingClientRect().top-10;top?.focus({preventScroll:true});}   // 焦点也带过来（阶段 402），键盘接着从这一页的开头走
+    /** 回包丢了、结果等着确认（阶段 402）：说明和“同步进度”在最上面，滚过去，不然手机上只看到一个灰掉的按钮。补发一次 scroll：本来就在最上面时浏览器不会发，app.js 要借它把右上角的提示重新摆一下，别盖住这颗按钮 */
+    function showPending(){const box=scroller();if(box){box.scrollTop=0;box.dispatchEvent(new Event('scroll'));}host.querySelector('[data-cards-action="sync"]')?.focus({preventScroll:true});}
     function restoreScroll(value=0){const body=host.querySelector('.dz-body');if(body)body.scrollTop=value;}
     function moveTab(value,{owned}={}) {if(value!=='collection'){pickDisplay=false;pickPrompt=null;pickError='';}if(value==='market'&&!embeddedMarket&&typeof options.onOpenMarket==='function'){options.onOpenMarket();return;}if(!TABS.some(x=>x[0]===value))return;rememberScroll();if(value!=='draw'&&(revealing||pageTurning))finishReveal();clearDetailTurn();detailId=null;confirmation=null;fullscreenDraw=false;tab=value;if(owned)filter.owned=owned;render(true);restoreScroll(scrollPositions[tab]||0);if(tab==='market')void load({cardId:marketCard||undefined,page:marketPage});if(tab==='study')void studyUI?.load();}
     async function load(parameters={}) {
@@ -624,16 +626,16 @@
       if(action==='market-quote'){tradeSide=target.dataset.side==='sell'?'sell':'buy';listingDraft.price=String(target.dataset.price||'');confirmation=null;tradeError=false;render(true);return;}
       if(action==='dismiss-confirm'){confirmation=null;localError='';render(true);return;}
       if(!engine.online||busy())return;
-      if(action==='prepare-trade'){const issue=global.SpiritCardMarket.problem(marketContext());tradeError=!!issue;reviewedAt=Date.now();confirmation=issue?null:Object.freeze({type:'trade',side:tradeSide,cardId:marketCard,price:Number(listingDraft.price),quantity:Number(listingDraft.quantity)});render(true);host.querySelector(issue?'.dzm-issue':'.dz-confirm')?.scrollIntoView?.({block:'nearest',behavior:reduced()?'auto':'smooth'});return;}
-      if(action==='prepare-cancel'){confirmation={type:'cancel',id:target.dataset.orderId,side:target.dataset.side};render(true);host.querySelector('.dz-confirm')?.scrollIntoView?.({block:'nearest',behavior:reduced()?'auto':'smooth'});return;}
+      if(action==='prepare-trade'){const issue=global.SpiritCardMarket.problem(marketContext());tradeError=!!issue;reviewedAt=Date.now();confirmation=issue?null:Object.freeze({type:'trade',side:tradeSide,cardId:marketCard,price:Number(listingDraft.price),quantity:Number(listingDraft.quantity)});render(true);host.querySelector(issue?'.dzm-issue':'.dz-confirm')?.scrollIntoView?.({block:'nearest',behavior:reduced()?'auto':'smooth'});if(!issue)host.querySelector('[data-cards-action="confirm-trade"]')?.focus({preventScroll:true});return;}
+      if(action==='prepare-cancel'){confirmation={type:'cancel',id:target.dataset.orderId,side:target.dataset.side};render(true);host.querySelector('.dz-confirm')?.scrollIntoView?.({block:'nearest',behavior:reduced()?'auto':'smooth'});host.querySelector('[data-cards-action="confirm-cancel"]')?.focus({preventScroll:true});return;}
       if(action==='confirm-trade'&&confirmation?.type==='trade'){
         if(Date.now()-reviewedAt<600)return;   // 连点两下“核对”不能直接跳过核对
         const {side,cardId,price,quantity}=confirmation;confirmation=null;tradeError=false;
         const result=await run(side==='buy'?'bid':'list',()=>side==='buy'?engine.bidCard(cardId,price,quantity):engine.listCard(cardId,price,quantity));
-        if(result?.ok){listingDraft.quantity='1';await load({cardId:marketCard||undefined});}render(true);return;
+        if(result?.ok){listingDraft.quantity='1';await load({cardId:marketCard||undefined});}render(true);if(result?.pending)showPending();return;
       }
       if(action==='confirm-cancel'&&confirmation?.type==='cancel'){
-        const {id,side}=confirmation,result=await run('cancel',()=>side==='buy'?engine.cancelBid(id):engine.cancelCard(id));if(result?.ok){confirmation=null;await load({cardId:marketCard||undefined});render(true);}return;
+        const {id,side}=confirmation,result=await run('cancel',()=>side==='buy'?engine.cancelBid(id):engine.cancelCard(id));if(result?.ok){confirmation=null;await load({cardId:marketCard||undefined});render(true);}else if(result?.pending){confirmation=null;render(true);showPending();}return;
       }
     }
     /** 刚进来、刚换边，单价还空着：按盘口填一个（求购填最低卖价，卖出填最高求购价） */
@@ -689,7 +691,7 @@
       if(fullscreenDraw&&!packResult)packEntrance={rect:null,started:Date.now()};
       if(tab==='draw'&&packResult&&!packSummary&&!revealing&&packResult.courseId===current()?.courseId)openPackDetail();else {render();restoreScroll(scrollPositions[tab]||0);}
       if(!embeddedMarket)void studyUI?.load();
-      if(!detailId)host.querySelector(packImmersive()?'.dz-cinema-close':'[data-cards-close]')?.focus({preventScroll:true});if(!preserveMarket)void load(tab==='market'?{cardId:marketCard||undefined,page:marketPage}:{});
+      if(!detailId)host.querySelector(packImmersive()?'.dz-cinema-close':'[data-cards-close]')?.focus({preventScroll:true});if(!preserveMarket)void load(tab==='market'?{cardId:marketCard||undefined,page:marketPage}:{}).then(()=>{if(opened&&tab==='market')fillPrice();});   // 第一次带着卡进来（从卡牌详情、灵契）：行情读到了就填单价
     }
     function close({silent=false}={}) {if(!opened)return;exhibit=null;inspectReturn='';pickDisplay=false;pickPrompt=null;pickError='';studyUI?.clear();rememberScroll();opened=false;fullscreenDraw=false;packEntrance=null;cancelTitleFit();host.hidden=true;session++;finishReveal();clearDetailTurn();onPointerCancel();chartDispose?.();chartDispose=null;if(silent)return;if(typeof options.onClose==='function')options.onClose();else if(lastFocus?.isConnected!==false)lastFocus?.focus?.({preventScroll:true});}
     function dispose(){if(destroyed)return;close({silent:true});destroyed=true;session++;cancelTitleFit();titleResizeObserver?.disconnect();global.removeEventListener?.('resize',scheduleTitleFit);clearAnimations();clearDetailTurn();host.removeEventListener('click',onClick);host.removeEventListener('input',onInput);host.removeEventListener('change',onInput);host.removeEventListener('compositionstart',onCompose);host.removeEventListener('compositionend',onCompose);host.removeEventListener('keydown',onKey);host.removeEventListener('pointerdown',onPointerDown);host.removeEventListener('pointerup',onPointerUp);host.removeEventListener('pointermove',onPointerMove);host.removeEventListener('pointercancel',onPointerCancel);host.removeEventListener('animationiteration',onSparkleLoop);host.innerHTML='';}

@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const Core = global.SpiritFocusCore;
-  const PREFIX = 'yunjian-focus-v1:', LEASE_MS = 12000, CHECKPOINT_MS = 5000, MAX_GAP_MS = 5000;
+  const PREFIX = 'yunjian-focus-v1:', LEASE_MS = 12000, CHECKPOINT_MS = 5000, MAX_GAP_MS = 5000, YIELD_MS = 1200;
   const instances = new Map();
   const keyFor = profileId => PREFIX + encodeURIComponent(profileId);
   const id = () => global.crypto?.randomUUID?.() || 'focus-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 14);
@@ -37,11 +37,12 @@
     const host = options.host || global, doc = options.document || global.document;
     const timers = options.timers || { setInterval: (...args) => global.setInterval(...args), clearInterval: handle => global.clearInterval(handle) };
     const locks = options.locks === undefined ? global.navigator?.locks : options.locks;
-    const key = keyFor(profileId), leaseKey = key + ':lease', owner = id();
+    const sleep = options.sleep || (ms => new Promise(done => global.setTimeout(done, ms)));
+    const key = keyFor(profileId), leaseKey = key + ':lease', wantKey = key + ':want', owner = id();
     let state = Core.empty(profileId, nickname, clock.wall());
     let sharedIdentity = options.identity;
     const requestedIdentity = () => typeof options.getIdentity === 'function' ? options.getIdentity() : sharedIdentity;
-    let storedRevision = 0, protectedSave = false, storageError = '', lockConflict = false;
+    let storedRevision = 0, protectedSave = false, storageError = '', lockConflict = false, movedAway = false;   // movedAway：被另一页接过去了
     let activeView = false, destroyed = false, ownerHeld = false, interval = null;
     let browserRelease = null, browserRequest = null, browserLocksUnavailable = false;
     let lastMono = clock.mono(), lastWall = clock.wall(), lastCheckpoint = lastWall, lastLease = lastWall, fraction = 0;
@@ -68,7 +69,7 @@
     let lastSavedState = Core.clone(state);
 
     function getSnapshot() {
-      return { ...Core.snapshot(state, clock.wall()), storageError, protectedSave, lockConflict, activeView };
+      return { ...Core.snapshot(state, clock.wall()), storageError, protectedSave, lockConflict, movedAway, activeView };
     }
     function emit() {
       const view = getSnapshot();
@@ -107,31 +108,44 @@
         let resolved = false;
         const settle = result => { if (!resolved) { resolved = true; resolve(result); } };
         try {
-          browserRequest = locks.request(key + ':owner', { mode: 'exclusive', ifAvailable: true }, async lock => {
-            if (!lock) { settle(false); return; }
+          const held = async lock => {
+            if (!lock) {   // 走到这里，占着的那一页已经停下或没有回应：锁还没松就拿过来（阶段 402）
+              browserRequest = locks.request(key + ':owner', { mode: 'exclusive', steal: true }, held); Promise.resolve(browserRequest).catch(lost); return;
+            }
             const released = new Promise(done => { browserRelease = done; });
             settle(true); await released;
-          });
-          Promise.resolve(browserRequest).catch(() => { browserLocksUnavailable = true; settle(true); });
+          };
+          const lost = error => { if (error?.name === 'AbortError') { browserRelease = null; settle(true); return; } browserLocksUnavailable = true; settle(true); };   // AbortError：锁被另一页拿走了
+          browserRequest = locks.request(key + ':owner', { mode: 'exclusive', ifAvailable: true }, held);
+          Promise.resolve(browserRequest).catch(lost);
         } catch (_) { browserLocksUnavailable = true; browserRequest = null; settle(true); }
       });
     }
+    /** 另一页还占着计时（阶段 402，和云端一样：最后用的那一页直接接着用）：请它先停下、把时间记好；
+     *  1.2 秒没有回应，多半已经关掉或被系统冻住了，它最多隔 5 秒存一次的进度都在，直接接过来 */
+    async function askToYield() {
+      if (!otherLease()) return;
+      try { storage.setItem(wantKey, JSON.stringify({ owner, at: clock.wall() })); } catch (_) { return; }
+      for (let waited = 0; waited < YIELD_MS && otherLease(); waited += 60) await sleep(60);
+      try { if (otherLease()) storage.removeItem ? storage.removeItem(leaseKey) : storage.setItem(leaseKey, ''); storage.removeItem?.(wantKey); } catch (_) { /* 下面照旧核对 */ }
+    }
     async function claimOwner() {
       if (ownerHeld && leaseMine()) return true;
+      await askToYield();
       if (otherLease()) { lockConflict = true; return false; }
       if (!await acquireBrowserLock()) { lockConflict = true; return false; }
       if (otherLease()) { releaseOwner(); lockConflict = true; return false; }
       try {
         storage.setItem(leaseKey, JSON.stringify({ owner, expiresAt: clock.wall() + LEASE_MS }));
         if (!leaseMine()) { releaseOwner(); lockConflict = true; return false; }
-        ownerHeld = true; lockConflict = false; lastLease = clock.wall();
+        ownerHeld = true; lockConflict = false; movedAway = false; lastLease = clock.wall();
         if (!protectedSave) acceptNewerState();
         return true;
       } catch (error) { releaseOwner(); Core.fail('focus_storage_unavailable', '静修进度暂时无法保存，请检查浏览器本机存储。'); }
     }
     function save(force = false) {
       if (protectedSave && !force) Core.fail('focus_save_protected', storageError || '原静修存档已保留，请先恢复备份。');
-      if (!ownerHeld || !leaseMine()) Core.fail('focus_other_tab', '另一页面正在静修，请先暂停那一页。');
+      if (!ownerHeld || !leaseMine()) Core.fail('focus_other_tab', '你在另一个页面打开了静修，这一页先停下。');
       if (!force) {
         const previous = loadStored();
         if (previous && previous.revision !== storedRevision) Core.fail('focus_save_changed', '静修记录已在另一页面更新，请重新读取后继续。');
@@ -202,7 +216,7 @@
         let before = null;
         try {
           if (foreground) requireActive();
-          if (!await claimOwner()) Core.fail('focus_other_tab', '另一页面正在静修，请先暂停那一页，再回来继续。');
+          if (!await claimOwner()) Core.fail('focus_other_tab', '另一个页面还在保存静修的进度，请过几秒再点一次。');
           if (destroyed) Core.fail('focus_closed', '静修已关闭，请重新进入。');
           if (foreground) { requireActive(); if (requestedEpoch !== activityEpoch) Core.fail('focus_left_during_action', '你已离开过静修，请重新点击开始或继续。'); }
           taskRunning = true;
@@ -257,8 +271,14 @@
     listen(host, 'blur', () => { if (activeView) pauseNow('blur'); });
     listen(host, 'pagehide', () => { pauseNow('leave'); activeView = false; });
     listen(host, 'storage', event => {
+      // 另一页要接着用：把走到这一刻的时间记好、存下来，再放手（阶段 402）
+      if (event.key === wantKey) {
+        let want = null; try { want = JSON.parse(event.newValue || 'null'); } catch (_) { /* 看不懂就不管 */ }
+        if (!want || want.owner === owner || !ownerHeld) return;
+        const was = state.active?.status === 'running'; pauseNow('restore', true); movedAway = was; emit(); return;
+      }
       if (event.key !== key && event.key !== leaseKey) return;
-      if (ownerHeld && !leaseMine()) { pauseNow('other_tab', false); return; }
+      if (ownerHeld && !leaseMine()) { pauseNow('other_tab', false); movedAway = true; emit(); return; }
       if (!ownerHeld) {
         try { acceptNewerState(); lockConflict = otherLease(); } catch (error) { protectedSave = true; storageError = failure(error).message; }
         emit();
@@ -281,7 +301,7 @@
       subscribe(fn) { if (typeof fn === 'function') listeners.add(fn); return () => listeners.delete(fn); },
       setActive(value) {
         if (!value) { const result = pauseNow('leave'); activeView = false; ensureTimer(); emit(); return Promise.resolve(result); }
-        activeView = true;
+        activeView = true; movedAway = false;
         try { if (!ownerHeld && !protectedSave) acceptNewerState(); lockConflict = otherLease(); } catch (error) { protectedSave = true; storageError = failure(error).message; }
         emit();
         if (protectedSave) return Promise.resolve({ ok: false, code: 'focus_save_protected', message: storageError });
@@ -307,6 +327,8 @@
       start(input) { return perform(() => Core.start(state, input, clock.wall(), id()), { foreground: true }); },
       pause(reason = 'manual') { return Promise.resolve(pauseNow(reason)); },
       resume() { return perform(() => Core.resume(state, clock.wall()), { foreground: true }); },
+      /** “在这里继续”（阶段 402）：那一页先停下、记好时间，这里接着走 */
+      continueHere({ resume = true } = {}) { return perform(() => resume && state.active?.status === 'paused' ? Core.resume(state, clock.wall()) : { ok: true }, { foreground: true }); },
       cancel() { return perform(() => Core.cancel(state, clock.wall())); },
       startBreak() { return perform(() => Core.startBreak(state, clock.wall(), id()), { foreground: true }); },
       endBreak() { return perform(() => Core.endBreak(state, clock.wall())); },

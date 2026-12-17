@@ -68,7 +68,7 @@
     blur: '静修窗口已失去焦点，计时暂停。', leave: '已离开静修，进度已保留。',
     panel: '正在浏览面板，计时暂停。', scene: '切换场景后，请继续静修。',
     seat: '更换座位后，请继续静修。', restore: '已恢复上次进度，请点击继续静修。',
-    other_tab: '另一页面正在静修，本页已暂停。', suspended: '检测到页面中断，已保留最近进度。',
+    other_tab: '这一段先停在这里，学过的时间已经记好。', suspended: '检测到页面中断，已保留最近进度。',
     storage: '记录暂未保存，计时已暂停。'
   };
   global.SpiritFocusCatalog = Object.freeze({
