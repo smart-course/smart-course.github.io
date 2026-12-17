@@ -1885,6 +1885,10 @@ details.tw-up-sec > ul > li { min-width: 0; }
 .tw-lt-skill input[aria-invalid="true"] { border-color: var(--rust); background: var(--rust-soft); }
 .tw-lt-skill .tw-hint.is-bad { color: var(--rust); font-weight: 700; }
 @media (max-width: 760px) { .tw-lt-skill .tw-lt-jade-row > span:first-child { flex-basis: 100%; } }
+/* 限时活动（2026-12-17 阶段 402）：框和行沿用灵宠技能的；日期框、下拉框宽一些 */
+.tw-lt-promo .tw-lt-jade-row input[type="date"] { width: 160px; text-align: left; }
+.tw-lt-promo .tw-lt-jade-row select { min-height: 38px; max-width: 100%; padding: 5px 30px 5px 10px; border: 1px solid rgba(70, 51, 34, .22); border-radius: 10px; background-color: #fff; font: inherit; }
+.tw-lt-promo > [data-lt-pet-promo-note] { margin: 0; }
 
 /* ---------- 课堂备注（2026-12-09 阶段 375） ---------- */
 /* 课堂卡片右上角“备注”：没写过是浅色小胶囊，写过的变金色、带条数；大卡片（墨绿底）上的一枚用白色描边 */
