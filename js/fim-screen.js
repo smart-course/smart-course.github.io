@@ -218,8 +218,8 @@
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         paint();
       } catch (error) {
-        if (Timer.missing(error)) { timerOff = true; paint(); window.alert('答题计时还没有开通：后台还没有执行“答题计时”那一份语句。'); }
-        else window.alert(`没有成功：${/教师账号|42501/.test(String(error && error.message)) ? '请确认已在教师工作台登录。' : String((error && error.message) || error)}`);
+        if (Timer.missing(error)) { timerOff = true; paint(); if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '答题计时', title: '答题计时还没有开通', message: '后台还没有执行“答题计时”那一份数据库语句。', tone: 'warn', icon: 'warn' }); else window.alert('答题计时还没有开通：后台还没有执行“答题计时”那一份语句。'); }
+        else { const m = /教师账号|42501/.test(String(error && error.message)) ? '请确认已在教师工作台登录。' : String((error && error.message) || error); if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '答题计时', title: '操作没有成功', message: m, tone: 'warn', icon: 'warn' }); else window.alert(`没有成功：${m}`); }
       }
       return;
     }
@@ -229,7 +229,7 @@
       try {
         state.stops = Live.stopList(await backend.rpc('ck_stop_item', { p_classroom: Number(state.room.id), p_item: key, p_stop: !Live.isStopped(state.stops, key) }));
         paint();
-      } catch (error) { window.alert('没有成功：请确认已在教师工作台登录。'); }
+      } catch (error) { if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '课堂作答', title: '操作没有成功', message: '请确认已在教师工作台登录。', tone: 'warn', icon: 'warn' }); else window.alert('没有成功：请确认已在教师工作台登录。'); }
     }
   });
   // 老师点开或收起“参考答案与依据”时，重画这道题的分布（★ 跟着出现或消失）

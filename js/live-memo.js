@@ -1582,6 +1582,7 @@
         if (ed.memo === m) selectMemo(m.id, { keepView: true });
         return;
       }
+      if (memoClip && memoClip.memoId === id) memoClip = null;
       sealMemo(m);
       wipe(m);
       delete m.closing;
@@ -2725,17 +2726,62 @@
     }
     return words;
   }
-  function selectedText(sel) {
+  const CLIP_MIME = 'application/x-classlive-memo';
+  const CLIP_KEY = 'classlive-memo:clip';
+  const CLIP_TYPES = new Set(['h1', 'h2', 'h3', 'p', 'todo', 'ul', 'ol', 'hr']);
+  let memoClip = null;
+  const normClipText = (raw) => String(raw || '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
+  const cloneRuns = (list) => (Array.isArray(list) ? list : []).map((r) => ({ ...r }));
+  function selectedSlice(sel) {
     const [a, b] = ordered(sel);
     const i = idx(a.id);
     const j = idx(b.id);
-    if (i < 0 || j < 0) return '';
-    return ed.blocks.slice(i, j + 1).map((x, n) => {
-      if (x.t === 'hr') return '———';
-      const runs = runsOf(x.h);
-      return plain(sliceRuns(runs, n === 0 ? a.off : 0, i + n === j ? b.off : Infinity));
-    }).join('\n');
+    if (i < 0 || j < 0) return { text: '', items: [] };
+    const items = [];
+    for (let k = i; k <= j; k += 1) {
+      const x = ed.blocks[k];
+      if (x.t === 'hr') { items.push({ t: 'hr', runs: [], text: '———', whole: true }); continue; }
+      const all = runsOf(x.h);
+      const total = runsLen(all);
+      const from = k === i ? a.off : 0;
+      const to = k === j ? b.off : total;
+      const runs = sliceRuns(all, from, to);
+      items.push({ t: x.t, runs, text: plain(runs), whole: j > i || (from === 0 && to >= total) });
+    }
+    return { text: items.map((it) => it.text).join('\n'), items };
   }
+  function saveClip(slice, event) {
+    const norm = normClipText(slice.text);
+    const items = (slice.items || []).map((it) => ({ t: it.t, runs: cloneRuns(it.runs), text: String(it.text || ''), whole: Boolean(it.whole) }));
+    memoClip = { text: norm, items, at: Date.now(), memoId: ed.memo ? ed.memo.id : '' };
+    if (event && event.clipboardData) {
+      event.clipboardData.setData('text/plain', slice.text);
+      try { event.clipboardData.setData(CLIP_MIME, JSON.stringify({ text: norm, items })); } catch (error) { /* 忽略 */ }
+    }
+    // 上锁笔记绝不把明文写进 localStorage，只留内存（且 relock 时清掉）
+    if (!(ed.memo && ed.memo.lock)) {
+      try { localStorage.setItem(CLIP_KEY, JSON.stringify({ text: norm, items, at: memoClip.at })); } catch (error) { /* 忽略 */ }
+    }
+  }
+  function readClip(rawNorm, data) {
+    const parse = (raw) => {
+      if (!raw) return null;
+      try {
+        const obj = JSON.parse(raw);
+        if (obj && Array.isArray(obj.items) && obj.items.length && normClipText(obj.text) === rawNorm) return obj.items;
+      } catch (error) { /* 忽略 */ }
+      return null;
+    };
+    const fromEvent = data ? parse(data.getData(CLIP_MIME)) : null;
+    if (fromEvent) return fromEvent;
+    if (memoClip && memoClip.text === rawNorm && memoClip.items.length) return memoClip.items;
+    try {
+      const stored = JSON.parse(localStorage.getItem(CLIP_KEY) || 'null');
+      if (stored && Date.now() - Number(stored.at || 0) < 600000 && Array.isArray(stored.items) && stored.items.length && normClipText(stored.text) === rawNorm) return stored.items;
+    } catch (error) { /* 忽略 */ }
+    return null;
+  }
+  function selectedText(sel) { return selectedSlice(sel).text; }
   // ---- 回车（2026-12-17 老师：“笔记本为什么有时候不能用回车键插入标记内容？”） ----
   // “prompt 清单”“上课内容”，和没有类型的旧笔记里清单占大多数的：回车总是出下一条带标记的（空的一条上、标题末尾也是），在空的一条开头按退格才去掉标记；
   // 别的旧笔记、普通笔记：清单项末尾回车照出下一条，空的一条上回车退出清单（同苹果备忘录）
@@ -2887,8 +2933,8 @@
     const next = replaceAt(blocks, i, [{ ...b, h: htmlOf(insertRuns(runsOf(b.h), off, [{ t: text }])) }]);
     commit(kind, next, caretAt(point(b.id, off + text.length)));
   }
-  function pasteText(raw) {
-    const text = String(raw || '').replace(/\r\n?/g, '\n').replace(/ /g, ' ');
+  function pasteText(raw, clipItems = null) {
+    const text = normClipText(raw);
     if (!text) return;
     let sel = getSel() || ed.sel;
     if (!sel) return;
@@ -2904,10 +2950,99 @@
     if (!b) return;
     if (b.t === 'hr') { const nb = newBlock('p'); blocks = blocks.slice(0, i + 1).concat([nb], blocks.slice(i + 1)); i += 1; b = nb; sel = caretAt(point(nb.id, 0)); }
     const runs = runsOf(b.h);
-    const off = Math.min(sel.focus.off, runsLen(runs));
-    const lines = text.split('\n');
+    const len = runsLen(runs);
+    const off = Math.min(sel.focus.off, len);
+    const left = sliceRuns(runs, 0, off);
+    const right = sliceRuns(runs, off, Infinity);
     let next;
     let caret;
+    // 阶段 411：云间笔记内部复制了核对清单（todo）项时——
+    //   · 粘贴目标已有核对清单圆形按钮（b.t === 'todo'）：不重复加圆形按钮，直接并入当前项（多条时后续项各自保持 todo）
+    //   · 粘贴目标没有核对清单圆形按钮（b.t !== 'todo'）：把核对清单属性（t: 'todo'）一并带过去（标题行保留标题并在其下方插入 todo）
+    const items = Array.isArray(clipItems) && clipItems.some((it) => it && it.t === 'todo')
+      ? clipItems.map((it) => ({
+        t: CLIP_TYPES.has(it.t) ? it.t : 'p',
+        runs: Array.isArray(it.runs) && it.runs.length ? cloneRuns(it.runs) : (it.text ? [{ t: String(it.text) }] : []),
+        whole: Boolean(it.whole),
+      }))
+      : null;
+    if (items && items.length) {
+      const buildBlock = (it, extraRight = []) => (it.t === 'hr'
+        ? newBlock('hr')
+        : newBlock(it.t, htmlOf(extraRight.length ? concatRuns(it.runs, extraRight) : it.runs)));
+      const appendList = (headBlocks, listItems, tailRuns) => {
+        const out = headBlocks.slice();
+        listItems.forEach((it, idxItem) => {
+          const isLast = idxItem === listItems.length - 1;
+          if (isLast && tailRuns.length && it.t === 'hr') {
+            out.push(newBlock('hr'));
+            out.push(newBlock(b.t === 'todo' ? 'todo' : 'p', htmlOf(tailRuns)));
+          } else {
+            out.push(buildBlock(it, isLast ? tailRuns : []));
+          }
+        });
+        const lastNonHr = [...out].reverse().find((x) => x.t !== 'hr') || out[out.length - 1];
+        const lastItem = listItems[listItems.length - 1];
+        const caretOff = lastItem && lastItem.t !== 'hr' ? runsLen(lastItem.runs) : 0;
+        return { list: out, caret: point(lastNonHr.id, caretOff) };
+      };
+      if (b.t === 'todo') {
+        if (items.length === 1 && items[0].t !== 'hr') {
+          next = replaceAt(blocks, i, [{ ...b, h: htmlOf(insertRuns(runs, off, items[0].runs)) }]);
+          caret = point(b.id, off + runsLen(items[0].runs));
+        } else if (items.length === 1) {
+          const hr = newBlock('hr');
+          const after = right.length ? [newBlock('todo', htmlOf(right))] : [];
+          next = replaceAt(blocks, i, [{ ...b, h: htmlOf(left) }, hr, ...after]);
+          caret = point((after[0] || hr).id, 0);
+        } else {
+          const first = items[0];
+          const firstBlock = first.t === 'hr'
+            ? (left.length ? [{ ...b, h: htmlOf(left) }, newBlock('hr')] : [{ id: b.id, t: 'hr', h: '' }])
+            : [{ ...(len === 0 && first.t !== 'todo' ? { id: b.id, t: first.t } : b), h: htmlOf(concatRuns(left, first.runs)) }];
+          const res = appendList(firstBlock, items.slice(1), right);
+          next = replaceAt(blocks, i, res.list);
+          caret = res.caret;
+        }
+      } else if (isHead(b.t)) {
+        if (items.length === 1 && !items[0].whole && items[0].t !== 'hr' && (off < len || len === 0)) {
+          next = replaceAt(blocks, i, [{ ...b, h: htmlOf(insertRuns(runs, off, items[0].runs)) }]);
+          caret = point(b.id, off + runsLen(items[0].runs));
+        } else {
+          const keepHead = { ...b, h: htmlOf(off === 0 && len > 0 ? runs : left) };
+          const tail = off === 0 && len > 0 ? [] : right;
+          const res = appendList([keepHead], items, tail);
+          next = replaceAt(blocks, i, res.list);
+          caret = res.caret;
+        }
+      } else if (items.length === 1) {
+        if (items[0].t === 'hr') {
+          const hr = newBlock('hr');
+          next = replaceAt(blocks, i, len === 0 ? [{ id: b.id, t: 'hr', h: '' }] : [{ ...b, h: htmlOf(left) }, hr, ...(right.length ? [newBlock('p', htmlOf(right))] : [])]);
+          caret = point(len === 0 ? b.id : hr.id, 0);
+        } else {
+          // 目标没有核对清单圆形按钮：转换成 todo 把圆形按钮一并带过来
+          next = replaceAt(blocks, i, [{ id: b.id, t: 'todo', h: htmlOf(insertRuns(runs, off, items[0].runs)) }]);
+          caret = point(b.id, off + runsLen(items[0].runs));
+        }
+      } else if (len === 0 || left.length === 0) {
+        const first = items[0];
+        const firstBlock = first.t === 'hr'
+          ? [{ id: b.id, t: 'hr', h: '' }]
+          : [{ id: b.id, t: first.t, h: htmlOf(first.runs) }];
+        const res = appendList(firstBlock, items.slice(1), right);
+        next = replaceAt(blocks, i, res.list);
+        caret = res.caret;
+      } else {
+        const res = appendList([{ ...b, h: htmlOf(left) }], items, right);
+        next = replaceAt(blocks, i, res.list);
+        caret = res.caret;
+      }
+      commit('paste', next, caretAt(caret));
+      if (utf8len(JSON.stringify(ed.blocks)) > MAX_BYTES) hint('这篇超过512KB了，存不到云端：请把一部分剪到新笔记里。');
+      return;
+    }
+    const lines = text.split('\n');
     if (lines.length === 1 || isList(b.t)) {
       // 一行，或者粘进清单、列表的一项：整段留在这一项里（多行就是一项里的几行）
       next = replaceAt(blocks, i, [{ ...b, h: htmlOf(insertRuns(runs, off, [{ t: text }])) }]);
@@ -2915,12 +3050,10 @@
     } else if (isHead(b.t) && sticky()) {
       // 清单为主的笔记里往标题粘多行：第一行接在标题上，其余留在下面带标记的一条里
       const rest = lines.slice(1).join('\n');
-      const item = newBlock('todo', htmlOf(concatRuns([{ t: rest }], sliceRuns(runs, off, Infinity))));
-      next = replaceAt(blocks, i, [{ ...b, h: htmlOf(concatRuns(sliceRuns(runs, 0, off), [{ t: lines[0] }])) }, item]);
+      const item = newBlock('todo', htmlOf(concatRuns([{ t: rest }], right)));
+      next = replaceAt(blocks, i, [{ ...b, h: htmlOf(concatRuns(left, [{ t: lines[0] }])) }, item]);
       caret = point(item.id, rest.length);
     } else {
-      const left = sliceRuns(runs, 0, off);
-      const right = sliceRuns(runs, off, Infinity);
       const first = { ...b, h: htmlOf(concatRuns(left, [{ t: lines[0] }])) };
       const middle = lines.slice(1, -1).map((line) => newBlock('p', htmlOf([{ t: line }])));
       const tail = lines[lines.length - 1];
@@ -3311,14 +3444,15 @@
       if (ed.readonly) return;
       syncDom('type');
       const data = event.clipboardData || window.clipboardData;
-      pasteText(data ? data.getData('text/plain') || data.getData('text') : '');
+      const raw = data ? data.getData('text/plain') || data.getData('text') : '';
+      pasteText(raw, readClip(normClipText(raw), data));
     });
     root.addEventListener('copy', (event) => {
       const sel = getSel();
       if (!sel || sel.collapsed || !event.clipboardData) return;
       syncDom('type');
       event.preventDefault();
-      event.clipboardData.setData('text/plain', selectedText(sel));
+      saveClip(selectedSlice(sel), event);
     });
     root.addEventListener('cut', (event) => {
       const sel = getSel();
@@ -3326,7 +3460,7 @@
       event.preventDefault();
       if (ed.readonly) return;
       syncDom('type');
-      event.clipboardData.setData('text/plain', selectedText(sel));
+      saveClip(selectedSlice(sel), event);
       deleteSel();
     });
     root.addEventListener('dragstart', (event) => event.preventDefault());
@@ -3414,6 +3548,7 @@
     const b = blockOf(id);
     if (!b) return;
     const text = textOf(b);
+    saveClip({ text, items: [{ t: b.t, runs: runsOf(b.h), text, whole: true }] });
     const done = () => {
       button.innerHTML = I.copied;
       button.classList.add('is-copied');
@@ -5142,7 +5277,19 @@
     if (act.startsWith('kind:')) { changeKind(act.slice(5)); return; }
     if (act === 'stale') { askStale(); return; }
     if (act === 'nostale') {
-      if (!window.confirm('不要这份没传到云端的改动了？\n\n这台电脑上存的这一份会去掉，不能找回。')) return;
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: '云间笔记 · 同步冲突',
+          title: '放弃这份未上传到云端的改动？',
+          tone: 'danger',
+          icon: 'trash',
+          message: '这台电脑上保留的这一份未同步改动将被直接移除，无法找回。',
+          cancelText: '先保留',
+          okText: '确认放弃',
+          okIcon: 'trash',
+        })
+        : window.confirm('不要这份没传到云端的改动了？\n\n这台电脑上存的这一份会去掉，不能找回。');
+      if (!ok) return;
       const s = oldStale(m);
       if (s) m.stale = m.stale.filter((x) => x.iv !== s.iv);
       persist(m);
@@ -5174,7 +5321,19 @@
     }
     if (act === 'restore') { restoreMemo(m.id); return; }
     if (act === 'purge') {
-      if (!window.confirm(`彻底删除“${nameOf(m)}”？\n\n删除后在“最近删除”里也看不到了，不能撤销。`)) return;
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: '云间笔记 · 彻底删除',
+          title: `彻底删除笔记“${nameOf(m)}”？`,
+          tone: 'danger',
+          icon: 'trash',
+          message: '彻底删除后，在“最近删除”里也会清空，无法撤销或找回。',
+          cancelText: '先不删除',
+          okText: '确认彻底删除',
+          okIcon: 'trash',
+        })
+        : window.confirm(`彻底删除“${nameOf(m)}”？\n\n删除后在“最近删除”里也看不到了，不能撤销。`);
+      if (!ok) return;
       m.op = 'purge';
       m.gone = true;
       if (vault.has(m.id)) await relock(m.id);
@@ -5243,9 +5402,23 @@
       });
     });
   }
-  function deleteFolder(name) {
+  async function deleteFolder(name) {
     const n = Array.from(S.memos.values()).filter((m) => m.folder === name && !m.gone).length;
-    if (!window.confirm(`删除文件夹“${name}”？${n ? `\n\n里面的${n}篇笔记不会删除，挪回“笔记”。` : ''}`)) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({
+        eyebrow: '云间笔记 · 文件夹',
+        title: `删除文件夹“${name}”？`,
+        tone: 'warn',
+        icon: 'trash',
+        items: n ? [
+          { kind: 'safe', head: `里面的 ${n} 篇笔记不会删除`, body: '这些笔记会自动挪回默认的“笔记”目录中，内容完全保留。' },
+        ] : [],
+        message: n ? '' : '该文件夹为空，删除后仅移除这个分类标签。',
+        cancelText: '先不删除',
+        okText: '确认删除文件夹',
+      })
+      : window.confirm(`删除文件夹“${name}”？${n ? `\n\n里面的${n}篇笔记不会删除，挪回“笔记”。` : ''}`);
+    if (!ok) return;
     S.folders.names = S.folders.names.filter((x) => x !== name);
     S.folders.removed = Array.from(new Set(S.folders.removed.concat(name)));
     S.folders.dirty = true;
@@ -5896,6 +6069,8 @@
     // 退出登录前：把没存的存好、尽量传上去（最多等 4 秒）；已经同步到云端的从这台电脑上清掉，没同步的留着下次登录补传
     try {
       if (ed.memo) { endIme(); syncDom('type'); }
+      memoClip = null;
+      try { localStorage.removeItem(CLIP_KEY); } catch (error) { /* 忽略 */ }
       await relockAll('leave');
       await flushWrite();
       if (S.backend && navigator.onLine) await Promise.race([push(), new Promise((r) => setTimeout(r, 4000))]);

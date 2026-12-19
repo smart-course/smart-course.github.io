@@ -365,13 +365,45 @@
       document.dispatchEvent(new CustomEvent('classlive:stops', { detail: { source: 'debate', item: postKey, stops } }));
     }
     async function go(step, quiet) {
-      if (!room) { window.alert('当前没有开放本案例的课堂：先在教师工作台发布或打开“学生可进入”。'); return; }
+      const ui = window.ClassLive;
+      if (!room) {
+        if (ui && ui.alert) await ui.alert({ eyebrow: '辩论赛', title: '当前没有开放本案例的课堂', message: '请先在教师工作台发布本课课堂，或打开“学生可进入”。', tone: 'warn', icon: 'warn' });
+        else window.alert('当前没有开放本案例的课堂：先在教师工作台发布或打开“学生可进入”。');
+        return;
+      }
       if (step.key === 'result') { await finish(); return; }
       if (stopped) {
-        if (!window.confirm(`辩后投票已经停止递交。回到“${step.label}”会重新开放辩后投票的递交（已加的修为先不动，再次公布结果时整份替换）。继续吗？`)) return;
-        try { await setStop(false); } catch (error) { window.alert(`没有重新开放：${error.message || error}`); return; }
+        const ok = ui && ui.confirm ? await ui.confirm({
+          eyebrow: '辩论赛 · 返回阶段',
+          title: `回到“${step.label}”并重新开放辩后投票？`,
+          tone: 'warn',
+          icon: 'undo',
+          items: [
+            { kind: 'fold', head: '重新开放辩后投票', body: '辩后投票此前已停止递交，回到该阶段后会重新允许学生投票。' },
+            { kind: 'safe', head: '已加修为暂不动', body: '已发放的修为先保留，待再次公布结果时整份替换。' },
+          ],
+          cancelText: '留在当前',
+          okText: '确认回到该阶段',
+        }) : window.confirm(`辩后投票已经停止递交。回到“${step.label}”会重新开放辩后投票的递交（已加的修为先不动，再次公布结果时整份替换）。继续吗？`);
+        if (!ok) return;
+        try { await setStop(false); } catch (error) {
+          if (ui && ui.alert) await ui.alert({ eyebrow: '辩论赛', title: '没有重新开放', message: String((error && error.message) || error), tone: 'warn', icon: 'warn' });
+          else window.alert(`没有重新开放：${error.message || error}`);
+          return;
+        }
         verdict = null;
-      } else if (!quiet && readLocal() && !window.confirm(`切到“${step.label}”并重新计时 ${duration(step.secs)}？`)) return;
+      } else if (!quiet && readLocal()) {
+        const ok = ui && ui.confirm ? await ui.confirm({
+          eyebrow: '辩论赛 · 切换阶段',
+          title: `切到“${step.label}”并重新计时？`,
+          tone: 'teal',
+          icon: 'play',
+          message: `本阶段倒计时将从 ${duration(step.secs)} 重新开始。`,
+          cancelText: '暂不切换',
+          okText: '确认切换',
+        }) : window.confirm(`切到“${step.label}”并重新计时 ${duration(step.secs)}？`);
+        if (!ok) return;
+      }
       writeLocal({ key: step.key, ends: Date.now() + step.secs * 1000, paused: false, left: step.secs, total: step.secs });
       renderFlow();
       renderResult();
@@ -414,7 +446,7 @@
         verdict = manual === null ? { cleared: true, pro, con } : { side, pro, con, list };
         await load(true);
       } catch (error) {
-        window.alert(`公布结果没有成功：${error.message || error}`);
+        if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '辩论赛', title: '公布结果没有成功', message: String((error && error.message) || error), tone: 'warn', icon: 'warn' }); else window.alert(`公布结果没有成功：${error.message || error}`);
       }
       renderResult();
       renderFlow();
@@ -422,8 +454,26 @@
     async function finish() {
       if (!room) return;
       if (!stopped) {
-        if (!window.confirm(`停止递交辩后票，按票数公布结果？\n· 票多的一方获胜（获胜方不加修为）；\n· 点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。`)) return;
-        try { await setStop(true); } catch (error) { window.alert(`停止递交没有成功：${error.message || error}`); return; }
+        const ui = window.ClassLive;
+        const ok = ui && ui.confirm ? await ui.confirm({
+          eyebrow: '辩论赛 · 公布结果',
+          title: '停止递交辩后票，按票数公布结果？',
+          tone: 'safe',
+          icon: 'award',
+          items: [
+            { kind: 'fold', head: '停止辩后投票', body: '学生不能再递交辩后投票，票多的一方获胜（获胜方不加修为）。' },
+            { kind: 'safe', head: '发放点赞名额修为', body: `点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。` },
+          ],
+          cancelText: '再等等',
+          okText: '停止投票并公布',
+          okIcon: 'award',
+        }) : window.confirm(`停止递交辩后票，按票数公布结果？\n· 票多的一方获胜（获胜方不加修为）；\n· 点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。`);
+        if (!ok) return;
+        try { await setStop(true); } catch (error) {
+          if (ui && ui.alert) await ui.alert({ eyebrow: '辩论赛', title: '停止递交没有成功', message: String((error && error.message) || error), tone: 'warn', icon: 'warn' });
+          else window.alert(`停止递交没有成功：${error.message || error}`);
+          return;
+        }
       }
       writeLocal({ key: 'result', ends: Date.now(), paused: false, left: 0, total: 0 });
       sync('stage', 'result', 0);
@@ -474,7 +524,8 @@
       if (t.closest('[data-dbr-finish]')) finish();
       else if (t.closest('[data-dbr-decide]')) decide();
       else if (t.closest('[data-dbr-undo]')) {
-        if (window.confirm('撤销今天加的辩论赛修为（点赞名额）？')) decide(null);
+        const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '辩论赛 · 撤销修为', title: '撤销今天加的辩论赛修为？', tone: 'danger', icon: 'undo', message: '本次按点赞名额发放的辩论赛修为将被收回，之后可以重新公布结果。', cancelText: '先不撤销', okText: '确认撤销' }) : window.confirm('撤销今天加的辩论赛修为（点赞名额）？');
+        if (ok) decide(null);
       }
     });
     // 投屏统计里点了辩后投票的“停止递交”：同样按票数公布结果；重新开放递交时回到“辩后投票”
@@ -536,7 +587,8 @@
         renderBoard();
         renderResult();
       } else if (hide) {
-        if (!window.confirm('隐藏这条发言？学生的聊天室里也看不到了，它的点赞也不再计入。')) return;
+        const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '聊天室管理', title: '隐藏这条发言？', tone: 'warn', icon: 'fold', message: '隐藏后学生的聊天室里不再显示该发言，这条发言获得的点赞也不再计入排行。', cancelText: '保留发言', okText: '确认隐藏' }) : window.confirm('隐藏这条发言？学生的聊天室里也看不到了，它的点赞也不再计入。');
+        if (!ok) return;
         try { await backend.rpc('ck_debate_hide', { p_post: Number(hide.dataset.tcrHide) || hide.dataset.tcrHide, p_hidden: true }); status('隐藏了一条发言。', true); load(true); }
         catch (error) { status(`隐藏失败：${error.message || error}`); }
       }

@@ -33,6 +33,12 @@
   .lp-today { margin-left: auto; text-align: right; font-size: 13px; line-height: 1.5; }
   .lp-today b { display: block; font-size: 17px; color: #ffe39a; white-space: nowrap; }
   .lp-today { white-space: nowrap; }
+  .lp-notes-btn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border: 1px solid rgba(255,232,168,.42); border-radius: 999px;
+    background: rgba(255,255,255,.12); color: #fff8e6; font: 700 13.5px/1 inherit; font-family: inherit; cursor: pointer; white-space: nowrap; }
+  .lp-notes-btn:hover, .lp-notes-btn:focus-visible { background: rgba(255,255,255,.22); border-color: #ffe39a; outline: none; }
+  .lp-notes-btn[hidden] { display: none; }
+  .lp-notes-btn em { font-style: normal; padding: 1px 6px; border-radius: 999px; background: #ffd36b; color: #3a2600; font-size: 11.5px; font-weight: 800; }
+  .lp-notes-btn em:empty { display: none; }
   .lp-close { flex: 0 0 auto; width: 36px; height: 36px; border: 1px solid rgba(255,255,255,.3); border-radius: 50%; background: rgba(255,255,255,.08); color: #fff8e6; font-size: 21px; line-height: 1; cursor: pointer; }
   .lp-body { overflow: auto; padding: 16px 18px 20px; font-size: 16px; line-height: 1.75; -webkit-overflow-scrolling: touch; }
   .lp-note { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: #efe8d6; color: #4e5a54; font-size: 14px; line-height: 1.7; }
@@ -86,7 +92,14 @@
   .lp-judge .lp-opt { justify-content: center; font-size: 18px; font-weight: 700; }
   .lp-fb { margin-top: 12px; padding: 12px 14px; border-radius: 11px; background: #eef5f1; font-size: 15.5px; line-height: 1.8; animation: lp-in .3s ease; }
   .lp-fb.is-wrong { background: #fbefe9; }
+  .lp-fb-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 2px; }
   .lp-fb strong { display: block; font-size: 16.5px; color: #2f7a4e; }
+  .lp-fb-bar { display: inline-flex; align-items: center; gap: 6px; }
+  .lp-fb-note { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border: 1px dashed rgba(35,101,95,.5); border-radius: 999px;
+    background: rgba(255,253,248,.92); color: #23655f; font: 700 12.5px/1 inherit; font-family: inherit; cursor: pointer; white-space: nowrap; }
+  .lp-fb-note:hover, .lp-fb-note:focus-visible { border-style: solid; background: #eef6f2; outline: none; }
+  .lp-fb-note.has-notes { border-style: solid; background: #e8f5ef; }
+  .lp-fb-note[hidden] { display: none; }
   .lp-fb.is-wrong strong { color: #b23e27; }
   .lp-fb .lp-gain { display: inline-block; margin-left: 8px; padding: 0 9px; border-radius: 999px; background: linear-gradient(90deg, #ffe08a, #ffc94a); color: #5a3a00; font-size: 13px; font-weight: 800; }
   .lp-fb small { display: block; margin-top: 4px; color: #6b746f; font-size: 13px; }
@@ -133,16 +146,38 @@
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', '修炼场');
     modal.innerHTML = `<div class="lp-card"><header class="lp-head"><div><small data-lp-course></small><h3>修炼场</h3></div>
-      <div class="lp-today" data-lp-today></div><button type="button" class="lp-close" data-lp-close aria-label="关闭修炼场">×</button></header>
+      <div class="lp-today" data-lp-today></div><button type="button" class="lp-notes-btn" data-lp-notes hidden title="查看我的笔记（划线、批注、导出）">笔记<em data-lp-notes-n></em></button><button type="button" class="lp-close" data-lp-close aria-label="关闭修炼场">×</button></header>
       <div class="lp-body" data-lp-body></div></div>`;
     document.body.appendChild(modal);
     body = modal.querySelector('[data-lp-body]');
-    modal.addEventListener('click', (event) => { if (event.target === modal || event.target.closest('[data-lp-close]')) close(); });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && modal && !modal.hidden) close(); });
+    modal.addEventListener('click', (event) => {
+      if (event.target.closest('[data-lp-notes]')) { if (window.ClassLiveSnotes) window.ClassLiveSnotes.open({ tab: 'all' }); return; }
+      if (event.target === modal || event.target.closest('[data-lp-close]')) close();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && modal && !modal.hidden) {
+        if (document.querySelector('.sn-card:not([hidden]), .sn-drawer:not([hidden]), dialog[open]')) return;
+        close();
+      }
+    });
+  }
+  const emitPractice = (detail) => document.dispatchEvent(new CustomEvent('classlive:practice-render', { detail: detail || {} }));
+  function syncNotesBtn() {
+    if (!modal) return;
+    const btn = modal.querySelector('[data-lp-notes]');
+    if (!btn) return;
+    const S = window.ClassLiveSnotes;
+    btn.hidden = !S;
+    if (S && ctx && ctx.config) {
+      const n = (S.list(ctx.config.course) || []).length;
+      const em = btn.querySelector('[data-lp-notes-n]');
+      if (em) em.textContent = n ? String(n) : '';
+    }
   }
   function close() {
     modal.hidden = true;
     document.documentElement.style.removeProperty('overflow');
+    emitPractice({ open: false });
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
   const isPE = () => ctx.config.course === 'political-economy';
@@ -257,7 +292,7 @@
     body.innerHTML = `<div class="lp-top"><button type="button" class="lp-back" data-lp-home>← 修炼场</button>
         <span>${esc(session.meta.method)} · <b>${esc(session.meta.title)}</b></span><span>第 ${session.done + 1} 题 · 本轮剩 ${session.queue.length} 题</span>
         ${it.kind === 'judge' ? '' : `<label class="lp-recall" title="主动回忆：选项先遮住，心里想好答案再看"><input type="checkbox" data-lp-recall${veil ? ' checked' : ''}>先想后看</label>`}</div>
-      <article class="lp-q"><div class="lp-tags">${tags}</div>
+      <article class="lp-q" data-lp-key="${esc(key(it))}" data-lp-unit="${esc(it.unit || '')}" data-lp-title="${esc(it.title || '')}" data-lp-part="${esc(b.part || '')}" data-lp-topic="${esc(b.case || b.concept || b.topic || '')}"><div class="lp-tags">${tags}</div>
         ${b.lead ? `<p class="lp-lead">${esc(b.lead)}</p>` : ''}${b.scene ? `<p class="lp-scene">${esc(b.scene)}</p>` : ''}
         <p class="lp-prompt">${esc(it.kind === 'judge' ? `判断：${b.prompt}` : b.prompt)}</p>${think ? `<p class="lp-think"><b>先想一想</b>${esc(think)}</p>` : ''}${opts}<div data-lp-fb></div></article>`;
     bindHome();
@@ -267,6 +302,8 @@
     const recall = body.querySelector('[data-lp-recall]');
     if (recall) recall.addEventListener('change', () => { save(recallKey, recall.checked); if (!box.querySelector('.lp-opt:disabled')) showItem(session); });
     box.querySelectorAll('[data-lp-answer]').forEach((button) => button.addEventListener('click', () => answer(session, it, button)));
+    syncNotesBtn();
+    emitPractice({ open: true, key: key(it), unit: it.unit || '', answered: false });
     scrollTop();
   }
   const key = (it) => `${it.unit}:${it.item}`;
@@ -321,20 +358,33 @@
     const gainText = res.points ? `+${res.points} 修为${Number(res.times) > 1 ? ' · 巩固' : ''}` : '';
     const answerText = it.kind === 'transfer' ? ok.map((v) => String((it.body.options || [])[v] || '').split(' ')[0]).join(' 或 ') : ok.map((v) => LET(v)).join(' 或 ');
     const reveal = res.reveal || {};
-    let html = `<div class="lp-fb${res.correct ? '' : ' is-wrong'}"><strong>${res.correct ? '答对了' : it.kind === 'judge' ? `答错了：这句话${ok[0] === 'true' ? '说得对' : '说得不对'}` : `答错了，答案是 ${esc(answerText)}`}${gainText ? `<span class="lp-gain">${gainText}</span>` : ''}</strong>
-      ${esc(reveal.explain || '')}${why ? `<small>${esc(why)}</small>` : ''}</div>`;
+    const prKey = key(it);
+    const hasNotes = Boolean(window.ClassLiveSnotes && window.ClassLiveSnotes.notePractice);
+    const prCount = hasNotes && window.ClassLiveSnotes.practiceCount ? window.ClassLiveSnotes.practiceCount(prKey) : 0;
+    let html = `<div class="lp-fb${res.correct ? '' : ' is-wrong'}"><div class="lp-fb-head"><strong>${res.correct ? '答对了' : it.kind === 'judge' ? `答错了：这句话${ok[0] === 'true' ? '说得对' : '说得不对'}` : `答错了，答案是 ${esc(answerText)}`}${gainText ? `<span class="lp-gain">${gainText}</span>` : ''}</strong>`
+      + `<span class="lp-fb-bar"><button type="button" class="lp-fb-note${prCount ? ' has-notes' : ''}" data-lp-addnote${hasNotes ? '' : ' hidden'} title="划选解析文字可画高光；点这里直接记笔记">${prCount ? `笔记 ${prCount}` : '＋记笔记'}</button></span></div>`
+      + `${esc(reveal.explain || '')}${why ? `<small>${esc(why)}</small>` : ''}</div>`;
     if (it.kind === 'transfer') {
-      const draftKey = `classlive-practice-say:${ctx.config.course}:${key(it)}`;
+      const draftKey = `classlive-practice-say:${ctx.config.course}:${prKey}`;
       html += `<div class="lp-say"><p><b>说一说（费曼学习法）</b>按句式用自己的话补全一句，再对照参考：${esc(it.body.frame || '')}</p>
         <textarea class="lp-text" data-lp-say rows="3" placeholder="用自己的话说一句……">${esc(load(draftKey, ''))}</textarea>
         <div class="lp-actions"><button type="button" class="lp-btn is-soft" data-lp-model>对照参考说法</button></div><div class="lp-model" data-lp-modeltext hidden>${esc(reveal.model || '')}</div></div>`;
       body.querySelector('[data-lp-fb]').innerHTML = html;
       const say = body.querySelector('[data-lp-say]');
       say.addEventListener('input', () => save(draftKey, say.value));
-      body.querySelector('[data-lp-model]').addEventListener('click', (event) => { body.querySelector('[data-lp-modeltext]').hidden = false; event.currentTarget.remove(); });
+      body.querySelector('[data-lp-model]').addEventListener('click', (event) => { body.querySelector('[data-lp-modeltext]').hidden = false; event.currentTarget.remove(); emitPractice({ open: true, key: prKey, unit: it.unit || '', answered: true }); });
     } else {
       body.querySelector('[data-lp-fb]').innerHTML = html;
     }
+    const addNoteBtn = body.querySelector('[data-lp-addnote]');
+    if (addNoteBtn && hasNotes) {
+      addNoteBtn.addEventListener('click', () => {
+        const b = it.body || {};
+        window.ClassLiveSnotes.notePractice({ key: prKey, unit: it.unit || '', title: it.title || '', part: b.part || '', topic: b.case || b.concept || b.topic || '' }, addNoteBtn.getBoundingClientRect());
+      });
+    }
+    syncNotesBtn();
+    emitPractice({ open: true, key: prKey, unit: it.unit || '', answered: true });
     session.lastItem = session.queue.shift();
     // 西蒙学习法：这一轮答错的题排到最后再来一遍（只再来一次，免得卡住）
     if (!res.correct && session.meta.simon && !session.again.has(key(it))) { session.again.add(key(it)); session.queue.push(it); }
@@ -382,6 +432,8 @@
       <div class="lp-actions" style="justify-content:center"><button type="button" class="lp-btn" data-lp-again>再练一轮</button><button type="button" class="lp-btn is-soft" data-lp-home>回修炼场</button></div></div>`;
     bindHome();
     body.querySelector('[data-lp-again]').addEventListener('click', () => startSession(session.mode, session.meta));
+    syncNotesBtn();
+    emitPractice({ open: true, done: true });
     scrollTop();
   }
 
@@ -395,6 +447,7 @@
       paintToday();
       modal.hidden = false;
       document.documentElement.style.overflow = 'hidden';
+      syncNotesBtn();
       modal.querySelector('[data-lp-close]').focus();
       showHome();
     },

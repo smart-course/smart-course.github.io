@@ -186,12 +186,27 @@
       if (!button || !joined) return;
       const k = button.dataset.gamePick;
       const g = GAMES[k] || { name: k };
-      if (!window.confirm(`选“${g.name}”作为你的期中经营模拟？选定以后不能换。`)) return;
+      const ui = window.ClassLive;
+      const ok = ui && ui.confirm
+        ? await ui.confirm({
+          eyebrow: '期中经营模拟 · 选定题目',
+          title: `选定“${g.name}”作为期中经营模拟？`,
+          tone: 'warn',
+          icon: 'check',
+          items: [
+            { kind: 'warn', head: '选定以后不能自行更换', body: '确认后即锁定该模拟企业作为你的期中经营模拟项目。' },
+            { kind: 'safe', head: '随时自动同步进度', body: '之后按月结算的经营进度会自动保存到课程网站。' },
+          ],
+          cancelText: '再看看',
+          okText: '确认选定',
+        })
+        : window.confirm(`选“${g.name}”作为你的期中经营模拟？选定以后不能换。`);
+      if (!ok) return;
       try {
         const res = await api.choose(room, me, k);
-        if (res.status === 'closed') window.alert('这个课堂已经停止或过了截止时间，不能再选。');
-        else if (res.status === 'login') window.alert('请回首页重新登录。');
-      } catch (error) { window.alert('没有选上，请检查网络后再试。'); }
+        if (res.status === 'closed') { if (ui && ui.alert) await ui.alert({ eyebrow: '期中经营模拟', title: '当前已截止或课堂已停止', message: '这个课堂已经停止或过了截止时间，不能再选择。', tone: 'warn', icon: 'warn' }); else window.alert('这个课堂已经停止或过了截止时间，不能再选。'); }
+        else if (res.status === 'login') { if (ui && ui.alert) await ui.alert({ eyebrow: '期中经营模拟', title: '登录状态已失效', message: '请先返回首页重新登录。', tone: 'warn', icon: 'lock' }); else window.alert('请回首页重新登录。'); }
+      } catch (error) { if (ui && ui.alert) await ui.alert({ eyebrow: '期中经营模拟', title: '没有选上', message: '请检查网络连接后再试一次。', tone: 'warn', icon: 'warn' }); else window.alert('没有选上，请检查网络后再试。'); }
       refresh();
     });
     refresh();
@@ -259,7 +274,22 @@
       if (sync.bad) return;
       const local = readLocal();
       const total = scoreOf(local.game).total;
-      if (!window.confirm(`递交期中成绩？\n结业总评：${total} 分。\n递交以后不能重开，成绩不再改变。`)) return;
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: '期中经营模拟 · 正式递交',
+          title: `确认递交期中成绩（${total} 分）？`,
+          tone: 'safe',
+          icon: 'award',
+          items: [
+            { kind: 'safe', head: `结业总评：${total} 分`, body: '将把当前完整任期的结业总评正式提交给老师。' },
+            { kind: 'warn', head: '递交后不能自行重开', body: '提交后成绩即锁定不再改变（如有特殊情况需联系老师撤回）。' },
+          ],
+          cancelText: '暂不递交',
+          okText: '确认递交成绩',
+          okIcon: 'check',
+        })
+        : window.confirm(`递交期中成绩？\n结业总评：${total} 分。\n递交以后不能重开，成绩不再改变。`);
+      if (!ok) return;
       try {
         const res = await api.submit(room, me);
         if (res.status === 'ok') { sync.submitted = res.submitted_at; say(`已递交期中成绩（${stamp(res.submitted_at)}）：${total} 分`); }
@@ -289,7 +319,22 @@
     const regress = done < sync.done || !sameTrail(sync.trail, trail);
     if (regress && sync.done > 0) {
       // 进度倒退，或者前面几个月的结果对不上：是重开了，或者导入了别的存档
-      if (sync.restartsLeft > 0 && window.confirm(`后台记录你已经结算了 ${sync.done} 个月，现在这份存档对不上（重开了，或导入了别的存档）。\n用掉一次老师允许的重开机会，从这份存档重新开始？`)) {
+      const okRestart = sync.restartsLeft > 0 && (window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: `期中经营模拟 · 剩余重开 ${sync.restartsLeft} 次`,
+          title: '用掉一次重开机会，从这份存档重新开始？',
+          tone: 'warn',
+          icon: 'reset',
+          items: [
+            { kind: 'warn', head: `存档与云端进度（已结算 ${sync.done} 个月）不一致`, body: '检测到你重开了新局或导入了其他存档。' },
+            { kind: 'fold', head: '确认后消耗 1 次重开机会', body: '后台原进度将作废并改用当前存档；选“先恢复原进度”则会退回后台已保存的进度。' },
+          ],
+          cancelText: '恢复原进度',
+          okText: '确认重开',
+          okIcon: 'reset',
+        })
+        : window.confirm(`后台记录你已经结算了 ${sync.done} 个月，现在这份存档对不上（重开了，或导入了别的存档）。\n用掉一次老师允许的重开机会，从这份存档重新开始？`));
+      if (okRestart) {
         try {
           const res = await api.restart(room, me, G.id);
           if (res.status === 'ok') { sync.done = 0; sync.trail = []; sync.restartsLeft = res.left || 0; }
@@ -322,12 +367,13 @@
     sync.busy = false;
     if (sync.again) { sync.again = false; push(false); }
   }
-  function restoreSynced(message) {
+  async function restoreSynced(message) {
     const saved = load(SYNCED, null) || (sync.server && sync.server.state) || null;
     if (!saved) { say(message, true); return; }
     onSave = () => {};
     writeLocal(saved);
-    window.alert(message);
+    if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '期中经营模拟 · 进度同步', title: '已恢复到后台保存的进度', message, tone: 'warn', icon: 'info', okText: '刷新页面' });
+    else window.alert(message);
     location.reload();
   }
 

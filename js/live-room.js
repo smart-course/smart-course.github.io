@@ -316,12 +316,16 @@
     const resets = window.ClassPageResets || [];
     const here = Boolean(room && room.chapter === unit);
     const games = gameList();
-    const text = ['复原本页？',
-      `· 题目：恢复到未作答、未核对${here ? '；已经放开给学生的解答一起收回（学生要等你再核对这道题，或在工作台点“发布答案”，才能看）' : ''}。`,
-      games.length ? `· 大屏游戏：本页的大屏都关掉，${games.join('、')}都回到“还没开始”（要老师点“开始”的，学生页重新显示“等老师开始”）。` : '',
-      here ? '' : `· 当前课堂不是${HERE}（或没有登录教师工作台）：只复原这台电脑上的显示，云端的游戏状态不变。`,
-      '· 不受影响：学生已经递交的作答、聊天、投票和已经加上的修为都保留；弹幕、计时不变。'].filter(Boolean).join('\n');
-    if (!window.confirm(text)) return;
+    const items = [
+      { kind: 'fold', head: '题目恢复初始状态', body: `恢复到未作答、未核对${here ? '；已放开给学生的解答也会一起收回（学生需等再次核对或在工作台点“发布答案”才能看）' : ''}。` },
+      ...(games.length ? [{ kind: 'fold', head: '大屏与互动游戏复位', body: `本页大屏全部关闭，${games.join('、')}回到“未开始”（需老师点“开始”的，学生页重新显示“等老师开始”）。` }] : []),
+      ...(here ? [] : [{ kind: 'info', head: '仅复原本机显示', body: `当前课堂不是${HERE}（或未登录教师工作台），云端游戏状态不变。` }]),
+      { kind: 'safe', head: '学生数据不受影响', body: '学生已递交的作答、聊天、投票和已加上的修为全部保留；弹幕与计时不变。' },
+    ];
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({ eyebrow: '投屏控制 · 复原', title: '复原本页到上课前状态？', tone: 'warn', icon: 'reset', items, cancelText: '先不复原', okText: '确认复原', okIcon: 'reset' })
+      : window.confirm(['复原本页？', ...items.map((x) => `· ${x.head}：${x.body}`)].join('\n'));
+    if (!ok) return;
     resetButton.disabled = true;
     resetButton.textContent = '正在复原……';
     resets.forEach((fn) => { try { fn(); } catch (error) { console.warn('[复原]', error); } });
@@ -349,17 +353,40 @@
 
   // 试讲模式（阶段 371）：进入、退出都由 live-trial.js 做（重新打开本页）
   const trialButton = bar.querySelector('[data-rm-trial]');
-  if (trialButton) trialButton.addEventListener('click', () => {
+  if (trialButton) trialButton.addEventListener('click', async () => {
     const T = window.ClassTrial;
+    const ui = window.ClassLive;
     if (T.on) {
-      if (window.confirm('退出试讲？\n试讲期间的记录都会清掉，页面回到进入试讲以前的样子，再连回正式课堂。\n（试讲里写的教师备注照常保留。）')) T.exit();
+      const ok = ui && ui.confirm ? await ui.confirm({
+        eyebrow: '试讲模式',
+        title: '退出试讲并连回正式课堂？',
+        tone: 'warn',
+        icon: 'logout',
+        items: [
+          { kind: 'fold', head: '清空试讲演示记录', body: '试讲期间产生的模拟作答与大屏进度会清掉，页面回到进入试讲前的样子。' },
+          { kind: 'safe', head: '教师备注照常保留', body: '试讲期间写下的教师备注不会丢失。' },
+        ],
+        cancelText: '继续试讲',
+        okText: '退出试讲',
+      }) : window.confirm('退出试讲？\n试讲期间的记录都会清掉，页面回到进入试讲以前的样子，再连回正式课堂。\n（试讲里写的教师备注照常保留。）');
+      if (ok) T.exit();
       return;
     }
-    if (!window.confirm(['进入试讲模式？',
-      '· 页面换成只在这台电脑上的“试讲课堂”（8 位虚拟同学），从头开始：核对、看解答、大屏游戏、辩论流程、投票、停止递交、复原……都可以照上课的样子走一遍。',
-      '· 试讲时不往云端写任何东西：学生页看不到变化，不放开解答、不开局、不加修为、不发弹幕、不改课堂状态。',
-      '· 正式课堂里正在进行的大屏游戏，请先关掉再进入。',
-      `· 点页面顶上的“退出试讲”，页面回到现在的样子，再连回正式课堂。教师备注照常保存。（最长 ${T.MAX_HOURS || 4} 小时，过时自动退出。）`].join('\n'))) return;
+    const ok = ui && ui.confirm ? await ui.confirm({
+      eyebrow: '试讲模式 · 本机演示',
+      title: '进入试讲模式？',
+      tone: 'teal',
+      icon: 'play',
+      items: [
+        { kind: 'info', head: '8 位虚拟同学全程演练', body: '切换到本机“试讲课堂”，核对、看解答、大屏游戏、辩论、投票、停止递交、复原均可照上课流程完整走一遍。' },
+        { kind: 'safe', head: '完全不影响正式课堂与学生', body: '试讲不往云端写任何数据：不放开解答、不开局、不加修为、不发弹幕；教师备注照常保存。' },
+      ],
+      hint: `正式课堂如有正在进行的大屏游戏请先关掉；点页面顶部“退出试讲”即可恢复（最长 ${T.MAX_HOURS || 4} 小时自动退出）。`,
+      cancelText: '暂不进入',
+      okText: '开始试讲',
+      okIcon: 'play',
+    }) : window.confirm('进入试讲模式？');
+    if (!ok) return;
     const here = Boolean(room && room.chapter === unit);
     T.enter({ course: config.course, unit, caseNo: here ? Number(room.case_no) || 0 : shownCase || 0 });
   });
@@ -758,22 +785,48 @@
       await call();
     } catch (error) {
       console.error(error);
-      window.alert(`${label}失败：${error.message || error}`);
+      if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '课堂控制', title: `${label}失败`, message: String((error && error.message) || error), tone: 'warn', icon: 'warn' }); else window.alert(`${label}失败：${error.message || error}`);
     } finally {
       openButton.disabled = false;
       stopButton.disabled = false;
       await load();
     }
   }
-  openButton.addEventListener('click', () => {
+  openButton.addEventListener('click', async () => {
     if (!room) return;
     const open = !room.submissions_open;
-    if (!open && !window.confirm('结束提交后，学生不能再递交作答、发弹幕（已递交的保留）。确定结束吗？')) return;
+    if (!open) {
+      const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+        eyebrow: '课堂控制 · 结束提交',
+        title: '结束本堂课的学生提交？',
+        tone: 'warn',
+        icon: 'lock',
+        items: [
+          { kind: 'fold', head: '暂停新的提交与弹幕', body: '学生不能再递交作答或发送弹幕（之后可随时重新开放）。' },
+          { kind: 'safe', head: '已有记录保留', body: '学生已经递交的作答和弹幕均不受影响。' },
+        ],
+        cancelText: '继续开放',
+        okText: '确认结束提交',
+      }) : window.confirm('结束提交后，学生不能再递交作答、发弹幕（已递交的保留）。确定结束吗？');
+      if (!ok || !room) return;
+    }
     act(open ? '重新开放提交' : '结束提交', () => backend.rpc('ck_set_open', { p_classroom: Number(room.id), p_open: open }));
   });
-  stopButton.addEventListener('click', () => {
+  stopButton.addEventListener('click', async () => {
     if (!room) return;
-    if (!window.confirm(`停止“${room.name}”？课堂码 ${room.code} 将不能再进入，已提交的记录保留。`)) return;
+    const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+      eyebrow: '课堂控制 · 停止课堂',
+      title: `停止课堂“${room.name}”？`,
+      tone: 'warn',
+      icon: 'stop',
+      items: [
+        { kind: 'fold', head: `课堂码 ${room.code} 停止进入`, body: '本课堂将转为历史课堂，学生不能再进入或递交。' },
+        { kind: 'safe', head: '已提交记录全部保留', body: '所有已交作答、考勤与弹幕记录都会留存，后续可在工作台重新开放。' },
+      ],
+      cancelText: '继续上课',
+      okText: '确认停止课堂',
+    }) : window.confirm(`停止“${room.name}”？课堂码 ${room.code} 将不能再进入，已提交的记录保留。`);
+    if (!ok || !room) return;
     act('停止课堂', () => backend.rpc('ck_set_current', { p_classroom: Number(room.id), p_current: false }));
   });
 

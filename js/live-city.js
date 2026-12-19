@@ -587,7 +587,7 @@
   function teacherExport(kind) {
     const d = T.data;
     const ctx = T.ctx;
-    if (!d || !ctx) { window.alert('先打开“向新之城”读取成绩。'); return; }
+    if (!d || !ctx) { if (window.ClassLive && window.ClassLive.alert) window.ClassLive.alert({ eyebrow: '向新之城', title: '尚未读取成绩', message: '请先打开“向新之城”标签读取本班成绩，再进行导出。', tone: 'info', icon: 'info' }); else window.alert('先打开“向新之城”读取成绩。'); return; }
     const O = ctx.office || (window.ClassLive && window.ClassLive.office);
     const people = [['#', '学号', '姓名', '班级', '制造城教学案例', '商贸城最高', '商贸城最近', '商贸城次数', '商贸城最高那次的经营分', '商贸城最高那次的知识分',
       '河湾城最高', '河湾城最近', '河湾城次数', '河湾城最高那次的经营分', '河湾城最高那次的知识分', '两城最高的平均']];

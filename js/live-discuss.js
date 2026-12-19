@@ -203,7 +203,8 @@
         renderBoard();
         renderResult();
       } else if (hide) {
-        if (!window.confirm('隐藏这条发言？学生的聊天室里也看不到了，它的点赞也不再计入。')) return;
+        const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '分组讨论 · 聊天室', title: '隐藏这条发言？', tone: 'warn', icon: 'fold', message: '隐藏后学生的聊天室里不再显示该发言，它的点赞也不再计入排行。', cancelText: '保留发言', okText: '确认隐藏' }) : window.confirm('隐藏这条发言？学生的聊天室里也看不到了，它的点赞也不再计入。');
+        if (!ok) return;
         try { await backend.rpc('ck_debate_hide', { p_post: Number(hide.dataset.tcrHide) || hide.dataset.tcrHide, p_hidden: true }); status('已隐藏这条发言。', true); load(true); }
         catch (error) { status(`隐藏失败：${error.message || error}`); }
       }
@@ -224,7 +225,7 @@
         const publish = event.target.closest('[data-dsr-publish]');
         const clear = event.target.closest('[data-dsr-clear]');
         if (!publish && !clear || !room) return;
-        if (clear && !window.confirm('撤销本案例分组讨论的结果？已加的修为会收回。')) return;
+        if (clear) { const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '分组讨论 · 撤销结果', title: '撤销本案例分组讨论的结果？', tone: 'danger', icon: 'undo', message: '本次分组讨论已发放的修为将会收回，之后可以重新勾选获胜方并公布。', cancelText: '先不撤销', okText: '确认撤销' }) : window.confirm('撤销本案例分组讨论的结果？已加的修为会收回。'); if (!ok) return; }
         const button = publish || clear;
         button.disabled = true;
         try {

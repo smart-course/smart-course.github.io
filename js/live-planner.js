@@ -1631,7 +1631,7 @@
     calDialog._rows = { term: termRow, holiday: holRow, work: workRow };
     calDialog.showModal();
   }
-  calDialog.addEventListener('click', (event) => {
+  calDialog.addEventListener('click', async (event) => {
     const add = event.target.closest('[data-sc-add]');
     if (add) $(`[data-sc-list="${add.dataset.scAdd}"]`, calDialog).insertAdjacentHTML('beforeend', calDialog._rows[add.dataset.scAdd]());
     const del = event.target.closest('[data-sc-del]');
@@ -1639,7 +1639,10 @@
     if (event.target.closest('[data-sc-cancel]')) calDialog.close();
     if (event.target.closest('[data-sc-remove]')) {
       const key = calDialog.querySelector('[name=year]').value.trim();
-      if (!window.confirm(`删除 ${key} 学年的校历？`)) return;
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({ eyebrow: '校历管理', title: `删除 ${key} 学年的校历？`, tone: 'danger', icon: 'trash', message: '删除后该学年的放假、调休与教学周设置将被移除。', cancelText: '先不删除', okText: '确认删除', okIcon: 'trash' })
+        : window.confirm(`删除 ${key} 学年的校历？`);
+      if (!ok) return;
       const next = { ...state.calendar, years: { ...state.calendar.years } };
       delete next.years[key];
       saveCalendar(next, false);
@@ -1848,20 +1851,24 @@
       Object.assign(item, Array.isArray(saved) ? saved[0] : saved);
     } catch (problem) {
       console.error(problem);
-      window.alert(`没有保存：${problem.message || problem}`);
+      if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '日程安排', title: '没有保存成功', message: String((problem && problem.message) || problem), tone: 'warn', icon: 'warn' }); else window.alert(`没有保存：${problem.message || problem}`);
     }
     render();
   }
   async function removeEvent(id) {
     const item = state.events.find((row) => String(row.id) === String(id));
-    if (!item || !window.confirm(`删除安排“${item.title}”？`)) return;
+    if (!item) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({ eyebrow: '日程安排', title: `删除安排“${item.title}”？`, tone: 'danger', icon: 'trash', message: '删除后该日程将从日历和待办清单中移除。', cancelText: '先不删除', okText: '确认删除', okIcon: 'trash' })
+      : window.confirm(`删除安排“${item.title}”？`);
+    if (!ok) return;
     try {
       await state.backend.removeAll('events', { id: item.id });
       state.events = state.events.filter((row) => row !== item);
       if (String(state.editing) === String(id)) state.editing = null;
     } catch (problem) {
       console.error(problem);
-      window.alert(`删除失败：${problem.message || problem}`);
+      if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '日程安排', title: '删除失败', message: String((problem && problem.message) || problem), tone: 'warn', icon: 'warn' }); else window.alert(`删除失败：${problem.message || problem}`);
     }
     render();
   }
@@ -2154,7 +2161,7 @@
   view.addEventListener('dragend', endDrag);
 
   // ---------------- 事件 ----------------
-  view.addEventListener('click', (event) => {
+  view.addEventListener('click', async (event) => {
     const t = event.target;
     if (t.closest('[data-pl-close]')) { close(); return; }
     const tab = t.closest('[data-pl-tab]');
@@ -2182,8 +2189,12 @@
     if (t.closest('[data-sc-link]')) {
       const y = state.calendar.years[state.calendar.current];
       const term = y && y.terms[state.schoolTerm];
-      if (term && window.confirm(`把课表的学期设为“${plannerFromTerm(y, term).term}”，第 1 周从 ${plannerFromTerm(y, term).start} 开始？`)) {
-        linkPlanner(y, term).then(render).catch((problem) => { state.flash = `没有设好：${problem.message || problem}`; render(); });
+      if (term) {
+        const info = plannerFromTerm(y, term);
+        const ok = window.ClassLive && window.ClassLive.confirm
+          ? await window.ClassLive.confirm({ eyebrow: '课表与校历', title: `把课表学期设为“${info.term}”？`, tone: 'teal', icon: 'check', message: `第 1 周将从 ${info.start} 开始计算，课表与日程中的教学周次会随之对齐。`, cancelText: '暂不设置', okText: '确认设置' })
+          : window.confirm(`把课表的学期设为“${info.term}”，第 1 周从 ${info.start} 开始？`);
+        if (ok) linkPlanner(y, term).then(render).catch((problem) => { state.flash = `没有设好：${problem.message || problem}`; render(); });
       }
       return;
     }
@@ -2315,9 +2326,19 @@
     if (dialogExtra && !plan.title) { $('[data-pl-dialog-error]', dialog).textContent = '请填写课程名称。'; return; }
     saveSchedule(plan);
   });
-  $('[data-pl-dialog-clear]', dialog).addEventListener('click', () => {
-    if (dialogExtra) { if (window.confirm(`删除其他课程“${dialogExtra.title}”？它会从课表和日程里去掉。`)) saveExtra(null); return; }
-    if (window.confirm(`清除“${dialogClass.name}”的上课时间？这个班会从课表和日程里去掉（班级本身和学生记录不受影响）。`)) saveSchedule(null);
+  $('[data-pl-dialog-clear]', dialog).addEventListener('click', async () => {
+    const ui = window.ClassLive;
+    if (dialogExtra) {
+      const ok = ui && ui.confirm
+        ? await ui.confirm({ eyebrow: '课表管理', title: `删除其他课程“${dialogExtra.title}”？`, tone: 'danger', icon: 'trash', message: '删除后该课程会从课表和日程里去掉。', cancelText: '先不删除', okText: '确认删除' })
+        : window.confirm(`删除其他课程“${dialogExtra.title}”？它会从课表和日程里去掉。`);
+      if (ok) saveExtra(null);
+      return;
+    }
+    const ok = ui && ui.confirm
+      ? await ui.confirm({ eyebrow: '课表管理', title: `清除“${dialogClass.name}”的上课时间？`, tone: 'warn', icon: 'trash', items: [{ kind: 'fold', head: '从课表和日程移除', body: '这个班不再显示在课表和日程中。' }, { kind: 'safe', head: '班级与学生记录不受影响', body: '班级本身、课堂记录与学生作答全部保留。' }], cancelText: '先不清除', okText: '确认清除' })
+      : window.confirm(`清除“${dialogClass.name}”的上课时间？这个班会从课表和日程里去掉（班级本身和学生记录不受影响）。`);
+    if (ok) saveSchedule(null);
   });
   $('[data-pl-dialog-cancel]', dialog).addEventListener('click', () => dialog.close());
 

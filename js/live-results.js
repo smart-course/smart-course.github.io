@@ -1004,10 +1004,20 @@
       event.target.value = '';
       save();
       apply(`本次读入 ${added} 份${skipped.length ? `，跳过 ${skipped.length} 份` : ''}`);
-      if (skipped.length) window.alert(`以下文件没有导入：\n${skipped.join('\n')}`);
+      if (skipped.length) { if (window.ClassLive && window.ClassLive.alert) window.ClassLive.alert({ eyebrow: '离线导入', title: `有 ${skipped.length} 个文件未能导入`, bullets: skipped, tone: 'warn', icon: 'warn' }); else window.alert(`以下文件没有导入：\n${skipped.join('\n')}`); }
     });
-    bar.querySelector('[data-lv-clear]').addEventListener('click', () => {
-      if (!Object.keys(students).length || !window.confirm('清空本页已导入的学生作答？（学生发来的文件不受影响，可以重新导入）')) return;
+    bar.querySelector('[data-lv-clear]').addEventListener('click', async () => {
+      if (!Object.keys(students).length) return;
+      const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+        eyebrow: '离线导入',
+        title: '清空本页已导入的学生作答？',
+        tone: 'warn',
+        icon: 'trash',
+        message: '仅清空本页当前的导入统计，学生发来的原始文件不受影响，随时可以重新导入。',
+        cancelText: '先不清空',
+        okText: '确认清空',
+      }) : window.confirm('清空本页已导入的学生作答？（学生发来的文件不受影响，可以重新导入）');
+      if (!ok) return;
       students = {};
       try { localStorage.removeItem(STORE_KEY); } catch (error) { /* 忽略 */ }
       apply('');

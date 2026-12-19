@@ -242,7 +242,21 @@
     else if (act === 'copy') {
       try { await navigator.clipboard.writeText(codeOf(klass)); say(klass.id, '已复制。', true); } catch (problem) { say(klass.id, `复制不了，请手动抄下：${codeOf(klass)}`); }
     } else if (act === 'rotate') {
-      if (!window.confirm(`更换“${klass.name}”的班级启用码？\n\n旧码 ${codeOf(klass)} 立即失效；已经启用的同学不受影响，还没启用的同学要用新码。`)) return;
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: '班级启用码 · 更换',
+          title: `更换“${klass.name}”的班级启用码？`,
+          tone: 'warn',
+          icon: 'lock',
+          items: [
+            { kind: 'fold', head: `旧码 ${codeOf(klass)} 立即失效`, body: '还没启用的同学需要输入新生成的班级启用码。' },
+            { kind: 'safe', head: '已启用同学不受影响', body: '已经完成启用的同学照常进入课堂，无需重复输入。' },
+          ],
+          cancelText: '先不更换',
+          okText: '确认更换启用码',
+        })
+        : window.confirm(`更换“${klass.name}”的班级启用码？\n\n旧码 ${codeOf(klass)} 立即失效；已经启用的同学不受影响，还没启用的同学要用新码。`);
+      if (!ok) return;
       rotate(klass);
     }
   }, true);

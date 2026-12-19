@@ -374,7 +374,7 @@
         off = '';
       } catch (problem) {
         if (missing(problem)) off = `后台还没有“老师开始”这个功能：请先在云开发 SQL 编辑器执行 ${SQL}（执行以前学生页不收起）。`;
-        else window.alert(`没有${on ? '开始' : '收起'}：${problem.message || problem}`);
+        else (window.ClassLive && window.ClassLive.alert ? window.ClassLive.alert({ eyebrow: NAME[t.kind], title: `没有${on ? '开始' : '收起'}`, message: String((problem && problem.message) || problem), tone: 'warn', icon: 'warn' }) : window.alert(`没有${on ? '开始' : '收起'}：${problem.message || problem}`));
       }
       busy = false;
       paint();
@@ -457,7 +457,7 @@
         takeDmq(await rpcOne('ck_game_start', { p_classroom: Number(room.id) || room.id, p_game: c.key, p_on: on }));
       } catch (problem) {
         if (missing(problem) || /小游戏编号不对/.test(String((problem && problem.message) || problem))) can = false;
-        else window.alert(`没有${on ? '开放' : '收起'}：${problem.message || problem}`);
+        else (window.ClassLive && window.ClassLive.alert ? window.ClassLive.alert({ eyebrow: '弹幕小问题', title: `没有${on ? '开放' : '收起'}`, message: String((problem && problem.message) || problem), tone: 'warn', icon: 'warn' }) : window.alert(`没有${on ? '开放' : '收起'}：${problem.message || problem}`));
       }
       busy = '';
       paintDmq();

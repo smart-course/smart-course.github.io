@@ -369,7 +369,7 @@
       else if (event.target.closest('[data-ms-reset]')) { shown = 1; closed = false; paintStage(); }
     });
     document.addEventListener('keydown', (event) => {
-      if (stage.hidden) return;
+      if (stage.hidden || document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeStage(); return; }
       if (event.key === 'ArrowRight' || event.key === 'Enter' || event.key === 'PageDown') { event.preventDefault(); event.stopPropagation(); step(); return; }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'PageUp', ' '].includes(event.key)) event.stopPropagation();
@@ -567,16 +567,34 @@
     // 全班重新开一局（2026-11-27 用户：“机制闯关和其它闯关类游戏有个bug，就是如果有同学在老师开放后就进去做了题目，老师关闭后重新开放，之前做的那部分同学就无法再加入了。
     //   可能会导致结算也有问题。”）：上一局作废——交过的卷、名次和加的修为撤回，交卷时补记的作答删掉，换新的一局，全班都能重新参加（后台 ck_act_control restart）。
     //   原来的“再来一次／重新开放”只给没交的同学（交过的成绩不动），保留
-    const restart = () => {
+    const restart = async () => {
       if (busy || !room) return;
-      if (!window.confirm(`全班重新开一局？\n\n上一局作废：已经交的卷、名次和加的修为都撤回，交过的同学也要重新${kind === 'rush' ? '抢答' : '闯关'}，排名重新算。`)) return;
+      const actName = kind === 'rush' ? '随机抢答' : '限时闯关';
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: `${actName} · 重开新局`,
+          title: `全班重新开一局${actName}？`,
+          tone: 'danger',
+          icon: 'reset',
+          items: [
+            { kind: 'warn', head: '上一局作废并撤回修为', body: `已交的卷、名次和本次加上的修为都会撤回，排名全部重新计算。` },
+            { kind: 'fold', head: '全班重新参加', body: `之前已经交卷的同学也会重新进入本局${kind === 'rush' ? '抢答' : '闯关'}。` },
+          ],
+          cancelText: '先不重开',
+          okText: '确认重开一局',
+          okIcon: 'reset',
+        })
+        : window.confirm(`全班重新开一局？\n\n上一局作废：已经交的卷、名次和加的修为都撤回，交过的同学也要重新${kind === 'rush' ? '抢答' : '闯关'}，排名重新算。`);
+      if (!ok || busy || !room) return;
       note = '';
       tab = -1;
       const secs = kind === 'rush' ? RUSH.secs : Number(ui.mins.value) * 60;
       act(async () => {
         try { return await control('restart', { mode: 'game', answer, secs, delay: kind === 'rush' ? RUSH.delay : QUEST.delay }); } catch (error) {
           const text = String((error && error.message) || error);
-          window.alert(/不认识的操作/.test(text) ? '后台还没有“全班重新开一局”：请先在云开发 SQL 编辑器执行 tools/cloudbase-pg-20261127-闯关重开.sql。' : `没有重新开局：${text}`);
+          const msg = /不认识的操作/.test(text) ? '后台还没有“全班重新开一局”：请先在云开发 SQL 编辑器执行 tools/cloudbase-pg-20261127-闯关重开.sql。' : text;
+          if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: actName, title: '没有重新开局', message: msg, tone: 'warn', icon: 'warn' });
+          else window.alert(/不认识的操作/.test(text) ? msg : `没有重新开局：${text}`);
           return null;
         }
       });
@@ -730,7 +748,7 @@
     });
     stage.addEventListener('change', (event) => { const sel = event.target.closest('[data-as-mins]'); if (sel && ui.mins) { ui.mins.value = sel.value; paint(); } });
     document.addEventListener('keydown', (event) => {
-      if (stage.hidden) return;
+      if (stage.hidden || document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeStage(); return; }
       if (phase() === 'over' && kind === 'quest' && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
         event.preventDefault(); event.stopPropagation();

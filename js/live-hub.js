@@ -461,7 +461,22 @@
     if (res && hub) open(res, options);
   }
   async function logout() {
-    if (!window.confirm('退出登录以后，这台手机或电脑要重新输入姓名、学号和密码才能进来。\n公用电脑用完一定要退出。确定退出吗？')) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({
+        eyebrow: '账号登录',
+        title: '退出这台设备上的登录？',
+        tone: 'warn',
+        icon: 'logout',
+        items: [
+          { kind: 'fold', head: '下次需重新登录', body: '退出后，这台手机或电脑下次需要重新输入姓名、学号和个人密码才能进入。' },
+          { kind: 'safe', head: '公用电脑建议退出', body: '云端已提交的作答、修为和已同步的笔记不受影响。' },
+        ],
+        cancelText: '留在本页',
+        okText: '确认退出',
+        okIcon: 'logout',
+      })
+      : window.confirm('退出登录以后，这台手机或电脑要重新输入姓名、学号和密码才能进来。\n公用电脑用完一定要退出。确定退出吗？');
+    if (!ok) return;
     const join = J();
     say('正在退出……', true);
     try { await join.backend.rpc('ck_logout', {}); } catch (problem) { console.warn('[退出登录]', problem); }

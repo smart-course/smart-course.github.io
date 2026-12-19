@@ -307,7 +307,22 @@
       if (event.target.closest('[data-hub]')) { location.href = keyed(HUB); return; }
       if (event.target.closest('[data-fb-open]')) { openFeedbackDialog(); return; }
       if (event.target.closest('[data-leave]')) {
-        if (!window.confirm('退出这台设备上的登录？下次进入要重新输入姓名、学号和个人密码（公用电脑用完一定要退出）。')) return;
+        const ok = window.ClassLive && window.ClassLive.confirm
+          ? await window.ClassLive.confirm({
+            eyebrow: '账号登录',
+            title: '退出这台设备上的登录？',
+            tone: 'warn',
+            icon: 'logout',
+            items: [
+              { kind: 'fold', head: '下次需重新登录', body: '退出后，再次进入需要重新输入姓名、学号和个人密码。' },
+              { kind: 'safe', head: '公用电脑用完请务必退出', body: '云端已提交的作答与记录不受影响。' },
+            ],
+            cancelText: '留在本页',
+            okText: '确认退出',
+            okIcon: 'logout',
+          })
+          : window.confirm('退出这台设备上的登录？下次进入要重新输入姓名、学号和个人密码（公用电脑用完一定要退出）。');
+        if (!ok) return;
         try { await backend.rpc('ck_logout', {}); } catch (error) { /* 后台还没有 ck_logout 时照旧只退出本机 */ }   // 2026-12-09 阶段 377
         try { window.dispatchEvent(new CustomEvent('classlive:signout')); } catch (error) { /* 忽略 */ }   // 别的模块（如笔记缓存）跟着清掉本机的东西
         try { localStorage.removeItem(STORE); localStorage.removeItem(`${STORE}:${config.course}:${unit}`); } catch (error) { /* 忽略 */ }

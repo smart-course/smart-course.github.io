@@ -140,12 +140,12 @@
     if (event.target.closest('[data-deadline-save]') || event.target.closest('[data-deadline-clear]')) {
       const clear = Boolean(event.target.closest('[data-deadline-clear]'));
       const value = $('[data-deadline]', host).value;
-      if (!clear && !value) { window.alert('先选好截止的日期和时间。'); return; }
+      if (!clear && !value) { if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '期中经营模拟', title: '请先选择截止时间', message: '请先选好截止的日期和时间，再保存。', tone: 'info', icon: 'info' }); else window.alert('先选好截止的日期和时间。'); return; }
       try {
         await backend.rpc('ck_set_deadline', { p_classroom: Number(room.id), p_deadline: clear ? null : new Date(value).toISOString() });
         state.note = clear ? '已取消截止时间。' : `截止时间已设为 ${stamp(new Date(value).toISOString())}。`;
         load();
-      } catch (error) { window.alert('没有保存成功：' + String(error.message || error).slice(0, 80)); }
+      } catch (error) { const m = String((error && error.message) || error).slice(0, 80); if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '期中经营模拟', title: '没有保存成功', message: m, tone: 'warn', icon: 'warn' }); else window.alert('没有保存成功：' + m); }
       return;
     }
     if (event.target.closest('[data-export]')) {
@@ -167,27 +167,58 @@
     const row = state.rows.find((r) => sidKey(r.sid) === sidKey(sid));
     const who = `${row.name || ''}（${row.sid}）`;
     try {
+      const ui = window.ClassLive;
       if (button.dataset.act === 'allow') {
-        if (!window.confirm(`允许 ${who} 重开一次？他现在的进度会在他重开时作废。`)) return;
+        const ok = ui && ui.confirm
+          ? await ui.confirm({ eyebrow: '期中经营模拟 · 允许重开', title: `允许 ${who} 重开一次？`, tone: 'warn', icon: 'reset', message: '批准后，该生可重新开启一局期中经营模拟；他现在的云端进度会在重开时作废。', cancelText: '暂不允许', okText: '确认允许重开' })
+          : window.confirm(`允许 ${who} 重开一次？他现在的进度会在他重开时作废。`);
+        if (!ok) return;
         await api.allowRestart(room.id, sid, 1);
         state.note = `已允许 ${who} 重开一次。`;
       } else if (button.dataset.act === 'reset') {
-        if (window.prompt(`重置 ${who} 的选择：他的存档和递交记录都会删除，可以重新选游戏。\n确认请输入他的学号：`) !== String(row.sid)) return;
+        const typed = ui && ui.prompt
+          ? await ui.prompt({
+            eyebrow: '期中经营模拟 · 重置选择',
+            title: `重置 ${who} 的游戏选择？`,
+            tone: 'danger',
+            icon: 'trash',
+            items: [{ kind: 'warn', head: '存档与递交记录都会删除', body: '删除后该生可以重新选择模拟企业，原有进度无法找回。' }],
+            inputLabel: `请输入该生学号（${row.sid}）以确认重置`,
+            placeholder: String(row.sid),
+            match: String(row.sid),
+            matchError: '学号不一致，请核对后再确认。',
+            cancelText: '先不重置',
+            okText: '确认重置',
+            okIcon: 'trash',
+          })
+          : window.prompt(`重置 ${who} 的选择：他的存档和递交记录都会删除，可以重新选游戏。\n确认请输入他的学号：`);
+        if (typed === null || String(typed).trim() !== String(row.sid)) return;
         await api.reset(room.id, sid);
         state.checked.delete(sidKey(sid));
         state.note = `已重置 ${who}。`;
       } else if (button.dataset.act === 'reopen') {
-        if (!window.confirm(`撤回 ${who} 的递交？他可以继续经营，之后要重新递交。`)) return;
+        const ok = ui && ui.confirm
+          ? await ui.confirm({ eyebrow: '期中经营模拟 · 撤回递交', title: `撤回 ${who} 的期中递交？`, tone: 'warn', icon: 'undo', message: '撤回后该生可以继续经营，完成后需要重新点击递交成绩。', cancelText: '先不撤回', okText: '确认撤回' })
+          : window.confirm(`撤回 ${who} 的递交？他可以继续经营，之后要重新递交。`);
+        if (!ok) return;
         await api.reopen(room.id, sid);
         state.note = `已撤回 ${who} 的递交。`;
       } else if (button.dataset.act === 'json') {
         const res = await api.state(room.id, sid);
-        if (!res || !res.state) { window.alert('后台还没有这位同学的存档。'); return; }
+        if (!res || !res.state) {
+          if (ui && ui.alert) await ui.alert({ eyebrow: '期中经营模拟', title: '尚无存档', message: '后台还没有这位同学的经营存档。', tone: 'info', icon: 'info' });
+          else window.alert('后台还没有这位同学的存档。');
+          return;
+        }
         download(`${(GAMES[row.game] || {}).name || row.game}_${row.sid}_${row.name || ''}.json`, JSON.stringify(res.state, null, 2), 'application/json');
         return;
       }
       load();
-    } catch (error) { window.alert('没有成功：' + String(error.message || error).slice(0, 80)); }
+    } catch (error) {
+      const m = String((error && error.message) || error).slice(0, 80);
+      if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '期中经营模拟', title: '操作没有成功', message: m, tone: 'warn', icon: 'warn' });
+      else window.alert('没有成功：' + m);
+    }
   });
 
   load();
