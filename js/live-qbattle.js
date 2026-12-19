@@ -478,6 +478,7 @@
       renderFatal('请从「我的课堂」进入本作业', '未能识别当前攻防战课堂编号，请回到首页登录后点击「出题／答题攻防战」卡片进入。');
       return;
     }
+    try { localStorage.setItem(`qb-auto-entered:${roomId}`, String(Date.now())); } catch (e) { /* 忽略 */ }
 
     const syncLiveCounts = (d) => {
       syncClock(d.server_now);
@@ -1020,22 +1021,33 @@
   }
 
   /* ========================================================================
-   *  交互式「玩法演示模式」（纯本机沙盒，零数据库读写；含 9 步语音讲解＋向新之城式金色镂空框选导览）
+   *  交互式「玩法演示模式」（纯本机沙盒，零数据库读写；含 12 步自然人声语音讲解＋向新之城式金色镂空框选导览）
    * ======================================================================== */
   const DEMO_STEPS = [
     { no: '1', label: '随机均分演练' },
-    { no: '2', label: '出题好坏示范' },
+    { no: '2', label: '真实出题页精讲' },
     { no: '3', label: '答题与举报废题' },
     { no: '4', label: '公平计分实验室' },
     { no: '5', label: '揭晓与复盘预览' },
   ];
+  const DEMO_ALLOWED_CHAPS = [
+    '第一章 以经济建设为中心扎实推进中国式现代化',
+    '第二章 加强党对经济工作的全面领导',
+    '第三章 坚持以人民为中心的发展思想',
+    '第四章 坚持和完善社会主义基本经济制度',
+    '第五章 加快构建新发展格局',
+    '第六章 深入实施区域协调发展战略',
+    '第七章 推进高水平对外开放',
+    '第八章 推动高质量发展',
+  ];
+  const DEMO_OUT_CHAP = '第九章 坚持创新驱动发展（超出本学期前八章范围！）';
   const DEMO_TOUR = [
     {
       code: '01', page: 0, spot: '[data-spot="scheme"]', tag: '👆 看这里：透明计分与限定前八章',
       title: '公开计分方案与反向压分规则',
       inst: '向全班指出四宫格计分规则：允许用 AI，每题 5 分并折算百分制，哪组均分更低、对方组获胜！',
       why: '一开始把公式和限定前八章摊在明面上，大一同学能立刻理解“为什么出题要难倒 AI”。',
-      script: '欢迎进入出题答题攻防战玩法演示！先看金色框选区的公开计分方案：这场比赛全程允许使用 AI，每道有效题基础 5 分并同步折算百分制；最终看哪组答题均分更低，说明对方出的题更能难倒 AI，对方组就获胜！',
+      script: '欢迎进入出题答题攻防战玩法演示！先看金色框选区的公开计分方案：这场比赛全程允许使用 AI，每道有效题基础五分，并同步折算百分制；最终看哪组答题均分更低，说明对方出的题更能难倒 AI，对方组就获胜！',
     },
     {
       code: '02', page: 0, spot: '[data-spot="group-box"]', tag: '👆 点框内按钮：演示随机均分与迟到补组',
@@ -1045,53 +1057,74 @@
       script: '再看分组公平性。点击金色框里的随机均分按钮，系统会把已到场的同学瞬间均分为青岚队和赤霞队。就算有同学迟到进入，点击模拟迟到按钮，也会自动补入人数较少的一组，保持两边均衡。',
     },
     {
-      code: '03', page: 1, spot: '[data-spot="good-q"]', tag: '👆 看这里：高质量“坑 AI”好题长这样',
-      title: '22 分钟出题示范：什么是“坑 AI 好题”',
-      inst: '重点带学生看三项硬指标：关联本学期前八章、权威解析 ≥20 字、以及选填的「AI 试测笔记」。',
-      why: '把教材精准表述放进干扰场景，最容易让大模型顺着高频词翻车，同时经得起对手质疑。',
-      script: '进入 22 分钟的出题阶段，每位同学设计一道四选一单选题。看金色框里的好题范例：必须选定本学期前八章范围，并写清不少于二十字的权威解析。能赢分的好题，是把教材精准概念放进陷阱场景，让 AI 顺着惯性选错！',
+      code: '03', page: 1, presetAuthor: 'good', spot: '[data-spot="author-chap-stem"]', tag: '👆 第①②项：必选前八章＋写具体情景题干',
+      title: '学生出题页 ①②：选限定章节、写情景题干',
+      inst: '这就是学生端真实出题界面！带大家看第①项下拉框（仅列本学期前八章）和第②项题干框（10—800 字，可直接点进去改字演示）。',
+      why: '把具体经济情景、政策辨析放进题干，比空泛背诵定义更能难倒大模型，也更符合课程考查要求。',
+      script: '现在进入最关键的二十二分钟出题环节！眼前就是同学们在手机和电脑上看到的真实出题页面。先看金色框里的第一项和第二项：第一步，必须在下拉框里选择本学期限定的前八章之一，不能超纲；第二步，在题干框里输入十到八百字的题目，建议结合具体经济情景或政策案例来提问，右上角会实时统计字数。',
     },
     {
-      code: '04', page: 1, spot: '[data-spot="author-toggle"]', tag: '👆 点这里切换：看超纲与水题如何被拦',
-      title: '避坑提醒：超纲题与凑数题会被拦截',
-      inst: '点一下框选区里的「❌ 易被判废的反面示例」，对比展示超纲选第九章、解析不足会被直接拒收。',
-      why: '提前亮出反例，大幅减少大一同学出“水题”或超纲题的概率。',
-      script: '点击框选区里的反面示例看看：如果超纲选了第九章，或者解析凑数不够二十字，系统会直接拦截拒收；就算勉强交上去，答题阶段一旦被对手举报判废，也不会计入成绩。',
+      code: '04', page: 1, presetAuthor: 'good', spot: '[data-spot="author-opts"]', tag: '👆 第③项：填满 A–D 并点左侧圆圈设标准答案',
+      title: '学生出题页 ③：写四个选项、勾选标准答案',
+      inst: '强调两点：A—D 四个输入框都要填满且不可重复；一定要点中左侧圆圈指定正确答案（选中后整行亮绿）！老师可现场点一下别的圆圈演示切换。',
+      why: '大一同学最容易忘记勾选正确选项圆圈，或写出含糊重复项；强干扰项正是让 AI 顺着高频词选错的关键战场。',
+      script: '再看第三项，四个选项编辑区。A、B、C、D 四个框全部都要填满，而且不能写重复内容；最关键的是左侧的圆形单选框，一定要点中你设定的标准答案，选中后整行会亮起绿色标记。这里也是难倒 AI 的核心战场：可以设计一个听起来像高频套话、实则偷换概念的强干扰项，把 AI 带偏。',
     },
     {
-      code: '05', page: 2, spot: '[data-spot="shuffle-bar"]', tag: '👆 点框内按钮：体验选项独立乱序防抄',
+      code: '05', page: 1, presetAuthor: 'good', spot: '[data-spot="author-exp-ai"]', tag: '👆 第④⑤项：必填 ≥20 字权威解析＋选填 AI 笔记',
+      title: '学生出题页 ④⑤：写权威解析与 AI 试测笔记',
+      inst: '指明第④项权威解析必须满 20 字（右上角变绿才算达标），要写清正误依据；第⑤项 AI 试测笔记虽选填，但写清 AI 翻车过程有机会上大屏展播！',
+      why: '严谨的权威解析是护城河——答题期若被对手质疑，老师全靠你的解析判断题目是否有效。',
+      script: '接着看第四项和第五项。第四项权威解析是必填项，去掉空格必须不少于二十字，要依据教材写清正确答案为什么成立、强干扰项错在哪里，这样对手举报质疑时，老师也能凭解析判定你的题有效。第五项 AI 试测笔记是选填项，记下你用 DeepSeek 或豆包试测时 AI 是怎么翻车的，复盘时有机会登上教室大屏展播！',
+    },
+    {
+      code: '06', page: 1, presetAuthor: 'good', spot: '[data-spot="author-preview"]', tag: '👆 右侧实时预览：核对对手视角再提交',
+      title: '实时预览与提交：核对对手视角、随时可改',
+      inst: '向学生展示右侧「对手看到的样子」：不含答案、解析和姓名；确认无误点左下角「提交我的题目」，草稿会自动缓存在本机，切换答题前都能随时回来修改！',
+      why: '让同学心里有底：出题期双方完全互不可见，交完还能反复打磨，误刷新也不丢字。',
+      script: '全部填完后，先看右侧金色框里的实时预览区，这就是对手答题时实际看到的样子，系统不会泄露你设定的答案、解析和姓名。核对无误后，点左下角提交我的题目即可；系统还会自动在本机保存草稿防止误刷新丢失，在老师切换到答题阶段前，随时可以回来修改并重新保存。',
+    },
+    {
+      code: '07', page: 1, presetAuthor: 'bad', spot: '[data-spot="author-submit"]', tag: '👆 反面示例：超纲或解析不足会当场红框拦截',
+      title: '反面示例实测：系统自动拦截与废题红线',
+      inst: '页面已自动填入反面示例并触发校验！看红框拦截提示：超纲选第九章、解析仅 7 字不足 20 字都直接拒收；也可点顶部按钮在「好题」与「反面示例」间随时切换对比。',
+      why: '把真实报错当堂演示一遍，能大幅减少大一同学出超纲题、凑数题或空泛水题的概率。',
+      script: '最后来看反面示例的真实校验效果！现在表单里填了一道超纲选第九章、解析只有七个字的凑数题，点击提交后，下方红框会当场拦截拒收并逐条提示错误。即使强行凑够字数交上去，答题阶段一旦被对手举报判废，同样不计成绩，所以千万不要出超纲题和水题！',
+    },
+    {
+      code: '08', page: 2, spot: '[data-spot="shuffle-bar"]', tag: '👆 点框内按钮：体验选项独立乱序防抄',
       title: '20 分钟互攻答题：独立乱序与现场试答',
       inst: '点「🔀 切换另一位同学视角」演示 A/B/C/D 自动重排；也可以直接点下方选项带全班口头试答！',
       why: '每人题序与选项顺序均按学号独立乱序，互相报字母无效，鼓励借助 AI 但独立判断。',
-      script: '接下来进入 20 分钟的互攻答题阶段。注意金色框里的切换视角按钮：每位同学看到的题目顺序和 A、B、C、D 选项顺序都独立随机打乱，互相报字母完全没用，大家可以借助 AI，但一定要结合教材自己核验真伪！',
+      script: '接下来进入二十分钟的互攻答题阶段。注意金色框里的切换视角按钮：每位同学看到的题目顺序和 A、B、C、D 选项顺序都独立随机打乱，互相报字母完全没用，大家可以借助 AI，但一定要结合教材自己核验真伪！',
     },
     {
-      code: '06', page: 2, spot: '[data-spot="flag-zone"]', tag: '👆 连续点击 3 次：触发满 3 人自动挂起',
+      code: '09', page: 2, spot: '[data-spot="flag-zone"]', tag: '👆 连续点击 3 次：触发满 3 人自动挂起',
       title: '举报废题闸门：满 3 人自动挂起待审',
       inst: '在金色框里连续点击「⚑ 模拟对手举报」到 3/3，演示争议题立刻挂起为「待人工审核（暂不计入均分）」。',
       why: '同学共同把关题目质量，同时把最终裁决权留给老师，避免恶意刷举报。',
       script: '如果答题时遇到答案有误、超纲或表述歧义的题怎么办？看下方金色框，点击举报废题。只要被三位不同对手举报，这道题就会自动挂起为待人工审核，未经老师审核通过，绝不计入有效题数和最终均分！',
     },
     {
-      code: '07', page: 3, spot: '[data-spot="score-lab"]', tag: '👆 拖动滑块试算：人数题数不等照样公平',
+      code: '10', page: 3, spot: '[data-spot="score-lab"]', tag: '👆 拖动滑块试算：人数题数不等照样公平',
       title: '公平计分实验室：人数与题数不等算给你看',
       inst: '点上方三个场景预设或现场拖动滑块，展示百分制折算如何消除有效题数差异，且未交卷不拉低队友均分。',
       why: '大一学生最关心“我们组题少或有人缺交会不会吃亏”，现场试算 15 秒就能打消全部顾虑。',
       script: '如果两组人数不一样、有效题数不一样、甚至有人没交卷，算分还公平吗？看这个公平计分实验室：无论双方有效题有多少道，都会统一折算百分制；而且只算实际交卷同学的平均分，未交卷者绝不拉低队友均分。老师可以现场拖动滑块试算。',
     },
     {
-      code: '08', page: 4, spot: '[data-spot="battle-report"]', tag: '👆 看这里：个人出题杀伤战报与荣誉榜',
+      code: '11', page: 4, spot: '[data-spot="battle-report"]', tag: '👆 看这里：个人出题杀伤战报与荣誉榜',
       title: '揭晓战报：出题杀伤力与荣誉激励',
       inst: '向学生展示揭晓后每人能看到「我的题坑倒了多少对手」以及 Top 3 坑 AI 出题王／破题高手榜单。',
       why: '把抽象得分变成看得见的成就感，激发全班认真打磨高区分度选择题。',
       script: '结果揭晓后，每位同学不仅能看到自己的答题得分，还会收到专属的出题杀伤战报，看看自己出的题一共坑倒了多少位对手；最难的题目还会登上坑 AI 出题王荣誉榜，老师也可以按需一键发放修为奖励！',
     },
     {
-      code: '09', page: 4, spot: '[data-spot="debrief-cta"]', tag: '👆 最后 17 分钟：从错最多的第 1 题开始复盘',
+      code: '12', page: 4, spot: '[data-spot="debrief-cta"]', tag: '👆 最后 17 分钟：从错最多的第 1 题开始复盘',
       title: '全班错题复盘环节与正式开赛',
       inst: '预告最后 17 分钟大屏会从答错最多的第 1 题讲起、标注出题队伍与作者，点右下角即可退出开始正式课堂！',
       why: '把游戏胜负落回到教材重难点辨析与 AI 批判性使用，形成完整教学闭环。',
-      script: '最后 17 分钟进入全班错题复盘环节。教室大屏会从答错人数最多的第一题开始逐题讲评，醒目标注出题队伍、出题人姓名和头号陷阱项，还会展播作者的 AI 翻车实录。准备好了吗？现在就扫码进入正式对决吧！',
+      script: '最后十七分钟进入全班错题复盘环节。教室大屏会从答错人数最多的第一题开始逐题讲评，醒目标注出题队伍、出题人姓名和头号陷阱项，还会展播作者的 AI 翻车实录。准备好了吗？现在就扫码进入正式对决吧！',
     },
   ];
   const DEMO_BASE_ROSTER = ['张明远', '李思涵', '王景行', '陈若水', '刘知礼', '赵书瑶'];
@@ -1110,12 +1143,12 @@
     ai_note: '实测 AI 在未给限定语境时误选 A，因为它把特别国债简单套用成了传统短期基建刺激。',
   };
   const DEMO_BAD_Q = {
-    chapter: '第九章（超出本学期前八章范围！）',
+    chapter: DEMO_OUT_CHAP,
     stem: '新质生产力很重要，下面哪个说法最棒？',
     options: ['非常好', '非常棒', '都很重要', '以上全对'],
     answer: 0,
     explain: '我觉得 A 最好。',
-    ai_note: '（无）',
+    ai_note: '',
   };
   const DEMO_ANS_QS = [
     {
@@ -1154,6 +1187,43 @@
       parentEl.appendChild(dlg);
     }
 
+    const cloneDraft = (q) => ({
+      chapter: q.chapter,
+      stem: q.stem,
+      options: q.options.slice(),
+      answer: q.answer,
+      explain: q.explain,
+      ai_note: q.ai_note || '',
+    });
+    const validateDemoDraft = (d) => {
+      const errs = [];
+      const chapOk = DEMO_ALLOWED_CHAPS.includes(d.chapter);
+      if (!chapOk) errs.push('① 所选章节超出本学期限定范围（仅允许第一至八章），服务端将直接拒收。');
+      const sLen = nonSpaceLen(d.stem);
+      if (sLen < 10) errs.push(`② 题干去空格仅 ${sLen} 字，必须至少 10 字。`);
+      const trimmedOpts = (d.options || []).map((x) => String(x || '').trim());
+      if (trimmedOpts.some((x) => !x)) errs.push('③ A—D 四个选项不可留空。');
+      else if (new Set(trimmedOpts).size < 4) errs.push('③ A—D 四个选项不可出现重复内容。');
+      if (!Number.isInteger(Number(d.answer)) || d.answer < 0 || d.answer > 3) errs.push('③ 请点击左侧单选圈指定标准答案。');
+      const eLen = nonSpaceLen(d.explain);
+      if (eLen < 20) errs.push(`④ 权威解析去空格仅 ${eLen} 字，必须至少 20 字才可通过系统校验。`);
+      return { ok: errs.length === 0, errs, chapOk, sLen, eLen };
+    };
+    const renderDemoOpponentPreview = (d) => `
+      <div class="qb-q-meta" style="margin-bottom:8px;">
+        <span class="qb-q-no">对手抽到的题</span>
+        <span class="qb-chip ${DEMO_ALLOWED_CHAPS.includes(d.chapter) ? 'is-ok' : 'is-bad'}">${esc(d.chapter || '未选章节')}</span>
+        <span class="qb-chip">5 分</span>
+      </div>
+      <p class="qb-q-stem" style="font-size:15px;">${esc(d.stem || '（题干将实时显示在这里）')}</p>
+      <div class="qb-choices">${LETTERS.map((L, idx) => `
+        <div class="qb-choice" style="cursor:default;pointer-events:none;">
+          <span class="qb-choice-letter">${L}</span>
+          <span>${esc((d.options && d.options[idx]) || `（选项 ${L}）`)}</span>
+        </div>`).join('')}
+      </div>
+      <p style="margin:10px 0 0;font-size:12px;color:var(--qb-muted);line-height:1.55;">🔒 <b>防泄题说明：</b>对手答题时只看到题干和按人独立乱序后的 A—D 选项，<b>看不到你勾选的标准答案、权威解析与姓名</b>。</p>`;
+
     const freshState = () => ({
       step: 0,
       guided: true,
@@ -1170,6 +1240,8 @@
       teamB: [],
       lateIdx: 0,
       authorMode: 'good',
+      authorDraft: cloneDraft(DEMO_GOOD_Q),
+      authorCheck: null,
       permIdx: 0,
       picks: {},
       showTrapHint: false,
@@ -1259,7 +1331,7 @@
       if (ds.muted) { stopSpeech(); return; }
       usingSynth = false;
       try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { /* 忽略 */ }
-      const src = `/audio/qb-demo/${item.code}.m4a`;
+      const src = `/audio/qb-demo/${item.code}.m4a?v=3`;
       if (restart || !audio.src.endsWith(src)) {
         audio.src = src;
         audio.currentTime = 0;
@@ -1355,6 +1427,17 @@
       ds.guided = true;
       const item = DEMO_TOUR[ds.tourIdx];
       ds.step = item.page;
+      if (item.presetAuthor === 'good') {
+        if (ds.authorMode !== 'good') {
+          ds.authorMode = 'good';
+          ds.authorDraft = cloneDraft(DEMO_GOOD_Q);
+        }
+        ds.authorCheck = item.code === '06' ? validateDemoDraft(ds.authorDraft) : null;
+      } else if (item.presetAuthor === 'bad') {
+        ds.authorMode = 'bad';
+        ds.authorDraft = cloneDraft(DEMO_BAD_Q);
+        ds.authorCheck = validateDemoDraft(ds.authorDraft);
+      }
       paint(true);
       if (autoPlay && !ds.muted) playTourClip(true);
       else stopSpeech();
@@ -1391,47 +1474,106 @@
           </section>`;
       } else if (ds.step === 1) {
         const isGood = ds.authorMode === 'good';
-        const q = isGood ? DEMO_GOOD_Q : DEMO_BAD_Q;
-        body = `<section class="qb-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
-            <div><h2 style="margin:0;">② 现场示范：学生端出题界面与“好题 vs 废题”对照（建议 22 分钟）</h2>
-            <p style="margin:4px 0 0;font-size:13.5px;color:var(--qb-muted);">切换下面两个按钮，对比能难倒 AI 的高质好题与会被系统拦截／举报判废的劣质题。</p></div>
+        const d = ds.authorDraft;
+        const v = validateDemoDraft(d);
+        const showCheck = ds.authorCheck;
+        const chapBad = !v.chapOk;
+        const stemBad = v.sLen < 10;
+        const expBad = v.eLen < 20;
+        const chapOpts = [
+          `<option value="">— 请选择本章（限定前八章） —</option>`,
+          ...DEMO_ALLOWED_CHAPS.map((c) => `<option value="${esc(c)}"${d.chapter === c ? ' selected' : ''}>${esc(c)}</option>`),
+          ...(d.chapter === DEMO_OUT_CHAP ? [`<option value="${esc(DEMO_OUT_CHAP)}" selected>${esc(DEMO_OUT_CHAP)}</option>`] : []),
+        ].join('');
+        body = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+            <span class="qb-chip ${showCheck ? (showCheck.ok ? 'is-ok' : 'is-bad') : 'is-a'}" style="font-size:14px;">${showCheck ? (showCheck.ok ? '✓ 校验通过 · 已模拟提交' : '✕ 校验未通过 · 已当场拦截') : '📱 与学生端完全一致的真实出题页面（可直接点击填写演示）'}</span>
             <div style="display:flex;gap:8px;flex-wrap:wrap;" data-spot="author-toggle">
-              <button type="button" class="qb-btn ${isGood ? 'is-primary' : ''}" data-demo-author="good">✅ 高质量“坑 AI”范例题</button>
-              <button type="button" class="qb-btn ${!isGood ? 'is-danger' : ''}" data-demo-author="bad">❌ 易被判废的反面示例</button>
+              <button type="button" class="qb-btn is-sm ${isGood ? 'is-primary' : ''}" data-demo-author="good">✅ 填入高质量「坑 AI」范例</button>
+              <button type="button" class="qb-btn is-sm ${!isGood ? 'is-danger' : ''}" data-demo-author="bad">❌ 填入反面示例（看系统拦截）</button>
             </div>
           </div>
           <div class="qb-author-grid">
-            <div class="qb-card" data-spot="good-q" style="margin:0;background:#fdfbf7;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-                <span class="qb-chip ${isGood ? 'is-ok' : 'is-bad'}">${isGood ? '✓ 符合前八章限定范围' : '✕ 违规：超出前八章范围，服务端直接拒收'}</span>
-                <span class="qb-chip">${esc(q.chapter)}</span>
+            <form class="qb-card" data-demo-author-form novalidate style="margin:0;">
+              <h2>✍️ 设计我的「坑 AI」选择题（1 题 · 5 分）</h2>
+              <div class="qb-spot-group" data-spot="author-chap-stem">
+                <div class="qb-field">
+                  <label class="qb-lbl" for="demo-qb-chap">
+                    <span>① 关联教材章节（必填）</span>
+                    <small class="${chapBad ? 'is-bad' : 'is-ok'}" data-demo-chap-hint>${chapBad ? '✕ 超出本学期前八章范围！' : '限定前八章（第 1—8 章）'}</small>
+                  </label>
+                  <select id="demo-qb-chap" class="qb-select${chapBad ? ' is-field-err' : ''}" data-demo-field="chapter">${chapOpts}</select>
+                </div>
+                <div class="qb-field" style="margin-bottom:0;">
+                  <label class="qb-lbl" for="demo-qb-stem">
+                    <span>② 选择题题干（10—800 字）</span>
+                    <small class="${stemBad ? 'is-bad' : 'is-ok'}" data-demo-stem-len>${v.sLen} 字</small>
+                  </label>
+                  <textarea id="demo-qb-stem" class="qb-textarea${stemBad ? ' is-field-err' : ''}" rows="3" maxlength="800" data-demo-field="stem" placeholder="围绕核心概念设计情景辨析题……">${esc(d.stem)}</textarea>
+                </div>
               </div>
-              <p class="qb-q-stem">${esc(q.stem)}</p>
-              <div class="qb-choices">${q.options.map((opt, idx) => `<div class="qb-choice${q.answer === idx ? ' is-right' : ''}" style="cursor:default;">
-                <span class="qb-choice-letter">${LETTERS[idx]}</span><span>${esc(opt)}${q.answer === idx ? ' <span class="qb-chip is-ok">标准答案</span>' : ''}</span></div>`).join('')}</div>
-              <div class="qb-explain-box" style="margin-top:12px;">
-                <p><b>权威解析（要求 ≥ 20 字，当前 ${nonSpaceLen(q.explain)} 字）：</b>${esc(q.explain)}</p>
+              <div class="qb-spot-group" data-spot="author-opts">
+                <div class="qb-field" style="margin-bottom:0;">
+                  <label class="qb-lbl"><span>③ 四个选项（勾选左侧单选圈设为标准答案）</span><small>A—D 不可留空或重复</small></label>
+                  <div class="qb-opt-edit-list">${LETTERS.map((L, idx) => `
+                    <div class="qb-opt-edit${d.answer === idx ? ' is-key' : ''}" data-demo-opt-row="${idx}">
+                      <label class="qb-key-pick"><input type="radio" name="demo_answer" value="${idx}" data-demo-ans="${idx}"${d.answer === idx ? ' checked' : ''}><span>${L} 项${d.answer === idx ? '（答案）' : ''}</span></label>
+                      <input type="text" class="qb-input" maxlength="260" data-demo-opt="${idx}" placeholder="填写选项 ${L} 内容……" value="${esc(d.options[idx] || '')}">
+                    </div>`).join('')}
+                  </div>
+                </div>
               </div>
-              <div class="qb-ai-note"><b>🤖 AI 试测笔记（选填）：</b>${esc(q.ai_note)}</div>
-            </div>
-            <div class="qb-card" style="margin:0;${isGood ? 'border-color:var(--qb-a-border);background:#f5fbf9;' : 'border-color:var(--qb-b-border);background:#fef6f5;'}">
-              <h3>${isGood ? '✅ 为什么这道题能赢分？' : '❌ 为什么这道题一定拿不到分？'}</h3>
-              <ul style="margin:8px 0 0;padding-left:18px;display:grid;gap:8px;font-size:14px;">
-                ${isGood ? `
-                  <li><b>紧扣本学期范围：</b>明确落在限定前八章内，依据教材权威表述命题，对手挑不出毛病。</li>
-                  <li><b>精准狙击 AI 盲区：</b>干扰项 A 用高频词包装“传统基建刺激”，AI 很容易顺着惯性选错。</li>
-                  <li><b>解析经得起质询：</b>超过 20 字、清晰说明正误依据，即使对手质疑也能顺利通过老师复核。</li>
-                  <li><b>大屏荣誉加分项：</b>写清 AI 翻车过程，揭晓时有机会入选「错题复盘」全场展播！</li>
-                ` : `
-                  <li><b>超纲即拦截：</b>第九章不在本学期前八章可选列表中，系统直接拒绝提交。</li>
-                  <li><b>解析不足 20 字：</b>无法自圆其说，表单自动挡回，防止随意凑数。</li>
-                  <li><b>选项空泛多解：</b>即便强行拼凑字数，答题期一旦被 ≥ 3 位对手举报，自动挂起判废不计分，且失去胜队修为资格！</li>
-                `}
-              </ul>
-            </div>
-          </div>
-        </section>`;
+              <div class="qb-spot-group" data-spot="author-exp-ai">
+                <div class="qb-field">
+                  <label class="qb-lbl" for="demo-qb-exp">
+                    <span>④ 权威解析（必填，至少 20 字）</span>
+                    <small class="${expBad ? 'is-bad' : 'is-ok'}" data-demo-exp-len>${v.eLen} / 20+ 字${expBad ? '（不足！）' : ' ✓'}</small>
+                  </label>
+                  <textarea id="demo-qb-exp" class="qb-textarea${expBad ? ' is-field-err' : ''}" rows="3" maxlength="1200" data-demo-field="explain" placeholder="写明正确答案依据与强干扰项为何错误……">${esc(d.explain)}</textarea>
+                </div>
+                <div class="qb-field" style="margin-bottom:0;">
+                  <label class="qb-lbl" for="demo-qb-ai"><span>⑤ AI 试测笔记（选填，有机会上大屏展示！）</span><small>记录你怎样把 AI 难倒</small></label>
+                  <textarea id="demo-qb-ai" class="qb-textarea" rows="2" maxlength="600" data-demo-field="ai_note" placeholder="例如：用 DeepSeek / 豆包实测时，AI 误选了 A……">${esc(d.ai_note)}</textarea>
+                </div>
+              </div>
+              <div class="qb-spot-group" data-spot="author-submit">
+                <div data-demo-val-box>
+                  ${showCheck ? (showCheck.ok
+                    ? `<div class="qb-banner is-ok" style="margin-bottom:10px;"><div><b>✓ 全部必填项校验通过！模拟提交成功</b><br><small>正式课堂中，题目会立即加密入库，出题期对手完全不可见；切换「互攻答题」前随时可以回来修改并重新保存。</small></div></div>`
+                    : `<div class="qb-banner is-bad" style="margin-bottom:10px;"><div><b>✕ 提交被系统当场拦截，请修改后再提交：</b><ul style="margin:6px 0 0;padding-left:18px;">${showCheck.errs.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div></div>`)
+                    : `<p style="margin:0 0 10px;font-size:12.5px;color:var(--qb-muted);">👆 点击下方按钮现场测试系统校验（纯本地沙盒，不会写入真实课堂）。</p>`}
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+                  <button type="submit" class="qb-btn is-primary" data-demo-author-submit>${isGood ? '提交我的题目（演示校验）' : '试着提交反面示例（看拦截效果）'}</button>
+                  <span style="font-size:12px;color:var(--qb-muted);">草稿自动缓存在本机，防误刷新丢失</span>
+                </div>
+              </div>
+            </form>
+            <aside class="qb-preview-box">
+              <div class="qb-card" data-spot="author-preview" style="margin-bottom:12px;">
+                <p class="qb-kicker">LIVE PREVIEW · 对手看到的样子</p>
+                <div data-demo-preview>${renderDemoOpponentPreview(d)}</div>
+                <div class="qb-tips">
+                  <strong>💡 如何出出「坑 AI 神题」？</strong>
+                  <ul>
+                    <li><b>概念微差辨析：</b>把教材里高度相近的两个提法（如“制度型开放”与“要素型开放”）放进具体经济场景。</li>
+                    <li><b>因果倒置陷阱：</b>写出听起来很“正确”但因果顺序或主次关系反了的干扰项（AI 极易被高频词带偏）。</li>
+                    <li><b>边界条件限定：</b>结合具体案例数据或阶段特征，避免空泛套话；同时确保解析严谨，防止被对手举报成废题！</li>
+                  </ul>
+                </div>
+              </div>
+              <div class="qb-card" style="margin:0;${isGood ? 'border-color:var(--qb-a-border);background:#f5fbf9;' : 'border-color:var(--qb-b-border);background:#fef6f5;'}">
+                <h3 style="margin:0 0 4px;font-size:15px;">${isGood ? '✅ 当前范例逐项体检（5/5 合格）' : '❌ 为什么反面示例绝对拿不到分？'}</h3>
+                <ul class="qb-demo-checklist">
+                  <li class="${v.chapOk ? 'is-ok' : 'is-bad'}"><span>${v.chapOk ? '✓' : '✕'}</span><span><b>① 章节范围：</b>${v.chapOk ? '紧扣本学期前八章，合规有效' : '选了第九章超纲，服务端直接拒收'}</span></li>
+                  <li class="${v.sLen >= 10 ? 'is-ok' : 'is-bad'}"><span>${v.sLen >= 10 ? '✓' : '✕'}</span><span><b>② 情景题干：</b>${isGood ? '具体政策辨析场景，避免泛泛而谈' : '空泛主观、毫无辨析依据，极易被举报'}</span></li>
+                  <li class="${d.options.every((x) => x.trim()) && new Set(d.options.map((x) => x.trim())).size === 4 ? 'is-ok' : 'is-bad'}"><span>${isGood ? '✓' : '✕'}</span><span><b>③ 选项与答案：</b>${isGood ? '四项互斥清晰，A 项精准狙击 AI 惯性思维' : '选项敷衍雷同，无法区分真懂与瞎蒙'}</span></li>
+                  <li class="${v.eLen >= 20 ? 'is-ok' : 'is-bad'}"><span>${v.eLen >= 20 ? '✓' : '✕'}</span><span><b>④ 权威解析：</b>${v.eLen >= 20 ? `共 ${v.eLen} 字（≥20 字），对手质疑也能稳过复核` : `仅 ${v.eLen} 字（不足 20 字底线），表单直接拦回`}</span></li>
+                  <li class="is-ok"><span>${d.ai_note.trim() ? '★' : '○'}</span><span><b>⑤ AI 试测笔记：</b>${d.ai_note.trim() ? '已记录 AI 翻车过程，有机会上大屏展播' : '未填写（选填项；填了更容易在复盘环节出彩）'}</span></li>
+                </ul>
+              </div>
+            </aside>
+          </div>`;
       } else if (ds.step === 2) {
         const perm = DEMO_PERMS[ds.permIdx % DEMO_PERMS.length];
         const q2Pending = ds.demoModState === 'auto' && ds.demoFlags >= 3;
@@ -1624,11 +1766,49 @@
       dlg.addEventListener('close', () => stopSpeech());
       window.addEventListener('resize', () => { if (dlg.open && ds.guided) positionSpotlight(false); });
       dlg.addEventListener('input', (ev) => {
-        if (!ev.target.matches('[data-demo-lab]')) return;
-        const k = ev.target.dataset.demoLab;
-        ds.lab[k] = Number(ev.target.value);
-        if (ds.lab.kA > ds.lab.activeB) ds.lab.kA = ds.lab.activeB;
-        if (ds.lab.kB > ds.lab.activeA) ds.lab.kB = ds.lab.activeA;
+        if (ev.target.matches('[data-demo-lab]')) {
+          const k = ev.target.dataset.demoLab;
+          ds.lab[k] = Number(ev.target.value);
+          if (ds.lab.kA > ds.lab.activeB) ds.lab.kA = ds.lab.activeB;
+          if (ds.lab.kB > ds.lab.activeA) ds.lab.kB = ds.lab.activeA;
+          paint(false);
+          return;
+        }
+        if (ev.target.matches('[data-demo-field]')) {
+          const f = ev.target.dataset.demoField;
+          ds.authorDraft[f] = ev.target.value;
+          const v = validateDemoDraft(ds.authorDraft);
+          const sEl = dlg.querySelector('[data-demo-stem-len]');
+          if (sEl) { sEl.textContent = `${v.sLen} 字`; sEl.className = v.sLen < 10 ? 'is-bad' : 'is-ok'; }
+          const eEl = dlg.querySelector('[data-demo-exp-len]');
+          if (eEl) { eEl.textContent = `${v.eLen} / 20+ 字${v.eLen < 20 ? '（不足！）' : ' ✓'}`; eEl.className = v.eLen < 20 ? 'is-bad' : 'is-ok'; }
+          const pv = dlg.querySelector('[data-demo-preview]');
+          if (pv) pv.innerHTML = renderDemoOpponentPreview(ds.authorDraft);
+          return;
+        }
+        if (ev.target.matches('[data-demo-opt]')) {
+          const idx = Number(ev.target.dataset.demoOpt);
+          ds.authorDraft.options[idx] = ev.target.value;
+          const pv = dlg.querySelector('[data-demo-preview]');
+          if (pv) pv.innerHTML = renderDemoOpponentPreview(ds.authorDraft);
+        }
+      });
+      dlg.addEventListener('change', (ev) => {
+        if (ev.target.matches('[data-demo-field="chapter"]')) {
+          ds.authorDraft.chapter = ev.target.value;
+          ds.authorCheck = validateDemoDraft(ds.authorDraft);
+          paint(false);
+          return;
+        }
+        if (ev.target.matches('[data-demo-ans]')) {
+          ds.authorDraft.answer = Number(ev.target.dataset.demoAns);
+          paint(false);
+        }
+      });
+      dlg.addEventListener('submit', (ev) => {
+        if (!ev.target.matches('[data-demo-author-form]')) return;
+        ev.preventDefault();
+        ds.authorCheck = validateDemoDraft(ds.authorDraft);
         paint(false);
       });
       dlg.addEventListener('click', (ev) => {
@@ -1690,7 +1870,13 @@
           return;
         }
         const au = ev.target.closest('[data-demo-author]');
-        if (au) { ds.authorMode = au.dataset.demoAuthor; paint(false); return; }
+        if (au) {
+          ds.authorMode = au.dataset.demoAuthor;
+          ds.authorDraft = cloneDraft(ds.authorMode === 'good' ? DEMO_GOOD_Q : DEMO_BAD_Q);
+          ds.authorCheck = ds.authorMode === 'bad' ? validateDemoDraft(ds.authorDraft) : null;
+          paint(false);
+          return;
+        }
         const pk = ev.target.closest('[data-demo-pick]');
         if (pk) { const [qid, c] = pk.dataset.demoPick.split(':'); ds.picks[qid] = Number(c); paint(false); return; }
         const pr = ev.target.closest('[data-demo-preset]');
@@ -1737,6 +1923,7 @@
       });
       document.addEventListener('keydown', (ev) => {
         if (!dlg.open) return;
+        if (ev.target && /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)) return;
         if (ev.key === 'ArrowRight' || ev.key === 'PageDown') {
           ev.preventDefault();
           if (ds.guided && ds.tourIdx < DEMO_TOUR.length - 1) goTour(ds.tourIdx + 1, true);
@@ -1778,13 +1965,22 @@
     const classId = Number(params.get('class')) || 0;
     const autoDemo = params.get('demo') === '1';
     const autoReview = params.get('review') === '1';
+    const autoFs = params.get('fs') === '1';
     const focusQid = Number(params.get('q')) || 0;
     const demoCtrl = createDemoController(document.body);
     let autoDemoOpened = false;
     let autoReviewOpened = false;
+    let autoFsOpened = false;
+
+    const projDlg = document.createElement('dialog');
+    projDlg.className = 'qb-proj';
+    projDlg.setAttribute('data-qb-proj-dialog', '');
+    projDlg.setAttribute('aria-label', '出题／答题攻防战全屏指挥模式');
+    document.body.appendChild(projDlg);
 
     const st = {
       board: null,
+      entryOpen: true,
       filter: 'review',
       userPickedFilter: false,
       hideAnswers: true,
@@ -1803,113 +1999,282 @@
       st.statusMsg = text || '';
       const el = host.querySelector('[data-qb-tstatus]');
       if (el) el.textContent = st.statusMsg;
+      const fsEl = projDlg.querySelector('[data-qb-fs-status]');
+      if (fsEl) fsEl.textContent = st.statusMsg;
     };
 
     function renderProjectionDialog(b) {
       const r = b.result || {};
+      const cnt = b.counts || {};
+      const plan = { ...DEFAULT_STAGE_PLAN, ...(b.stage_plan || {}) };
+      const memA = (b.members || []).filter((m) => m.team === 'a');
+      const memB = (b.members || []).filter((m) => m.team === 'b');
+      const hasGroups = memA.length + memB.length >= 2;
+      const qA = (b.questions || []).filter((q) => q.team === 'a' && (q.status === 'active' || q.status === 'pending')).length;
+      const qB = (b.questions || []).filter((q) => q.team === 'b' && (q.status === 'active' || q.status === 'pending')).length;
+      const subA = memA.filter((m) => m.answered).length;
+      const subB = memB.filter((m) => m.answered).length;
+      const pendingN = Number(r.pending_count) || 0;
       const reviewQs = reviewQueueOf(b);
       const totalSlides = 2 + reviewQs.length;
-      st.projSlide = Math.max(0, Math.min(totalSlides - 1, st.projSlide));
+      const chapSummary = summarizeChapters(b.allowed_chapters, config.chapters || []);
+
+      // 顶部 5 步全屏进度灯
+      const fsIdx = !st.entryOpen ? 0 : b.phase === 'lobby' ? 1 : b.phase === 'authoring' ? 2 : b.phase === 'answering' ? 3 : 4;
+      const fsSteps = [
+        '① 开始游戏',
+        `② 集结均分 (${plan.lobby}分)`,
+        `③ AI出题 (${plan.authoring}分)`,
+        `④ 互攻答题 (${plan.answering}分)`,
+        `⑤ 揭晓复盘 (${plan.revealed}分)`,
+      ];
+      const stepsBarHtml = `<div class="qb-fs-steps">${fsSteps.map((lb, i) => `<span class="qb-fs-step${i < fsIdx ? ' is-done' : i === fsIdx ? ' is-now' : ''}">${esc(lb)}</span>`).join('')}</div>`;
+
       let stageHtml = '';
-      if (st.projSlide === 0) {
-        const w = r.winner || 'none';
-        const winText = w === 'a' ? '🏆 A 组 · 青岚队 获胜！' : w === 'b' ? '🏆 B 组 · 赤霞队 获胜！' : w === 'tie' ? '🤝 双方势均力敌 · 打平！' : '攻防战实时战报';
-        const diff = r.avg_pct_a != null && r.avg_pct_b != null ? Math.abs(Math.round((Number(r.avg_pct_a) - Number(r.avg_pct_b)) * 10) / 10) : null;
-        const subText = w === 'a' ? `A 组出题更难，将 B 组答题均分压低了 ${diff} 分`
-          : w === 'b' ? `B 组出题更难，将 A 组答题均分压低了 ${diff} 分`
-            : w === 'tie' ? `双方答题均分均为 ${r.avg_pct_a} 分` : '按对方有效题百分制均分定胜负（均分更低者败）';
-        stageHtml = `<div style="text-align:center;">
-          <p class="qb-kicker" style="color:#e9d8b3;">FINAL SHOWDOWN · 攻防总决战</p>
-          <h2 class="qb-proj-title">${esc(winText)}</h2>
-          <p class="qb-proj-sub">${esc(subText)}</p>
-        </div>
-        <div class="qb-proj-duel">
-          <div class="qb-proj-team${w === 'a' ? ' is-win' : ''}">
-            <div style="font-size:20px;font-weight:800;color:#8de3d7;">A 组 · 青岚队 ${w === 'a' ? '🏆 胜出' : ''}</div>
-            <div class="qb-proj-num">${fmtNum(r.avg_pct_a)}<span style="font-size:22px;font-weight:600;opacity:.75;"> 分</span></div>
-            <div style="font-size:16px;opacity:.85;">答 B 组 ${r.active_b || 0} 道有效题 · 原始均分 ${fmtNum(r.avg_raw_a)} / ${r.max_raw_a || 0} · 交卷 ${r.submitted_a || 0} 人</div>
+      let footLeft = '';
+      let footRight = '';
+
+      if (!st.entryOpen) {
+        // 状态 A：尚未对学生开放 → 巨幅「开始游戏」按钮（一键开放并自动拉入全班学生端！）
+        stageHtml = `<div class="qb-fs-hero">
+          <p class="qb-kicker" style="color:#f5cf7b;">FULLSCREEN BATTLE · 全屏模式引导</p>
+          <h2 class="qb-proj-title">⚔️ ${esc(b.room_name || '出题／答题攻防战')}</h2>
+          <p class="qb-proj-sub">教师点击下方「开始游戏」后，学生端将自动弹出并进入本游戏；未自动进入的同学也可点击页面按钮直接进入。</p>
+          <div class="qb-fs-pills">
+            <span>📚 限定范围：${esc(chapSummary)}</span>
+            <span>🤖 全程允许使用 AI</span>
+            <span>⚖️ 每题 ${b.points_per_q || 5} 分折算百分制</span>
+            <span>🏆 对方答题均分更低 → 本组获胜</span>
           </div>
-          <div class="qb-proj-team${w === 'b' ? ' is-win' : ''}">
-            <div style="font-size:20px;font-weight:800;color:#ffb4a8;">B 组 · 赤霞队 ${w === 'b' ? '🏆 胜出' : ''}</div>
-            <div class="qb-proj-num">${fmtNum(r.avg_pct_b)}<span style="font-size:22px;font-weight:600;opacity:.75;"> 分</span></div>
-            <div style="font-size:16px;opacity:.85;">答 A 组 ${r.active_a || 0} 道有效题 · 原始均分 ${fmtNum(r.avg_raw_b)} / ${r.max_raw_b || 0} · 交卷 ${r.submitted_b || 0} 人</div>
+          <div class="qb-fs-cta-row">
+            <button type="button" class="qb-fs-bigbtn" data-qb-fs-start>▶ 开始游戏（开放入口，学生端自动进入）</button>
+            <button type="button" class="qb-fs-bigbtn is-ghost" data-qb-demo-open="0">🎭 先放 12 步玩法演示（自然人声＋真实出题页框选）</button>
           </div>
+          <p data-qb-fs-status role="status" style="margin:14px 0 0;font-size:15px;color:#ffe399;min-height:1.4em;">${esc(st.statusMsg)}</p>
         </div>`;
-      } else if (st.projSlide === 1) {
-        const authors = (r.top_authors || []).slice(0, 3);
-        const solvers = (r.top_solvers || []).slice(0, 3);
-        stageHtml = `<h2 class="qb-proj-title" style="text-align:center;margin-bottom:24px;">🎖️ 攻防战荣誉榜</h2>
-        <div class="qb-proj-duel">
-          <div class="qb-proj-team">
-            <h3 style="margin:0 0 16px;font-size:22px;color:#f5cf7b;">🔥 坑 AI 出题王 Top 3</h3>
-            ${authors.length ? authors.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.08);margin-bottom:10px;">
-              <div><b style="font-size:19px;">#${i + 1} ${esc(a.author_name)}</b> <span style="opacity:.75;font-size:14px;">（${teamLabel(a.team, true)} · ${esc(a.chapter)}）</span></div>
-              <div style="text-align:right;"><b style="color:#ffaba0;font-size:19px;">错 ${a.wrong}/${a.answered} 人</b><div style="font-size:13px;opacity:.78;">正答率 ${fmtNum(a.accuracy, '%')}</div></div>
-            </div>`).join('') : '<p style="opacity:.7;">暂无数据</p>'}
+        footLeft = '当前状态：待开放（学生端尚未进入） · 建议先用「🎭 玩法演示」向大一同学讲清如何出题，再点「▶ 开始游戏」';
+      } else if (b.phase === 'lobby') {
+        const presentNames = (b.members || []).map((m) => m.name).filter(Boolean);
+        stageHtml = `<div class="qb-fs-hero" style="max-width:1120px;">
+          <p class="qb-kicker" style="color:#8de3d7;">STEP 1 · 全班集结与随机均分</p>
+          <h2 class="qb-proj-title">${hasGroups ? '✅ 已完成随机均分，随时可开启出题！' : '📡 游戏已开启，正在等待全班自动进入……'}</h2>
+          <p class="qb-proj-sub" style="margin-bottom:16px;">${hasGroups ? '迟到进入的同学将自动补入人数较少一组。确认无误后点击下方按钮开启 22 分钟 AI 辅助出题！' : '同学们打开网页会自动弹出进入；若未自动进入，请点击页面上的「⚔️ 进入出题／答题攻防战」按钮！'}</p>
+          ${!hasGroups ? `
+            <div class="qb-fs-counter"><strong>${cnt.joined_room || 0}</strong><span>人已进入本次攻防战</span></div>
+            <p style="font-size:15px;color:rgba(249,245,236,.75);margin:0;">当前在线 ${cnt.online_now || 0} 人 · 本班点名册 ${cnt.roster || 0} 人（每 3 秒自动刷新）</p>
+            ${presentNames.length ? `<div class="qb-fs-chips">${presentNames.map((n) => `<span>👤 ${esc(n)}</span>`).join('')}</div>` : ''}
+          ` : `
+            <div class="qb-proj-duel" style="text-align:left;margin-top:8px;">
+              <div class="qb-proj-team">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:21px;color:#8de3d7;">A 组 · 青岚队</b><span style="font-size:18px;font-weight:800;color:#ffe399;">${memA.length} 人</span></div>
+                <div class="qb-fs-chips" style="justify-content:flex-start;margin:0;max-height:24vh;">${memA.map((m) => `<span>${esc(m.name)}</span>`).join('')}</div>
+              </div>
+              <div class="qb-proj-team">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:21px;color:#ffb4a8;">B 组 · 赤霞队</b><span style="font-size:18px;font-weight:800;color:#ffe399;">${memB.length} 人</span></div>
+                <div class="qb-fs-chips" style="justify-content:flex-start;margin:0;max-height:24vh;">${memB.map((m) => `<span>${esc(m.name)}</span>`).join('')}</div>
+              </div>
+            </div>
+          `}
+          <div class="qb-fs-cta-row">
+            ${!hasGroups ? `
+              <button type="button" class="qb-fs-bigbtn" data-qb-tact="group_room">🎲 第 1 步：一键随机均分 A／B 组（${cnt.joined_room || 0} 人）</button>
+              <button type="button" class="qb-fs-bigbtn is-ghost" data-qb-tact="group_roster">按全班点名册均分（${cnt.roster || 0} 人）</button>
+            ` : `
+              <button type="button" class="qb-fs-bigbtn" data-qb-tstage="authoring">▶ 第 2 步：开启 AI 辅助出题（${plan.authoring} 分钟）</button>
+              <button type="button" class="qb-fs-bigbtn is-ghost" data-qb-tact="group_room">🔄 重新随机均分</button>
+              <button type="button" class="qb-fs-bigbtn is-ghost" data-qb-demo-open="1">🎭 播真实出题页示范</button>
+            `}
           </div>
-          <div class="qb-proj-team">
-            <h3 style="margin:0 0 16px;font-size:22px;color:#8de3d7;">⚡ 破题高手 Top 3</h3>
-            ${solvers.length ? solvers.map((s, i) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.08);margin-bottom:10px;">
-              <div><b style="font-size:19px;">#${i + 1} ${esc(s.name)}</b> <span style="opacity:.75;font-size:14px;">（${teamLabel(s.team, true)}）</span></div>
-              <div style="text-align:right;"><b style="color:#8de3d7;font-size:21px;">${fmtNum(s.pct)} 分</b><div style="font-size:13px;opacity:.78;">答对 ${s.correct}/${s.total} 题</div></div>
-            </div>`).join('') : '<p style="opacity:.7;">暂无数据</p>'}
+          <p data-qb-fs-status role="status" style="margin:12px 0 0;font-size:15px;color:#ffe399;min-height:1.4em;">${esc(st.statusMsg)}</p>
+        </div>`;
+        footLeft = '大屏已自动隐藏所有学号 · 迟到同学进入时将自动补入人数较少一组';
+      } else if (b.phase === 'authoring') {
+        const pctA = memA.length ? Math.min(100, Math.round((qA * 100) / memA.length)) : 0;
+        const pctB = memB.length ? Math.min(100, Math.round((qB * 100) / memB.length)) : 0;
+        const cd = formatCountdown(b.stage_ends_at);
+        stageHtml = `<div style="max-width:1120px;width:100%;margin:0 auto;">
+          <div class="qb-fs-clock">
+            <p class="qb-kicker" style="color:#8de3d7;margin-bottom:4px;">STEP 2 · AI 辅助出题进行中（防泄题：双方互不可见）</p>
+            <div class="qb-fs-clock-num${cd && cd.cls ? ' ' + cd.cls : ''}" data-qb-timer="${esc(b.stage_ends_at || '')}" data-qb-tprefix="">${cd ? esc(cd.text) : '未计时'}</div>
+            <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              <button type="button" class="qb-proj-close" data-qb-ttimer="ext:3">+3 分钟</button>
+              <button type="button" class="qb-proj-close" data-qb-ttimer="ext:5">+5 分钟</button>
+              <button type="button" class="qb-proj-close" data-qb-ttimer="set:${plan.authoring}">↻ 重置 ${plan.authoring} 分</button>
+              <button type="button" class="qb-proj-close" data-qb-ttimer="clear">暂停计时</button>
+            </div>
           </div>
-        </div>
-        ${reviewQs.length ? `<div style="text-align:center;margin-top:22px;"><button type="button" class="qb-btn is-gold" style="font-size:16px;padding:11px 26px;" data-qb-proj-next>🔥 开始错题复盘环节（从错误最多的第 1 题讲起 →）</button></div>` : ''}`;
+          <div class="qb-proj-duel">
+            <div class="qb-proj-team">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;"><b style="font-size:22px;color:#8de3d7;">A 组 · 青岚队</b><span style="font-size:28px;font-weight:900;color:#ffe399;">${qA} <small style="font-size:16px;opacity:.75;">/ ${memA.length} 题</small></span></div>
+              <div class="qb-fs-prog-track"><div class="qb-fs-prog-fill" style="width:${pctA}%;"></div></div>
+              <div style="font-size:14.5px;opacity:.8;">完成率 ${pctA}% · 切换答题前同学可随时修改保存</div>
+            </div>
+            <div class="qb-proj-team">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;"><b style="font-size:22px;color:#ffb4a8;">B 组 · 赤霞队</b><span style="font-size:28px;font-weight:900;color:#ffe399;">${qB} <small style="font-size:16px;opacity:.75;">/ ${memB.length} 题</small></span></div>
+              <div class="qb-fs-prog-track"><div class="qb-fs-prog-fill is-b" style="width:${pctB}%;"></div></div>
+              <div style="font-size:14.5px;opacity:.8;">完成率 ${pctB}% · 大屏隐藏题干与答案防止泄题</div>
+            </div>
+          </div>
+          <div class="qb-fs-checklist">
+            <span>① 选限定章节（${esc(chapSummary)}）</span>
+            <span>② 写具体情景题干</span>
+            <span>③ 填满 A—D 并点左侧圆圈设答案</span>
+            <span>④ 写 ≥20 字权威解析</span>
+            <span>⑤ 选填 AI 翻车笔记有机会上大屏</span>
+          </div>
+          <div class="qb-fs-cta-row">
+            <button type="button" class="qb-fs-bigbtn" data-qb-tstage="answering">▶ 第 3 步：锁定出题，开始互攻答题（${plan.answering} 分钟）</button>
+            <button type="button" class="qb-fs-bigbtn is-ghost" data-qb-demo-open="1">🎭 重播真实出题页示范</button>
+          </div>
+          <p data-qb-fs-status role="status" style="text-align:center;margin:10px 0 0;font-size:15px;color:#ffe399;min-height:1.4em;">${esc(st.statusMsg)}</p>
+        </div>`;
+        footLeft = '学生端同步显示倒计时与实时进度 · 如同学查阅章节教材，页底始终保留「⚔️ 进入攻防战」一键回战按钮';
+      } else if (b.phase === 'answering') {
+        const pctA = memA.length ? Math.min(100, Math.round((subA * 100) / memA.length)) : 0;
+        const pctB = memB.length ? Math.min(100, Math.round((subB * 100) / memB.length)) : 0;
+        const cd = formatCountdown(b.stage_ends_at);
+        stageHtml = `<div style="max-width:1120px;width:100%;margin:0 auto;">
+          <div class="qb-fs-clock">
+            <p class="qb-kicker" style="color:#ffb4a8;margin-bottom:4px;">STEP 3 · 互攻答题进行中（选项按人独立乱序 · 允许使用 AI）</p>
+            <div class="qb-fs-clock-num${cd && cd.cls ? ' ' + cd.cls : ''}" data-qb-timer="${esc(b.stage_ends_at || '')}" data-qb-tprefix="">${cd ? esc(cd.text) : '未计时'}</div>
+            <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              <button type="button" class="qb-proj-close" data-qb-ttimer="ext:3">+3 分钟</button>
+              <button type="button" class="qb-proj-close" data-qb-ttimer="ext:5">+5 分钟</button>
+              <button type="button" class="qb-proj-close" data-qb-ttimer="set:${plan.answering}">↻ 重置 ${plan.answering} 分</button>
+              <button type="button" class="qb-proj-close" data-qb-ttimer="clear">暂停计时</button>
+            </div>
+          </div>
+          <div class="qb-proj-duel">
+            <div class="qb-proj-team">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;"><b style="font-size:22px;color:#8de3d7;">A 组 · 青岚队 交卷</b><span style="font-size:28px;font-weight:900;color:#ffe399;">${subA} <small style="font-size:16px;opacity:.75;">/ ${memA.length} 人</small></span></div>
+              <div class="qb-fs-prog-track"><div class="qb-fs-prog-fill" style="width:${pctA}%;"></div></div>
+              <div style="font-size:14.5px;opacity:.8;">正在攻克 B 组 ${r.active_b || 0} 道有效题 · 交卷率 ${pctA}%</div>
+            </div>
+            <div class="qb-proj-team">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;"><b style="font-size:22px;color:#ffb4a8;">B 组 · 赤霞队 交卷</b><span style="font-size:28px;font-weight:900;color:#ffe399;">${subB} <small style="font-size:16px;opacity:.75;">/ ${memB.length} 人</small></span></div>
+              <div class="qb-fs-prog-track"><div class="qb-fs-prog-fill is-b" style="width:${pctB}%;"></div></div>
+              <div style="font-size:14.5px;opacity:.8;">正在攻克 A 组 ${r.active_a || 0} 道有效题 · 交卷率 ${pctB}%</div>
+            </div>
+          </div>
+          ${pendingN > 0 ? `<div class="qb-fs-alert">
+            <span>⚠ <b>${pendingN} 道争议题</b>已被 ≥${b.flag_threshold || 3} 位对手举报并自动挂起（暂不计入均分）！建议在工作台私密审核，防止大屏泄题。</span>
+            <a class="qb-btn is-sm is-gold" href="/teacher/" target="_blank" rel="noopener">↗ 打开工作台私密审核</a>
+          </div>` : ''}
+          <div class="qb-fs-cta-row">
+            <button type="button" class="qb-fs-bigbtn" data-qb-tstage="revealed">🏆 第 4 步：结束答题，大屏揭晓胜负！</button>
+          </div>
+          <p data-qb-fs-status role="status" style="text-align:center;margin:10px 0 0;font-size:15px;color:#ffe399;min-height:1.4em;">${esc(st.statusMsg)}</p>
+        </div>`;
+        footLeft = '仅按实际交卷同学算均分，未交卷者绝不拉低队友均分 · 遇到问题题可点「⚑ 举报废题」';
       } else {
-        const revIdx = st.projSlide - 2;
-        const q = reviewQs[revIdx];
-        const stats = q.stats || { answered: 0, right: 0, wrong: 0, accuracy: null, dist: [0, 0, 0, 0] };
-        const dist = stats.dist || [0, 0, 0, 0];
-        const ansTotal = dist.reduce((s, n) => s + (Number(n) || 0), 0);
-        const trap = topTrapOf(q);
-        stageHtml = `<div class="qb-proj-qbox">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--qb-line);">
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <span class="qb-review-rank" style="font-size:14.5px;padding:5px 14px;">🔥 错题复盘 第 ${revIdx + 1} / ${reviewQs.length} 题${revIdx === 0 ? '（错误最多）' : ''}</span>
-              <span class="qb-team-pill ${teamCls(q.team)}" style="font-size:14.5px;padding:5px 14px;"><i aria-hidden="true"></i>${esc(teamLabel(q.team, true))}</span>
-              <span class="qb-chip" style="font-size:14.5px;padding:5px 12px;color:var(--qb-ink);">出题人：<b>${esc(q.author_name || '同学')}</b></span>
-              <span class="qb-chip">${esc(q.chapter)}</span>
-            </div>
-            <span class="qb-chip is-bad" style="font-size:14.5px;padding:5px 13px;">❌ ${esc(wrongRateText(stats))}</span>
+        // 状态 E：已揭晓 → 胜负总览 / 荣誉榜 / 逐题错题复盘（从错最多的第 1 题开始！）
+        st.projSlide = Math.max(0, Math.min(totalSlides - 1, st.projSlide));
+        if (st.projSlide === 0) {
+          const w = r.winner || 'none';
+          const winText = w === 'a' ? '🏆 A 组 · 青岚队 获胜！' : w === 'b' ? '🏆 B 组 · 赤霞队 获胜！' : w === 'tie' ? '🤝 双方势均力敌 · 打平！' : '攻防战实时战报';
+          const diff = r.avg_pct_a != null && r.avg_pct_b != null ? Math.abs(Math.round((Number(r.avg_pct_a) - Number(r.avg_pct_b)) * 10) / 10) : null;
+          const subText = w === 'a' ? `A 组出题更难，将 B 组答题均分压低了 ${diff} 分`
+            : w === 'b' ? `B 组出题更难，将 A 组答题均分压低了 ${diff} 分`
+              : w === 'tie' ? `双方答题均分均为 ${r.avg_pct_a} 分` : '按对方有效题百分制均分定胜负（均分更低者败）';
+          stageHtml = `<div style="text-align:center;">
+            <p class="qb-kicker" style="color:#e9d8b3;">FINAL SHOWDOWN · 攻防总决战</p>
+            <h2 class="qb-proj-title">${esc(winText)}</h2>
+            <p class="qb-proj-sub">${esc(subText)}</p>
           </div>
-          <p class="qb-proj-qstem">${esc(q.stem)}</p>
-          <div class="qb-proj-opts">${(q.options || []).map((opt, idx) => {
-            const isRight = st.projRevealed && Number(q.answer) === idx;
-            const isTrap = st.projRevealed && trap && trap.idx === idx;
-            const cnt = Number(dist[idx]) || 0;
-            const pct = ansTotal ? Math.round((cnt * 100) / ansTotal) : 0;
-            return `<div class="qb-proj-opt${isRight ? ' is-right' : isTrap ? ' is-trap' : ''}">
-              <span><b>${LETTERS[idx]}.</b> ${esc(opt)}</span>
-              ${st.projRevealed ? `<span style="white-space:nowrap;font-size:14px;color:${isRight ? 'var(--qb-ok)' : isTrap ? 'var(--qb-b)' : 'var(--qb-muted)'};">${isRight ? '✓ ' : isTrap ? '⚠ ' : ''}${cnt} 人 (${pct}%)</span>` : ''}
-            </div>`;
-          }).join('')}</div>
-          ${st.projRevealed ? `
-            ${trap ? `<div class="qb-trap-pill" style="font-size:14.5px;margin-top:12px;">⚠ 头号陷阱项：${trap.letter} 项（共误导了 ${trap.count} 位对手）</div>` : ''}
-            <div class="qb-explain-box" style="margin-top:12px;font-size:16px;">
-              <p><b>✓ 标准答案 ${LETTERS[q.answer]} · 权威解析：</b>${esc(q.explain)}</p>
+          <div class="qb-proj-duel">
+            <div class="qb-proj-team${w === 'a' ? ' is-win' : ''}">
+              <div style="font-size:20px;font-weight:800;color:#8de3d7;">A 组 · 青岚队 ${w === 'a' ? '🏆 胜出' : ''}</div>
+              <div class="qb-proj-num">${fmtNum(r.avg_pct_a)}<span style="font-size:22px;font-weight:600;opacity:.75;"> 分</span></div>
+              <div style="font-size:16px;opacity:.85;">答 B 组 ${r.active_b || 0} 道有效题 · 原始均分 ${fmtNum(r.avg_raw_a)} / ${r.max_raw_a || 0} · 交卷 ${r.submitted_a || 0} 人</div>
             </div>
-            ${q.ai_note ? `<div class="qb-ai-note" style="font-size:15px;"><b>🤖 出题人（${esc(teamLabel(q.team, false))} · ${esc(q.author_name)}）AI 翻车实录：</b>${esc(q.ai_note)}</div>` : ''}
-          ` : `<div style="margin-top:18px;text-align:center;"><button type="button" class="qb-btn is-gold" style="font-size:16px;padding:11px 26px;" data-qb-proj-reveal>✦ 揭晓答案、误选分布与 AI 翻车笔记（空格 / →）</button></div>`}
+            <div class="qb-proj-team${w === 'b' ? ' is-win' : ''}">
+              <div style="font-size:20px;font-weight:800;color:#ffb4a8;">B 组 · 赤霞队 ${w === 'b' ? '🏆 胜出' : ''}</div>
+              <div class="qb-proj-num">${fmtNum(r.avg_pct_b)}<span style="font-size:22px;font-weight:600;opacity:.75;"> 分</span></div>
+              <div style="font-size:16px;opacity:.85;">答 A 组 ${r.active_a || 0} 道有效题 · 原始均分 ${fmtNum(r.avg_raw_b)} / ${r.max_raw_b || 0} · 交卷 ${r.submitted_b || 0} 人</div>
+            </div>
+          </div>`;
+        } else if (st.projSlide === 1) {
+          const authors = (r.top_authors || []).slice(0, 3);
+          const solvers = (r.top_solvers || []).slice(0, 3);
+          stageHtml = `<h2 class="qb-proj-title" style="text-align:center;margin-bottom:24px;">🎖️ 攻防战荣誉榜</h2>
+          <div class="qb-proj-duel">
+            <div class="qb-proj-team">
+              <h3 style="margin:0 0 16px;font-size:22px;color:#f5cf7b;">🔥 坑 AI 出题王 Top 3</h3>
+              ${authors.length ? authors.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.08);margin-bottom:10px;">
+                <div><b style="font-size:19px;">#${i + 1} ${esc(a.author_name)}</b> <span style="opacity:.75;font-size:14px;">（${teamLabel(a.team, true)} · ${esc(a.chapter)}）</span></div>
+                <div style="text-align:right;"><b style="color:#ffaba0;font-size:19px;">错 ${a.wrong}/${a.answered} 人</b><div style="font-size:13px;opacity:.78;">正答率 ${fmtNum(a.accuracy, '%')}</div></div>
+              </div>`).join('') : '<p style="opacity:.7;">暂无数据</p>'}
+            </div>
+            <div class="qb-proj-team">
+              <h3 style="margin:0 0 16px;font-size:22px;color:#8de3d7;">⚡ 破题高手 Top 3</h3>
+              ${solvers.length ? solvers.map((s, i) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.08);margin-bottom:10px;">
+                <div><b style="font-size:19px;">#${i + 1} ${esc(s.name)}</b> <span style="opacity:.75;font-size:14px;">（${teamLabel(s.team, true)}）</span></div>
+                <div style="text-align:right;"><b style="color:#8de3d7;font-size:21px;">${fmtNum(s.pct)} 分</b><div style="font-size:13px;opacity:.78;">答对 ${s.correct}/${s.total} 题</div></div>
+              </div>`).join('') : '<p style="opacity:.7;">暂无数据</p>'}
+            </div>
+          </div>
+          ${reviewQs.length ? `<div style="text-align:center;margin-top:22px;"><button type="button" class="qb-fs-bigbtn" style="min-height:50px;font-size:18px;" data-qb-proj-next>🔥 开始错题复盘环节（从错误最多的第 1 题讲起 →）</button></div>` : ''}`;
+        } else {
+          const revIdx = st.projSlide - 2;
+          const q = reviewQs[revIdx];
+          const stats = q.stats || { answered: 0, right: 0, wrong: 0, accuracy: null, dist: [0, 0, 0, 0] };
+          const dist = stats.dist || [0, 0, 0, 0];
+          const ansTotal = dist.reduce((s, n) => s + (Number(n) || 0), 0);
+          const trap = topTrapOf(q);
+          stageHtml = `<div class="qb-proj-qbox">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--qb-line);">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <span class="qb-review-rank" style="font-size:14.5px;padding:5px 14px;">🔥 错题复盘 第 ${revIdx + 1} / ${reviewQs.length} 题${revIdx === 0 ? '（错误最多）' : ''}</span>
+                <span class="qb-team-pill ${teamCls(q.team)}" style="font-size:14.5px;padding:5px 14px;"><i aria-hidden="true"></i>${esc(teamLabel(q.team, true))}</span>
+                <span class="qb-chip" style="font-size:14.5px;padding:5px 12px;color:var(--qb-ink);">出题人：<b>${esc(q.author_name || '同学')}</b></span>
+                <span class="qb-chip">${esc(q.chapter)}</span>
+              </div>
+              <span class="qb-chip is-bad" style="font-size:14.5px;padding:5px 13px;">❌ ${esc(wrongRateText(stats))}</span>
+            </div>
+            <p class="qb-proj-qstem">${esc(q.stem)}</p>
+            <div class="qb-proj-opts">${(q.options || []).map((opt, idx) => {
+              const isRight = st.projRevealed && Number(q.answer) === idx;
+              const isTrap = st.projRevealed && trap && trap.idx === idx;
+              const cntN = Number(dist[idx]) || 0;
+              const pct = ansTotal ? Math.round((cntN * 100) / ansTotal) : 0;
+              return `<div class="qb-proj-opt${isRight ? ' is-right' : isTrap ? ' is-trap' : ''}">
+                <span><b>${LETTERS[idx]}.</b> ${esc(opt)}</span>
+                ${st.projRevealed ? `<span style="white-space:nowrap;font-size:14px;color:${isRight ? 'var(--qb-ok)' : isTrap ? 'var(--qb-b)' : 'var(--qb-muted)'};">${isRight ? '✓ ' : isTrap ? '⚠ ' : ''}${cntN} 人 (${pct}%)</span>` : ''}
+              </div>`;
+            }).join('')}</div>
+            ${st.projRevealed ? `
+              ${trap ? `<div class="qb-trap-pill" style="font-size:14.5px;margin-top:12px;">⚠ 头号陷阱项：${trap.letter} 项（共误导了 ${trap.count} 位对手）</div>` : ''}
+              <div class="qb-explain-box" style="margin-top:12px;font-size:16px;">
+                <p><b>✓ 标准答案 ${LETTERS[q.answer]} · 权威解析：</b>${esc(q.explain)}</p>
+              </div>
+              ${q.ai_note ? `<div class="qb-ai-note" style="font-size:15px;"><b>🤖 出题人（${esc(teamLabel(q.team, false))} · ${esc(q.author_name)}）AI 翻车实录：</b>${esc(q.ai_note)}</div>` : ''}
+            ` : `<div style="margin-top:18px;text-align:center;"><button type="button" class="qb-btn is-gold" style="font-size:16px;padding:11px 26px;" data-qb-proj-reveal>✦ 揭晓答案、误选分布与 AI 翻车笔记（空格 / →）</button></div>`}
+          </div>`;
+        }
+        footLeft = `第 ${st.projSlide + 1} / ${totalSlides} 页${st.projSlide >= 2 ? ` · 错题复盘 ${st.projSlide - 1}/${reviewQs.length}` : ''} · 键盘 ← / → 或翻页笔切换`;
+        footRight = `<div class="qb-proj-nav">
+          <button type="button" class="qb-proj-close" data-qb-proj-prev${st.projSlide <= 0 ? ' disabled style="opacity:.4;"' : ''}>← 上一页</button>
+          <button type="button" class="qb-proj-close" data-qb-proj-next${st.projSlide >= totalSlides - 1 && (st.projSlide < 2 || st.projRevealed) ? ' disabled style="opacity:.4;"' : ''}>下一页 →</button>
         </div>`;
       }
 
       return `<div class="qb-proj-wrap">
-        <div class="qb-proj-head">
-          <span class="qb-proj-brand">🏛️ ${esc(config.courseTitle || '习近平经济思想概论')} · 攻防战大屏复盘（按错误最多排序 · 已隐藏学号）</span>
-          <div style="display:flex;gap:8px;align-items:center;">
-            ${b.stage_ends_at ? timerBadgeHtml(b.stage_ends_at, '复盘剩余', 'is-dark') : ''}
-            ${reviewQs.length && st.projSlide < 2 ? `<button type="button" class="qb-proj-close" data-qb-proj-at="0">🔥 直达错题复盘 #1</button>` : ''}
-            <button type="button" class="qb-proj-close" data-qb-proj-close>✕ 退出全屏（Esc）</button>
+        <div>
+          <div class="qb-proj-head">
+            <span class="qb-proj-brand">🏛️ ${esc(config.courseTitle || '习近平经济思想概论')} · 攻防战全屏模式（已隐藏学号）</span>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              ${b.phase === 'revealed' && b.stage_ends_at ? timerBadgeHtml(b.stage_ends_at, '复盘剩余', 'is-dark') : ''}
+              ${b.phase === 'revealed' && reviewQs.length && st.projSlide < 2 ? `<button type="button" class="qb-proj-close" data-qb-proj-at="0">🔥 直达错题复盘 #1</button>` : ''}
+              <button type="button" class="qb-proj-close" data-qb-demo-open="0">🎭 玩法演示</button>
+              <button type="button" class="qb-proj-close" data-qb-proj-close>✕ 退出全屏（Esc）</button>
+            </div>
           </div>
+          ${stepsBarHtml}
         </div>
         <div class="qb-proj-stage">${stageHtml}</div>
         <div class="qb-proj-foot">
-          <span style="font-size:14px;opacity:.82;">第 ${st.projSlide + 1} / ${totalSlides} 页${st.projSlide >= 2 ? ` · 错题复盘 ${st.projSlide - 1}/${reviewQs.length}` : ''} · 键盘 ← / → 或翻页笔切换</span>
-          <div class="qb-proj-nav">
-            <button type="button" class="qb-proj-close" data-qb-proj-prev${st.projSlide <= 0 ? ' disabled style="opacity:.4;"' : ''}>← 上一页</button>
-            <button type="button" class="qb-proj-close" data-qb-proj-next${st.projSlide >= totalSlides - 1 && (st.projSlide < 2 || st.projRevealed) ? ' disabled style="opacity:.4;"' : ''}>下一页 →</button>
-          </div>
+          <span style="font-size:14px;opacity:.82;">${footLeft}</span>
+          ${footRight}
         </div>
       </div>`;
     }
@@ -1953,15 +2318,15 @@
             </div>
           </div>
           <div class="qb-topbar-right">
-            <span class="qb-chip is-ok">在线 ${cnt.online_now || 0} 人 · 本作业已加入 ${cnt.joined_room || 0} 人</span>
-            <button type="button" class="qb-btn" data-qb-demo-open>🎭 玩法演示模式</button>
-            <button type="button" class="qb-btn is-gold" data-qb-proj-open>🖥 全屏投屏复盘</button>
+            <span class="qb-chip ${st.entryOpen ? 'is-ok' : 'is-warn'}">${st.entryOpen ? `已开放 · 在线 ${cnt.online_now || 0} 人 · 已加入 ${cnt.joined_room || 0} 人` : '待开放 · 点全屏模式开始游戏'}</span>
+            <button type="button" class="qb-btn" data-qb-demo-open="0">🎭 玩法演示模式</button>
+            <button type="button" class="qb-btn is-gold" data-qb-proj-open>🖥 进入全屏模式（大屏引导与开始）</button>
             <a class="qb-back" href="/teacher/">返回工作台</a>
           </div>
         </header>
 
         ${stepperHtml(b.phase, b.stage_plan)}
-        ${scoringSchemeHtml(b.phase === 'lobby', b.points_per_q, b.flag_threshold, b.allowed_chapters, config.chapters || [])}
+        ${scoringSchemeHtml(false, b.points_per_q, b.flag_threshold, b.allowed_chapters, config.chapters || [])}
 
         <section class="qb-card" style="padding:14px 18px;">
           <div class="qb-toolbar" style="margin-bottom:6px;">
@@ -2013,12 +2378,11 @@
           <div class="qb-q-list">${qs.length ? (st.filter === 'review' ? qs.map((q, i) => reviewCardHtml(q, i, { hideSensitive: st.hideAnswers, projIndex: i })).join('') : qs.map((q, i) => teacherQuestionCardHtml(q, i, b.phase, st.hideAnswers)).join('')) : '<p style="color:var(--qb-muted);">当前筛选下暂无题目。</p>'}</div>
         </section>
 
-        <dialog class="qb-proj" data-qb-proj-dialog aria-label="全屏投屏复盘">${st.projOpen ? renderProjectionDialog(b) : ''}</dialog>
         ${fixAnswerModalHtml()}`;
 
       if (st.projOpen) {
-        const dlg = host.querySelector('[data-qb-proj-dialog]');
-        if (dlg && !dlg.open && typeof dlg.showModal === 'function') dlg.showModal();
+        projDlg.innerHTML = renderProjectionDialog(b);
+        if (!projDlg.open && typeof projDlg.showModal === 'function') projDlg.showModal();
       }
     }
 
@@ -2027,14 +2391,12 @@
       st.projOpen = true;
       st.projSlide = Math.max(0, Number(startSlide) || 0);
       st.projRevealed = false;
-      const dlg = host.querySelector('[data-qb-proj-dialog]');
-      if (!dlg) return;
-      dlg.innerHTML = renderProjectionDialog(st.board);
-      if (!dlg.open && typeof dlg.showModal === 'function') dlg.showModal();
+      projDlg.innerHTML = renderProjectionDialog(st.board);
+      if (!projDlg.open && typeof projDlg.showModal === 'function') projDlg.showModal();
     }
 
     function stepProj(delta) {
-      if (!st.board || !st.projOpen) return;
+      if (!st.board || !st.projOpen || st.board.phase !== 'revealed') return;
       const revN = reviewQueueOf(st.board).length;
       const totalSlides = 2 + revN;
       if (delta > 0 && st.projSlide >= 2 && !st.projRevealed) {
@@ -2043,15 +2405,20 @@
         const next = Math.max(0, Math.min(totalSlides - 1, st.projSlide + delta));
         if (next !== st.projSlide) { st.projSlide = next; st.projRevealed = false; }
       }
-      const dlg = host.querySelector('[data-qb-proj-dialog]');
-      if (dlg) dlg.innerHTML = renderProjectionDialog(st.board);
+      projDlg.innerHTML = renderProjectionDialog(st.board);
     }
 
+    projDlg.addEventListener('close', () => { st.projOpen = false; });
+
     document.addEventListener('keydown', (ev) => {
-      if (!st.projOpen) return;
-      if (ev.key === 'ArrowRight' || ev.key === 'PageDown' || ev.key === ' ') { ev.preventDefault(); stepProj(1); }
-      else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); stepProj(-1); }
-      else if (ev.key === 'Escape') { st.projOpen = false; }
+      if (!st.projOpen || !projDlg.open) return;
+      const demoOpen = document.querySelector('dialog.qb-demo[open]');
+      if (demoOpen) return;
+      if (st.board && st.board.phase === 'revealed') {
+        if (ev.key === 'ArrowRight' || ev.key === 'PageDown' || ev.key === ' ') { ev.preventDefault(); stepProj(1); }
+        else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); stepProj(-1); }
+      }
+      if (ev.key === 'Escape') { st.projOpen = false; }
     });
 
     host.addEventListener('change', (ev) => {
@@ -2062,23 +2429,38 @@
       }
     });
 
-    host.addEventListener('click', async (ev) => {
-      if (ev.target.closest('[data-qb-demo-open]')) { demoCtrl.open(0); return; }
+    async function handleTeacherControlClick(ev) {
+      const demoOpenBtn = ev.target.closest('[data-qb-demo-open]');
+      if (demoOpenBtn) {
+        const step = Number(demoOpenBtn.dataset.qbDemoOpen || 0) || 0;
+        demoCtrl.open(step);
+        return;
+      }
       if (ev.target.closest('[data-qb-proj-open]')) { openProj(0); return; }
       const projAt = ev.target.closest('[data-qb-proj-at]');
       if (projAt) { openProj(2 + (Number(projAt.dataset.qbProjAt) || 0)); return; }
       if (ev.target.closest('[data-qb-proj-close]')) {
         st.projOpen = false;
-        const dlg = host.querySelector('[data-qb-proj-dialog]');
-        if (dlg && dlg.open) dlg.close();
+        if (projDlg.open) projDlg.close();
         return;
       }
       if (ev.target.closest('[data-qb-proj-prev]')) { stepProj(-1); return; }
       if (ev.target.closest('[data-qb-proj-next]')) { stepProj(1); return; }
       if (ev.target.closest('[data-qb-proj-reveal]')) {
         st.projRevealed = true;
-        const dlg = host.querySelector('[data-qb-proj-dialog]');
-        if (dlg && st.board) dlg.innerHTML = renderProjectionDialog(st.board);
+        if (st.board) projDlg.innerHTML = renderProjectionDialog(st.board);
+        return;
+      }
+      if (ev.target.closest('[data-qb-fs-start]')) {
+        setStatus('正在开放学生端入口并启动集结倒计时……');
+        try {
+          try { await backend.rpc('ck_set_entry', { p_classroom: roomId, p_open: true }); } catch (e) { /* 旧后台无此函数时跳过 */ }
+          const plan = { ...DEFAULT_STAGE_PLAN, ...((st.board && st.board.stage_plan) || {}) };
+          await backend.rpc('ck_qb_stage', { p_classroom: roomId, p_phase: 'lobby', p_config: { timer_minutes: plan.lobby || 8 } });
+          st.entryOpen = true;
+          setStatus('游戏已开始！学生端将自动弹出进入，也可点击页面按钮直接进入。');
+          await refreshBoard();
+        } catch (e) { setStatus(errMsg(e)); }
         return;
       }
       const fBtn = ev.target.closest('[data-qb-tfilter]');
@@ -2124,12 +2506,19 @@
             cancelText: '先去审核',
             okText: '仍立即揭晓',
           });
-          if (!ok) { st.filter = 'pending'; renderTeacherView(st.board); return; }
+          if (!ok) {
+            st.projOpen = false;
+            if (projDlg.open) projDlg.close();
+            st.filter = 'pending';
+            renderTeacherView(st.board);
+            return;
+          }
         }
         setStatus('正在切换阶段……');
         try {
           const res = one(await backend.rpc('ck_qb_stage', { p_classroom: roomId, p_phase: nextPhase }));
           setStatus(res.status === 'ok' ? `已切换至「${(PHASE_STEPS.find((s) => s.id === nextPhase) || {}).label || nextPhase}」。` : (res.message || '切换失败'));
+          if (res.status === 'ok' && nextPhase === 'revealed') { st.projSlide = 0; st.projRevealed = false; }
           await refreshBoard();
         } catch (e) { setStatus(errMsg(e)); }
         return;
@@ -2137,14 +2526,20 @@
 
       const handled = await handleModerationClick(ev, host, backend, st, refreshBoard, setStatus);
       if (handled) return;
-    });
+    }
+
+    host.addEventListener('click', handleTeacherControlClick);
+    projDlg.addEventListener('click', handleTeacherControlClick);
 
     async function resolveRoom() {
-      if (roomId) return roomId;
       const rooms = await backend.fetchAll('classrooms', { course: config.course || 'xjp-economy' });
-      const qbRooms = rooms.filter((r) => /^qb\d{2}$/.test(String(r.chapter || '')) && (!classId || String(r.class_id) === String(classId)))
-        .sort((a, b) => Number(b.is_current) - Number(a.is_current) || Number(b.id) - Number(a.id));
-      roomId = qbRooms[0] ? Number(qbRooms[0].id) : 0;
+      if (!roomId) {
+        const qbRooms = rooms.filter((r) => /^qb\d{2}$/.test(String(r.chapter || '')) && (!classId || String(r.class_id) === String(classId)))
+          .sort((a, b) => Number(b.is_current) - Number(a.is_current) || Number(b.id) - Number(a.id));
+        roomId = qbRooms[0] ? Number(qbRooms[0].id) : 0;
+      }
+      const matched = rooms.find((r) => Number(r.id) === Number(roomId));
+      if (matched) st.entryOpen = matched.entry_open !== false;
       return roomId;
     }
 
@@ -2158,7 +2553,7 @@
         }
         await resolveRoom();
         if (!roomId) {
-          host.innerHTML = `<div class="qb-card" style="text-align:center;padding:42px 20px;"><h2>尚未发布「出题／答题攻防战」作业</h2><p style="color:var(--qb-muted);margin-bottom:18px;">可以先打开纯本机沙盒向全班演示玩法，或在教师工作台点击「发布攻防战作业」。</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;"><button type="button" class="qb-btn is-gold" data-qb-demo-open>🎭 打开玩法演示模式</button><a class="qb-btn is-primary" href="/teacher/">前往教师工作台</a></div></div>`;
+          host.innerHTML = `<div class="qb-card" style="text-align:center;padding:42px 20px;"><h2>尚未发布「出题／答题攻防战」作业</h2><p style="color:var(--qb-muted);margin-bottom:18px;">可以先打开纯本机沙盒向全班演示玩法，或在教师工作台点击「发布攻防战作业」。</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;"><button type="button" class="qb-btn is-gold" data-qb-demo-open="0">🎭 打开玩法演示模式</button><a class="qb-btn is-primary" href="/teacher/">前往教师工作台</a></div></div>`;
           if (autoDemo && !autoDemoOpened) { autoDemoOpened = true; demoCtrl.open(0); }
           return;
         }
@@ -2171,12 +2566,15 @@
           const rqs = reviewQueueOf(b);
           const idx = focusQid ? rqs.findIndex((q) => Number(q.id) === focusQid) : 0;
           openProj(2 + Math.max(0, idx));
+        } else if (autoFs && !autoFsOpened) {
+          autoFsOpened = true;
+          openProj(0);
         }
       } catch (e) {
         if (!st.board) host.innerHTML = `<div class="qb-card"><h2>连接失败</h2><p style="color:var(--qb-b);">${esc(errMsg(e))}</p></div>`;
         else setStatus(errMsg(e));
       }
-      st.timer = setTimeout(refreshBoard, document.hidden ? 15000 : 5000);
+      st.timer = setTimeout(refreshBoard, document.hidden ? 15000 : (st.projOpen ? 3500 : 5000));
     }
 
     refreshBoard();
@@ -2463,7 +2861,7 @@
             <button type="button" class="qb-btn ${b.phase === 'authoring' ? 'is-primary' : ''}" data-qb-wb-stage="answering">③ 开启互攻答题</button>
             <button type="button" class="qb-btn ${b.phase === 'answering' ? 'is-gold' : ''}" data-qb-wb-stage="revealed">④ 揭晓最终结果</button>
             <a class="qb-btn" href="${esc(screenUrl)}&demo=1" target="_blank" rel="noopener" style="margin-left:auto;" title="在新标签页打开纯本机玩法演示模式（可安全投屏给全班看，不露学生名单）">🎭 玩法演示模式 ↗</a>
-            <a class="qb-btn is-gold" href="${esc(screenUrl)}" target="_blank" rel="noopener">🖥 课堂完整版／全屏投屏 ↗</a>
+            <a class="qb-btn is-gold" href="${esc(screenUrl)}&fs=1" target="_blank" rel="noopener" title="打开大屏全屏指挥模式：一键开始游戏（自动拉入学生端）并分步引导出题、答题与错题复盘">🖥 进入全屏模式开始游戏 ↗</a>
           </div>
           <div class="qb-timer-bar">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">

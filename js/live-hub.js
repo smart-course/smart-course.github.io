@@ -113,6 +113,82 @@
   let lockedRooms = new Set();
   let lockTimer = 0;
   let lockWait = 0;
+  let qbAutoTimer = 0;
+  let qbAutoRoom = 0;
+  let qbHubTimer = 0;
+  const isQbChapter = (ch) => /^qb\d\d$/.test(String(ch || ''));
+  const qbEnteredBefore = (rid) => { try { return Boolean(localStorage.getItem(`qb-auto-entered:${rid}`)); } catch (e) { return false; } };
+  const markQbEntered = (rid) => { try { localStorage.setItem(`qb-auto-entered:${rid}`, String(Date.now())); } catch (e) { /* 忽略 */ } };
+  function clearQbAutoBanner() {
+    clearTimeout(qbAutoTimer);
+    qbAutoTimer = 0;
+    qbAutoRoom = 0;
+    const bar = host.querySelector('[data-qb-hub-auto]');
+    if (bar) bar.remove();
+  }
+  function maybeAutoEnterQBattle() {
+    if (!hub || busy || host.hidden) return;
+    const classes = (hub.classes || []).filter((k) => isActive(k) && !auditOnly(k) && !k.audit && k.course === 'xjp-economy');
+    const liveQb = classes.flatMap((k) => (k.open || []).filter((r) => isQbChapter(r.chapter) && !r.makeup && r.submissions_open !== false && !lockedRooms.has(String(r.classroom))))[0];
+    if (!liveQb) return;
+    const rid = Number(liveQb.classroom) || liveQb.classroom;
+    if (qbEnteredBefore(rid) || String(qbAutoRoom) === String(rid)) return;
+    qbAutoRoom = rid;
+    let bar = host.querySelector('[data-qb-hub-auto]');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.setAttribute('data-qb-hub-auto', String(rid));
+      bar.style.cssText = 'margin:0 0 14px;padding:13px 16px;border-radius:14px;border:1.5px solid #e5bd69;background:linear-gradient(135deg,#173532,#234f49);color:#fff9ec;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;box-shadow:0 12px 28px rgba(17,45,42,.22);';
+      bar.innerHTML = `<div style="font-size:15px;line-height:1.5;"><b style="color:#ffe49b;">⚔️ 老师已在全屏模式开启「出题／答题攻防战」</b><br><span style="font-size:13.5px;opacity:.9;">正在为你自动进入游戏……如未自动跳转，请点击右侧按钮。</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" data-qb-hub-go="${esc(rid)}" style="padding:8px 16px;border:0;border-radius:10px;background:linear-gradient(135deg,#f8d67e,#d7982c);color:#24190c;font-weight:800;font-size:14px;cursor:pointer;">▶ 立即进入</button>
+          <button type="button" data-qb-hub-stay="${esc(rid)}" style="padding:8px 12px;border:1px solid rgba(255,255,255,.35);border-radius:10px;background:transparent;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">暂不进入</button>
+        </div>`;
+      const roomsSec = host.querySelector('[data-hub-rooms]');
+      if (roomsSec && roomsSec.parentNode) roomsSec.parentNode.insertBefore(bar, roomsSec);
+      else host.prepend(bar);
+    }
+    clearTimeout(qbAutoTimer);
+    qbAutoTimer = setTimeout(() => {
+      if (!hub || busy || host.hidden || String(qbAutoRoom) !== String(rid)) return;
+      markQbEntered(rid);
+      enterRoom(rid);
+    }, 1200);
+  }
+  async function pollQBattleHub() {
+    clearTimeout(qbHubTimer);
+    if (!hub || host.hidden) return;
+    const hasXjp = (hub.classes || []).some((k) => isActive(k) && !auditOnly(k) && !k.audit && k.course === 'xjp-economy');
+    if (!hasXjp) return;
+    if (!busy && !document.hidden) {
+      try {
+        let res = await J().backend.rpc('ck_my_hub', { p_sid: hub.sid || null });
+        if (Array.isArray(res)) res = res[0];
+        if (res && res.status === 'ok') {
+          const prevIds = (hub.classes || []).flatMap((k) => (k.open || []).map((r) => `${r.classroom}:${r.submissions_open ? 1 : 0}`)).join(',');
+          const nextIds = (res.classes || []).flatMap((k) => (k.open || []).map((r) => `${r.classroom}:${r.submissions_open ? 1 : 0}`)).join(',');
+          if (nextIds !== prevIds) {
+            open(res, { ...options, notice: '', focusClass: null, focusAudit: null, done: '' });
+            return;
+          }
+          const ids = (res.classes || []).flatMap((k) => (k.open || []).filter((r) => !r.makeup).map((r) => Number(r.classroom))).filter((x) => x > 0);
+          if (ids.length) {
+            let lr = await J().backend.rpc('ck_rooms_locked', { p_ids: ids });
+            if (Array.isArray(lr)) lr = lr[0];
+            const nextLocked = new Set(((lr && lr.locked) || []).map(String));
+            const changed = nextLocked.size !== lockedRooms.size || [...nextLocked].some((id) => !lockedRooms.has(id));
+            if (changed) {
+              lockedRooms = nextLocked;
+              open(res, { ...options, notice: '', focusClass: null, focusAudit: null, done: '' });
+              return;
+            }
+          }
+          maybeAutoEnterQBattle();
+        }
+      } catch (e) { /* 静默等待下轮 */ }
+    }
+    qbHubTimer = setTimeout(pollQBattleHub, document.hidden ? 60000 : 6000);
+  }
   async function loadLocked() {
     clearTimeout(lockTimer);
     if (!hub) return;
@@ -123,7 +199,7 @@
     }
     lockWait = 0;
     const ids = (hub.classes || []).flatMap((klass) => (klass.open || []).filter((room) => !room.makeup).map((room) => Number(room.classroom))).filter((x) => x > 0);
-    if (!ids.length) return;
+    if (!ids.length) { qbHubTimer = setTimeout(pollQBattleHub, 6000); return; }
     try {
       let res = await J().backend.rpc('ck_rooms_locked', { p_ids: ids });
       if (Array.isArray(res)) res = res[0];
@@ -135,30 +211,36 @@
         open(hub, { ...options, notice: '', focusClass: null, focusAudit: null, done: opened ? '老师开放了课堂，现在可以进入了。' : '' });
         return;
       }
+      lockedRooms = next;
+      maybeAutoEnterQBattle();
     } catch (problem) { console.warn('[我的课堂] 没有读到哪些课堂还没开放：', problem); return; }
-    if (lockedRooms.size) lockTimer = setTimeout(loadLocked, document.hidden ? 60000 : 20000);
+    const hasLockedQb = (hub.classes || []).some((k) => (k.open || []).some((r) => isQbChapter(r.chapter) && lockedRooms.has(String(r.classroom))));
+    if (lockedRooms.size) lockTimer = setTimeout(loadLocked, document.hidden ? 60000 : (hasLockedQb ? 5000 : 20000));
+    qbHubTimer = setTimeout(pollQBattleHub, document.hidden ? 60000 : 6000);
   }
   function roomCard(room, klass) {
     const unit = unitOf(klass.course, room.chapter, room.case_no);
+    const qb = isQbChapter(room.chapter);
     if (!room.makeup && lockedRooms.has(String(room.classroom))) {
       return `<button type="button" class="hub-card is-room is-locked" data-tone="${toneOf(klass.course)}" data-hub-locked="${esc(room.classroom)}" aria-disabled="true">
         <span class="hub-ico" aria-hidden="true">${svg(iconOf(klass.course), 26)}</span>
-        <span class="hub-body"><small>${esc(courseOf(klass.course).title)} · ${esc(klass.class_name)}${stateChip('is-wait', '还没开放')}</small>
+        <span class="hub-body"><small>${esc(courseOf(klass.course).title)} · ${esc(klass.class_name)}${stateChip('is-wait', qb ? '等老师开始全屏游戏' : '还没开放')}</small>
           <strong>${esc(unit.cn)}${unit.title ? `<span class="hub-sep"> · </span>${esc(unit.title)}` : ''}</strong>
-          <span>课堂：${esc(room.name)}<br>老师开放以后，这里会自动变亮，不用刷新。</span></span>
-        <span class="hub-cta">等老师开放</span></button>`;
+          <span>课堂：${esc(room.name)}<br>${qb ? '老师在全屏模式点击「开始游戏」后，页面会自动带你进入。' : '老师开放以后，这里会自动变亮，不用刷新。'}</span></span>
+        <span class="hub-cta">${qb ? '等老师开始' : '等老师开放'}</span></button>`;
     }
-    const chips = [room.makeup ? stateChip('is-makeup', '请假补做') : stateChip('is-live', room.submissions_open ? '开放中' : '已结束提交', room.submissions_open)]
+    const chips = [room.makeup ? stateChip('is-makeup', '请假补做') : stateChip('is-live', qb && room.submissions_open ? '全屏游戏进行中' : (room.submissions_open ? '开放中' : '已结束提交'), room.submissions_open)]
       .concat(klass.audit ? [stateChip('is-audit', '旁听')] : [], room.today ? [stateChip('is-done', '今天已进入')] : []);
     const note = room.makeup ? '这次课你请过假：可以补交这次课的题目，照常计修为。'
       : !room.submissions_open ? '老师已结束提交：可以进去查看、写备注。'
-        : room.deadline ? `递交截止：${esc(dayText(room.deadline))}` : '';
+        : qb ? '老师已开启本场攻防战：若未自动进入，请直接点击本卡片进入！'
+          : room.deadline ? `递交截止：${esc(dayText(room.deadline))}` : '';
     return `<button type="button" class="hub-card is-room" data-tone="${toneOf(klass.course)}" data-hub-enter="${esc(room.classroom)}">
       <span class="hub-ico" aria-hidden="true">${svg(iconOf(klass.course), 26)}</span>
       <span class="hub-body"><small>${esc(courseOf(klass.course).title)} · ${esc(klass.class_name)}${chips.join('')}</small>
         <strong>${esc(unit.cn)}${unit.title ? `<span class="hub-sep"> · </span>${esc(unit.title)}` : ''}</strong>
         <span>课堂：${esc(room.name)}${note ? `<br>${note}` : ''}</span></span>
-      <span class="hub-cta">${room.makeup ? '去补做' : '进入课程'}<b aria-hidden="true">→</b></span></button>`;
+      <span class="hub-cta">${room.makeup ? '去补做' : qb ? '⚔️ 进入攻防战' : '进入课程'}<b aria-hidden="true">→</b></span></button>`;
   }
   // 未启用的班：课程、班级名称，“未启用”，输班级启用码
   function waitCard(klass) {
@@ -500,6 +582,10 @@
     const guide = event.target.closest('[data-hub-guide],[data-hub-guide-ok]');
     if (guide) { toggleGuide(guide.hasAttribute('data-hub-guide-ok') ? false : !guideOpen()); return; }
     if (event.target.closest('[data-hub-terms]')) { J().showTerms(); return; }
+    const qbGo = event.target.closest('[data-qb-hub-go]');
+    if (qbGo) { const rid = qbGo.dataset.qbHubGo; clearQbAutoBanner(); markQbEntered(rid); enterRoom(rid); return; }
+    const qbStay = event.target.closest('[data-qb-hub-stay]');
+    if (qbStay) { markQbEntered(qbStay.dataset.qbHubStay); clearQbAutoBanner(); return; }
     const target = event.target.closest('[data-hub-enter],[data-hub-locked],[data-hub-key],[data-hub-leave],[data-hub-logout],[data-hub-direct]');
     if (!target) return;
     if (target.matches('[data-hub-locked]')) { say('老师还没有开放这个课堂。开放以后卡片会自动变亮，到时再点。'); return; }
@@ -543,6 +629,9 @@
     if (opts.fresh) window.scrollTo(0, 0);   // 刚登录：滚回页面顶上，“我的课堂”标题完整露在吸顶的顶栏下面（scrollIntoView 会被顶栏盖住）
   }
   function close() {
+    clearTimeout(lockTimer);
+    clearTimeout(qbHubTimer);
+    clearQbAutoBanner();
     hub = null;
     busy = false;
     attachTried = false;
