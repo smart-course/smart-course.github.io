@@ -741,7 +741,7 @@
 
     async function openStage() {
       if (!room) { try { room = await roomFor(); } catch (error) { room = null; } }
-      if (off || !room) { paintBars(); window.alert(off || '当前课堂不是本页（或没有登录教师工作台）：先在工作台发布本课堂，再刷新本页。'); return; }
+      if (off || !room) { paintBars(); const m = off || '当前课堂不是本页（或没有登录教师工作台）：先在工作台发布本课堂，再刷新本页。'; if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '猜词游戏', title: '暂时无法打开大屏', message: m, tone: 'warn', icon: 'warn' }); else window.alert(m); return; }
       stage.hidden = false;
       document.body.classList.add('wgx-stage-open');
       view = 'live';
@@ -756,7 +756,8 @@
     async function closeStage() {
       const r = res && res.round;
       if (r && r.phase === 'play' && play && !play.done) {
-        if (!window.confirm('这一轮还在进行：结束本轮、记下现在的得分，再收起大屏？')) return;
+        const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '猜词大屏 · 进行中', dot: true, title: '结束本轮并收起猜词大屏？', tone: 'warn', icon: 'stop', items: [{ kind: 'fold', head: '结束当前轮次并收起大屏', body: '本轮立即结束，并记录当前已获得的得分。' }, { kind: 'safe', head: '今日记录保留', body: '今天已完成的轮次与得分榜会保留，稍后可重新打开大屏继续。' }], cancelText: '继续本轮', okText: '结束并收起' }) : window.confirm('这一轮还在进行：结束本轮、记下现在的得分，再收起大屏？');
+        if (!ok) return;
         await finishRound('ended');
       }
       stage.hidden = true;
@@ -826,8 +827,32 @@
       const people = [];
       if (!clear) list.filter((b) => top > 0 && Number(b.score) === top).forEach((b) => (b.people || []).forEach((p) => { if (!people.some((x) => x.sid === p.sid)) people.push(p); }));
       if (!clear && !people.length) { msg = '今天还没有得分的轮次（0 分不算）。'; paint(true); return; }
-      if (!quiet && !window.confirm(clear ? '撤销今天给猜词第一名加的修为？'
-        : `给今天得分第一（${top} 分）的 ${people.map((p) => p.name).join('、')} 每人加 ${POINTS} 修为？\n\n已经发过的话会改成这份名单；老师结算修为后学生才看得到。`)) return;
+      if (!quiet) {
+        const names = people.map((p) => p.name).join('、');
+        const ok = window.ClassLive && window.ClassLive.confirm
+          ? await window.ClassLive.confirm(clear ? {
+            eyebrow: '猜词游戏 · 撤销修为',
+            title: '撤销今天给猜词第一名加的修为？',
+            tone: 'danger',
+            icon: 'undo',
+            message: '今天发放的猜词第一名修为将被撤回，得分榜记录不受影响。',
+            cancelText: '先不撤销',
+            okText: '确认撤销',
+          } : {
+            eyebrow: '猜词游戏 · 发放修为',
+            title: `给今天得分第一（${top} 分）每人加 ${POINTS} 修为？`,
+            tone: 'safe',
+            icon: 'award',
+            quote: `获奖同学：${names}`,
+            hint: '已经发过的话会改成这份最新名单；老师在工作台结算修为后学生才看得到。',
+            cancelText: '先不发放',
+            okText: '确认加修为',
+            okIcon: 'award',
+          })
+          : window.confirm(clear ? '撤销今天给猜词第一名加的修为？'
+            : `给今天得分第一（${top} 分）的 ${names} 每人加 ${POINTS} 修为？\n\n已经发过的话会改成这份名单；老师结算修为后学生才看得到。`);
+        if (!ok) return;
+      }
       busy = true;
       msg = '正在保存……';
       paint(true);
@@ -847,7 +872,8 @@
       if (busy) return;
       const r = res && res.round;
       const playing = Boolean(r && r.phase === 'play' && play && !play.done && play.roundId === r.id);
-      if (!window.confirm(`立即结算：${playing ? '结束这一轮、记下现在的得分，再' : ''}给今天得分最高的一组每人加 ${POINTS} 修为？\n\n已经发过的话会改成这份名单；老师结算修为后学生才看得到。`)) return;
+      const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '猜词游戏 · 立即结算', title: `立即结算并给最高分小组每人加 ${POINTS} 修为？`, tone: 'safe', icon: 'award', items: [...(playing ? [{ kind: 'fold', head: '先结束正在进行的这一轮', body: '立即记下本轮当前得分，并计入今日得分榜。' }] : []), { kind: 'safe', head: `最高分小组每人 +${POINTS} 修为`, body: '已经发过的话会按最新名单整份替换；老师结算修为后学生才看得到。' }], cancelText: '暂不结算', okText: '确认结算', okIcon: 'award' }) : window.confirm(`立即结算：${playing ? '结束这一轮、记下现在的得分，再' : ''}给今天得分最高的一组每人加 ${POINTS} 修为？\n\n已经发过的话会改成这份名单；老师结算修为后学生才看得到。`);
+      if (!ok) return;
       if (playing) await finishRound('ended');
       await refresh();
       view = 'board';
@@ -1027,7 +1053,7 @@
             { id: 'ok', label: '猜对 +1', kind: 'is-good', keys: '→ 或 回车', run: () => mark('ok'), disabled: before },
             { id: 'skip', label: '跳过', keys: '↓', run: () => mark('skip'), disabled: before },
             { id: 'foul', label: '作废', kind: 'is-red', keys: 'X（说出了词里的字）', run: () => mark('foul'), disabled: before },
-            { id: 'end', label: '结束本轮', run: () => { if (window.confirm('结束本轮，记下现在的得分？')) finishRound('ended'); } },
+            { id: 'end', label: '结束本轮', run: async () => { const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '猜词大屏', title: '结束本轮，记下现在的得分？', tone: 'warn', icon: 'stop', message: '本轮倒计时与出词立即结束，已猜对的得分会记入今日得分榜。', cancelText: '继续本轮', okText: '结束本轮' }) : window.confirm('结束本轮，记下现在的得分？'); if (ok) finishRound('ended'); } },
             settleAct(),
           ] };
       }
@@ -1125,7 +1151,8 @@
       return { id: 'next', label: '下一组 ▶', kind: 'is-go', keys: m ? `自动抽 ${m} 人、换下一组词` : '', run: nextRound };
     };
     async function clearToday() {
-      if (!window.confirm('清空本课堂今天的猜词记录（各轮的加入、投票、得分）？已经加的修为不受影响，要撤销请先点“撤销加修为”。')) return;
+      const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '猜词游戏 · 清空记录', title: '清空本课堂今天的猜词记录？', tone: 'danger', icon: 'trash', items: [{ kind: 'warn', head: '将清空今日各轮记录', body: '今天各轮的加入、投票和得分榜记录都会清空。' }, { kind: 'safe', head: '已发修为不受影响', body: '已经加过的修为会保留；如需撤回，请先点“撤销加修为”。' }], cancelText: '先不清空', okText: '确认清空', okIcon: 'trash' }) : window.confirm('清空本课堂今天的猜词记录（各轮的加入、投票、得分）？已经加的修为不受影响，要撤销请先点“撤销加修为”。');
+      if (!ok) return;
       await run('clear', {});
       view = 'live';
       review = null;
@@ -1160,7 +1187,7 @@
     });
     stage.querySelector('[data-wgx-close]').addEventListener('click', closeStage);
     document.addEventListener('keydown', (event) => {
-      if (stage.hidden) return;
+      if (stage.hidden || document.querySelector('dialog[open]')) return;
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       const r = res && res.round;
       const inForm = /^(SELECT|INPUT|TEXTAREA|BUTTON)$/.test((event.target && event.target.tagName) || '');

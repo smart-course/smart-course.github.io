@@ -1870,6 +1870,7 @@
     if (!box) {
       box = document.createElement('div');
       box.className = 'clp-ex';
+      box.dataset.snEx = q.key;
       box.innerHTML = '<button type="button" class="clp-ex-btn"></button><div class="clp-ex-body" hidden></div>';
       q.bar.querySelector('.clp-q-row').insertAdjacentElement('afterend', box);
       box.querySelector('.clp-ex-btn').addEventListener('click', () => toggleExplain(q, box));
@@ -1926,6 +1927,7 @@
     body.hidden = false;
     button.classList.remove('is-wait', 'is-locked');
     button.textContent = openKey(q) ? '收起四步解析' : '收起解答';
+    document.dispatchEvent(new Event('classlive:snotes-refresh'));
   }
   function applyRealmGates(level) {
     gateLevel = level;
@@ -2120,6 +2122,7 @@
       act.net = net;
       const done = document.createElement('div');
       done.className = 'clp-act-done';
+      done.dataset.actKey = `${act.no}:${act.kind}`;
       done.hidden = true;
       done.setAttribute('data-ix', '');
       (act.kind === 'rush' ? act.items[0].box : act.el.querySelector('.tk-items')).insertAdjacentElement('afterend', done);
@@ -2290,7 +2293,7 @@
           const sum = `<p class="clp-act-sum">${res.ok ? `闯关：三关全过${res.bonus > 0 ? `，+${res.bonus} 修为` : '（测试页不计修为）'}。` : `闯关：${res.total || 6} 问答对 ${res.right} 问，没有全过。`}`
             + `<small>${res.ms ? `用时 ${span(res.ms)}（从你点“参与闯关”算起）。` : ''}下面是完整的题目、答案和讲解：每一问后面写着你选的是什么、错在哪里。</small></p>`;
           const html = sum + (detail ? levelsDetail(act, res) : '');
-          if (act.done.dataset.html !== html) { act.done.innerHTML = html; act.done.dataset.html = html; }
+          if (act.done.dataset.html !== html) { act.done.innerHTML = html; act.done.dataset.html = html; document.dispatchEvent(new Event('classlive:snotes-refresh')); }
         }
       } else act.done.hidden = true;
       if (act.net) act.net.hidden = act.card.hidden || !netDown;
@@ -2299,6 +2302,8 @@
     // ----- 对话框里的三幕 -----
     function renderCount(act) {
       view = 'count';
+      overlay.dataset.actView = 'count';
+      overlay.dataset.actKey = `${act.no}:${act.kind}`;
       ui.title.textContent = act.kind === 'rush' ? '抢答 · 材料归纳' : '闯关 · 小资料分析';
       ui.bar.hidden = true; ui.foot.hidden = true; ui.close.hidden = true;
       ui.body.innerHTML = `<p class="clp-act-big" data-act-big></p><p class="clp-act-lead">${act.kind === 'rush'
@@ -2311,6 +2316,8 @@
     }
     function renderOpen(act) {
       view = 'open';
+      overlay.dataset.actView = 'open';
+      overlay.dataset.actKey = `${act.no}:${act.kind}`;
       picks = {};
       level = 0;
       ui.bar.hidden = false; ui.foot.hidden = false; ui.close.hidden = act.kind !== 'quest';   // 闯关可以先关掉，表照走，页面上点“继续闯关”回来
@@ -2360,6 +2367,8 @@
     const neededKeys = (act) => (act.kind === 'rush' ? [act.items[0].item] : act.items.flatMap((it) => [it.item, `${it.item}k`]));
     function renderResult(act, res, why) {
       view = 'result';
+      overlay.dataset.actView = 'result';
+      overlay.dataset.actKey = `${act.no}:${act.kind}`;
       ui.bar.hidden = true; ui.foot.hidden = true; ui.close.hidden = false; ui.prev.hidden = true;
       ui.clock.textContent = '';
       ui.clock.classList.remove('is-low');
@@ -2381,11 +2390,13 @@
       }
       ui.body.innerHTML = html + '<p class="clp-act-lead"><button type="button" class="clp-act-send" data-act-close>回到页面</button></p>';
       ui.body.scrollTop = 0;
+      document.dispatchEvent(new Event('classlive:snotes-refresh'));
     }
     overlay.addEventListener('click', (event) => {
       if (event.target.closest('[data-act-close]')) {
         if (shownAct) shownAct.dismissed = shownAct.game ? openKey(shownAct.game) : -1;   // 按这一次开放记（2026-11-28）：老师再开放时照样弹出
-        overlay.hidden = true; shownAct = null; view = '';
+        overlay.hidden = true; overlay.dataset.actView = ''; shownAct = null; view = '';
+        document.dispatchEvent(new Event('classlive:snotes-refresh'));
         return;
       }
       const opt = event.target.closest('.clp-act-opt');
@@ -2636,6 +2647,7 @@
           slot.dataset.kpDone = '1';
           slot.classList.remove('is-wait');
           textEl.textContent = res.body.answer;
+          document.dispatchEvent(new Event('classlive:snotes-refresh'));
         } else if (res.status === 'todo') textEl.textContent = '这几道台阶题你还有没递交的：全部递交以后，老师核对了就能在这里看到。';
       } catch (problem) { /* 后台还没有这个函数：照旧显示提示 */ }
     };
@@ -2655,6 +2667,7 @@
       const key = `${m[1]}:steps-q${number}`;
       const box = document.createElement('div');
       box.className = 'clp-ex clp-steps';
+      box.dataset.snEx = key;
       box.setAttribute('data-ix', '');
       box.innerHTML = `<div class="clp-steps-head"><button type="button" class="clp-ex-btn">展开四步解析</button>`
         + `<span class="clp-steps-hint">这一组题都递交以后可以看：把 Q${number} 的道理按“亮明观点—教材依据—案例事实—回到题目说明”讲完整。</span></div><div class="clp-ex-body" hidden></div>`;
@@ -2725,6 +2738,7 @@
         body.hidden = false;
         button.classList.remove('is-wait', 'is-locked');
         button.textContent = '收起四步解析';
+        document.dispatchEvent(new Event('classlive:snotes-refresh'));
       });
     });
   }
@@ -2754,10 +2768,20 @@
   .clp-hw-kicker { display: inline-block; padding: 0 .6em; border-radius: 999px; background: #f3dfbd; color: #8a5414; font-size: .8em; font-weight: 700; letter-spacing: .12em; }
   .clp-hw-head h3 { margin: .2em 0 .25em; font-size: 1.2em; line-height: 1.4; color: #5a3a10; }
   .clp-hw-head p { margin: 0; font-size: .9em; color: #6b5a40; }
-  .clp-hw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: .9em 0 0; }
+  .clp-hw-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: .95em; }
+  .clp-hw-toggle { display: inline-flex; align-items: center; gap: .45em; padding: .42em 1.15em; border: 1px solid #c4862c; border-radius: 999px;
+    background: linear-gradient(180deg, #df9f3f, #b5701e); color: #fff; font: 700 .92em/1.5 inherit; cursor: pointer;
+    box-shadow: 0 3px 10px rgba(181,112,30,.22); transition: transform .15s ease, box-shadow .15s ease, background .15s ease; }
+  .clp-hw-toggle:hover { transform: translateY(-1px); box-shadow: 0 5px 14px rgba(181,112,30,.28); }
+  .clp-hw-toggle[aria-expanded="true"] { background: #fffdf8; color: #7a4b12; border-color: #d6b278; box-shadow: none; }
+  .clp-hw-toggle-ico { display: inline-flex; align-items: center; transition: transform .2s ease; }
+  .clp-hw-toggle[aria-expanded="true"] .clp-hw-toggle-ico { transform: rotate(180deg); }
+  .clp-hw-body[hidden] { display: none; }
+  .clp-hw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: .85em 0 0; }
+  .clp-hw-bar[hidden] { display: none; }
   .clp-hw-stat { font-size: .88em; color: #7a6040; }
   .clp-hw-stat b { color: #8a4d12; }
-  .clp-hw-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+  .clp-hw-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
   .clp-hw-tabs button, .clp-hw-btn { padding: .2em .85em; border: 1px solid #e0c79d; border-radius: 999px; background: #fffdf8; color: #6b4a1a; font: inherit; font-size: .85em; line-height: 1.6; cursor: pointer; white-space: nowrap; }
   .clp-hw-tabs button[aria-pressed="true"] { border-color: #b5701e; background: #b5701e; color: #fff; }
   .clp-hw-list { display: grid; gap: 12px; margin-top: .9em; }
@@ -2801,15 +2825,26 @@
     box.innerHTML = `<header class="clp-hw-head"><span class="clp-hw-mark" aria-hidden="true">温</span><div><span class="clp-hw-kicker">回温</span>
       <h3>把做错的题再做一遍</h3>
       <p>这里汇集你在课堂、修炼场和云间灵田里做错的题${worksheet ? '（课后自修的出门测、温故，等下一次课讲评以后才进来）' : ''}。重做答对了，就从清单里移走；答错了，看看答案和讲解，过一会儿再来做。回温的题不算本堂作业，不计入递交情况，也不加修为，是帮你把易错点补牢。</p></div></header>
-      <div class="clp-hw-bar"><span class="clp-hw-stat" data-hw-stat></span><div class="clp-hw-tabs" data-hw-tabs></div></div>
-      <div class="clp-hw-list" data-hw-list><p class="clp-hw-state">滚到这里时读取你的错题……</p></div>
-      <div class="clp-hw-more" data-hw-more hidden><button type="button" class="clp-hw-btn" data-hw-next>再来 ${STEP} 道</button></div>`;
+      <div class="clp-hw-ctrl">
+        <button type="button" class="clp-hw-toggle" data-hw-toggle aria-expanded="false"><span class="clp-hw-toggle-ico" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 5.25L7 9.25L11 5.25" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span data-hw-toggle-label>展开错题</span></button>
+        <span class="clp-hw-stat" data-hw-stat>点击展开查看你的错题</span>
+      </div>
+      <div class="clp-hw-body" data-hw-body hidden>
+        <div class="clp-hw-bar" hidden><div class="clp-hw-tabs" data-hw-tabs></div></div>
+        <div class="clp-hw-list" data-hw-list><p class="clp-hw-state">正在读取你的错题……</p></div>
+        <div class="clp-hw-more" data-hw-more hidden><button type="button" class="clp-hw-btn" data-hw-next>再来 ${STEP} 道</button></div>
+      </div>`;
     anchor.insertAdjacentElement('afterend', box);
+    const bodyEl = box.querySelector('[data-hw-body]');
+    const toggleBtn = box.querySelector('[data-hw-toggle]');
+    const toggleLabel = box.querySelector('[data-hw-toggle-label]');
     const list = box.querySelector('[data-hw-list]');
     const tabs = box.querySelector('[data-hw-tabs]');
+    const bar = tabs.parentElement;
     const stat = box.querySelector('[data-hw-stat]');
     const more = box.querySelector('[data-hw-more]');
     let data = null;
+    let open = false;
     let filter = 'all';
     let shown = STEP;
     let loading = false;
@@ -2848,6 +2883,7 @@
       const keys = ['all', ...ORDER.filter((key) => c[key])];
       if (!keys.includes(filter)) filter = 'all';
       tabs.innerHTML = keys.length > 2 ? keys.map((key) => `<button type="button" data-hw-tab="${key}" aria-pressed="${key === filter}">${key === 'all' ? '全部' : SRC[key]} ${c[key] || 0}</button>`).join('') : '';
+      if (bar) bar.hidden = !tabs.innerHTML;
     }
     function card(item) {
       const body = item.body || {};
@@ -2919,7 +2955,7 @@
       if (result.answer && !lines.length) lines.push(`参考答案：${result.answer}`);
       (result.lines || []).forEach((line) => lines.push(line));
       if (result.explain) lines.push(result.explain);
-      if (result.open && lines.length) host.insertAdjacentHTML('beforeend', `<div class="clp-hw-why">${lines.map((line) => `<p>${esc(line)}</p>`).join('')}</div>`);
+      if (result.open && lines.length) { host.insertAdjacentHTML('beforeend', `<div class="clp-hw-why">${lines.map((line) => `<p>${esc(line)}</p>`).join('')}</div>`); document.dispatchEvent(new Event('classlive:snotes-refresh')); }
     }
     async function submit(el) {
       const item = data && data.items.find((x) => x.id === el.dataset.hwItem);
@@ -2957,8 +2993,20 @@
       paintBar();
       if (!result.correct && !result.open) go.disabled = false;
     }
+    function setOpen(next) {
+      open = Boolean(next);
+      bodyEl.hidden = !open;
+      toggleBtn.setAttribute('aria-expanded', String(open));
+      toggleLabel.textContent = open ? '收起错题' : '展开错题';
+      if (open && !data && !loading) {
+        list.innerHTML = '<p class="clp-hw-state">正在读取你的错题……</p>';
+        load();
+      }
+      document.dispatchEvent(new Event('classlive:snotes-refresh'));
+    }
     box.addEventListener('click', (event) => {
       event.stopPropagation();
+      if (event.target.closest('[data-hw-toggle]')) { setOpen(!open); return; }
       const tab = event.target.closest('[data-hw-tab]');
       if (tab) { filter = tab.dataset.hwTab; shown = STEP; render(); return; }
       if (event.target.closest('[data-hw-next]')) { shown += STEP; render(); return; }
@@ -2976,12 +3024,7 @@
       }
       if (event.target.closest('[data-hw-go]') && el) submit(el);
     });
-    if ('IntersectionObserver' in window) {
-      const seen = new IntersectionObserver((entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) { seen.disconnect(); load(); }
-      }, { rootMargin: '400px 0px' });
-      seen.observe(box);
-    } else load();
+    // 阶段 411：回温默认收起，点“展开错题”按钮后再读取并显现错题
   }
 
   // ---------- 政经“课后自修”计分（2026-10-22）：主动回忆、温故、讲给别人听交到修炼场后台（ck_practice_essay / answer），计入修炼场每日上限 ----------
@@ -3126,14 +3169,36 @@
     pop.querySelector('[data-preview-close]').addEventListener('click', () => showPop(false));
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !pop.hidden) showPop(false); });
     document.addEventListener('click', (event) => { if (!pop.hidden && !pop.contains(event.target) && !bar.contains(event.target)) showPop(false); }, true);
-    pop.querySelector('[data-preview-clear]').addEventListener('click', () => {
-      if (!window.confirm('清空这一页的测试作答和递交记录？（只影响这台电脑上的测试页）')) return;
+    pop.querySelector('[data-preview-clear]').addEventListener('click', async () => {
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: '学生版测试页',
+          title: '清空这一页的测试作答和递交记录？',
+          tone: 'warn',
+          icon: 'trash',
+          message: '只清理这台电脑上的测试页本机记录，清空后会刷新页面，不影响任何真实学生数据。',
+          cancelText: '先不清空',
+          okText: '确认清空',
+        })
+        : window.confirm('清空这一页的测试作答和递交记录？（只影响这台电脑上的测试页）');
+      if (!ok) return;
       try { localStorage.removeItem(LOCK_KEY); if (config.stateKey) localStorage.removeItem(config.stateKey); } catch (error) { /* 忽略 */ }
       location.reload();
     });
     // 修炼场、课后自修的测试记录在后台（王不凡 WBF0001，本课程各班）：教师账号可以删除
     pop.querySelector('[data-preview-practice]').addEventListener('click', async (event) => {
-      if (!window.confirm('清空王不凡在本课程修炼场和课后自修里的全部测试记录？（只删测试记录，不影响学生）')) return;
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: '学生版测试页 · 王不凡',
+          title: '清空王不凡在本课程的全部测试记录？',
+          tone: 'warn',
+          icon: 'trash',
+          message: '将删除王不凡在本课程修炼场和课后自修里的全部测试记录，只删测试账号数据，不影响真实学生。',
+          cancelText: '先不清空',
+          okText: '确认清空',
+        })
+        : window.confirm('清空王不凡在本课程修炼场和课后自修里的全部测试记录？（只删测试记录，不影响学生）');
+      if (!ok) return;
       const button = event.currentTarget;
       button.disabled = true;
       try {
@@ -4378,7 +4443,22 @@
   // 注销登录（原“不是我”）：清掉本机的身份并退出这次登录（下一位同学在这台设备上登录算新设备，要输自己的口令）；先确认，免得误点
   const switchButton = panel.querySelector('[data-cl-switch]');   // 学生版测试页没有“注销登录”（以免退出老师的工作台登录）
   if (switchButton) switchButton.addEventListener('click', async () => {
-    if (!window.confirm('注销登录后，这台设备要重新输入姓名、学号和密码才能再进来（公用电脑用完一定要注销）。确定注销吗？')) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({
+        eyebrow: '账号登录',
+        title: '注销这台设备上的登录？',
+        tone: 'warn',
+        icon: 'logout',
+        items: [
+          { kind: 'fold', head: '下次需重新输入信息', body: '注销后，这台设备再次进入需要重新输入姓名、学号和个人密码。' },
+          { kind: 'safe', head: '公用电脑用完务必注销', body: '已经递交到云端的作答和成绩会完整保留。' },
+        ],
+        cancelText: '留在本页',
+        okText: '确认注销',
+        okIcon: 'logout',
+      })
+      : window.confirm('注销登录后，这台设备要重新输入姓名、学号和密码才能再进来（公用电脑用完一定要注销）。确定注销吗？');
+    if (!ok) return;
     try { await backend.rpc('ck_logout', {}); } catch (error) { /* 后台还没有 ck_logout 时照旧只退出本机 */ }   // 2026-12-09 阶段 377：后台忘掉这台设备
     try { window.dispatchEvent(new CustomEvent('classlive:signout')); } catch (error) { /* 忽略 */ }   // 别的模块（如笔记缓存）跟着清掉本机的东西
     save(STORE, { code: identity.code });

@@ -43,9 +43,9 @@
     MAX_HOURS: MAX_MS / 3600000,
     // meta：{ course, unit, caseNo }——当前正式课堂只上一章里的一个案例时，试讲课堂也只上这个案例
     enter(meta) {
-      if (!ss) { window.alert('这个浏览器不能用试讲模式（无法使用 sessionStorage）。'); return; }
+      if (!ss) { if (window.ClassLive && window.ClassLive.alert) window.ClassLive.alert({ eyebrow: '试讲模式', title: '当前浏览器不支持试讲模式', message: '浏览器禁用了 sessionStorage，无法保存试讲状态。', tone: 'warn', icon: 'warn' }); else window.alert('这个浏览器不能用试讲模式（无法使用 sessionStorage）。'); return; }
       drop();
-      try { ss.setItem(FLAG, JSON.stringify({ ...(meta || {}), path: location.pathname, at: Date.now() })); } catch (error) { window.alert('没有进入试讲：浏览器存不下试讲标记。'); return; }
+      try { ss.setItem(FLAG, JSON.stringify({ ...(meta || {}), path: location.pathname, at: Date.now() })); } catch (error) { if (window.ClassLive && window.ClassLive.alert) window.ClassLive.alert({ eyebrow: '试讲模式', title: '没有进入试讲', message: '浏览器存不下试讲标记，请检查无痕模式或存储空间。', tone: 'warn', icon: 'warn' }); else window.alert('没有进入试讲：浏览器存不下试讲标记。'); return; }
       reopen();
     },
     exit() { drop(); reopen(); },
@@ -113,8 +113,20 @@
     pill.setAttribute('data-ix', '');
     pill.innerHTML = '<b>试讲中</b><span>只在这台电脑上演示，不影响学生和计分</span><button type="button" data-ctl-exit>退出试讲</button>';
     ['click', 'keydown', 'keyup'].forEach((type) => pill.addEventListener(type, (event) => event.stopPropagation()));
-    pill.querySelector('[data-ctl-exit]').addEventListener('click', () => {
-      if (window.confirm('退出试讲？\n试讲期间的记录都会清掉，页面回到进入试讲以前的样子，再连回正式课堂。\n（试讲里写的教师备注照常保留。）')) window.ClassTrial.exit();
+    pill.querySelector('[data-ctl-exit]').addEventListener('click', async () => {
+      const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+        eyebrow: '试讲模式',
+        title: '退出试讲并连回正式课堂？',
+        tone: 'warn',
+        icon: 'logout',
+        items: [
+          { kind: 'fold', head: '清空试讲演示记录', body: '试讲期间产生的模拟作答与大屏进度会清掉，页面回到进入试讲前的样子。' },
+          { kind: 'safe', head: '教师备注照常保留', body: '试讲期间写下的教师备注不会丢失。' },
+        ],
+        cancelText: '继续试讲',
+        okText: '退出试讲',
+      }) : window.confirm('退出试讲？\n试讲期间的记录都会清掉，页面回到进入试讲以前的样子，再连回正式课堂。\n（试讲里写的教师备注照常保留。）');
+      if (ok) window.ClassTrial.exit();
     });
     document.body.appendChild(frame);
     document.body.appendChild(pill);

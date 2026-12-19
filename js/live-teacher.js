@@ -520,7 +520,25 @@
   }
   // 删除班级：输入班级名称确认，连同该班级的全部课堂与学生记录一起删除（ck_delete_class）
   async function deleteClass(klass) {
-    const typed = window.prompt(`删除班级“${klass.name}”会同时删除它的全部课堂、加入记录、选择、作答、作业、弹幕和点名册，无法恢复；其他班级不受影响。建议先进入该班级，在“导出与清理”里导出存档。\n\n确认删除，请输入班级名称：`);
+    const typed = window.ClassLive && window.ClassLive.prompt
+      ? await window.ClassLive.prompt({
+        eyebrow: '高危操作 · 删除班级',
+        title: `彻底删除班级“${klass.name}”？`,
+        tone: 'danger',
+        icon: 'trash',
+        items: [
+          { kind: 'warn', head: '永久删除本班全部数据', body: '该班级的全部课堂、加入记录、选择、作答、作业、弹幕和点名册都会删除，无法恢复。' },
+          { kind: 'safe', head: '其他班级不受影响', body: '建议先进入该班级，在“导出与清理”里导出存档备份。' },
+        ],
+        inputLabel: `请输入班级名称（${klass.name}）以确认删除`,
+        placeholder: klass.name,
+        match: klass.name,
+        matchError: '班级名称不一致，请核对后再确认。',
+        cancelText: '先不删除',
+        okText: '确认彻底删除',
+        okIcon: 'trash',
+      })
+      : window.prompt(`删除班级“${klass.name}”会同时删除它的全部课堂、加入记录、选择、作答、作业、弹幕和点名册，无法恢复；其他班级不受影响。建议先进入该班级，在“导出与清理”里导出存档。\n\n确认删除，请输入班级名称：`);
     if (typed === null) return;
     if (typed.trim() !== klass.name) { await showClassPicker('班级名称不一致，没有删除。'); return; }
     try {
@@ -591,7 +609,10 @@
     const target = state.classes.find((item) => String(item.id) === $('[data-legacy-class]').value);
     if (!target) return;
     const rooms = (await backend.fetchAll('classrooms', { course: course.slug })).filter((room) => !room.class_id);
-    if (!window.confirm(`把 ${rooms.length} 个未分班级的课堂全部归入“${target.name}”？`)) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({ eyebrow: '班级归属', title: `把 ${rooms.length} 个未分班级的课堂归入“${target.name}”？`, tone: 'teal', icon: 'check', message: '归入后，这些历史课堂的作答与记录将统一归到该班级下管理。', cancelText: '暂不归入', okText: '确认归入' })
+      : window.confirm(`把 ${rooms.length} 个未分班级的课堂全部归入“${target.name}”？`);
+    if (!ok) return;
     const failed = [];
     for (const room of rooms) {
       try { await backend.rpc('ck_move_classroom', { p_classroom: Number(room.id) || room.id, p_class: Number(target.id) || target.id }); } catch (problem) { failed.push(`${room.name}：${problem.message || problem}`); }
@@ -715,7 +736,25 @@
   async function deleteRoom(room, confirmed) {
     const live = room.is_current ? '\n\n这是当前课堂：删除后学生不能再用这个课堂码进入，需要重新发布课堂。' : '';
     if (!confirmed) {
-      const typed = window.prompt(`删除课堂“${room.name}”（${room.code}）会同时删除它的加入记录、选择、作答、作业、弹幕和匿名建议，无法恢复；本班其他课堂和点名册不受影响。建议先在“导出与清理”里导出本课堂。${live}\n\n确认删除，请输入课堂码：`);
+      const typed = window.ClassLive && window.ClassLive.prompt
+        ? await window.ClassLive.prompt({
+          eyebrow: '高危操作 · 删除课堂',
+          title: `彻底删除课堂“${room.name}”？`,
+          tone: 'danger',
+          icon: 'trash',
+          items: [
+            { kind: 'warn', head: '永久删除本堂课全部记录', body: `本课堂的加入记录、选择、作答、作业、弹幕和匿名建议都会删除，无法恢复。${room.is_current ? '这是当前课堂，删除后学生不能再用该课堂码进入，需重新发布。' : ''}` },
+            { kind: 'safe', head: '其他课堂与点名册不受影响', body: '建议删除前先在“导出与清理”里导出本课堂存档。' },
+          ],
+          inputLabel: `请输入课堂码（${room.code}）以确认删除`,
+          placeholder: room.code,
+          matchFn: (v) => window.ClassLive.normalizeCode(v) === window.ClassLive.normalizeCode(room.code),
+          matchError: '课堂码不一致，请核对后再确认。',
+          cancelText: '先不删除',
+          okText: '确认彻底删除',
+          okIcon: 'trash',
+        })
+        : window.prompt(`删除课堂“${room.name}”（${room.code}）会同时删除它的加入记录、选择、作答、作业、弹幕和匿名建议，无法恢复；本班其他课堂和点名册不受影响。建议先在“导出与清理”里导出本课堂。${live}\n\n确认删除，请输入课堂码：`);
       if (typed === null) return false;
       if (window.ClassLive.normalizeCode(typed) !== window.ClassLive.normalizeCode(room.code)) { roomNotice('课堂码不一致，没有删除。'); return false; }
     }
@@ -868,7 +907,7 @@
       actionStatus(`${label}失败：${error.message || error}`);
     }
   }
-  $('[data-room-enter]').addEventListener('change', (event) => {
+  $('[data-room-enter]').addEventListener('change', async (event) => {
     const box = event.target;
     const on = box.checked;
     if (on && state.room.is_current && state.room.entry_open === false) {   // 待开放 → 开放：上课时点一下就开，不再弹确认（2026-12-17 阶段 407）
@@ -877,10 +916,32 @@
       return;
     }
     const others = state.rooms.filter((room) => room.is_current && String(room.id) !== String(state.room.id));
-    const tip = on
-      ? `打开“${state.room.name}”的“学生可进入”？\n\n学生可以用课堂码 ${state.room.code} 进入、递交作答、获得修为（提交也会重新开放）。${others.length ? `\n本班其他开放中的课堂（${others.map((room) => room.name).join('、')}）保持开放。` : ''}`
-      : `关掉“${state.room.name}”的“学生可进入”？\n\n课堂码 ${state.room.code} 成为历史课堂：学生用它只能进来查看，不能递交、发弹幕，也不计修为；已递交的记录保留。`;
-    if (!window.confirm(tip)) { box.checked = !on; return; }
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm(on ? {
+        eyebrow: '课堂状态 · 重新开放',
+        title: `打开“${state.room.name}”的“学生可进入”？`,
+        tone: 'teal',
+        icon: 'play',
+        items: [
+          { kind: 'safe', head: '学生可进入并递交作答', body: `学生可用课堂码 ${state.room.code} 进入本课堂、递交作答并获得修为（提交也会重新开放）。` },
+          ...(others.length ? [{ kind: 'info', head: '其他开放课堂不受影响', body: `本班其他开放中的课堂（${others.map((room) => room.name).join('、')}）保持开放。` }] : []),
+        ],
+        cancelText: '先不打开',
+        okText: '确认打开',
+      } : {
+        eyebrow: '课堂状态 · 转为历史课堂',
+        title: `关掉“${state.room.name}”的“学生可进入”？`,
+        tone: 'warn',
+        icon: 'lock',
+        items: [
+          { kind: 'fold', head: `课堂码 ${state.room.code} 成为历史课堂`, body: '学生只能查看页面，不能再递交作答、发弹幕，也不计修为。' },
+          { kind: 'safe', head: '已递交记录全部保留', body: '学生已经递交的作答和弹幕不受影响，之后随时可重新打开。' },
+        ],
+        cancelText: '保持开放',
+        okText: '确认关闭进入',
+      })
+      : window.confirm(on ? `打开“${state.room.name}”的“学生可进入”？` : `关掉“${state.room.name}”的“学生可进入”？`);
+    if (!ok) { box.checked = !on; return; }
     box.disabled = true;
     roomAction(on ? '打开学生可进入' : '关掉学生可进入', async () => {
       const res = await backend.rpc('ck_set_current', { p_classroom: Number(state.room.id), p_current: on });
@@ -944,10 +1005,32 @@
     if (!state.room || !revealInfo) return;
     const room = state.room;
     const label = on ? '发布答案' : '收回答案';
-    const tip = on
-      ? `发布“${room.name}”的全部答案？\n\n发布后，本课堂每道题的解答对学生放开：照旧要先递交这道题；普通解答要到「筑基」，四步解析不看境界。做错的题也会进入“回温”。\n发布以后可以再点“收回答案”。`
-      : `收回“${room.name}”的全部答案？\n\n收回后，本课堂所有题的解答学生都看不到了：课上在投屏页核对过的也一起收回，本班上了后面的课也不再自动放开。学生已经打开的解答，页面会在一分钟内收起。\n要放开时再点“发布答案”，或课上在投屏页核对这道题。`;
-    if (!window.confirm(tip)) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm(on ? {
+        eyebrow: '题目解答 · 一键发布',
+        title: `发布“${room.name}”的全部答案？`,
+        tone: 'safe',
+        icon: 'check',
+        items: [
+          { kind: 'safe', head: '放开本课堂全部题目解答', body: '照旧需先递交该题；普通解答需到「筑基」，四步解析不看境界；错题会进入“回温”。' },
+          { kind: 'info', head: '随时可以收回', body: '发布后如需隐藏，随时可以再点“收回答案”。' },
+        ],
+        cancelText: '暂不发布',
+        okText: '确认发布答案',
+      } : {
+        eyebrow: '题目解答 · 收回答案',
+        title: `收回“${room.name}”的全部答案？`,
+        tone: 'warn',
+        icon: 'fold',
+        items: [
+          { kind: 'fold', head: '全部题目解答立即收回', body: '课上投屏页核对过的解答也一起收回，学生已打开的解答会在约 1 分钟内自动收起。' },
+          { kind: 'info', head: '后续课堂不会自动放开', body: '需要放开时，可再次点“发布答案”或在投屏页逐题核对。' },
+        ],
+        cancelText: '暂不收回',
+        okText: '确认收回答案',
+      })
+      : window.confirm(on ? `发布“${room.name}”的全部答案？` : `收回“${room.name}”的全部答案？`);
+    if (!ok) return;
     actionStatus(`${label}……`);
     try {
       const value = on ? await backend.rpc('ck_reveal_items', { p_classroom: Number(room.id), p_items: ['*'], p_on: true })
@@ -966,9 +1049,23 @@
   }
   $('[data-publish-answers]').addEventListener('click', () => sendRevealAll(true));
   $('[data-retract-answers]').addEventListener('click', () => sendRevealAll(false));
-  $('[data-toggle-open]').addEventListener('click', () => {
+  $('[data-toggle-open]').addEventListener('click', async () => {
     const open = !state.room.submissions_open;
-    if (!open && !window.confirm('结束提交后，学生不能再递交作答、发弹幕（已递交的保留）。确定结束吗？')) return;
+    if (!open) {
+      const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+        eyebrow: '课堂控制 · 结束提交',
+        title: '结束本课堂的学生提交？',
+        tone: 'warn',
+        icon: 'lock',
+        items: [
+          { kind: 'fold', head: '停止递交作答与弹幕', body: '结束提交后，学生不能再递交作答或发送弹幕（可随时重新开放）。' },
+          { kind: 'safe', head: '已递交记录保留', body: '学生此前已递交的作答不受影响。' },
+        ],
+        cancelText: '保持开放',
+        okText: '确认结束提交',
+      }) : window.confirm('结束提交后，学生不能再递交作答、发弹幕（已递交的保留）。确定结束吗？');
+      if (!ok) return;
+    }
     roomAction(open ? '重新开放提交' : '结束提交', () => backend.rpc('ck_set_open', { p_classroom: Number(state.room.id), p_open: open }));
   });
   $('[data-danmaku-mode]').addEventListener('change', (event) => {
@@ -981,10 +1078,21 @@
   });
   // 课堂码外传时：换一个新码，旧码立即失效；已经进入本课堂的同学（设备已核对）不受影响。
   // 历史课堂（2026-10-23 起学生用历史课堂码可以进来查看）：不想让学生再查看这一课时也换码
-  $('[data-rotate-code]').addEventListener('click', () => {
+  $('[data-rotate-code]').addEventListener('click', async () => {
     const tip = state.room.is_current ? '已经进入本课堂的同学不受影响，还没进入的同学要用新码。'
       : '这是历史课堂：换码后学生不能再用旧码进来查看（新码也只能查看，不能递交、不计修为）。';
-    if (!window.confirm(`更换“${state.room.name}”的课堂码？\n\n旧码 ${state.room.code} 立即失效；${tip}`)) return;
+    const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+      eyebrow: '课堂码 · 更换',
+      title: `更换“${state.room.name}”的课堂码？`,
+      tone: 'warn',
+      icon: 'lock',
+      items: [
+        { kind: 'fold', head: `旧码 ${state.room.code} 立即失效`, body: tip },
+      ],
+      cancelText: '先不更换',
+      okText: '确认更换课堂码',
+    }) : window.confirm(`更换“${state.room.name}”的课堂码？\n\n旧码 ${state.room.code} 立即失效；${tip}`);
+    if (!ok) return;
     roomAction('更换课堂码', () => backend.rpc('ck_rotate_code', { p_classroom: Number(state.room.id) }));
   });
   $('[data-copy-link]').addEventListener('click', async () => {
@@ -1646,7 +1754,11 @@
     if (event.target.closest('[data-reply-close]')) { replyDialog.close(); return; }
     if (event.target.closest('[data-reply-send]')) { sendReply(); return; }
     const remove = event.target.closest('[data-reply-remove]');
-    if (remove && window.confirm('撤回这条回复？作者还没看到的就不会再弹出；已经看到的，作者那里也不再显示。')) {
+    if (!remove) return;
+    const okReply = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({ eyebrow: '匿名建议 · 撤回回复', title: '撤回这条回复？', tone: 'warn', icon: 'undo', message: '作者还没看到的就不会再弹出；已经看到的，作者端也不再显示。', cancelText: '先不撤回', okText: '确认撤回' })
+      : window.confirm('撤回这条回复？作者还没看到的就不会再弹出；已经看到的，作者那里也不再显示。');
+    if (okReply) {
       remove.disabled = true;
       try {
         await backend.rpc('ck_delete_feedback_reply', { p_id: Number(remove.dataset.replyRemove) || remove.dataset.replyRemove });
@@ -1847,7 +1959,11 @@
     if (!trash) return;
     const id = trash.dataset.fbDelete;
     const doc = feedbackRows.find((item) => String(item.id) === id);
-    if (!window.confirm(`确定删除这条建议吗？删除后无法恢复。\n\n${doc ? String(doc.text).slice(0, 60) : ''}`)) return;
+    const preview = doc ? String(doc.text).slice(0, 80) : '';
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({ eyebrow: '匿名建议 · 删除', title: '确定删除这条匿名建议？', tone: 'danger', icon: 'trash', quote: preview, message: '删除后无法恢复。', cancelText: '先不删除', okText: '确认删除', okIcon: 'trash' })
+      : window.confirm(`确定删除这条建议吗？删除后无法恢复。\n\n${preview}`);
+    if (!ok) return;
     trash.disabled = true;
     try {
       await backend.removeAll('feedback', { id: Number(id) || id });
@@ -3133,7 +3249,21 @@
   async function ltWarn(actor) {
     const row = ltAnom.rows.find((item) => item.actor_id === actor);
     if (!row) return;
-    const text = window.prompt(`给 ${row.name}（${row.sid}）发一条一次性警告：该生下次进云间灵田时弹出，点“我知道了”后不再弹。\n\n可以改一改下面的文字（300 字以内）：`, LT_WARN_TEXT);
+    const text = window.ClassLive && window.ClassLive.prompt
+      ? await window.ClassLive.prompt({
+        eyebrow: '云间灵田 · 异常警告',
+        title: `给 ${row.name}（${row.sid}）发送一次性警告`,
+        tone: 'warn',
+        icon: 'warn',
+        message: '该生下次进入云间灵田时弹出提醒，点“我知道了”后不再弹出。',
+        inputLabel: '警告内容（300 字以内，可修改）',
+        multiline: true,
+        maxLength: 300,
+        value: LT_WARN_TEXT,
+        cancelText: '取消',
+        okText: '发送警告',
+      })
+      : window.prompt(`给 ${row.name}（${row.sid}）发一条一次性警告：该生下次进云间灵田时弹出，点“我知道了”后不再弹。\n\n可以改一改下面的文字（300 字以内）：`, LT_WARN_TEXT);
     if (text === null) return;
     $('[data-lt-anom-status]').textContent = '正在发送……';
     try {
@@ -3145,7 +3275,22 @@
   }
   async function ltAnomBan(actor) {
     const row = ltAnom.rows.find((item) => item.actor_id === actor);
-    if (!row || !window.confirm(`给 ${row.name}（${row.sid}）销号吗？道号“${row.alias || ''}”\n\n销号后该生不能再进入云间灵田，道号换成“已销号”。以后可以在“谁是谁”里恢复。`)) return;
+    if (!row) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({
+        eyebrow: '云间灵田 · 销号处理',
+        title: `给 ${row.name}（${row.sid}）销号？`,
+        tone: 'danger',
+        icon: 'lock',
+        items: [
+          { kind: 'warn', head: `道号“${row.alias || '未命名'}”将替换为“已销号”`, body: '销号后该生无法再进入云间灵田。' },
+          { kind: 'safe', head: '后续可恢复', body: '之后如需撤销，可以在“谁是谁”列表里点击恢复。' },
+        ],
+        cancelText: '先不销号',
+        okText: '确认销号',
+      })
+      : window.confirm(`给 ${row.name}（${row.sid}）销号吗？道号“${row.alias || ''}”\n\n销号后该生不能再进入云间灵田，道号换成“已销号”。以后可以在“谁是谁”里恢复。`);
+    if (!ok) return;
     try {
       await backend.rpc('lt_admin_ban', { p_course: course.slug, p_actor: actor, p_ban: true });
       await ltAnomLoad();
@@ -3158,8 +3303,22 @@
     const p = lt.players.find((row) => row.actor_id === actor);
     if (!p) return;
     const who = `${p.name}（${p.sid}）`;
-    const text = window.prompt(`请${who}换一个道号吗？下次进云间灵田时弹出一张小纸条，带“去改名”按钮，看过以后不再弹；这次改名不占半年一次的机会。${Number(p.notice_unseen) ? '\n上一次的提醒还没看到，这次会换掉那一条。' : ''}\n\n可以改一改下面的话（300 字以内）：`,
-      `你的道号“${p.alias || ''}”可能会让一些同学觉得不太合适。方便的话，请换一个更雅致的道号吧，这次改名不占你半年一次的机会。谢谢理解！`);
+    const defNote = `你的道号“${p.alias || ''}”可能会让一些同学觉得不太合适。方便的话，请换一个更雅致的道号吧，这次改名不占你半年一次的机会。谢谢理解！`;
+    const text = window.ClassLive && window.ClassLive.prompt
+      ? await window.ClassLive.prompt({
+        eyebrow: '云间灵田 · 道号提醒',
+        title: `请 ${who} 更换一个道号`,
+        tone: 'teal',
+        icon: 'edit',
+        message: `该生下次进入云间灵田时会收到一张带“去改名”按钮的小纸条，看过后不再弹出；本次改名不占半年一次的机会。${Number(p.notice_unseen) ? '\n注意：上一次提醒对方尚未看到，本次将替换那一条。' : ''}`,
+        inputLabel: '小纸条内容（300 字以内，可修改）',
+        multiline: true,
+        maxLength: 300,
+        value: defNote,
+        cancelText: '取消',
+        okText: '发送提醒',
+      })
+      : window.prompt(`请${who}换一个道号吗？下次进云间灵田时弹出一张小纸条，带“去改名”按钮，看过以后不再弹；这次改名不占半年一次的机会。${Number(p.notice_unseen) ? '\n上一次的提醒还没看到，这次会换掉那一条。' : ''}\n\n可以改一改下面的话（300 字以内）：`, defNote);
     if (text === null) return;
     $('[data-lt-summary]').textContent = '正在发送……';
     try {
@@ -3177,10 +3336,29 @@
     const p = lt.players.find((row) => row.actor_id === actor);
     if (!p) return;
     const who = `${p.name}（${p.sid}）`;
-    const tip = on
-      ? `给 ${who} 销号吗？道号“${p.alias || ''}”\n\n销号后：该生不能再进入云间灵田，道号换成“已销号”，灵田不再出现在别人的道友名单里，服丹折算的网站修为也不再计入结算。之后可以点“恢复”撤销。`
-      : `恢复 ${who} 的灵田吗？\n\n恢复后该生可以重新进入云间灵田（要先重新起一个道号），服丹折算的网站修为重新计入结算。`;
-    if (!window.confirm(tip)) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm(on ? {
+        eyebrow: '云间灵田 · 销号处理',
+        title: `给 ${who} 销号？`,
+        tone: 'danger',
+        icon: 'lock',
+        items: [
+          { kind: 'warn', head: `道号“${p.alias || '未命名'}”变为“已销号”`, body: '该生不能再进入云间灵田，灵田不再出现在他人道友名单里，服丹折算的网站修为也不再计入结算。' },
+          { kind: 'safe', head: '之后随时可恢复', body: '如需撤销，可在此处点击“恢复”。' },
+        ],
+        cancelText: '先不销号',
+        okText: '确认销号',
+      } : {
+        eyebrow: '云间灵田 · 恢复账号',
+        title: `恢复 ${who} 的云间灵田？`,
+        tone: 'teal',
+        icon: 'check',
+        message: '恢复后该生可重新进入云间灵田（需先重新起一个道号），服丹折算的网站修为将重新计入结算。',
+        cancelText: '暂不恢复',
+        okText: '确认恢复',
+      })
+      : window.confirm(on ? `给 ${who} 销号吗？` : `恢复 ${who} 的灵田吗？`);
+    if (!ok) return;
     $('[data-lt-summary]').textContent = on ? '正在销号……' : '正在恢复……';
     try {
       await backend.rpc('lt_admin_ban', { p_course: course.slug, p_actor: actor, p_ban: !!on });
@@ -3563,7 +3741,10 @@
   async function ltPetRateSet() {
     const status = $('[data-lt-pet-status]'), input = $('[data-lt-pet-rate]'), rate = Math.round(Number(input.value) || 0);
     if (rate < 100 || rate > 100000) { status.textContent = '牌价要在 100 到 100000 之间（1 悟玉合多少灵石）。'; return; }
-    if (!window.confirm(`把今天的牌价设成 1 悟玉合 ${rate.toLocaleString('zh-CN')} 灵石？两门课共用这一个牌价，马上生效，明天起照常浮动。`)) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({ eyebrow: '云间灵田 · 悟玉牌价', title: `设为 1 悟玉 = ${rate.toLocaleString('zh-CN')} 灵石？`, tone: 'teal', icon: 'check', message: '两门课程共用这一个今日牌价，确认后立即生效，明天起恢复正常浮动。', cancelText: '暂不修改', okText: '确认设定牌价' })
+      : window.confirm(`把今天的牌价设成 1 悟玉合 ${rate.toLocaleString('zh-CN')} 灵石？两门课共用这一个牌价，马上生效，明天起照常浮动。`);
+    if (!ok) return;
     status.textContent = '正在设置……';
     try {
       await backend.rpc('lt_pet_rate_set', { p_rate: rate });
@@ -3590,11 +3771,22 @@
     ltTab.addEventListener('click', () => { ltLoad(); });
     ['[data-lt-enabled]', '[data-lt-water]', '[data-lt-clear]', '[data-lt-steal]', '[data-lt-plant]', '[data-lt-harvest]'].forEach((sel) => { const input = $(sel); if (input) ['input', 'change'].forEach((type) => input.addEventListener(type, () => { lt.dirty = true; })); });
     // 开关一拨就保存（2026-11-22 用户：“我开了以后刷新一下又关了”——原来拨了开关还要点“保存设置”才算数）；关掉会让学生进不了灵田，先确认
-    $('[data-lt-enabled]').addEventListener('change', () => {
+    $('[data-lt-enabled]').addEventListener('change', async () => {
       const box = $('[data-lt-enabled]');
-      if (!box.checked && !window.confirm('关闭云间灵田？关闭后学生面板“宗门”里看不到入口，正在灵田里的同学约 20 秒后也进不去；灵田里的数据都保留，之后可以再打开。')) {
-        box.checked = true;
-        return;
+      if (!box.checked) {
+        const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+          eyebrow: '云间灵田 · 开放开关',
+          title: '关闭本课程的云间灵田？',
+          tone: 'warn',
+          icon: 'lock',
+          items: [
+            { kind: 'fold', head: '隐藏入口并限制进入', body: '学生面板“宗门”里不再显示入口，正在灵田里的同学约 20 秒后也会被拦下。' },
+            { kind: 'safe', head: '所有灵田数据完整保留', body: '存档、灵石与物品均不丢失，随时可以再次打开。' },
+          ],
+          cancelText: '保持开放',
+          okText: '确认关闭灵田',
+        }) : window.confirm('关闭云间灵田？关闭后学生面板“宗门”里看不到入口，正在灵田里的同学约 20 秒后也进不去；灵田里的数据都保留，之后可以再打开。');
+        if (!ok) { box.checked = true; return; }
       }
       ltSwitchNote();
       ltSave();
@@ -3645,9 +3837,23 @@
         $('[data-lt-pet-promo-off]').addEventListener('click', () => promoSet({ ...ltPetPromoRead().promo, pct: ltPetPromoRead().bad.length ? LT_PET_PROMO.pct : ltPetPromoRead().promo.pct, until: '' }, '已改成没有活动，点“保存灵宠设置”才生效。'));
       }
       $('[data-lt-pet-rate-set]').addEventListener('click', ltPetRateSet);
-      $('[data-lt-pet-enabled]').addEventListener('change', () => {
+      $('[data-lt-pet-enabled]').addEventListener('change', async () => {
         const box = $('[data-lt-pet-enabled]');
-        if (!box.checked && !window.confirm('关闭灵宠？关闭后学生的云间灵田里看不到“灵宠”，约 20 秒后生效；已经结缘的灵宠、缴过的东西和进度都保留，之后可以再打开。')) { box.checked = true; return; }
+        if (!box.checked) {
+          const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+            eyebrow: '云间灵田 · 灵宠开关',
+            title: '关闭本课程的灵宠功能？',
+            tone: 'warn',
+            icon: 'lock',
+            items: [
+              { kind: 'fold', head: '学生端隐藏“灵宠”入口', body: '关闭后约 20 秒生效，学生在灵田里将暂时看不到“灵宠”。' },
+              { kind: 'safe', head: '已结缘灵宠与进度全部保留', body: '已经结缘的灵宠、缴过的材料和技能进度均不丢失，之后随时可重新打开。' },
+            ],
+            cancelText: '保持开放',
+            okText: '确认关闭灵宠',
+          }) : window.confirm('关闭灵宠？关闭后学生的云间灵田里看不到“灵宠”，约 20 秒后生效；已经结缘的灵宠、缴过的东西和进度都保留，之后可以再打开。');
+          if (!ok) { box.checked = true; return; }
+        }
         ltPetNote();
         // 阶段 384：灵宠技能里有不合规的项时整份不存——开关拨回原样，免得看着开了（关了）其实没存
         ltPetSave().then((done) => {
@@ -3919,7 +4125,11 @@
     const trash = event.target.closest('[data-leave-delete]');
     if (!trash) return;
     const row = state.leaves.find((item) => String(item.id) === trash.dataset.leaveDelete);
-    if (!row || !window.confirm(`撤销 ${row.name}（${row.sid}）${leaveRange(row)} 的请假吗？撤销后那几天按未登录处理（结算修为时也不再计请假）。`)) return;
+    if (!row) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({ eyebrow: '考勤与请假', title: `撤销 ${row.name}（${row.sid}）的请假？`, tone: 'warn', icon: 'undo', message: `将撤销 ${leaveRange(row)} 的请假记录；撤销后对应日期按未登录处理，结算修为时也不再计请假。`, cancelText: '先不撤销', okText: '确认撤销请假' })
+      : window.confirm(`撤销 ${row.name}（${row.sid}）${leaveRange(row)} 的请假吗？撤销后那几天按未登录处理（结算修为时也不再计请假）。`);
+    if (!ok) return;
     const status = $('[data-leave-status]');
     try {
       await backend.removeAll('leaves', { id: Number(row.id) || row.id });
@@ -4111,9 +4321,34 @@
     const name = row ? Array.from(row.names).join('、') : extra ? extra.name : '';
     const room = state.room;
     const klass = state.klass;
-    if (!window.confirm(extra
-      ? `确定把班外同学 ${name}（学号 ${sid}）从本班移除吗？\n\n会删除该生在本课堂“${room.name}”的加入记录、选择、作答、作业和弹幕，并撤销允许：从本班点名册移除，已登录的设备不能再递交，也不能再登录。此操作无法恢复，其他课堂的记录不受影响。\n\n（以后要加回，可在“登录安全”的班外加入申请里改为允许。）`
-      : `确定删除 ${name}（学号 ${sid}）在本课堂“${room.name}”的加入记录、选择、作答、作业和弹幕吗？此操作无法恢复，其他课堂不受影响。\n\n（学生如果再次用课堂码登录，会重新出现在名单里。）`)) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm(extra ? {
+        eyebrow: '加入名单 · 移除班外同学',
+        title: `把班外同学 ${name}（${sid}）从本班移除？`,
+        tone: 'danger',
+        icon: 'trash',
+        items: [
+          { kind: 'warn', head: '删除本堂课记录并移出点名册', body: `会删除该生在“${room.name}”的加入记录、选择、作答、作业和弹幕，并撤销允许（无法恢复，已登录设备不能再进入）。` },
+          { kind: 'safe', head: '其他课堂记录不受影响', body: '之后如需加回，可在“登录安全”的班外加入申请里重新改为允许。' },
+        ],
+        cancelText: '先不移除',
+        okText: '确认移除',
+        okIcon: 'trash',
+      } : {
+        eyebrow: '加入名单 · 删除记录',
+        title: `删除 ${name}（${sid}）在本课堂的记录？`,
+        tone: 'danger',
+        icon: 'trash',
+        items: [
+          { kind: 'warn', head: '清空本堂课全部作答数据', body: `将删除该生在“${room.name}”的加入记录、选择、作答、作业和弹幕，无法恢复。` },
+          { kind: 'safe', head: '其他课堂不受影响', body: '学生如果再次用课堂码登录，会重新出现在名单里。' },
+        ],
+        cancelText: '先不删除',
+        okText: '确认删除',
+        okIcon: 'trash',
+      })
+      : window.confirm(extra ? `确定把班外同学 ${name}（学号 ${sid}）从本班移除吗？` : `确定删除 ${name}（学号 ${sid}）在本课堂的记录吗？`);
+    if (!ok) return;
     const status = $('[data-checkin-status]');
     trash.disabled = true;
     status.textContent = '正在删除……';
@@ -5218,7 +5453,23 @@
       const id = trash.dataset.dmDelete;
       const doc = state.docs.danmaku.find((item) => String(item.id) === id);
       const preview = doc ? `${doc.name}：${dmPlain(doc.text).slice(0, 30)}` : '';
-      if (!window.confirm(`确定删除这条弹幕吗？\n\n${preview}\n\n删除后无法恢复，弹幕记录和导出里都不再有它，投屏上也会撤下。这条弹幕已经结算过修为的，会撤回相应修为；学生页面会弹窗提醒。\n\n只想不上屏可以点“隐藏”（不提醒，下次结算时不算）。`)) return;
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: '弹幕管理 · 彻底删除',
+          title: '确定删除这条弹幕？',
+          tone: 'danger',
+          icon: 'trash',
+          quote: preview,
+          items: [
+            { kind: 'warn', head: '无法恢复并撤回相应修为', body: '弹幕记录与导出中将不再保留它，投屏立即撤下；如已结算修为会撤回相应修为，并在学生端弹窗提醒。' },
+          ],
+          hint: '小提示：如果只是不想上屏且不提醒学生，请点“隐藏”（下次结算时也不计入）。',
+          cancelText: '先不删除',
+          okText: '确认删除弹幕',
+          okIcon: 'trash',
+        })
+        : window.confirm(`确定删除这条弹幕吗？\n\n${preview}`);
+      if (!ok) return;
       trash.disabled = true;
       const note = $('[data-dm-note]');
       note.textContent = '';
@@ -5592,10 +5843,15 @@
     if (b) { event.preventDefault(); openRefDialog(b.dataset.refOpen); }
   });
   if (refDialog) {
-    refDialog.addEventListener('change', (event) => {
+    refDialog.addEventListener('change', async (event) => {
       if (event.target.matches('[data-ref-class]')) {
         const next = state.classes.find((k) => String(k.id) === event.target.value);
-        if (refDirty() && !window.confirm(`“${refKlass.name}”的改动还没有保存，换班级就不要了。确定换吗？`)) { event.target.value = refKlass.id; return; }
+        if (refDirty()) {
+          const ok = window.ClassLive && window.ClassLive.confirm
+            ? await window.ClassLive.confirm({ eyebrow: '学生可见章节', title: `放弃“${refKlass.name}”未保存的改动？`, tone: 'warn', icon: 'warn', message: '切换班级后，当前勾选的改动不会被保存。', cancelText: '留在当前班', okText: '放弃并切换' })
+            : window.confirm(`“${refKlass.name}”的改动还没有保存，换班级就不要了。确定换吗？`);
+          if (!ok) { event.target.value = refKlass.id; return; }
+        }
         refKlass = next;
         paintRefDialog();
         $('[data-ref-result]', refDialog).textContent = '';
@@ -5604,7 +5860,7 @@
       const group = event.target.closest('[data-ref-group]');
       if (group) { refCount(group.dataset.refGroup); $('[data-ref-confirm]', refDialog).hidden = true; $('[data-ref-result]', refDialog).textContent = '改动还没有保存。'; }
     });
-    refDialog.addEventListener('click', (event) => {
+    refDialog.addEventListener('click', async (event) => {
       const b = event.target.closest('button');
       if (!b) return;
       if (b.dataset.refPreset) {
@@ -5626,7 +5882,12 @@
       } else if (b.hasAttribute('data-ref-sure')) saveRef([refKlass, ...state.classes.filter((k) => String(k.id) !== String(refKlass.id))]);
       else if (b.hasAttribute('data-ref-unsure')) $('[data-ref-confirm]', refDialog).hidden = true;
       else if (b.hasAttribute('data-ref-close')) {
-        if (refDirty() && !window.confirm('改动还没有保存，关掉就不要了。确定关掉吗？')) return;
+        if (refDirty()) {
+          const ok = window.ClassLive && window.ClassLive.confirm
+            ? await window.ClassLive.confirm({ eyebrow: '学生可见章节', title: '放弃未保存的改动并关闭？', tone: 'warn', icon: 'warn', message: '当前的章节勾选尚未保存，关闭窗口后改动将丢失。', cancelText: '继续编辑', okText: '放弃并关闭' })
+            : window.confirm('改动还没有保存，关掉就不要了。确定关掉吗？');
+          if (!ok) return;
+        }
         if (refDialog.close) refDialog.close(); else refDialog.removeAttribute('open');
       }
     });
@@ -5666,7 +5927,22 @@
 
   // ---------------- 班级：重命名、删除 ----------------
   $('[data-class-rename]').addEventListener('click', async () => {
-    const name = (window.prompt('新的班级名称', state.klass.name) || '').trim();
+    const typed = window.ClassLive && window.ClassLive.prompt
+      ? await window.ClassLive.prompt({
+        eyebrow: '班级管理 · 重命名',
+        title: '修改班级名称',
+        tone: 'teal',
+        icon: 'edit',
+        inputLabel: '新的班级名称',
+        value: state.klass.name,
+        maxLength: 60,
+        required: true,
+        requiredError: '请填写班级名称。',
+        cancelText: '取消',
+        okText: '保存名称',
+      })
+      : window.prompt('新的班级名称', state.klass.name);
+    const name = (typed || '').trim();
     if (!name || name === state.klass.name) return;
     const status = $('[data-class-status]');
     try {
@@ -5689,7 +5965,22 @@
     const room = state.room;
     if (!room) return;
     const live = room.is_current ? '\n\n这是当前课堂：删除后学生不能再用这个课堂码进入，需要重新发布课堂。' : '';
-    if (!window.confirm(`确定删除课堂“${room.name}”（${room.code}）及其加入记录、选择、作答、作业、弹幕和匿名建议吗？此操作无法恢复；本班其他课堂和点名册不受影响。${live}`)) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({
+        eyebrow: '高危操作 · 删除课堂',
+        title: `最后确认：彻底删除课堂“${room.name}”？`,
+        tone: 'danger',
+        icon: 'trash',
+        items: [
+          { kind: 'warn', head: `课堂码 ${room.code} 全部记录将被清除`, body: `加入记录、选择、作答、作业、弹幕和匿名建议都会永久删除，无法恢复。${room.is_current ? '这是当前课堂，删除后学生不能再用该码进入，需重新发布。' : ''}` },
+          { kind: 'safe', head: '其他课堂与点名册不受影响', body: '本班其他课堂与点名册数据会完整保留。' },
+        ],
+        cancelText: '先不删除',
+        okText: '确认彻底删除',
+        okIcon: 'trash',
+      })
+      : window.confirm(`确定删除课堂“${room.name}”（${room.code}）及其加入记录、选择、作答、作业、弹幕和匿名建议吗？此操作无法恢复；本班其他课堂和点名册不受影响。${live}`);
+    if (!ok) return;
     const status = $('[data-clear-status]');
     clearButton.disabled = true;
     status.textContent = '正在删除……';
@@ -6472,14 +6763,26 @@
     const reset = event.target.closest('[data-sect-reset]');
     if (!reset) return;
     const row = sectRows.find((item) => String(item.id) === reset.dataset.sectReset);
-    if (!row || !window.confirm(`解除 ${row.name || row.sid} 的选择（${sectName(row.sect)}）？解除后这位同学可以重新拜入宗门或做散修（改投机会也恢复），${sectName(row.sect)}的宗门分减去其修为。`)) return;
+    if (!row) return;
+    const ok = window.ClassLive && window.ClassLive.confirm
+      ? await window.ClassLive.confirm({
+        eyebrow: '宗门管理 · 解除选择',
+        title: `解除 ${row.name || row.sid} 的宗门选择（${sectName(row.sect)}）？`,
+        tone: 'warn',
+        icon: 'undo',
+        message: `解除后，该生可重新拜入宗门或做散修（改投机会同步恢复），${sectName(row.sect)}的宗门分将减去其修为。`,
+        cancelText: '先不解除',
+        okText: '确认解除',
+      })
+      : window.confirm(`解除 ${row.name || row.sid} 的选择（${sectName(row.sect)}）？解除后这位同学可以重新拜入宗门或做散修（改投机会也恢复），${sectName(row.sect)}的宗门分减去其修为。`);
+    if (!ok) return;
     reset.disabled = true;
     try {
       await backend.removeAll('sectmembers', { id: Number(row.id) || row.id });
       await loadSects();
     } catch (error) {
       console.error(error);
-      window.alert(`没有解除成功：${error.message || error}`);
+      if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '宗门管理', title: '没有解除成功', message: String((error && error.message) || error), tone: 'warn', icon: 'warn' }); else window.alert(`没有解除成功：${error.message || error}`);
     }
     renderRealms();
   });
@@ -8193,7 +8496,20 @@
       const id = (devAllow || devDeny).dataset[devAllow ? 'secDevAllow' : 'secDevDeny'];
       const row = sec.devreqs.find((item) => String(item.id) === id);
       if (!row) return;
-      if (devAllow && !window.confirm(`允许 ${row.name}（学号 ${row.sid}）用这台新设备登录？\n\n这台设备：${[row.ua, row.ip].filter(Boolean).join(' · ') || '没有记录'}\n7 天内已有 ${row.devices} 台新设备。\n\n确认是本人自己的手机或电脑再允许；如果怀疑是交给 AI 或别人代登，请点“取消”后选“拒绝”。`)) return;
+      if (devAllow) {
+        const devInfo = [row.ua, row.ip].filter(Boolean).join(' · ') || '没有记录';
+        const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+          eyebrow: '登录安全 · 新设备审批',
+          title: `允许 ${row.name}（${row.sid}）使用这台新设备？`,
+          tone: 'warn',
+          icon: 'lock',
+          quote: `设备信息：${devInfo}\n7 天内已有 ${row.devices} 台新设备`,
+          hint: '请先确认是本人自己的手机或电脑再允许；如怀疑交给 AI 或他人代登，请点“先不允许”后选“拒绝”。',
+          cancelText: '先不允许',
+          okText: '确认允许登录',
+        }) : window.confirm(`允许 ${row.name}（学号 ${row.sid}）用这台新设备登录？`);
+        if (!ok) return;
+      }
       await secAction(devAllow ? `允许 ${row.name} 的新设备` : `拒绝 ${row.name} 的新设备`,
         () => backend.rpc('ck_decide_device', { p_id: Number(row.id) || row.id, p_allow: Boolean(devAllow) }));
       return;
@@ -8202,7 +8518,21 @@
       const id = (pinAllow || pinDeny).dataset[pinAllow ? 'secPinAllow' : 'secPinDeny'];
       const row = sec.pinreqs.find((item) => String(item.id) === id);
       if (!row) return;
-      if (pinAllow && !window.confirm(`同意重设 ${row.name}（学号 ${row.sid}）的密码？\n\n同意后旧密码作废，只有提出申请的那台设备能设新密码；该生已经登录过的其他设备照常使用。\n请先确认是本人申请的（例如课上当面问一下）。`)) return;
+      if (pinAllow) {
+        const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+          eyebrow: '登录安全 · 密码重设',
+          title: `同意重设 ${row.name}（${row.sid}）的密码？`,
+          tone: 'warn',
+          icon: 'lock',
+          items: [
+            { kind: 'fold', head: '旧密码作废，申请设备可设新密码', body: '仅提出本次申请的那台设备可设置新密码；该生此前已登录的其他设备照常使用。' },
+            { kind: 'info', head: '建议先确认系本人申请', body: '例如课上当面核实后再批准。' },
+          ],
+          cancelText: '先不同意',
+          okText: '确认同意重设',
+        }) : window.confirm(`同意重设 ${row.name}（学号 ${row.sid}）的密码？`);
+        if (!ok) return;
+      }
       await secAction(pinAllow ? `同意重设 ${row.name} 的密码` : `拒绝 ${row.name} 的密码申请`,
         () => backend.rpc('ck_decide_pin_request', { p_id: Number(row.id) || row.id, p_allow: Boolean(pinAllow) }));
       return;
@@ -8222,9 +8552,34 @@
       const id = (allow || reject).dataset[allow ? 'secAllow' : 'secReject'];
       const row = sec.requests.find((item) => String(item.id) === id);
       if (!row) return;
-      if (allow && !window.confirm(`把 ${row.name}（学号 ${row.sid}）加进本班点名册？\n\n加进点名册后和本班同学一样：作答、弹幕计入统计，参与修为和修为榜。只想让他看内容、做题的话，请点“允许旁听”。`)) return;
-      if (reject && (row.status === 'approved' || row.status === 'audit')
-        && !window.confirm(`撤销${row.status === 'audit' ? '旁听' : '允许'} ${row.name}（学号 ${row.sid}）？${row.status === 'audit' ? '该生' : '该生会从本班点名册移除，'}已登录的设备不能再进入，也不能再登录。`)) return;
+      if (allow) {
+        const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+          eyebrow: '登录安全 · 班外加入',
+          title: `把 ${row.name}（${row.sid}）加进本班点名册？`,
+          tone: 'teal',
+          icon: 'check',
+          items: [
+            { kind: 'safe', head: '纳入本班正式统计', body: '加进点名册后与本班同学一样：作答、弹幕计入统计，参与修为和修为榜。' },
+            { kind: 'info', head: '仅听课做题请选“允许旁听”', body: '如果不希望计入本班修为和统计，可取消后点“允许旁听”。' },
+          ],
+          cancelText: '暂不加入',
+          okText: '确认加进点名册',
+        }) : window.confirm(`把 ${row.name}（学号 ${row.sid}）加进本班点名册？`);
+        if (!ok) return;
+      }
+      if (reject && (row.status === 'approved' || row.status === 'audit')) {
+        const isAudit = row.status === 'audit';
+        const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
+          eyebrow: '登录安全 · 撤销权限',
+          title: `撤销 ${row.name}（${row.sid}）的${isAudit ? '旁听' : '加入允许'}？`,
+          tone: 'danger',
+          icon: 'lock',
+          message: `${isAudit ? '撤销后该生' : '撤销后该生会从本班点名册移除，'}已登录的设备不能再进入本班，也无法再次登录。`,
+          cancelText: '先不撤销',
+          okText: '确认撤销',
+        }) : window.confirm(`撤销${isAudit ? '旁听' : '允许'} ${row.name}（学号 ${row.sid}）？`);
+        if (!ok) return;
+      }
       await secAction(allow ? `把 ${row.name} 加进点名册` : `拒绝 ${row.name}`, async () => {
         await backend.rpc('ck_decide_request', { p_id: Number(row.id) || row.id, p_allow: Boolean(allow) });
         await loadClasses();
@@ -8235,7 +8590,21 @@
       await secAction(`解锁学号 ${unlock.dataset.secUnlock}`, () => backend.rpc('ck_unlock_pin', { p_class: secClassId(), p_sid: unlock.dataset.secUnlock }));
     } else if (reset) {
       const sid = reset.dataset.secReset;
-      if (!window.confirm(`重置 ${reset.dataset.secName}（学号 ${sid}）的密码？\n\n该生所有已登录的设备都要回首页重新登录，并重新设置密码。\n如果是有人冒用了这个学号，重置后请让本人马上重新登录、设置新密码。`)) return;
+      const ok = window.ClassLive && window.ClassLive.confirm
+        ? await window.ClassLive.confirm({
+          eyebrow: '登录安全 · 重置密码',
+          title: `重置 ${reset.dataset.secName}（${sid}）的密码？`,
+          tone: 'danger',
+          icon: 'lock',
+          items: [
+            { kind: 'warn', head: '全部已登录设备强制重新登录', body: '该生所有已登录设备都会退出，需要回首页重新登录并设置新密码。' },
+            { kind: 'info', head: '冒用处理建议', body: '如怀疑有人冒用学号，重置后请提醒本人立即重新登录并设好新密码。' },
+          ],
+          cancelText: '先不重置',
+          okText: '确认重置密码',
+        })
+        : window.confirm(`重置 ${reset.dataset.secName}（学号 ${sid}）的密码？`);
+      if (!ok) return;
       await secAction(`重置学号 ${sid} 的密码`, () => backend.rpc('ck_reset_pin', { p_class: secClassId(), p_sid: sid }));
     }
   });

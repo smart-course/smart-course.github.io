@@ -378,7 +378,7 @@
     } else ({ pages, note } = await courseNotes());
     const units = Array.from(pages.keys()).sort();
     const count = units.reduce((n, u) => n + pages.get(u).size, 0);
-    if (!count) { window.alert(scope === 'page' ? '本页还没有写教师备注。' : `本课程还没有教师备注${note}。`); return; }
+    if (!count) { const m = scope === 'page' ? '本页还没有写教师备注。' : `本课程还没有教师备注${note}。`; if (window.ClassLive && window.ClassLive.alert) await window.ClassLive.alert({ eyebrow: '教师备注', title: '暂无可导出的备注', message: m, tone: 'info', icon: 'info' }); else window.alert(m); return; }
     const head = `${COURSE_NAME} · ${scope === 'page' ? `${unitLabel(unit)} ${pageTitle()}` : '全部页面'}`;
     const when = new Date().toLocaleString('zh-CN', { hour12: false });
     const name = `教师备注_${COURSE_NAME}_${scope === 'page' ? unitLabel(unit).replace(/\s+/g, '') : '全部'}_${stamp()}`;
@@ -441,14 +441,14 @@
       const button = event.target.closest('[data-tn-export]');
       if (button) {
         const [scope, kind] = button.dataset.tnExport.split('-');
-        exportNotes(scope, kind === 'text' ? 'text' : 'word').catch((problem) => window.alert(`没有导出：${(problem && problem.message) || problem}`));
+        exportNotes(scope, kind === 'text' ? 'text' : 'word').catch((problem) => { const m = String((problem && problem.message) || problem); if (window.ClassLive && window.ClassLive.alert) window.ClassLive.alert({ eyebrow: '教师备注', title: '导出没有成功', message: m, tone: 'warn', icon: 'warn' }); else window.alert(`没有导出：${m}`); });
         return;
       }
       if (event.target.closest('[data-tn-open]')) {
         const opened = items.filter((it) => hasText(book[it.key]));
         opened.forEach((it) => { it.box.open = true; });
         if (opened[0]) opened[0].box.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        else window.alert('本页还没有写教师备注。');
+        else if (window.ClassLive && window.ClassLive.alert) window.ClassLive.alert({ eyebrow: '教师备注', title: '本页还没有写教师备注', message: '在各板块下方点击“教师备注”即可随手记录授课要点。', tone: 'info', icon: 'info' }); else window.alert('本页还没有写教师备注。');
       }
     });
   }
