@@ -100,10 +100,13 @@
   }
   const caseMap = new Map((course.cases || []).map((item) => [item.number, item]));
   const unitMap = new Map((course.units || []).map((item) => [item.unit, item]));
-  // 政经的期中考查作业（examNN，2026-10-28）也当作单元：发布、课堂卡片、打开页面都和案例一样，但不进上课范围和修为结算
+  // 政经的期中考查作业（examNN，2026-10-28）与习经出题／答题攻防战（qbNN，2026-12-19）也当作单元：发布、课堂卡片、打开页面都一致，但不进上课范围和自动修为满分
   const EXAMS = course.exams || [];
-  const chapterMap = new Map(course.chapters.concat(EXAMS).map((item) => [item.id, item]));
+  const BATTLES = course.battles || [];
+  const chapterMap = new Map(course.chapters.concat(EXAMS, BATTLES).map((item) => [item.id, item]));
   const isExam = (id) => /^exam\d{2}$/.test(String(id || ''));
+  const isBattle = (id) => /^qb\d{2}$/.test(String(id || ''));
+  const isExtra = (id) => isExam(id) || isBattle(id);
   const TRASH_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
   const ACTION_HEAD = '<th class="tw-col-action"><span class="sr-only">删除</span></th>';
   // 表格里的状态小标签和细进度条（2026-11-22 用户：“第一档先做吧”）：ok 绿、bad 红、warn 黄、mute 灰；时间等补充写成后面的灰色小字
@@ -679,12 +682,13 @@
   const chapterLabel = (room) => {
     const chapter = chapterMap.get(room.chapter);
     if (chapter && isExam(room.chapter)) return `期中考查作业 · ${chapter.title}（${chapter.case}）`;
+    if (chapter && isBattle(room.chapter)) return `${chapter.cn} · ${chapter.title}`;
     return (chapter ? `${chapter.cn} ${chapter.title}` : room.chapter) + (room.case_no ? ` · 案例 ${String(room.case_no).padStart(2, '0')}` : '');
   };
   const roomCases = () => {
     const chapter = state.room && chapterMap.get(state.room.chapter);
     const only = state.room && Number(state.room.case_no);
-    return chapter ? chapter.cases.map((item) => caseMap.get(item.number)).filter((item) => item && (!only || Number(item.number) === only)) : [];
+    return chapter && Array.isArray(chapter.cases) ? chapter.cases.map((item) => caseMap.get(item.number)).filter((item) => item && (!only || Number(item.number) === only)) : [];
   };
 
   // 课堂备注（2026-12-09 阶段 375 老师：“教师控制台，在每个章节的登录码那个卡片上，右上角增加一个备注按钮，点击进去可以记录教师对于本堂课的感想，
@@ -828,11 +832,13 @@
     $('[data-room-name]').textContent = room.name;
     if (roomNotes) roomNotes.big($('[data-room-note-big]'), room);
     const chapter = chapterMap.get(room.chapter);
+    const battleRoom = isBattle(room.chapter);
     $('[data-room-chapter]').textContent = !chapter ? room.chapter : isExam(room.chapter)
       ? `${chapterLabel(room)}；${chapter.type}题，总分 100 分，${chapter.words} 字左右`
+      : battleRoom ? `${chapterLabel(room)}；随机均分 A／B 组，AI 辅助出题／互攻答题，均分更低一方败`
       : PLAIN ? `${chapterLabel(room)}（${chapter.chapter}）`
       : CONCEPT ? `${chapterLabel(room)}（教材：${chapter.chapter}）`
-      : `${chapterLabel(room)}：${chapter.cases.map((item) => `案例${item.number} ${item.title}`).join('；')}`;
+      : `${chapterLabel(room)}：${(chapter.cases || []).map((item) => `案例${item.number} ${item.title}`).join('；')}`;
     const open = $('[data-room-classroom]');
     // 带上课堂编号：同一个班同时开放几个课堂时，投屏页打开的就是这一个（ClassLive.pickRoom）
     open.href = chapter ? `/${chapter.file}?class=${encodeURIComponent(state.klass.id)}&room=${encodeURIComponent(room.id)}` : '#';
@@ -879,6 +885,15 @@
     renderDanmaku();
     // 经营游戏 · 向新之城（2026-12-10 阶段 386，live-city.js）：只在有这个游戏的章节（习经第八章）的课堂显示“向新之城”标签，点开读这堂课的全班成绩
     if (window.ClassLiveCity) window.ClassLiveCity.teacherRoom({ backend, course, klass: state.klass, room, office: window.ClassLive.office });
+    // 出题／答题攻防战（2026-12-19 阶段 414，live-qbattle.js）：只在习经 qbNN 课堂显示“攻防战”标签
+    if (window.ClassLiveQBattle) window.ClassLiveQBattle.teacherRoom({ backend, course, klass: state.klass, room, office: window.ClassLive.office });
+    if (battleRoom) {
+      const curTab = $('[role="tab"][aria-selected="true"]');
+      if (curTab && (curTab.dataset.tab === 'choices' || curTab.dataset.tab === 'answers')) {
+        const qbTab = $('[data-tab="qbattle"]');
+        if (qbTab && !qbTab.hidden) qbTab.click();
+      }
+    }
   }
 
   const actionStatus = (text) => { $('[data-room-action-status]').textContent = text || ''; };
@@ -989,7 +1004,7 @@
     const room = state.room;
     const id = room ? String(room.id) : '';
     if (id !== revealFor) { revealInfo = null; revealFor = id; renderRevealInfo(); }
-    if (!room || PLAIN || isExam(room.chapter)) return;
+    if (!room || PLAIN || isExtra(room.chapter)) return;
     try {
       const value = await backend.rpc('ck_revealed_items', { p_classroom: Number(room.id) });
       if (revealFor !== id) return;
@@ -1205,20 +1220,28 @@
         + `<option value="${chapter.id}">${esc(chapter.cn)} · 两个案例一起（案例 ${chapter.cases.map((item) => pad2(item.number)).join('、')}）</option></optgroup>`;
     }).join('');
   }
-  // 发布期中考查作业（2026-10-28 用户：“增加一个发布期中考查作业的选项，把‘课后自修’中的申论式大题作为可发布的选项”）：
-  // 同一个对话框换成期中考查的题目列表；默认保留本班其他开放中的课堂（照常上课），名称预填“期中考查作业”
-  let publishExam = false;
-  function openPublish(exam) {
-    publishExam = exam;
+  // 发布期中考查作业（2026-10-28）与习经出题／答题攻防战（2026-12-19 阶段 414）：
+  // 复用同一个发布对话框；mode：'class' | 'exam' | 'battle'；默认保留本班其他开放中的课堂（不中断正常周课）
+  let publishMode = 'class';
+  let battleChapPicker = null;
+  function openPublish(mode) {
+    publishMode = mode === true ? 'exam' : (mode || 'class');
+    const exam = publishMode === 'exam';
+    const battle = publishMode === 'battle';
+    const extra = exam || battle;
     $('[data-publish-error]').textContent = '';
-    $('[data-publish-title]').textContent = exam ? '发布期中考查作业' : '发布本周课堂';
-    $('[data-publish-enter-row]').hidden = exam;   // 期中考查作业一发布就能进（有递交截止时间）
-    publishForm.elements.enter.checked = false;
-    $('[data-publish-unit]').textContent = exam ? '考查题目' : `本次${UNIT}`;
+    $('[data-publish-title]').textContent = exam ? '发布期中考查作业' : battle ? '发布出题／答题攻防战' : '发布本周课堂';
+    $('[data-publish-enter-row]').hidden = exam;   // 期中考查作业一发布就能进；攻防战可勾选立即开放（默认勾选）
+    publishForm.elements.enter.checked = battle;
+    $('[data-publish-unit]').textContent = exam ? '考查题目' : battle ? '攻防战作业' : `本次${UNIT}`;
     $('[data-publish-exam-hint]').hidden = !exam;
-    $('[data-publish-hint]').hidden = exam;
-    $('[data-publish-case-hint]').hidden = exam || CONCEPT;
-    $('[data-publish-deadline]').hidden = !exam;
+    const btHint = $('[data-publish-battle-hint]');
+    if (btHint) btHint.hidden = !battle;
+    const btChaps = $('[data-publish-battle-chaps]');
+    if (btChaps) btChaps.hidden = !battle;
+    $('[data-publish-hint]').hidden = extra;
+    $('[data-publish-case-hint]').hidden = extra || CONCEPT;
+    $('[data-publish-deadline]').hidden = !extra;
     if (exam && !publishForm.elements.deadline.value) {
       const due = new Date();
       due.setDate(due.getDate() + 7);
@@ -1229,21 +1252,33 @@
       publishForm.elements.chapter.innerHTML = EXAMS.map((item) => `<option value="${item.id}">${esc(item.case)} · ${esc(item.type)}题：${esc(item.title)}</option>`).join('');
       if (state.room && isExam(state.room.chapter)) publishForm.elements.chapter.value = state.room.chapter;
       publishForm.elements.keep.checked = true;
-      if (!publishForm.elements.name.value.trim()) publishForm.elements.name.value = '期中考查作业';
+      if (!publishForm.elements.name.value.trim() || publishForm.elements.name.value.trim() === '出题／答题攻防战') publishForm.elements.name.value = '期中考查作业';
+    } else if (battle) {
+      publishForm.elements.chapter.innerHTML = BATTLES.map((item) => `<option value="${item.id}">${esc(item.cn)} · ${esc(item.title)}</option>`).join('');
+      publishForm.elements.keep.checked = true;
+      if (!publishForm.elements.name.value.trim() || publishForm.elements.name.value.trim() === '期中考查作业') publishForm.elements.name.value = '出题／答题攻防战';
+      if (btChaps && window.ClassLiveQBattle && window.ClassLiveQBattle.mountChapterPicker) {
+        battleChapPicker = window.ClassLiveQBattle.mountChapterPicker(btChaps, course.chapters || [], null, scopeIds(state.klass));
+      }
     } else {
       fillChapterOptions();
-      if (state.room && !isExam(state.room.chapter)) publishForm.elements.chapter.value = state.room.case_no ? `${state.room.chapter}|${state.room.case_no}` : state.room.chapter;
+      if (state.room && !isExtra(state.room.chapter)) publishForm.elements.chapter.value = state.room.case_no ? `${state.room.chapter}|${state.room.case_no}` : state.room.chapter;
       publishForm.elements.keep.checked = false;
-      if (publishForm.elements.name.value.trim() === '期中考查作业') publishForm.elements.name.value = '';
+      if (['期中考查作业', '出题／答题攻防战'].includes(publishForm.elements.name.value.trim())) publishForm.elements.name.value = '';
     }
     if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
     publishForm.elements.name.focus();
   }
-  $('[data-publish-open]').addEventListener('click', () => openPublish(false));
+  $('[data-publish-open]').addEventListener('click', () => openPublish('class'));
   const examButton = $('[data-publish-exam]');
   if (examButton) {
     examButton.hidden = !EXAMS.length;
-    examButton.addEventListener('click', () => openPublish(true));
+    examButton.addEventListener('click', () => openPublish('exam'));
+  }
+  const battleButton = $('[data-publish-battle]');
+  if (battleButton) {
+    battleButton.hidden = !BATTLES.length;
+    battleButton.addEventListener('click', () => openPublish('battle'));
   }
   $('[data-publish-cancel]').addEventListener('click', () => dialog.close());
   publishForm.addEventListener('submit', async (event) => {
@@ -1256,7 +1291,9 @@
     try {
       const [chapterId, caseNo] = publishForm.elements.chapter.value.split('|');
       const keep = publishForm.elements.keep.checked;
-      const due = publishExam ? fromInput(publishForm.elements.deadline.value) : null;
+      const publishExam = publishMode === 'exam';
+      const publishBattle = publishMode === 'battle';
+      const due = (publishExam || publishBattle) ? fromInput(publishForm.elements.deadline.value) : null;
       const args = { p_course: course.slug, p_name: name, p_chapter: chapterId,
         p_class: Number(state.klass.id) || state.klass.id, ...(caseNo ? { p_case: Number(caseNo) } : {}), ...(keep ? { p_keep: true } : {}) };
       // 2026-12-17 阶段 407：本周课堂默认先不让学生进入；后台还没有这个函数时退回原来的发布（一发布就能进）
@@ -1282,14 +1319,32 @@
           dueNote = `；递交截止时间没有设置上（${missingFunction(problem) ? '后台还没有这个功能，数据库语句尚未执行' : problem.message || problem}）`;
         }
       }
+      if (publishBattle && room && room.id != null) {
+        try {
+          const allowed = battleChapPicker ? battleChapPicker.get() : [];
+          await backend.rpc('ck_qb_stage', {
+            p_classroom: Number(room.id) || room.id,
+            p_phase: 'lobby',
+            p_config: { points_per_q: 5, flag_threshold: 3, allowed_chapters: allowed },
+          });
+        } catch (problem) {
+          console.warn('[攻防战] 初始化限定章节范围未写入：', problem);
+        }
+      }
       dialog.close();
       publishForm.elements.name.value = '';
       publishForm.elements.keep.checked = false;
       publishForm.elements.deadline.value = '';
       await loadRooms(room && room.id);
+      if (publishBattle) {
+        const qbTab = $('[data-tab="qbattle"]');
+        if (qbTab && !qbTab.hidden) qbTab.click();
+      }
       if (wait) actionStatus('已发布：学生在“我的课堂”里看得到这次课，还进不去。上课时打开“学生可进入”，他们的卡片就会变亮');
       else actionStatus(waitNote ? `已发布${waitNote}` : window.ClassJoinCode && window.ClassJoinCode.isNew(state.klass)   // 新班级没有课堂码（2026-12-09 阶段 377）
-        ? (publishExam ? `已发布期中考查作业：学生登录后在“我的课堂”里进入${dueNote}` : '已发布：学生登录后在“我的课堂”里进入（学生入口链接、二维码在课堂卡片上）')
+        ? (publishBattle ? `已发布出题／答题攻防战：学生登录后在“我的课堂”进入，可在「攻防战」标签或「课堂完整版」随机分组与主持${dueNote}`
+          : publishExam ? `已发布期中考查作业：学生登录后在“我的课堂”里进入${dueNote}` : '已发布：学生登录后在“我的课堂”里进入（学生入口链接、二维码在课堂卡片上）')
+        : publishBattle ? `已发布出题／答题攻防战：课堂码 ${room.code}${dueNote}`
         : publishExam ? `已发布期中考查作业：课堂码 ${room.code}（学生在首页用它登录进入）${dueNote}` : `已发布：课堂码 ${room.code}`);
     } catch (error) {
       console.error(error);
@@ -5546,6 +5601,12 @@
       return card({ href: `/${chapter.file}${classQuery}`, cls: status ? ` ${status.cls}` : '', badge: esc(numberOf(chapter)), label: chapter.cn, status, title: chapter.title,
         sub: PLAIN ? esc(chapter.chapter) : CONCEPT ? `教材：${esc(chapter.chapter)}` : chapter.cases.map((item) => `案例${item.number} ${esc(item.title)}`).join('<br>') });
     }).join('')
+      // 额外可发布作业（2026-12-19 阶段 414：习经出题／答题攻防战，支持随时打开玩法演示模式）
+      + (course.battles || []).map((bt) => {
+        const status = stateOf(bt);
+        return card({ href: `/${bt.file}${classQuery ? `${classQuery}&demo=1` : '?demo=1'}`, cls: ` is-notes${status ? ` ${status.cls}` : ''}`, badge: '攻', label: '额外作业 · 含演示模式', status, title: bt.cn,
+          sub: `${esc(bt.title)}：打开课堂完整版并支持纯本机「玩法演示模式」（不写数据，可随时投屏向学生讲解规则与公平计分）。` });
+      }).join('')
       // 教师工具页（《金融机构与市场》：课堂模拟控制台、期中经营模拟成绩）
       + (course.tools || []).map((tool) => card({ href: `/${tool.file}${classQuery}`, cls: ' is-notes', badge: pickSvg('users', 20), label: '教师工具', title: tool.title, sub: esc(tool.note) })).join('')
       // 知识图谱（2026-12-03，排在理论知识点总结前面）：全书知识点连成一张图；政经教师版多画各案例“概念串联”的先后
@@ -6648,6 +6709,7 @@
     wordgame: '猜词游戏第一', puzzle: '情境猜谜第一个猜中', pk: 'PK 对决·两人上台胜者', timeline: 'PK 对决·时间轴排排站（全班分队胜队）',
     team: 'PK 对决·全班分队胜队（擂台抢答、因果链拼图赛、数据猜猜猜）', debate: '辩论赛', biz: '经营沙盘', discuss: '分组讨论', rush: '随机抢答',
     quest: '小资料分析闯关', feedback: '匿名建议（2026-11-24 以前）', adopt: '匿名建议被采纳', mood: '点笑脸', week: '一周登录满 3 天', reflect: '课后心得',
+    qbattle: '出题／答题攻防战',
   };
   const bonusText = (kinds, sep) => Object.entries(kinds || {}).filter(([, pts]) => Number(pts)).sort((a, b) => b[1] - a[1])
     .map(([kind, pts]) => `${BONUS_KIND_NAME[kind] || kind} ${Math.round(pts * 10) / 10}`).join(sep || '；');
@@ -7689,7 +7751,7 @@
     const pctOf = (a, b) => (b ? Math.round((a * 1000) / b) / 10 : 0);
     const unitTitle = (unit) => { const info = chapterMap.get(unit) || unitMap.get(unit); return info ? `${info.cn || (info.number ? `案例${info.number}` : '')} ${info.title || ''}`.trim() || unit : unit || ''; };
     const inRoomScope = (classroom) => !room || String(classroom) === String(room.id);
-    const isExamRoom = (r) => /^exam/.test(String(r.chapter || ''));
+    const isExamRoom = (r) => /^(exam|qb)/.test(String(r.chapter || ''));
     // 每个课堂的上课日：本班同学签到最多的那一天（没有签到就用发布日期）
     const checkByRoom = new Map();
     L.checkins.filter((c) => inRoster(c.sid) && !c.makeup).forEach((c) => {   // 请假补做的登录不算到课（2026-11-19）
@@ -8196,7 +8258,7 @@
   //   marks {条目: 2 掌握了 / 1 基本懂 / 0 还没懂}，body 心得。只统计点名册上的同学（班外允许加入的不算，同学情分析）；“隐藏姓名”与学情分析共用
   const rfState = { run: 0, key: '', rows: null, at: 0, missing: false, export: null };
   const reflectCases = (room) => {
-    if (!room || isExam(room.chapter)) return [];
+    if (!room || isExtra(room.chapter)) return [];
     if (CONCEPT) {
       const unit = unitMap.get(room.chapter);
       return unit ? [{ no: String(unit.number).padStart(2, '0'), title: unit.title, items: (unit.concepts || []).map((k, i) => ({ id: k.id, label: `概念 ${i + 1} · ${k.name}` })) }] : [];
@@ -8208,7 +8270,7 @@
   };
   function paintReflectRooms() {
     const select = $('[data-rf-room]');
-    const rooms = state.rooms.filter((room) => !isExam(room.chapter));
+    const rooms = state.rooms.filter((room) => !isExtra(room.chapter));
     const keep = select.value;
     select.innerHTML = `<option value="all">本班全部课堂（概览）</option>${rooms.map((room) => `<option value="${esc(room.id)}">${esc(room.name)} · ${esc(chapterLabel(room))}</option>`).join('')}`;
     const want = keep && (keep === 'all' || rooms.some((room) => String(room.id) === keep)) ? keep
@@ -8216,7 +8278,7 @@
     select.value = want;
   }
   async function loadReflections(force) {
-    const rooms = state.rooms.filter((room) => !isExam(room.chapter));
+    const rooms = state.rooms.filter((room) => !isExtra(room.chapter));
     const key = `${course.slug}:${state.klass.id}:${rooms.map((room) => room.id).join(',')}`;
     if (!force && rfState.rows && rfState.key === key && Date.now() - rfState.at < 30000) return rfState.rows;
     const ids = rooms.map((room) => Number(room.id) || room.id);
@@ -8259,7 +8321,7 @@
     mine.forEach((row) => { if (!people.has(sidKey(row.sid))) people.set(sidKey(row.sid), row.name); });
     privacyMap(people, roster);
     const nameOf = (sid) => people.get(sidKey(sid)) || '';
-    const rooms = state.rooms.filter((room) => !isExam(room.chapter));
+    const rooms = state.rooms.filter((room) => !isExtra(room.chapter));
     const pick = $('[data-rf-room]').value;
     const total = core.length;
     const read = `数据读于 ${clock(Date.now())}。${insPrivacy.on ? ' · 已隐藏姓名和学号' : ''}`;
