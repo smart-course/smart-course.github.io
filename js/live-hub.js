@@ -82,7 +82,7 @@
       const m = String(chapter || '').match(/^([a-z]+)(\d\d)$/);
       const n = m ? Number(m[2]) : 0;
       cn = !m ? String(chapter || '') : m[1] === 'ch' ? `第${cnNumber(n)}章` : m[1] === 'case' ? `案例 ${m[2]}` : m[1] === 'ls' ? `第 ${n} 次课`
-        : m[1] === 'exam' ? '期中考查作业' : m[1] === 'mid' ? '期中' : String(chapter);
+        : m[1] === 'exam' ? '期中考查作业' : m[1] === 'qb' ? '出题／答题攻防战' : m[1] === 'mid' ? '期中' : String(chapter);
     }
     return { cn: cn + (caseNo ? ` · 案例 ${String(caseNo).padStart(2, '0')}` : ''), title: unit ? unit[1] || '' : '' };
   }

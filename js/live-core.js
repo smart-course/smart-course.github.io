@@ -4376,6 +4376,473 @@
           write('bonus', bonus);
           return true;
         }
+        // 2026-12-19 阶段 414：习经出题／答题攻防战（规则同 cloudbase-pg-20261219-出题攻防战.sql）
+        if (/^ck_qb_/.test(name)) {
+          const uid = await this.ensureAnonymous();
+          const isTeacher = Boolean(localStorage.getItem(prefix + 'teacher'));
+          const rooms = read('classrooms');
+          const games = read('qbgames');
+          const questions = read('qbquestions');
+          const answers = read('qbanswers');
+          const flags = read('qbflags');
+          const hashInt = (s) => {
+            let h = 2166136261;
+            for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+            return h >>> 0;
+          };
+          const optOrder = (seed) => [0, 1, 2, 3].sort((a, b) => hashInt(`${seed}:${a}`) - hashInt(`${seed}:${b}`));
+          const ensureGame = (rid) => {
+            const room = rooms.find((r) => String(r.id) === String(rid));
+            if (!room || room.course !== 'xjp-economy' || !/^qb\d{2}$/.test(String(room.chapter || ''))) return null;
+            let g = games.find((x) => String(x.classroom) === String(rid));
+            if (!g) {
+              g = {
+                classroom: Number(rid), course: room.course, class_id: room.class_id || null,
+                phase: 'lobby', points_per_q: 5, flag_threshold: 3, topic_note: '', allowed_chapters: [],
+                stage_ends_at: null, stage_plan: { lobby: 8, authoring: 22, answering: 20, revealed: 17 },
+                teams: {}, names: {}, result: {}, award_log: {},
+                grouped_at: null, authoring_at: null, answering_at: null, revealed_at: null,
+                created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+              };
+              games.push(g);
+              write('qbgames', games);
+            }
+            return { room, g };
+          };
+          const joinTeam = (g, sid, sname) => {
+            const k = sidKey(sid);
+            if (!k) return null;
+            if (g.teams[k]) return g.teams[k];
+            if (!g.grouped_at && g.phase === 'lobby') return null;
+            const vals = Object.values(g.teams);
+            const na = vals.filter((v) => v === 'a').length;
+            const nb = vals.filter((v) => v === 'b').length;
+            const t = na < nb ? 'a' : nb < na ? 'b' : (Math.random() < 0.5 ? 'a' : 'b');
+            g.teams[k] = t;
+            g.names[k] = String(sname || k).slice(0, 40);
+            g.updated_at = new Date().toISOString();
+            write('qbgames', games);
+            return t;
+          };
+          const recalc = (rid) => {
+            const pair = ensureGame(rid);
+            if (!pair) return {};
+            const { g } = pair;
+            const pts = Number(g.points_per_q) || 5;
+            const rqs = questions.filter((q) => String(q.classroom) === String(rid));
+            const activeA = rqs.filter((q) => q.team === 'a' && q.status === 'active');
+            const activeB = rqs.filter((q) => q.team === 'b' && q.status === 'active');
+            const rans = answers.filter((a) => String(a.classroom) === String(rid));
+            rans.forEach((a) => {
+              const oppAct = a.team === 'a' ? activeB : activeA;
+              const tot = oppAct.length;
+              let cor = 0;
+              oppAct.forEach((q) => {
+                const pick = a.answers && a.answers[String(q.id)];
+                if (pick != null && Number(pick) === Number(q.answer)) cor += 1;
+              });
+              a.active_total = tot;
+              a.correct_count = cor;
+              a.raw_score = Math.round(cor * pts * 10) / 10;
+              a.pct_score = tot > 0 ? Math.round((cor * 1000) / tot) / 10 : null;
+            });
+            write('qbanswers', answers);
+            const subA = rans.filter((a) => a.team === 'a' && a.active_total > 0);
+            const subB = rans.filter((a) => a.team === 'b' && a.active_total > 0);
+            const avg = (arr, k) => (arr.length ? Math.round((arr.reduce((s, x) => s + Number(x[k]), 0) / arr.length) * 10) / 10 : null);
+            const avgPctA = avg(subA, 'pct_score');
+            const avgPctB = avg(subB, 'pct_score');
+            const avgRawA = avg(subA, 'raw_score');
+            const avgRawB = avg(subB, 'raw_score');
+            let winner = 'none';
+            if (avgPctA != null && avgPctB != null) {
+              winner = avgPctB < avgPctA ? 'a' : avgPctA < avgPctB ? 'b' : 'tie';
+            }
+            const qstats = {};
+            rqs.forEach((q) => {
+              const oppSub = rans.filter((a) => a.team !== q.team && a.answers && a.answers[String(q.id)] != null);
+              const dist = [0, 0, 0, 0];
+              let rightN = 0;
+              oppSub.forEach((a) => {
+                const c = Number(a.answers[String(q.id)]);
+                if (c >= 0 && c <= 3) { dist[c] += 1; if (c === Number(q.answer)) rightN += 1; }
+              });
+              const n = oppSub.length;
+              qstats[String(q.id)] = {
+                answered: n, right: rightN, wrong: Math.max(0, n - rightN),
+                accuracy: n > 0 ? Math.round((rightN * 1000) / n) / 10 : null,
+                dist,
+              };
+            });
+            const topAuthors = rqs.filter((q) => q.status === 'active' && qstats[String(q.id)].answered > 0)
+              .map((q) => ({ ...q, ...qstats[String(q.id)] }))
+              .sort((x, y) => x.accuracy - y.accuracy || y.wrong - x.wrong || Number(x.id) - Number(y.id))
+              .slice(0, 5)
+              .map((q) => ({ id: q.id, author_sid: q.author_sid, author_name: q.author_name, team: q.team, chapter: q.chapter,
+                stem: q.stem, options: q.options, answer: q.answer, explain: q.explain, ai_note: q.ai_note,
+                answered: q.answered, right: q.right, wrong: q.wrong, accuracy: q.accuracy, dist: q.dist }));
+            const topSolvers = rans.filter((a) => a.active_total > 0 && a.pct_score != null)
+              .sort((x, y) => y.pct_score - x.pct_score || y.correct_count - x.correct_count || String(x.submitted_at).localeCompare(String(y.submitted_at)))
+              .slice(0, 5)
+              .map((a) => ({ sid: a.sid, name: a.name, team: a.team, correct: a.correct_count, total: a.active_total, raw: a.raw_score, pct: a.pct_score, submitted_at: a.submitted_at }));
+            g.result = {
+              points_per_q: pts,
+              active_a: activeA.length, active_b: activeB.length,
+              pending_count: rqs.filter((q) => q.status === 'pending').length,
+              void_count: rqs.filter((q) => q.status === 'void').length,
+              returned_count: rqs.filter((q) => q.status === 'returned').length,
+              submitted_a: subA.length, submitted_b: subB.length,
+              avg_pct_a: avgPctA, avg_pct_b: avgPctB, avg_raw_a: avgRawA, avg_raw_b: avgRawB,
+              max_raw_a: activeB.length * pts, max_raw_b: activeA.length * pts,
+              winner, qstats, top_authors: topAuthors, top_solvers: topSolvers, recalc_at: new Date().toISOString(),
+            };
+            g.updated_at = new Date().toISOString();
+            write('qbgames', games);
+            return g.result;
+          };
+
+          if (name === 'ck_qb_group') {
+            if (!isTeacher) throw new Error('只有教师账号可以分组');
+            const pair = ensureGame(params.p_classroom);
+            if (!pair) throw new Error('不是攻防战作业课堂');
+            const { room, g } = pair;
+            if (g.phase === 'answering' || g.phase === 'revealed') throw new Error('已进入答题或揭晓阶段，不能重新随机分组');
+            const scope = params.p_scope || 'room';
+            const poolMap = new Map();
+            if (scope === 'roster') {
+              const klass = read('classes').find((k) => String(k.id) === String(room.class_id));
+              ((klass && klass.roster) || []).forEach((p) => { const k = sidKey(p.sid); if (k) poolMap.set(k, p.name || k); });
+            } else {
+              const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+              read('checkins').filter((c) => String(c.classroom) === String(room.id) && c.verified !== false && !c.auditor && (scope !== 'today' || c.session === today))
+                .forEach((c) => { const k = sidKey(c.sid); if (k) poolMap.set(k, c.name || k); });
+            }
+            const arr = Array.from(poolMap.entries());
+            if (arr.length < 2) return { status: 'too_few', count: arr.length, scope };
+            for (let i = arr.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+            const flip = Math.random() < 0.5 ? 0 : 1;
+            const teams = {}; const names = {};
+            let na = 0; let nb = 0;
+            arr.forEach(([k, nm], idx) => { const t = (idx + flip) % 2 === 0 ? 'a' : 'b'; teams[k] = t; names[k] = nm; if (t === 'a') na += 1; else nb += 1; });
+            g.teams = teams; g.names = names; g.grouped_at = new Date().toISOString();
+            if (params.p_config) {
+              if (params.p_config.points_per_q) g.points_per_q = Number(params.p_config.points_per_q);
+              if (params.p_config.flag_threshold) g.flag_threshold = Number(params.p_config.flag_threshold);
+              if (params.p_config.topic_note != null) g.topic_note = String(params.p_config.topic_note).slice(0, 300);
+              if (Array.isArray(params.p_config.allowed_chapters)) g.allowed_chapters = params.p_config.allowed_chapters;
+            }
+            questions.filter((q) => String(q.classroom) === String(room.id) && teams[q.author_sid]).forEach((q) => { q.team = teams[q.author_sid]; });
+            write('qbquestions', questions);
+            write('qbgames', games);
+            recalc(room.id);
+            return { status: 'ok', total: arr.length, team_a: na, team_b: nb, scope };
+          }
+          if (name === 'ck_qb_move') {
+            if (!isTeacher) throw new Error('只有教师账号可以调整分组');
+            const pair = ensureGame(params.p_classroom);
+            if (!pair) throw new Error('尚未初始化攻防战');
+            const { g } = pair;
+            const k = sidKey(params.p_sid);
+            if (!g.teams[k]) throw new Error('该同学尚未在分组名单中');
+            g.teams[k] = params.p_team;
+            questions.filter((q) => String(q.classroom) === String(params.p_classroom) && q.author_sid === k).forEach((q) => { q.team = params.p_team; });
+            write('qbquestions', questions);
+            write('qbgames', games);
+            recalc(params.p_classroom);
+            return { status: 'ok', sid: k, team: params.p_team };
+          }
+          if (name === 'ck_qb_stage') {
+            if (!isTeacher) throw new Error('只有教师账号可以切换阶段');
+            const pair = ensureGame(params.p_classroom);
+            if (!pair) throw new Error('不是攻防战作业课堂');
+            const { g } = pair;
+            const ph = String(params.p_phase || 'lobby');
+            if ((ph === 'authoring' || ph === 'answering') && Object.keys(g.teams).length < 2) {
+              return { status: 'need_group', message: '请先完成随机分组（至少 2 人）再开始出题或答题' };
+            }
+            if (ph === 'answering') {
+              const rqs = questions.filter((q) => String(q.classroom) === String(params.p_classroom) && (q.status === 'active' || q.status === 'pending'));
+              if (!rqs.length) return { status: 'no_questions', message: '双方尚未提交有效题目，暂时不能进入互攻答题' };
+            }
+            const prevPhase = g.phase;
+            g.phase = ph;
+            g.stage_plan = g.stage_plan || { lobby: 8, authoring: 22, answering: 20, revealed: 17 };
+            if (params.p_config) {
+              if (params.p_config.points_per_q) g.points_per_q = Math.max(1, Math.min(20, Number(params.p_config.points_per_q)));
+              if (params.p_config.flag_threshold) g.flag_threshold = Math.max(2, Math.min(10, Number(params.p_config.flag_threshold)));
+              if (params.p_config.topic_note != null) g.topic_note = String(params.p_config.topic_note).slice(0, 300);
+              if (Array.isArray(params.p_config.allowed_chapters)) g.allowed_chapters = params.p_config.allowed_chapters;
+              if (params.p_config.stage_plan && typeof params.p_config.stage_plan === 'object') {
+                g.stage_plan = { ...g.stage_plan, ...params.p_config.stage_plan };
+              }
+            }
+            if (params.p_config && params.p_config.clear_timer) {
+              g.stage_ends_at = null;
+            } else if (params.p_config && params.p_config.extend_minutes != null) {
+              const ext = Math.max(-30, Math.min(60, Number(params.p_config.extend_minutes) || 0));
+              const baseMs = Math.max(g.stage_ends_at ? Date.parse(g.stage_ends_at) : Date.now(), Date.now());
+              g.stage_ends_at = new Date(baseMs + ext * 60000).toISOString();
+            } else if (params.p_config && params.p_config.timer_minutes != null) {
+              const mins = Math.max(0, Math.min(120, Number(params.p_config.timer_minutes) || 0));
+              g.stage_ends_at = mins > 0 ? new Date(Date.now() + mins * 60000).toISOString() : null;
+            } else if (ph !== prevPhase) {
+              const mins = Math.max(0, Math.min(120, Number(g.stage_plan[ph]) || 0));
+              g.stage_ends_at = mins > 0 ? new Date(Date.now() + mins * 60000).toISOString() : null;
+            }
+            questions.filter((q) => String(q.classroom) === String(params.p_classroom) && q.review_state === 'auto' && (q.status === 'active' || q.status === 'pending'))
+              .forEach((q) => { q.status = (q.flag_count || 0) >= g.flag_threshold ? 'pending' : 'active'; });
+            write('qbquestions', questions);
+            if (ph === 'revealed') g.revealed_at = new Date().toISOString();
+            write('qbgames', games);
+            const result = recalc(params.p_classroom);
+            return { status: 'ok', phase: ph, result };
+          }
+          if (name === 'ck_qb_review') {
+            if (!isTeacher) throw new Error('只有教师账号可以审核题目');
+            const q = questions.find((x) => String(x.id) === String(params.p_question_id));
+            if (!q) throw new Error('题目不存在');
+            const act = params.p_action;
+            const note = String(params.p_note || '').trim();
+            if (act === 'approve') { q.status = 'active'; q.review_state = 'approved'; q.review_note = note || '教师人工审核通过，计入均分'; }
+            else if (act === 'void') { q.status = 'void'; q.review_state = 'voided'; q.review_note = note || '教师判定为废题，不计入均分'; }
+            else if (act === 'return') { q.status = 'returned'; q.review_state = 'auto'; q.review_note = note || '请修改后重新提交'; }
+            else if (act === 'fix_answer') {
+              q.answer = Number((params.p_fix && params.p_fix.answer != null) ? params.p_fix.answer : q.answer);
+              q.status = 'active'; q.review_state = 'approved'; q.review_note = note || '教师已更正标准答案并核准计分';
+            }
+            q.updated_at = new Date().toISOString();
+            write('qbquestions', questions);
+            const result = recalc(q.classroom);
+            return { status: 'ok', question_id: q.id, action: act, result };
+          }
+          if (name === 'ck_qb_award') {
+            if (!isTeacher) throw new Error('只有教师账号可以发放修为');
+            const pair = ensureGame(params.p_classroom);
+            if (!pair) throw new Error('不是攻防战作业课堂');
+            const { room, g } = pair;
+            const result = recalc(room.id);
+            if (g.phase !== 'revealed') return { status: 'not_revealed', message: '请先揭晓结果后再发放修为' };
+            const winPts = Math.max(0, Math.min(30, Number(params.p_win_pts != null ? params.p_win_pts : 10)));
+            const mvpPts = Math.max(0, Math.min(20, Number(params.p_mvp_pts != null ? params.p_mvp_pts : 5)));
+            const klass = read('classes').find((k) => String(k.id) === String(room.class_id));
+            const rosterMap = new Map(((klass && klass.roster) || []).map((p) => [sidKey(p.sid), p.name || p.sid]));
+            const acc = new Map();
+            const addPts = (sid, pts, tag) => {
+              if (!pts || !rosterMap.has(sid)) return;
+              const cur = acc.get(sid) || { sid, name: rosterMap.get(sid), points: 0, tags: [] };
+              cur.points = Math.min(30, cur.points + pts);
+              cur.tags.push(tag);
+              acc.set(sid, cur);
+            };
+            const rqs = questions.filter((q) => String(q.classroom) === String(room.id) && q.status === 'active');
+            const rans = answers.filter((a) => String(a.classroom) === String(room.id));
+            if (result.winner === 'a' || result.winner === 'b' || result.winner === 'tie') {
+              const p = result.winner === 'tie' ? Math.round(winPts / 2) : winPts;
+              rqs.forEach((q) => {
+                if (result.winner !== 'tie' && q.team !== result.winner) return;
+                if (rans.some((a) => a.sid === q.author_sid && (result.winner === 'tie' || a.team === result.winner))) {
+                  addPts(q.author_sid, p, result.winner === 'tie' ? '平局双双完赛' : '胜队完赛');
+                }
+              });
+            }
+            (result.top_authors || []).slice(0, 3).forEach((x) => addPts(x.author_sid, mvpPts, '坑AI出题王Top3'));
+            (result.top_solvers || []).slice(0, 3).forEach((x) => addPts(x.sid, mvpPts, '破题高手Top3'));
+            const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+            const bonusRows = read('bonus').filter((b) => !(String(b.classroom) === String(room.id) && b.kind === 'qbattle'));
+            const items = Array.from(acc.values()).sort((a, b) => b.points - a.points || a.sid.localeCompare(b.sid))
+              .map((it) => ({ sid: it.sid, name: it.name, points: it.points, reason: it.tags.join('＋') }));
+            items.forEach((it) => bonusRows.push({ id: nextId(bonusRows), course: room.course, classroom: room.id, day: today, kind: 'qbattle', sid: it.sid, name: it.name, points: it.points }));
+            write('bonus', bonusRows);
+            g.award_log = { awarded_at: new Date().toISOString(), win_pts: winPts, mvp_pts: mvpPts, winner: result.winner, count: items.length, items };
+            write('qbgames', games);
+            return { status: 'ok', count: items.length, items, awarded_at: g.award_log.awarded_at };
+          }
+          if (name === 'ck_qb_teacher_board') {
+            if (!isTeacher) throw new Error('只有教师账号可以查看攻防战全班数据');
+            const pair = ensureGame(params.p_classroom);
+            if (!pair) return { status: 'not_battle' };
+            const { room, g } = pair;
+            const result = Object.keys(g.result || {}).length ? g.result : recalc(room.id);
+            const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+            const cks = read('checkins').filter((c) => String(c.classroom) === String(room.id) && c.verified !== false && !c.auditor);
+            const joinedRoom = new Set(cks.map((c) => sidKey(c.sid))).size;
+            const joinedToday = new Set(cks.filter((c) => c.session === today).map((c) => sidKey(c.sid))).size;
+            const klass = read('classes').find((k) => String(k.id) === String(room.class_id));
+            const rosterCnt = ((klass && klass.roster) || []).length;
+            const rqs = questions.filter((q) => String(q.classroom) === String(room.id));
+            const rans = answers.filter((a) => String(a.classroom) === String(room.id));
+            const members = Object.entries(g.teams || {}).map(([sid, team]) => {
+              const q = rqs.find((x) => x.author_sid === sid);
+              const a = rans.find((x) => x.sid === sid);
+              return {
+                sid, name: g.names[sid] || sid, team, online: true,
+                question_id: q ? q.id : null, question_status: q ? q.status : null, question_flags: q ? (q.flag_count || 0) : 0,
+                answered: Boolean(a), correct: a ? a.correct_count : null, active_total: a ? a.active_total : null,
+                raw: a ? a.raw_score : null, pct: a ? a.pct_score : null, submitted_at: a ? a.submitted_at : null,
+              };
+            }).sort((x, y) => x.team.localeCompare(y.team) || x.sid.localeCompare(y.sid));
+            const stOrd = { pending: 0, returned: 1, active: 2, void: 3 };
+            const qList = rqs.map((q) => ({
+              ...q,
+              flags: flags.filter((f) => String(f.question_id) === String(q.id)),
+              stats: (result.qstats && result.qstats[String(q.id)]) || { answered: 0, right: 0, wrong: 0, accuracy: null, dist: [0, 0, 0, 0] },
+            })).sort((x, y) => (stOrd[x.status] ?? 9) - (stOrd[y.status] ?? 9) || (y.flag_count || 0) - (x.flag_count || 0) || Number(x.id) - Number(y.id));
+            return {
+              status: 'ok', classroom: room.id, room_name: room.name, course: room.course, chapter: room.chapter,
+              is_current: room.is_current, entry_open: room.entry_open, submissions_open: room.submissions_open, deadline: room.deadline,
+              phase: g.phase, points_per_q: g.points_per_q, flag_threshold: g.flag_threshold, topic_note: g.topic_note, allowed_chapters: g.allowed_chapters || [],
+              stage_ends_at: g.stage_ends_at || null, stage_plan: g.stage_plan || { lobby: 8, authoring: 22, answering: 20, revealed: 17 }, server_now: new Date().toISOString(),
+              counts: { joined_room: joinedRoom, joined_today: joinedToday, online_now: joinedRoom, roster: rosterCnt },
+              members, questions: qList, result, award_log: g.award_log || {},
+            };
+          }
+          // 学生端 RPC
+          const pair = ensureGame(params.p_classroom);
+          if (!pair) return { status: 'none' };
+          const { room, g } = pair;
+          const me = myCheckin(uid, room.id);
+          if (name === 'ck_qb_state') {
+            if (!me && isTeacher) {
+              return { status: 'ok', preview: true, room_name: room.name, phase: g.phase, team: 'a', name: '王不凡（测试）', sid: 'WBF0001',
+                points_per_q: g.points_per_q, flag_threshold: g.flag_threshold, topic_note: g.topic_note, allowed_chapters: g.allowed_chapters || [],
+                stage_ends_at: g.stage_ends_at || null, stage_plan: g.stage_plan || { lobby: 8, authoring: 22, answering: 20, revealed: 17 }, server_now: new Date().toISOString(),
+                counts: { joined: 6, team_a: 3, team_b: 3, q_a: 2, q_b: 2, sub_a: 1, sub_b: 1 }, my_question: null, opp_questions: [], my_submission: null };
+            }
+            if (!me) return { status: 'login' };
+            const sid = sidKey(me.sid);
+            const team = g.teams[sid] || joinTeam(g, sid, me.name);
+            const rqs = questions.filter((q) => String(q.classroom) === String(room.id));
+            const rans = answers.filter((a) => String(a.classroom) === String(room.id));
+            const myQ = rqs.find((q) => q.author_sid === sid) || null;
+            const myA = rans.find((a) => a.sid === sid) || null;
+            const cks = read('checkins').filter((c) => String(c.classroom) === String(room.id) && c.verified !== false && !c.auditor);
+            const counts = {
+              joined: new Set(cks.map((c) => sidKey(c.sid))).size,
+              team_a: Object.values(g.teams).filter((v) => v === 'a').length,
+              team_b: Object.values(g.teams).filter((v) => v === 'b').length,
+              q_a: rqs.filter((q) => q.team === 'a' && (q.status === 'active' || q.status === 'pending')).length,
+              q_b: rqs.filter((q) => q.team === 'b' && (q.status === 'active' || q.status === 'pending')).length,
+              sub_a: rans.filter((a) => a.team === 'a').length,
+              sub_b: rans.filter((a) => a.team === 'b').length,
+            };
+            let oppQs = [];
+            let mySub = null;
+            let myQCard = null;
+            let myReview = [];
+            let summary = {};
+            let honors = {};
+            if (g.phase === 'answering' && team) {
+              if (myA) mySub = { submitted: true, submitted_at: myA.submitted_at, answers: myA.answers };
+              oppQs = rqs.filter((q) => q.team !== team && (q.status === 'active' || q.status === 'pending'))
+                .sort((a, b) => hashInt(`${room.id}:${sid}:${a.id}`) - hashInt(`${room.id}:${sid}:${b.id}`))
+                .map((q) => {
+                  const ord = optOrder(`${room.id}:${sid}:${q.id}`);
+                  const mf = flags.find((f) => String(f.question_id) === String(q.id) && f.sid === sid);
+                  return { id: q.id, chapter: q.chapter, stem: q.stem, options: ord.map((i) => q.options[i]), opt_order: ord,
+                    is_pending: q.status === 'pending', my_flag: mf ? { tag: mf.tag, reason: mf.reason } : null };
+                });
+            }
+            if (g.phase === 'revealed') {
+              const res = g.result || {};
+              if (myA) mySub = { submitted: true, submitted_at: myA.submitted_at, answers: myA.answers, correct: myA.correct_count, active_total: myA.active_total, raw: myA.raw_score, pct: myA.pct_score };
+              if (myQ) myQCard = { ...myQ, stats: (res.qstats && res.qstats[String(myQ.id)]) || { answered: 0, right: 0, wrong: 0, accuracy: null, dist: [0, 0, 0, 0] } };
+              if (team) {
+                myReview = rqs.filter((q) => q.team !== team && ['active', 'pending', 'void'].includes(q.status)).map((q) => ({
+                  id: q.id, chapter: q.chapter, stem: q.stem, options: q.options, answer: q.answer, explain: q.explain, ai_note: q.ai_note,
+                  author_name: q.author_name, status: q.status, review_note: q.review_note,
+                  my_choice: myA && myA.answers && myA.answers[String(q.id)] != null ? Number(myA.answers[String(q.id)]) : null,
+                  stats: (res.qstats && res.qstats[String(q.id)]) || { answered: 0, right: 0, wrong: 0, accuracy: null, dist: [0, 0, 0, 0] },
+                }));
+              }
+              summary = { ...res };
+              delete summary.qstats; delete summary.top_authors; delete summary.top_solvers;
+              honors = {
+                top_authors: (res.top_authors || []).slice(0, 3).map(({ author_sid, ...rest }) => rest),
+                top_solvers: (res.top_solvers || []).slice(0, 3).map(({ sid: _s, ...rest }) => rest),
+              };
+            }
+            return {
+              status: 'ok', preview: false, room_name: room.name, is_current: room.is_current, submissions_open: room.submissions_open, deadline: room.deadline,
+              phase: g.phase, team, name: me.name, sid: me.sid, points_per_q: g.points_per_q, flag_threshold: g.flag_threshold, topic_note: g.topic_note,
+              allowed_chapters: g.allowed_chapters || [], stage_ends_at: g.stage_ends_at || null, stage_plan: g.stage_plan || { lobby: 8, authoring: 22, answering: 20, revealed: 17 },
+              server_now: new Date().toISOString(), counts, my_question: myQ, opp_questions: oppQs, my_submission: mySub,
+              my_q_card: myQCard, my_review: myReview, summary, honors,
+            };
+          }
+          if (name === 'ck_qb_save_question') {
+            if (!me) return { status: 'login' };
+            if (g.phase !== 'authoring') return { status: 'wrong_phase', message: '当前不在出题阶段，无法提交或修改题目' };
+            const sid = sidKey(me.sid);
+            const team = g.teams[sid] || joinTeam(g, sid, me.name);
+            const chap = String(params.p_chapter || '').trim();
+            if (!chap) return { status: 'invalid', message: '请选择关联教材章节' };
+            if (Array.isArray(g.allowed_chapters) && g.allowed_chapters.length && !g.allowed_chapters.includes(chap)) {
+              return { status: 'invalid', message: '所选章节不在本学期限定的出题范围内，请重新选择' };
+            }
+            const opts = Array.isArray(params.p_options) ? params.p_options.map((x) => String(x || '').trim()) : [];
+            if (opts.length !== 4 || opts.some((x) => !x) || new Set(opts.map((x) => x.toLowerCase())).size < 4) return { status: 'invalid', message: '四个选项必须非空且互不重复' };
+            if (String(params.p_explain || '').replace(/\s+/g, '').length < 20) return { status: 'invalid', message: '权威解析不得少于 20 字' };
+            let q = questions.find((x) => String(x.classroom) === String(room.id) && x.author_sid === sid);
+            if (!q) {
+              q = { id: nextId(questions), classroom: Number(room.id), author_sid: sid, author_name: me.name, team, chapter: chap,
+                stem: String(params.p_stem || '').trim(), options: opts, answer: Number(params.p_answer),
+                explain: String(params.p_explain || '').trim(), ai_note: String(params.p_ai_note || '').trim(),
+                status: 'active', review_state: 'auto', review_note: '', flag_count: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+              questions.push(q);
+            } else {
+              Object.assign(q, { author_name: me.name, team, chapter: chap, stem: String(params.p_stem || '').trim(), options: opts,
+                answer: Number(params.p_answer), explain: String(params.p_explain || '').trim(), ai_note: String(params.p_ai_note || '').trim(),
+                updated_at: new Date().toISOString() });
+              if (q.status === 'returned') { q.status = 'active'; q.review_state = 'auto'; q.review_note = ''; }
+            }
+            write('qbquestions', questions);
+            recalc(room.id);
+            return { status: 'ok', question_id: q.id, team };
+          }
+          if (name === 'ck_qb_submit_answers') {
+            if (!me) return { status: 'login' };
+            if (g.phase !== 'answering') return { status: 'wrong_phase', message: '当前不在互攻答题阶段' };
+            const sid = sidKey(me.sid);
+            if (answers.some((a) => String(a.classroom) === String(room.id) && a.sid === sid)) return { status: 'already', message: '你已交卷，不能重复提交' };
+            const team = g.teams[sid] || joinTeam(g, sid, me.name);
+            const oppQs = questions.filter((q) => String(q.classroom) === String(room.id) && q.team !== team && (q.status === 'active' || q.status === 'pending'));
+            const clean = {};
+            let missing = 0;
+            oppQs.forEach((q) => {
+              const v = params.p_answers && params.p_answers[String(q.id)];
+              if (v != null && /^[0-3]$/.test(String(v))) clean[String(q.id)] = Number(v); else missing += 1;
+            });
+            if (missing > 0) return { status: 'incomplete', missing, message: `还有 ${missing} 道题未作答` };
+            answers.push({ id: nextId(answers), classroom: Number(room.id), sid, name: me.name, team, answers: clean,
+              correct_count: 0, active_total: 0, raw_score: 0, pct_score: null, submitted_at: new Date().toISOString() });
+            write('qbanswers', answers);
+            recalc(room.id);
+            return { status: 'ok', answered: oppQs.length };
+          }
+          if (name === 'ck_qb_flag') {
+            if (!me) return { status: 'login' };
+            if (g.phase !== 'answering') return { status: 'wrong_phase', message: '仅在答题阶段可以举报' };
+            const sid = sidKey(me.sid);
+            const team = g.teams[sid];
+            const q = questions.find((x) => String(x.id) === String(params.p_question_id) && String(x.classroom) === String(room.id));
+            if (!q || q.team === team) return { status: 'forbidden', message: '只能举报对方组出的题目' };
+            const idx = flags.findIndex((f) => String(f.question_id) === String(q.id) && f.sid === sid);
+            if (params.p_withdraw) { if (idx >= 0) flags.splice(idx, 1); }
+            else {
+              const rec = { id: nextId(flags), classroom: Number(room.id), question_id: q.id, sid, name: me.name, tag: params.p_tag || 'other', reason: String(params.p_reason || '').slice(0, 200), at: new Date().toISOString() };
+              if (idx >= 0) flags[idx] = rec; else flags.push(rec);
+            }
+            write('qbflags', flags);
+            const cnt = flags.filter((f) => String(f.question_id) === String(q.id)).length;
+            q.flag_count = cnt;
+            if (q.review_state === 'auto' && (q.status === 'active' || q.status === 'pending')) {
+              q.status = cnt >= (Number(g.flag_threshold) || 3) ? 'pending' : 'active';
+            }
+            write('qbquestions', questions);
+            recalc(room.id);
+            return { status: 'ok', withdrawn: Boolean(params.p_withdraw), is_pending: q.status === 'pending' };
+          }
+        }
         teacherOnly();
         // 学生版测试页：教师以“王不凡”的名义发弹幕、祭出法宝（规则同 cloudbase-pg.sql 的 ck_test_danmaku；owner 用本机匿名身份，便于“我发过的弹幕”）
         if (name === 'ck_test_danmaku') {

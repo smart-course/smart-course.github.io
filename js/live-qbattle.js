@@ -1,0 +1,2831 @@
+/* 《习近平经济思想概论》额外可发布作业：出题／答题攻防战（2026-12-19 阶段 414）
+ * 共用客户端引擎，支持三种界面：
+ *   1. 学生端（/xjp-economy/cases/qb01.html，[data-qb-app="student"]）：四阶段全流程、结构化出题＋实时预览、乱序互攻答题＋举报废题、揭晓战报与复盘
+ *   2. 课堂完整版（/teacher/xjp-economy/qb01.html，[data-qb-app="teacher"]）：实时对阵状态、最终题目与结果列表、快速审核、全屏投屏复盘（隐去学号，翻页笔支持）
+ *   3. 教师工作台「攻防战」面板（window.ClassLiveQBattle.teacherRoom）：流程与分组、废题审核队列、Excel／Word 导出、可选一键发放修为
+ */
+(function () {
+  'use strict';
+  if (window.ClassLiveQBattle) return;
+
+  const LETTERS = ['A', 'B', 'C', 'D'];
+  const TEAM_META = {
+    a: { short: 'A 组', name: 'A 组 · 青岚队', cls: 'is-a' },
+    b: { short: 'B 组', name: 'B 组 · 赤霞队', cls: 'is-b' },
+  };
+  const DEFAULT_STAGE_PLAN = { lobby: 8, authoring: 22, answering: 20, revealed: 17 };
+  const PHASE_STEPS = [
+    { id: 'lobby', no: '1', label: '等候分组', sub: '建议 8 分钟 · 演示与均分' },
+    { id: 'authoring', no: '2', label: 'AI 辅助出题', sub: '建议 22 分钟 · 试测写解析' },
+    { id: 'answering', no: '3', label: '互攻答题', sub: '建议 20 分钟 · 答题与举报' },
+    { id: 'revealed', no: '4', label: '揭晓与复盘', sub: '建议 17 分钟 · 错最多讲起' },
+  ];
+
+  // 全端统一的云端校准倒计时引擎（自动抵消学生手机时钟偏差）
+  let clockOffsetMs = 0;
+  let globalTickId = 0;
+  function syncClock(serverNowIso) {
+    if (!serverNowIso) return;
+    const ms = Date.parse(serverNowIso);
+    if (!Number.isNaN(ms)) clockOffsetMs = ms - Date.now();
+  }
+  function formatCountdown(endsIso) {
+    if (!endsIso) return null;
+    const endMs = Date.parse(endsIso);
+    if (Number.isNaN(endMs)) return null;
+    const remSec = Math.ceil((endMs - (Date.now() + clockOffsetMs)) / 1000);
+    if (remSec <= 0) return { text: '00:00（时间到）', cls: 'is-over', sec: 0 };
+    const m = Math.floor(remSec / 60);
+    const s = remSec % 60;
+    const mmss = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    const cls = remSec <= 60 ? 'is-urgent' : remSec <= 180 ? 'is-warn' : '';
+    return { text: mmss, cls, sec: remSec };
+  }
+  function timerBadgeHtml(endsIso, prefix = '本环节剩余', extraCls = '') {
+    const info = formatCountdown(endsIso);
+    if (!info) return `<span class="qb-timer ${extraCls}" data-qb-timer="" data-qb-tprefix="${esc(prefix)}" style="opacity:.7;">⏱ ${esc(prefix)}：未计时</span>`;
+    return `<span class="qb-timer ${info.cls} ${extraCls}" data-qb-timer="${esc(endsIso)}" data-qb-tprefix="${esc(prefix)}">⏱ ${esc(prefix)} ${info.text}</span>`;
+  }
+  function ensureGlobalTicker() {
+    if (globalTickId) return;
+    globalTickId = setInterval(() => {
+      document.querySelectorAll('[data-qb-timer]').forEach((el) => {
+        const ends = el.getAttribute('data-qb-timer');
+        if (!ends) return;
+        const prefix = el.getAttribute('data-qb-tprefix') || '本环节剩余';
+        const info = formatCountdown(ends);
+        if (!info) return;
+        el.textContent = `⏱ ${prefix} ${info.text}`;
+        el.classList.remove('is-warn', 'is-urgent', 'is-over');
+        if (info.cls) el.classList.add(info.cls);
+      });
+    }, 1000);
+  }
+  ensureGlobalTicker();
+  const FLAG_TAGS = [
+    { id: 'wrong_key', label: '标准答案疑似有误' },
+    { id: 'off_topic', label: '超纲或与本课无关' },
+    { id: 'ambiguous', label: '表述歧义·多解或无解' },
+    { id: 'low_effort', label: '明显凑数或抄袭' },
+  ];
+  const FLAG_LABEL = Object.fromEntries(FLAG_TAGS.map((t) => [t.id, t.label]).concat([['other', '其他问题']]));
+  const STATUS_META = {
+    active: { label: '有效计分', cls: 'is-ok' },
+    pending: { label: '待人工审核', cls: 'is-warn' },
+    void: { label: '已判废题', cls: 'is-bad' },
+    returned: { label: '已退回修改', cls: 'is-warn' },
+  };
+
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const one = (v) => (Array.isArray(v) ? v[0] : v) || {};
+  const loadLS = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; } };
+  const saveLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 忽略 */ } };
+  const teamLabel = (t, full = true) => (TEAM_META[t] ? (full ? TEAM_META[t].name : TEAM_META[t].short) : '待分组');
+  const teamCls = (t) => (TEAM_META[t] ? TEAM_META[t].cls : '');
+  const oppTeam = (t) => (t === 'a' ? 'b' : t === 'b' ? 'a' : '');
+  const nonSpaceLen = (s) => String(s || '').replace(/\s+/g, '').length;
+  const fmtNum = (n, suffix = '') => (n == null || n === '' || Number.isNaN(Number(n)) ? '—' : `${Number(n)}${suffix}`);
+  const fmtTime = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
+  };
+  const errMsg = (e) => {
+    const raw = String((e && e.message) || e || '');
+    if (/PGRST202|42883|Could not find the function|does not exist|未知的后台函数/.test(raw)) {
+      return '后台尚未执行攻防战数据库脚本（cloudbase-pg-20261219-出题攻防战.sql），请先在云开发控制台执行后再试。';
+    }
+    return raw || '操作失败，请检查网络后重试';
+  };
+  const askConfirm = async (opts) => {
+    if (window.ClassLive && typeof window.ClassLive.confirm === 'function') return window.ClassLive.confirm(opts);
+    return window.confirm(opts.title || opts.message || '确认执行此操作？');
+  };
+
+  const chapterFullLabel = (ch) => `${ch.cn || ''} ${ch.title || ''}`.trim();
+  const summarizeChapters = (allowed, allChapters) => {
+    if (!Array.isArray(allowed) || !allowed.length) return `全部章节（共 ${(allChapters || []).length || 15} 章＋跨章综合）`;
+    const shorts = allowed.map((s) => (s === '跨章综合' ? '跨章综合' : String(s).split(/\s+/)[0]));
+    return shorts.length <= 6 ? `${shorts.join('、')}（共 ${allowed.length} 项）` : `${shorts[0]}—${shorts[shorts.length - 1]}（共 ${allowed.length} 项）`;
+  };
+
+  function chapterOptionsHtml(chapters, selected, allowed) {
+    const allowedSet = Array.isArray(allowed) && allowed.length ? new Set(allowed) : null;
+    const allLabels = (chapters && chapters.length ? chapters : []).map(chapterFullLabel);
+    const cross = '跨章综合';
+    const items = allowedSet
+      ? [...allLabels.filter((l) => allowedSet.has(l)), ...(allowedSet.has(cross) ? [cross] : [])]
+      : [...allLabels, cross];
+    // 若数据库里存在自定义的限定章节名也一并保留
+    if (allowedSet) {
+      allowed.forEach((lbl) => { if (!items.includes(lbl)) items.push(lbl); });
+    }
+    const list = items.map((label) => `<option value="${esc(label)}"${selected === label ? ' selected' : ''}>${esc(label)}</option>`);
+    return `<option value="">请选择关联教材章节（限本学期范围）……</option>${list.join('')}`;
+  }
+
+  // 可复用章节范围勾选器：发布弹窗与教师工作台参数设置共用
+  function mountChapterPicker(host, chapters, initialAllowed, classUnits) {
+    if (!host) return { get: () => [], set: () => {} };
+    const list = (chapters || []).map((ch) => ({ id: ch.id, cn: ch.cn, label: chapterFullLabel(ch) }));
+    const first8 = list.slice(0, 8).map((c) => c.label);
+    const allLabels = list.map((c) => c.label);
+    const classLabels = Array.isArray(classUnits) && classUnits.length
+      ? list.filter((c) => classUnits.includes(c.id)).map((c) => c.label)
+      : [];
+    const defaultSel = Array.isArray(initialAllowed) && initialAllowed.length
+      ? initialAllowed
+      : (classLabels.length ? classLabels : first8);
+    const picked = new Set(defaultSel);
+
+    host.innerHTML = `<div class="qb-chap-box">
+      <div class="qb-chap-head">
+        <strong style="font-size:13px;">本学期可选出题章节范围 <small data-qb-chap-cnt style="font-weight:500;color:var(--qb-muted);"></small></strong>
+        <div class="qb-chap-presets">
+          <button type="button" class="qb-btn is-sm" data-qb-cpreset="first8">前八章（默认）</button>
+          ${classLabels.length && classLabels.length !== allLabels.length ? `<button type="button" class="qb-btn is-sm" data-qb-cpreset="class">同步本班上课范围（${classLabels.length} 章）</button>` : ''}
+          <button type="button" class="qb-btn is-sm" data-qb-cpreset="all">全部章节</button>
+        </div>
+      </div>
+      <div class="qb-chap-grid">
+        ${list.map((c) => `<label><input type="checkbox" value="${esc(c.label)}"${picked.has(c.label) ? ' checked' : ''}><span>${esc(c.cn)} ${esc(c.label.slice(c.cn.length).trim())}</span></label>`).join('')}
+        <label><input type="checkbox" value="跨章综合"${picked.has('跨章综合') ? ' checked' : ''}><span>跨章综合（允许跨章结合）</span></label>
+      </div>
+    </div>`;
+
+    const boxes = () => Array.from(host.querySelectorAll('input[type="checkbox"]'));
+    const syncCount = () => {
+      const checked = boxes().filter((b) => b.checked).map((b) => b.value);
+      const cntEl = host.querySelector('[data-qb-chap-cnt]');
+      if (cntEl) cntEl.textContent = checked.length ? `· 已选 ${summarizeChapters(checked, chapters)}` : '· 未选表示不限（全部章节）';
+    };
+    host.addEventListener('change', syncCount);
+    host.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-qb-cpreset]');
+      if (!btn) return;
+      const preset = btn.dataset.qbCpreset;
+      const target = preset === 'first8' ? new Set(first8)
+        : preset === 'class' ? new Set(classLabels)
+          : new Set([...allLabels, '跨章综合']);
+      boxes().forEach((b) => { b.checked = target.has(b.value); });
+      syncCount();
+    });
+    syncCount();
+    return {
+      get: () => boxes().filter((b) => b.checked).map((b) => b.value),
+      set: (arr) => {
+        const s = new Set(Array.isArray(arr) && arr.length ? arr : first8);
+        boxes().forEach((b) => { b.checked = s.has(b.value); });
+        syncCount();
+      },
+    };
+  }
+
+  function stepperHtml(phase, stagePlan) {
+    const plan = { ...DEFAULT_STAGE_PLAN, ...(stagePlan || {}) };
+    const idx = Math.max(0, PHASE_STEPS.findIndex((s) => s.id === phase));
+    return `<ol class="qb-stepper" aria-label="攻防战阶段进度">${PHASE_STEPS.map((s, i) => {
+      const cls = i < idx ? 'is-done' : i === idx ? 'is-now' : '';
+      const mins = Number(plan[s.id]);
+      const subText = mins > 0 ? `约 ${mins} 分钟 · ${s.sub.split('·')[1] || ''}`.trim() : s.sub;
+      return `<li class="qb-step ${cls}"><b>${i < idx ? '✓' : s.no}</b><div><span>${esc(s.label)}</span><small>${esc(subText)}</small></div></li>`;
+    }).join('')}</ol>`;
+  }
+
+  // 公开透明的计分与胜负方案（面向学生全程公开，含公式与公平说明）
+  function scoringSchemeHtml(openDefault, pts = 5, thr = 3, allowedChapters = [], allChapters = []) {
+    const scopeTxt = summarizeChapters(allowedChapters, allChapters);
+    return `<details class="qb-scheme"${openDefault ? ' open' : ''}>
+      <summary class="qb-scheme-summary">
+        <span><b>⚖️ 公平计分与胜负方案（公开透明）</b> · 每题 ${pts} 分并折算百分制 · <b>均分更低一组败，对方胜出</b> · 举报 ≥${thr} 次挂起待审不计分 · 范围：${esc(scopeTxt)}</span>
+        <span class="qb-chip is-gold">展开 / 收起完整细则</span>
+      </summary>
+      <div class="qb-scheme-grid">
+        <div class="qb-scheme-item">
+          <h4>① 每题基础分与百分制折算（消除双方题数不等）</h4>
+          <span class="qb-scheme-formula">原始分 = 答对题数 k × ${pts} 分 ｜ 百分制 = (k ÷ 对方有效题总数 M) × 100</span>
+          默认作答对方组全部有效题。即使 A／B 两组有效题数不同（如 18 题 vs 15 题），全部答对均记 100.0 分，消除题量差异。
+        </div>
+        <div class="qb-scheme-item">
+          <h4>② 组内均分口径（消除人数不等与缺交影响）</h4>
+          <span class="qb-scheme-formula">本组答题均分 = 本组所有「已交卷」同学百分制得分的算术平均</span>
+          分组后晚进入的同学自动补入人数较少一组；未交卷同学单独记录，<b>不拉低队友均分</b>，保证两队公平竞争。
+        </div>
+        <div class="qb-scheme-item">
+          <h4>③ 攻防胜负判定（反向压分制 · 允许用 AI）</h4>
+          <span class="qb-scheme-formula">若 B 组均分 ＜ A 组均分 → A 组胜出；若 A 组均分 ＜ B 组均分 → B 组胜出</span>
+          出题与答题均可借助 AI。哪组被压得均分更低，说明对方出的题更能难倒 AI 与对手，对方组得分获胜！
+        </div>
+        <div class="qb-scheme-item">
+          <h4>④ 限定范围与举报废题审核闸门</h4>
+          <span class="qb-scheme-formula">本学期出题范围：${esc(scopeTxt)}</span>
+          答题时若遇超纲、错答或歧义题可点「举报废题」。被不同对手举报满 <b>${thr} 次</b>将自动挂起，<b>未经老师人工审核通过绝不计入 M 与最终均分</b>；审核后分数自动重算。
+        </div>
+      </div>
+    </details>`;
+  }
+
+  function victoryBannerHtml(summary, myTeam) {
+    const w = (summary && summary.winner) || 'none';
+    const pa = summary && summary.avg_pct_a != null ? Number(summary.avg_pct_a) : null;
+    const pb = summary && summary.avg_pct_b != null ? Number(summary.avg_pct_b) : null;
+    const diff = pa != null && pb != null ? Math.abs(Math.round((pa - pb) * 10) / 10) : null;
+    let cls = '';
+    let headline = '攻防战已揭晓';
+    let detail = '尚缺有效题目或交卷记录，暂无法判定双方胜负。';
+    if (w === 'a') {
+      cls = '';
+      headline = '🏆 A 组 · 青岚队 获胜！';
+      detail = `B 组答 A 组题均分 ${pb} 分，低于 A 组答 B 组题均分 ${pa} 分（压低 ${diff} 分）—— A 组题库更具杀伤力！`;
+    } else if (w === 'b') {
+      cls = 'is-b';
+      headline = '🏆 B 组 · 赤霞队 获胜！';
+      detail = `A 组答 B 组题均分 ${pa} 分，低于 B 组答 A 组题均分 ${pb} 分（压低 ${diff} 分）—— B 组题库更具杀伤力！`;
+    } else if (w === 'tie') {
+      cls = 'is-tie';
+      headline = '🤝 势均力敌 · 双方打平！';
+      detail = `双方答题均分同为 ${pa} 分，出题与破题旗鼓相当！`;
+    }
+    const mineNote = myTeam && (w === 'a' || w === 'b')
+      ? (myTeam === w ? ' 🎉 恭喜你所在的队伍赢得本场攻防战！' : ' 💪 虽败犹荣，复盘对手神题收获更大！')
+      : '';
+    const excl = (Number(summary && summary.pending_count) || 0) + (Number(summary && summary.void_count) || 0);
+    return `<section class="qb-victory ${cls}">
+      <p class="qb-victory-kicker">FINAL RESULT · 攻防胜负揭晓</p>
+      <h2>${esc(headline)}</h2>
+      <p>${esc(detail + mineNote)}</p>
+      ${excl > 0 ? `<p style="margin-top:8px;font-size:12.5px;opacity:.82;">※ 公平计分提示：本次有 ${excl} 道待审／已判废题目未计入均分与总题数。</p>` : ''}
+    </section>`;
+  }
+
+  function duelScoreboardHtml(result, counts, phase) {
+    const r = result || {};
+    const c = counts || {};
+    const win = phase === 'revealed' ? r.winner : '';
+    const pts = Number(r.points_per_q) || 5;
+    const teamCard = (side) => {
+      const isA = side === 'a';
+      const meta = TEAM_META[side];
+      const totalMem = Number(isA ? c.team_a : c.team_b) || 0;
+      const qCnt = Number(isA ? (r.active_a != null ? r.active_a : c.q_a) : (r.active_b != null ? r.active_b : c.q_b)) || 0;
+      const subCnt = Number(isA ? (r.submitted_a != null ? r.submitted_a : c.sub_a) : (r.submitted_b != null ? r.submitted_b : c.sub_b)) || 0;
+      const avgPct = isA ? r.avg_pct_a : r.avg_pct_b;
+      const avgRaw = isA ? r.avg_raw_a : r.avg_raw_b;
+      const maxRaw = isA ? r.max_raw_a : r.max_raw_b;
+      const oppActive = Number(isA ? r.active_b : r.active_a) || 0;
+      const pctBar = totalMem ? Math.min(100, Math.round(((phase === 'authoring' ? qCnt : subCnt) * 100) / totalMem)) : 0;
+      const showScore = phase === 'revealed' || (avgPct != null && c._teacher);
+      return `<article class="qb-team-box ${meta.cls}${win === side ? ' is-win' : ''}">
+        <div class="qb-team-head">
+          <span class="qb-team-name">${esc(meta.name)}${win === side ? ' <span class="qb-chip is-gold">🏆 胜队</span>' : ''}</span>
+          <span class="qb-chip">${totalMem} 人</span>
+        </div>
+        ${showScore ? `
+          <div class="qb-score-big">${fmtNum(avgPct)}<small>分（百分制答题均分）</small></div>
+          <div class="qb-score-sub">原始均分 ${fmtNum(avgRaw)} / ${maxRaw != null ? maxRaw : oppActive * pts}（每题 ${pts} 分 · 答对方 ${oppActive} 道有效题 · 已交卷 ${subCnt} 人）</div>
+        ` : `
+          <div class="qb-score-sub" style="margin-top:4px;">
+            ${phase === 'lobby' ? `已分入本组 <b>${totalMem}</b> 人，等候老师开启出题` :
+              phase === 'authoring' ? `已提交题目 <b>${qCnt}</b> / ${totalMem} 人` :
+              `已交卷 <b>${subCnt}</b> / ${totalMem} 人 · 本组有效题库 ${qCnt} 题`}
+          </div>
+          ${phase !== 'lobby' ? `<div class="qb-prog"><i style="width:${pctBar}%"></i></div>` : ''}
+        `}
+        <div class="qb-score-sub" style="margin-top:8px;">本组出题有效题库：<b>${qCnt} 题</b>${c._teacher ? ` · 本组已交卷：<b>${subCnt} 人</b>` : ''}</div>
+      </article>`;
+    };
+    return `<div class="qb-duel-bar">${teamCard('a')}${teamCard('b')}</div>`;
+  }
+
+  function distBarsHtml(options, answer, dist, myChoice, hideAnswer) {
+    const arr = Array.isArray(dist) ? dist : [0, 0, 0, 0];
+    const total = arr.reduce((s, n) => s + (Number(n) || 0), 0);
+    return `<div class="qb-dist-list">${(options || []).map((opt, idx) => {
+      const cnt = Number(arr[idx]) || 0;
+      const pct = total ? Math.round((cnt * 100) / total) : 0;
+      const isRight = !hideAnswer && Number(answer) === idx;
+      const isMine = myChoice != null && Number(myChoice) === idx;
+      const cls = isRight ? 'is-right' : (isMine && !hideAnswer ? 'is-wrong-mine' : '');
+      return `<div class="qb-dist-row ${cls}">
+        <span class="qb-dist-fill" style="width:${pct}%"></span>
+        <span class="qb-dist-text"><b>${LETTERS[idx]}.</b><span>${esc(opt)}</span>
+          ${isRight ? '<span class="qb-chip is-ok">✓ 标准答案</span>' : ''}
+          ${isMine ? `<span class="qb-chip ${isRight ? 'is-ok' : 'is-bad'}">你的选择</span>` : ''}
+        </span>
+        <span class="qb-dist-stat">${total ? `${cnt} 人 (${pct}%)` : '0 人'}</span>
+      </div>`;
+    }).join('')}</div>`;
+  }
+
+  // 错题复盘排序：严格按错误人数由多到少（wrong DESC → 错误率高/正答率低 → 作答人数多 → id）
+  function sortForReview(list) {
+    return (list || []).slice().sort((a, b) => {
+      const sa = a.stats || a;
+      const sb = b.stats || b;
+      const wa = Number(sa.wrong) || 0;
+      const wb = Number(sb.wrong) || 0;
+      if (wb !== wa) return wb - wa;
+      const aa = sa.accuracy == null ? 999 : Number(sa.accuracy);
+      const ab = sb.accuracy == null ? 999 : Number(sb.accuracy);
+      if (aa !== ab) return aa - ab;
+      const na = Number(sa.answered) || 0;
+      const nb = Number(sb.answered) || 0;
+      if (nb !== na) return nb - na;
+      return Number(a.id || 0) - Number(b.id || 0);
+    });
+  }
+
+  function topTrapOf(q) {
+    const dist = (q.stats && q.stats.dist) || q.dist || [0, 0, 0, 0];
+    let bestIdx = -1;
+    let bestCnt = 0;
+    dist.forEach((cnt, idx) => {
+      const n = Number(cnt) || 0;
+      if (idx !== Number(q.answer) && n > bestCnt) { bestCnt = n; bestIdx = idx; }
+    });
+    return bestIdx >= 0 ? { idx: bestIdx, letter: LETTERS[bestIdx], count: bestCnt } : null;
+  }
+
+  function wrongRateText(stats) {
+    const ans = Number(stats && stats.answered) || 0;
+    const wrong = Number(stats && stats.wrong) || 0;
+    if (!ans) return '暂无作答';
+    const rate = Math.round((wrong * 1000) / ans) / 10;
+    return `错 ${wrong} / ${ans} 人（错误率 ${rate}%）`;
+  }
+
+  function reviewCardHtml(q, rankIdx, opts = {}) {
+    const stats = q.stats || { answered: 0, right: 0, wrong: 0, accuracy: null, dist: [0, 0, 0, 0] };
+    const trap = topTrapOf(q);
+    const hideSensitive = Boolean(opts.hideSensitive);
+    const team = q.team || opts.fallbackTeam || '';
+    const openProjBtn = opts.projHref
+      ? `<a class="qb-btn is-sm is-gold" href="${esc(opts.projHref)}" target="_blank" rel="noopener">🖥 大屏复盘本题 ↗</a>`
+      : opts.projIndex != null
+        ? `<button type="button" class="qb-btn is-sm is-gold" data-qb-proj-at="${opts.projIndex}">🖥 从本题全屏复盘</button>`
+        : '';
+    return `<article class="qb-q-card" data-qb-revq="${q.id}">
+      <div class="qb-review-head">
+        <div class="qb-review-author">
+          <span class="qb-review-rank">🔥 复盘第 ${rankIdx + 1} 题 · ${esc(wrongRateText(stats))}</span>
+          <span class="qb-team-pill ${teamCls(team)}"><i aria-hidden="true"></i>${esc(teamLabel(team, true))}</span>
+          <span>出题人：<b>${esc(q.author_name || '同学')}</b>${!hideSensitive && q.author_sid ? `<small style="color:var(--qb-muted);font-weight:500;">（${esc(q.author_sid)}）</small>` : ''}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="qb-chip">${esc(q.chapter || '')}</span>
+          ${openProjBtn}
+        </div>
+      </div>
+      <p class="qb-q-stem">${esc(q.stem)}</p>
+      ${distBarsHtml(q.options, q.answer, stats.dist, opts.myChoice != null ? opts.myChoice : null, false)}
+      ${trap ? `<div class="qb-trap-pill">⚠ 头号陷阱项：${trap.letter} 项（误导了 ${trap.count} 位对手）</div>` : ''}
+      <div class="qb-explain-box">
+        <p><b>✓ 标准答案 ${LETTERS[q.answer] || '—'} · 权威解析：</b>${esc(q.explain)}</p>
+        ${q.review_note ? `<p style="color:var(--qb-warn);"><b>教师审核说明：</b>${esc(q.review_note)}</p>` : ''}
+      </div>
+      ${q.ai_note ? `<div class="qb-ai-note"><b>🤖 出题人 AI 试测笔记：</b>${esc(q.ai_note)}</div>` : ''}
+    </article>`;
+  }
+
+  function honorsHtml(topAuthors, topSolvers) {
+    const authors = (topAuthors || []).slice(0, 3);
+    const solvers = (topSolvers || []).slice(0, 3);
+    return `<div class="qb-two-col">
+      <section class="qb-card" style="margin:0;">
+        <h2>🔥 坑 AI 出题王 Top 3</h2>
+        <p style="margin:-4px 0 12px;font-size:12.5px;color:var(--qb-muted);">按有效题对手正答率由低到高排名（最能难倒 AI 与对手）</p>
+        ${authors.length ? `<ol class="qb-rank-list">${authors.map((a, i) => `
+          <li class="qb-rank-item">
+            <div style="display:flex;gap:10px;min-width:0;">
+              <span class="qb-rank-no">${i + 1}</span>
+              <div style="min-width:0;">
+                <div style="font-weight:700;font-size:14px;">${esc(a.author_name || '匿名')} <span class="qb-chip ${teamCls(a.team)}">${teamLabel(a.team, false)}</span></div>
+                <div style="font-size:12.5px;color:var(--qb-muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:290px;" title="${esc(a.stem)}">${esc(a.stem)}</div>
+              </div>
+            </div>
+            <div style="text-align:right;flex:none;">
+              <b style="color:var(--qb-b);font-size:14px;">正答率 ${fmtNum(a.accuracy, '%')}</b>
+              <div style="font-size:11.5px;color:var(--qb-muted);">坑倒 ${a.wrong || 0}/${a.answered || 0} 人</div>
+            </div>
+          </li>`).join('')}</ol>` : '<p style="color:var(--qb-muted);font-size:13.5px;">暂无已作答的有效题目。</p>'}
+      </section>
+      <section class="qb-card" style="margin:0;">
+        <h2>⚡ 破题高手 Top 3</h2>
+        <p style="margin:-4px 0 12px;font-size:12.5px;color:var(--qb-muted);">按对方有效题百分制得分由高到低、交卷先后排名</p>
+        ${solvers.length ? `<ol class="qb-rank-list">${solvers.map((s, i) => `
+          <li class="qb-rank-item">
+            <div style="display:flex;gap:10px;align-items:center;">
+              <span class="qb-rank-no">${i + 1}</span>
+              <div>
+                <div style="font-weight:700;font-size:14px;">${esc(s.name || '匿名')} <span class="qb-chip ${teamCls(s.team)}">${teamLabel(s.team, false)}</span></div>
+                <div style="font-size:12px;color:var(--qb-muted);">答对 ${s.correct}/${s.total} 题 · 原始分 ${fmtNum(s.raw)}</div>
+              </div>
+            </div>
+            <b style="color:var(--qb-a);font-size:16px;font-variant-numeric:tabular-nums;">${fmtNum(s.pct)} 分</b>
+          </li>`).join('')}</ol>` : '<p style="color:var(--qb-muted);font-size:13.5px;">暂无交卷记录。</p>'}
+      </section>
+    </div>`;
+  }
+
+  /* ========================================================================
+   *  模式一：学生端（/xjp-economy/cases/qb01.html）
+   * ======================================================================== */
+  function initStudent(host, config) {
+    let backend = null;
+    try { backend = window.ClassLive && window.ClassLive.create(config); } catch (e) { console.error(e); }
+    if (!backend) {
+      host.innerHTML = `<div class="qb-card"><h2>课堂后台尚未开通</h2><p>请返回首页重新进入或联系任课教师。</p><a class="qb-btn" href="/">← 返回我的课堂</a></div>`;
+      return;
+    }
+
+    const params = new URLSearchParams(location.search);
+    const previewRoom = Number(params.get('preview')) || 0;
+    const urlRoom = Number(params.get('room')) || 0;
+    const unit = config.unit || 'qb01';
+    const last = loadLS('classlive-student', {});
+    const own = loadLS(`classlive-student:${config.course}:${unit}`, null);
+    const identity = (last.course === config.course && last.chapter === unit) || !(own && own.classroom) ? last : own;
+    const roomId = previewRoom || urlRoom || Number(identity.classroom) || 0;
+    const chapters = config.chapters || [];
+
+    const st = {
+      data: null,
+      renderedKey: '',
+      draftKey: '',
+      ansDraftKey: '',
+      localAnswers: {},
+      reviewFilter: 'all',
+      flagTargetId: null,
+      flagTag: 'wrong_key',
+      pollTimer: 0,
+      busy: false,
+    };
+
+    const renderFatal = (title, text) => {
+      host.innerHTML = `<div class="qb-topbar">
+        <div class="qb-brand"><span class="qb-seal">攻</span><div class="qb-brand-text"><p class="qb-kicker">${esc(config.courseTitle || '习近平经济思想概论')}</p><h1>出题／答题攻防战</h1></div></div>
+        <div class="qb-topbar-right"><a class="qb-back" href="/">← 返回我的课堂</a></div>
+      </div>
+      <div class="qb-card" style="text-align:center;padding:36px 20px;">
+        <h2>${esc(title)}</h2>
+        <p style="color:var(--qb-muted);max-width:500px;margin:8px auto 18px;">${esc(text)}</p>
+        <a class="qb-btn is-primary" href="/">返回首页「我的课堂」</a>
+      </div>`;
+    };
+
+    if (!roomId) {
+      renderFatal('请从「我的课堂」进入本作业', '未能识别当前攻防战课堂编号，请回到首页登录后点击「出题／答题攻防战」卡片进入。');
+      return;
+    }
+
+    const syncLiveCounts = (d) => {
+      syncClock(d.server_now);
+      const c = d.counts || {};
+      host.querySelectorAll('[data-qb-live-joined]').forEach((el) => { el.textContent = String(c.joined || 0); });
+      host.querySelectorAll('[data-qb-live-qa]').forEach((el) => { el.textContent = `${c.q_a || 0} / ${c.team_a || 0}`; });
+      host.querySelectorAll('[data-qb-live-qb]').forEach((el) => { el.textContent = `${c.q_b || 0} / ${c.team_b || 0}`; });
+      host.querySelectorAll('[data-qb-live-sa]').forEach((el) => { el.textContent = `${c.sub_a || 0} / ${c.team_a || 0}`; });
+      host.querySelectorAll('[data-qb-live-sb]').forEach((el) => { el.textContent = `${c.sub_b || 0} / ${c.team_b || 0}`; });
+      host.querySelectorAll('[data-qb-timer]').forEach((el) => {
+        el.setAttribute('data-qb-timer', d.stage_ends_at || '');
+        const prefix = el.getAttribute('data-qb-tprefix') || '本环节剩余';
+        const info = formatCountdown(d.stage_ends_at);
+        if (!info) { el.textContent = `⏱ ${prefix}：未计时`; el.style.opacity = '.7'; el.classList.remove('is-warn', 'is-urgent', 'is-over'); }
+        else { el.textContent = `⏱ ${prefix} ${info.text}`; el.style.opacity = ''; el.classList.remove('is-warn', 'is-urgent', 'is-over'); if (info.cls) el.classList.add(info.cls); }
+      });
+    };
+
+    const stateSignature = (d) => {
+      const oppSig = (d.opp_questions || []).map((q) => `${q.id}:${q.is_pending ? 1 : 0}:${q.my_flag ? q.my_flag.tag : ''}`).join(',');
+      const mq = d.my_question ? `${d.my_question.id}:${d.my_question.status}:${d.my_question.review_note || ''}` : 'none';
+      const ms = d.my_submission && d.my_submission.submitted ? 'sub' : 'open';
+      return [d.phase, d.team || '', mq, ms, oppSig, (d.summary && d.summary.recalc_at) || '', d.topic_note || '', JSON.stringify(d.allowed_chapters || [])].join('|');
+    };
+
+    function renderStudentFull(d) {
+      syncClock(d.server_now);
+      st.data = d;
+      st.draftKey = `qb-draft:${roomId}:${d.sid || 'me'}`;
+      st.ansDraftKey = `qb-ans:${roomId}:${d.sid || 'me'}`;
+      st.localAnswers = loadLS(st.ansDraftKey, {});
+
+      const c = d.counts || {};
+      const headerHtml = `<header class="qb-topbar">
+        <div class="qb-brand">
+          <span class="qb-seal">攻</span>
+          <div class="qb-brand-text">
+            <p class="qb-kicker">${esc(config.courseTitle || '习近平经济思想概论')} · ${esc(d.room_name || '出题／答题攻防战')}</p>
+            <h1>出题／答题攻防战</h1>
+          </div>
+        </div>
+        <div class="qb-topbar-right">
+          ${d.stage_ends_at ? timerBadgeHtml(d.stage_ends_at, '本环节剩余') : ''}
+          <span class="qb-team-pill ${teamCls(d.team)}"><i aria-hidden="true"></i>${esc(teamLabel(d.team, true))}</span>
+          <span class="qb-chip">${esc(d.name || '')}</span>
+          <a class="qb-back" href="/">← 我的课堂</a>
+        </div>
+      </header>`;
+
+      const previewBanner = d.preview
+        ? `<div class="qb-banner is-info"><div><b>学生测试版预览：</b>你正以教师身份预览学生界面，界面实时同步当前阶段，提交动作不会写入真实学生成绩。</div></div>` : '';
+      const topicBanner = d.topic_note
+        ? `<div class="qb-banner is-info"><div><b>📌 本次出题范围与要求：</b>${esc(d.topic_note)}${d.deadline ? `　<span class="qb-chip">截止 ${esc(fmtTime(d.deadline))}</span>` : ''}</div></div>` : '';
+
+      let bodyHtml = '';
+      if (d.phase === 'lobby') {
+        bodyHtml = `<section class="qb-card" style="text-align:center;padding:34px 20px;">
+          <p class="qb-kicker">WAITING ROOM · 集结候场</p>
+          <h2 style="font-size:21px;margin-bottom:8px;">${d.team ? `你已被随机分入「${esc(teamLabel(d.team, true))}」` : '你已签到在线，正在等候老师随机分组'}</h2>
+          <p style="color:var(--qb-muted);max-width:560px;margin:0 auto 18px;">
+            当前已有 <b data-qb-live-joined style="color:var(--qb-a);font-size:17px;">${c.joined || 0}</b> 位同学进入本次攻防战。
+            ${d.team ? `A 组 ${c.team_a || 0} 人 · B 组 ${c.team_b || 0} 人。老师点击「开启出题」后，本页将自动切换至出题工作台，无需刷新。` : '老师点击随机分组后，系统将自动把在线同学均分至 A／B 两组并开启出题（迟到同学进入时也会自动补入人数较少的一组）。'}
+          </p>
+          <button type="button" class="qb-btn" data-qb-refresh>↻ 立即刷新状态</button>
+        </section>`;
+      } else if (d.phase === 'authoring') {
+        const savedQ = d.my_question;
+        const draft = savedQ || loadLS(st.draftKey, { chapter: '', stem: '', options: ['', '', '', ''], answer: 0, explain: '', ai_note: '' });
+        const opts = Array.isArray(draft.options) && draft.options.length === 4 ? draft.options : ['', '', '', ''];
+        const ansIdx = Number.isInteger(Number(draft.answer)) ? Number(draft.answer) : 0;
+        const retAlert = savedQ && savedQ.status === 'returned'
+          ? `<div class="qb-banner is-warn"><div><b>⚠ 老师退回了你的题目，请修改后重新提交：</b>${esc(savedQ.review_note || '请优化题干、选项或解析。')}</div></div>` : '';
+        const voidAlert = savedQ && savedQ.status === 'void'
+          ? `<div class="qb-banner is-bad"><div><b>本题已被老师判为废题：</b>${esc(savedQ.review_note || '')}</div></div>` : '';
+
+        bodyHtml = `
+          <div class="qb-banner is-ok" style="align-items:center;">
+            <div><b>出题进度：</b>A 组（青岚队）已出 <b data-qb-live-qa>${c.q_a || 0} / ${c.team_a || 0}</b> 题　·　B 组（赤霞队）已出 <b data-qb-live-qb>${c.q_b || 0} / ${c.team_b || 0}</b> 题<br>
+            <small style="opacity:.85;">为防泄题，双方出题互不可见；在老师切换至「互攻答题」前，你随时可以修改并重新保存自己的题目。</small></div>
+            ${savedQ && savedQ.status === 'active' ? '<span class="qb-chip is-ok">✓ 已提交有效题</span>' : '<span class="qb-chip is-warn">尚未提交</span>'}
+          </div>
+          ${retAlert}${voidAlert}
+          <div class="qb-author-grid">
+            <form class="qb-card" data-qb-author-form novalidate>
+              <h2>✍️ 设计我的「坑 AI」选择题（1 题 · ${d.points_per_q || 5} 分）</h2>
+              <div class="qb-field">
+                <label class="qb-lbl" for="qb-chap"><span>① 关联教材章节（必填）</span><small class="is-ok">${esc(summarizeChapters(d.allowed_chapters, chapters))}</small></label>
+                <select id="qb-chap" name="chapter" class="qb-select" required>${chapterOptionsHtml(chapters, draft.chapter || '', d.allowed_chapters)}</select>
+              </div>
+              <div class="qb-field">
+                <label class="qb-lbl" for="qb-stem"><span>② 选择题题干（10—800 字）</span><small data-qb-stem-len>${nonSpaceLen(draft.stem)} 字</small></label>
+                <textarea id="qb-stem" name="stem" class="qb-textarea" rows="4" maxlength="800" placeholder="例如：围绕新发展理念、有效市场与有为政府、新质生产力等核心概念设计情景辨析题……">${esc(draft.stem || '')}</textarea>
+              </div>
+              <div class="qb-field">
+                <label class="qb-lbl"><span>③ 四个选项（勾选左侧单选圈设为标准答案）</span><small>A—D 不可留空或重复</small></label>
+                <div class="qb-opt-edit-list">${LETTERS.map((L, idx) => `
+                  <div class="qb-opt-edit${ansIdx === idx ? ' is-key' : ''}" data-qb-opt-row="${idx}">
+                    <label class="qb-key-pick"><input type="radio" name="answer" value="${idx}"${ansIdx === idx ? ' checked' : ''}><span>${L} 项${ansIdx === idx ? '（答案）' : ''}</span></label>
+                    <input type="text" class="qb-input" name="opt_${idx}" maxlength="260" placeholder="填写选项 ${L} 内容……" value="${esc(opts[idx] || '')}">
+                  </div>`).join('')}
+                </div>
+              </div>
+              <div class="qb-field">
+                <label class="qb-lbl" for="qb-exp"><span>④ 权威解析（必填，至少 20 字）</span><small data-qb-exp-len class="${nonSpaceLen(draft.explain) >= 20 ? 'is-ok' : ''}">${nonSpaceLen(draft.explain)} / 20+ 字</small></label>
+                <textarea id="qb-exp" name="explain" class="qb-textarea" rows="4" maxlength="1200" placeholder="写明为什么正确答案成立（可引用教材表述或政策原话），并说明至少一个强干扰项为什么错……">${esc(draft.explain || '')}</textarea>
+              </div>
+              <div class="qb-field">
+                <label class="qb-lbl" for="qb-ai"><span>⑤ AI 试测笔记（选填，有机会上大屏展示！）</span><small>记录你怎样把 AI 难倒</small></label>
+                <textarea id="qb-ai" name="ai_note" class="qb-textarea" rows="2" maxlength="600" placeholder="例如：用 DeepSeek / 豆包实测时，AI 误选了 C，因为它忽略了题干中的限定条件……">${esc(draft.ai_note || '')}</textarea>
+              </div>
+              <p data-qb-author-msg role="status" style="margin:0 0 12px;font-size:13.5px;font-weight:600;color:var(--qb-a);"></p>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+                <button type="submit" class="qb-btn is-primary" data-qb-author-submit>${savedQ ? '保存修改并更新题目' : '提交我的题目'}</button>
+                <span style="font-size:12px;color:var(--qb-muted);">草稿自动缓存在本机，防误刷新丢失</span>
+              </div>
+            </form>
+            <aside class="qb-preview-box">
+              <div class="qb-card" style="margin-bottom:0;">
+                <p class="qb-kicker">LIVE PREVIEW · 对手看到的样子</p>
+                <div data-qb-preview></div>
+                <div class="qb-tips">
+                  <strong>💡 如何出出「坑 AI 神题」？</strong>
+                  <ul>
+                    <li><b>概念微差辨析：</b>把教材里高度相近的两个提法（如“制度型开放”与“要素型开放”）放进具体经济场景。</li>
+                    <li><b>因果倒置陷阱：</b>写出听起来很“正确”但因果顺序或主次关系反了的干扰项（AI 极易被高频词带偏）。</li>
+                    <li><b>边界条件限定：</b>结合具体案例数据或阶段特征，避免空泛套话；同时确保解析严谨，防止被对手举报成废题！</li>
+                  </ul>
+                </div>
+              </div>
+            </aside>
+          </div>`;
+      } else if (d.phase === 'answering') {
+        const opp = oppTeam(d.team);
+        const oppQs = d.opp_questions || [];
+        const submitted = Boolean(d.my_submission && d.my_submission.submitted);
+        const doneCount = oppQs.filter((q) => st.localAnswers[String(q.id)] != null).length;
+        const pts = d.points_per_q || 5;
+
+        if (submitted) {
+          bodyHtml = `
+            <div class="qb-banner is-ok">
+              <div><b>✅ 你已交卷锁定！</b>提交时间：${esc(fmtTime(d.my_submission.submitted_at))}。
+              当前交卷进度：A 组 <b data-qb-live-sa>${c.sub_a || 0} / ${c.team_a || 0}</b> 人 · B 组 <b data-qb-live-sb>${c.sub_b || 0} / ${c.team_b || 0}</b> 人。<br>
+              <small>为防止泄题，个人成绩与标准答案将在老师审核完争议题并点击「揭晓结果」后统一公布（本页会自动更新）。</small></div>
+              <button type="button" class="qb-btn is-sm" data-qb-refresh>↻ 刷新</button>
+            </div>
+            <section class="qb-card">
+              <h2>已提交作答回执（共 ${oppQs.length} 题）</h2>
+              <p style="color:var(--qb-muted);font-size:13.5px;margin-top:-4px;">你在答题中仍可通过下方记录核对已选内容；揭晓后将展示逐题对错、权威解析与你的出题杀伤战报。</p>
+              <div class="qb-q-list">${oppQs.map((q, i) => {
+                const chosenCanonical = d.my_submission.answers ? d.my_submission.answers[String(q.id)] : null;
+                const dispIdx = Array.isArray(q.opt_order) ? q.opt_order.indexOf(Number(chosenCanonical)) : -1;
+                return `<div class="qb-q-card" style="padding:13px 16px;">
+                  <div class="qb-q-head"><div class="qb-q-meta"><span class="qb-q-no">第 ${i + 1} 题</span><span class="qb-chip">${esc(q.chapter)}</span>${q.is_pending ? '<span class="qb-chip is-warn">老师复核中</span>' : ''}</div>
+                  <span class="qb-chip is-a">已选：${dispIdx >= 0 ? LETTERS[dispIdx] : '—'}</span></div>
+                  <p class="qb-q-stem" style="font-size:14.5px;margin:0;">${esc(q.stem)}</p>
+                </div>`;
+              }).join('')}</div>
+            </section>`;
+        } else {
+          bodyHtml = `
+            <div class="qb-banner is-info" style="align-items:center;">
+              <div><b>⚔️ 正在攻克「${esc(teamLabel(opp, true))}」题库（共 ${oppQs.length} 题 · 每题 ${pts} 分 · 折算百分制）</b><br>
+              <small>本阶段可使用 AI 辅助思考；题目顺序与选项顺序均为个人独立乱序。遇到错答、超纲或歧义题，请点右上角「⚑ 举报废题」。</small></div>
+              <span class="qb-chip">A 组已交 <b data-qb-live-sa>${c.sub_a || 0}/${c.team_a || 0}</b> · B 组已交 <b data-qb-live-sb>${c.sub_b || 0}/${c.team_b || 0}</b></span>
+            </div>
+            ${oppQs.length ? `<div class="qb-q-list">${oppQs.map((q, i) => {
+              const picked = st.localAnswers[String(q.id)];
+              const flagged = Boolean(q.my_flag);
+              return `<article class="qb-q-card${q.is_pending ? ' is-pending' : ''}" data-qb-q="${q.id}">
+                <div class="qb-q-head">
+                  <div class="qb-q-meta">
+                    <span class="qb-q-no">第 ${i + 1} / ${oppQs.length} 题</span>
+                    <span class="qb-chip">${esc(q.chapter || '本课内容')}</span>
+                    ${q.is_pending ? '<span class="qb-chip is-warn" title="已有同学举报，正待老师人工审核；若判废将自动不计分">⏳ 已入老师复核队列 · 请照常作答</span>' : ''}
+                  </div>
+                  <button type="button" class="qb-btn is-sm ${flagged ? 'is-danger' : ''}" data-qb-flag-open="${q.id}">
+                    ${flagged ? `⚑ 已举报（${esc(FLAG_LABEL[q.my_flag.tag] || '已反馈')}）· 修改/撤回` : '⚑ 举报废题'}
+                  </button>
+                </div>
+                <p class="qb-q-stem">${esc(q.stem)}</p>
+                <div class="qb-choices">${(q.options || []).map((optText, dispIdx) => {
+                  const canonical = Array.isArray(q.opt_order) ? Number(q.opt_order[dispIdx]) : dispIdx;
+                  const on = picked != null && Number(picked) === canonical;
+                  return `<button type="button" class="qb-choice${on ? ' is-picked' : ''}" data-qb-pick="${q.id}:${canonical}" aria-pressed="${on}">
+                    <span class="qb-choice-letter">${LETTERS[dispIdx]}</span><span>${esc(optText)}</span>
+                  </button>`;
+                }).join('')}</div>
+              </article>`;
+            }).join('')}</div>
+            <div class="qb-submit-bar">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><b data-qb-ans-prog>已作答 ${doneCount} / ${oppQs.length} 题</b>${d.stage_ends_at ? timerBadgeHtml(d.stage_ends_at, '剩余') : ''} <small style="color:var(--qb-muted);">全部作答完毕后即可交卷（每人限交一次）</small></div>
+              <button type="button" class="qb-btn is-primary" data-qb-submit-ans>确认交卷（锁定答案）</button>
+            </div>` : '<div class="qb-card"><p style="color:var(--qb-muted);">对方组暂无可作答的有效题目，请等待老师安排。</p></div>'}`;
+        }
+        if (d.my_question) {
+          bodyHtml += `<details class="qb-rules" style="margin-top:16px;"><summary><span>📝 查看我出的题目（只读）</span><span class="qb-chip ${(STATUS_META[d.my_question.status] || {}).cls || ''}">${esc((STATUS_META[d.my_question.status] || {}).label || d.my_question.status)}</span></summary>
+            <div class="qb-rules-body"><p style="margin:0 0 6px;color:var(--qb-ink);font-weight:600;">${esc(d.my_question.stem)}</p>
+            <p style="margin:0;">标准答案：<b>${LETTERS[d.my_question.answer] || '—'}</b> · 解析：${esc(d.my_question.explain)}</p></div></details>`;
+        }
+      } else if (d.phase === 'revealed') {
+        const sum = d.summary || {};
+        const sub = d.my_submission;
+        const myCard = d.my_q_card;
+        const honors = d.honors || {};
+        const revAll = sortForReview(d.my_review || []);
+        const oppSide = oppTeam(d.team);
+        const revFiltered = revAll.filter((q) => {
+          if (st.reviewFilter === 'wrong') return q.status === 'active' && q.my_choice != null && Number(q.my_choice) !== Number(q.answer);
+          if (st.reviewFilter === 'right') return q.status === 'active' && q.my_choice != null && Number(q.my_choice) === Number(q.answer);
+          return true;
+        });
+
+        bodyHtml = `
+          ${victoryBannerHtml(sum, d.team)}
+          ${duelScoreboardHtml(sum, c, 'revealed')}
+          <div class="qb-two-col">
+            <section class="qb-card" style="margin:0;">
+              <h2>🎯 我的答题战绩</h2>
+              ${sub && sub.submitted ? `
+                <div class="qb-score-big" style="color:var(--qb-a);">${fmtNum(sub.pct)}<small>分（百分制）</small></div>
+                <p style="margin:6px 0 0;font-size:13.5px;color:var(--qb-muted);">答对 <b>${sub.correct} / ${sub.active_total}</b> 道有效题 · 原始分 <b>${fmtNum(sub.raw)} / ${(sub.active_total || 0) * (sum.points_per_q || 5)}</b></p>
+              ` : '<p style="color:var(--qb-muted);font-size:14px;">你在答题阶段未提交答卷（不计入本组答题均分）。</p>'}
+            </section>
+            <section class="qb-card" style="margin:0;">
+              <h2>💣 我出题的杀伤战报</h2>
+              ${myCard ? `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <span class="qb-chip ${(STATUS_META[myCard.status] || {}).cls || ''}">${esc((STATUS_META[myCard.status] || {}).label || myCard.status)}</span>
+                  <span style="font-size:13.5px;font-weight:700;color:var(--qb-b);">坑倒 ${myCard.stats.wrong || 0} / ${myCard.stats.answered || 0} 位对手（正答率 ${fmtNum(myCard.stats.accuracy, '%')}）</span>
+                </div>
+                <p style="margin:0 0 8px;font-size:13.5px;font-weight:600;">${esc(myCard.stem)}</p>
+                ${distBarsHtml(myCard.options, myCard.answer, myCard.stats.dist, null, false)}
+                ${myCard.review_note ? `<p style="margin:6px 0 0;font-size:12.5px;color:var(--qb-warn);">教师审核备注：${esc(myCard.review_note)}</p>` : ''}
+              ` : '<p style="color:var(--qb-muted);font-size:14px;">你在出题阶段未提交题目。</p>'}
+            </section>
+          </div>
+          ${honorsHtml(honors.top_authors, honors.top_solvers)}
+          <section class="qb-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div><h2 style="margin:0;">🔥 错题复盘与逐题解析（按全班答错人数从多到少 · 共 ${revAll.length} 题）</h2>
+              <p style="margin:3px 0 0;font-size:12.5px;color:var(--qb-muted);">与教室大屏复盘顺序保持一致，每题标明对手出题队伍与作者。</p></div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="qb-btn is-sm${st.reviewFilter === 'all' ? ' is-primary' : ''}" data-qb-rev-filter="all">全部 (${revAll.length})</button>
+                <button type="button" class="qb-btn is-sm${st.reviewFilter === 'wrong' ? ' is-primary' : ''}" data-qb-rev-filter="wrong">我答错的</button>
+                <button type="button" class="qb-btn is-sm${st.reviewFilter === 'right' ? ' is-primary' : ''}" data-qb-rev-filter="right">我答对的</button>
+              </div>
+            </div>
+            <div class="qb-q-list">${revFiltered.length ? revFiltered.map((q, i) => {
+              const sm = STATUS_META[q.status] || { label: q.status, cls: '' };
+              const excl = q.status !== 'active';
+              const trap = topTrapOf(q);
+              return `<article class="qb-q-card${excl ? ' is-void' : ''}">
+                <div class="qb-q-head">
+                  <div class="qb-q-meta">
+                    <span class="qb-review-rank" style="${excl ? 'background:var(--qb-muted);' : ''}">${excl ? '未计分' : `复盘 #${i + 1} · ${wrongRateText(q.stats)}`}</span>
+                    <span class="qb-chip ${teamCls(oppSide)}">${esc(teamLabel(oppSide, true))}</span>
+                    <span class="qb-chip">出题人：<b>${esc(q.author_name || '同学')}</b></span>
+                    <span class="qb-chip">${esc(q.chapter || '')}</span>
+                    ${excl ? `<span class="qb-chip ${sm.cls}">${esc(sm.label)}（不计入均分）</span>` : ''}
+                  </div>
+                  <span style="font-size:12.5px;color:var(--qb-muted);">正答率 <b>${fmtNum(q.stats && q.stats.accuracy, '%')}</b></span>
+                </div>
+                <p class="qb-q-stem">${esc(q.stem)}</p>
+                ${distBarsHtml(q.options, q.answer, q.stats && q.stats.dist, q.my_choice, false)}
+                ${!excl && trap ? `<div class="qb-trap-pill">⚠ 头号陷阱项：${trap.letter} 项（误导了 ${trap.count} 人）</div>` : ''}
+                <div class="qb-explain-box">
+                  <p><b>权威解析：</b>${esc(q.explain)}</p>
+                  ${q.review_note ? `<p style="color:var(--qb-warn);"><b>教师审核说明：</b>${esc(q.review_note)}</p>` : ''}
+                </div>
+                ${q.ai_note ? `<div class="qb-ai-note"><b>🤖 出题人 AI 试测笔记：</b>${esc(q.ai_note)}</div>` : ''}
+              </article>`;
+            }).join('') : '<p style="color:var(--qb-muted);">当前筛选下没有题目。</p>'}</div>
+          </section>`;
+      }
+
+      host.innerHTML = `${headerHtml}${stepperHtml(d.phase, d.stage_plan)}${scoringSchemeHtml(d.phase === 'lobby' || d.phase === 'revealed', d.points_per_q, d.flag_threshold, d.allowed_chapters, chapters)}${previewBanner}${topicBanner}${bodyHtml}
+        <dialog class="qb-modal" data-qb-flag-dialog aria-label="举报废题">
+          <div class="qb-modal-inner">
+            <h3>⚑ 举报争议／废题</h3>
+            <p style="margin:0 0 8px;font-size:13px;color:var(--qb-muted);">若本题存在错答、超纲或歧义，请选择原因提交。累计满 ${d.flag_threshold || 3} 位同学举报后，本题将自动挂起交老师人工审核，未审核通过前绝不计入均分。</p>
+            <div class="qb-tag-grid">${FLAG_TAGS.map((t) => `<button type="button" class="qb-tag-opt" data-qb-ftag="${t.id}">${esc(t.label)}</button>`).join('')}</div>
+            <div class="qb-field"><label class="qb-lbl" for="qb-flag-reason"><span>补充说明（选填，最多 200 字）</span></label>
+              <textarea id="qb-flag-reason" class="qb-textarea" rows="2" maxlength="200" data-qb-flag-reason placeholder="例如：选项 B 与 C 均符合教材原文，存在双解……"></textarea></div>
+            <p data-qb-flag-msg style="margin:0 0 10px;font-size:13px;color:var(--qb-b);"></p>
+            <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+              <button type="button" class="qb-btn is-danger" data-qb-flag-withdraw hidden>撤回我的举报</button>
+              <button type="button" class="qb-btn" data-qb-flag-cancel>取消</button>
+              <button type="button" class="qb-btn is-primary" data-qb-flag-submit>提交举报</button>
+            </div>
+          </div>
+        </dialog>`;
+
+      if (d.phase === 'authoring') wireAuthoringForm(d);
+    }
+
+    function wireAuthoringForm(d) {
+      const form = host.querySelector('[data-qb-author-form]');
+      const prev = host.querySelector('[data-qb-preview]');
+      if (!form || !prev) return;
+      const readDraft = () => ({
+        chapter: form.elements.chapter.value,
+        stem: form.elements.stem.value,
+        options: [0, 1, 2, 3].map((i) => form.elements[`opt_${i}`].value),
+        answer: Number((form.querySelector('input[name="answer"]:checked') || { value: 0 }).value),
+        explain: form.elements.explain.value,
+        ai_note: form.elements.ai_note.value,
+      });
+      const paintPreview = () => {
+        const cur = readDraft();
+        saveLS(st.draftKey, cur);
+        const sl = form.querySelector('[data-qb-stem-len]');
+        const el = form.querySelector('[data-qb-exp-len]');
+        const sn = nonSpaceLen(cur.stem);
+        const en = nonSpaceLen(cur.explain);
+        if (sl) { sl.textContent = `${sn} 字`; sl.className = sn >= 10 ? 'is-ok' : ''; }
+        if (el) { el.textContent = `${en} / 20+ 字`; el.className = en >= 20 ? 'is-ok' : 'is-bad'; }
+        form.querySelectorAll('[data-qb-opt-row]').forEach((row) => {
+          const i = Number(row.dataset.qbOptRow);
+          const isKey = cur.answer === i;
+          row.classList.toggle('is-key', isKey);
+          const sp = row.querySelector('.qb-key-pick span');
+          if (sp) sp.textContent = `${LETTERS[i]} 项${isKey ? '（答案）' : ''}`;
+        });
+        prev.innerHTML = `<div class="qb-q-meta" style="margin-bottom:8px;"><span class="qb-q-no">预览</span><span class="qb-chip">${esc(cur.chapter || '未选章节')}</span></div>
+          <p class="qb-q-stem" style="font-size:14.5px;">${esc(cur.stem.trim() || '（在此实时预览你的选择题题干……）')}</p>
+          <div class="qb-choices">${cur.options.map((txt, idx) => `<div class="qb-choice${cur.answer === idx ? ' is-right' : ''}" style="cursor:default;padding:8px 11px;font-size:13.5px;">
+            <span class="qb-choice-letter">${LETTERS[idx]}</span><span>${esc(txt.trim() || `选项 ${LETTERS[idx]} 预览`)}</span></div>`).join('')}</div>`;
+      };
+      form.addEventListener('input', paintPreview);
+      form.addEventListener('change', paintPreview);
+      paintPreview();
+
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const msg = form.querySelector('[data-qb-author-msg]');
+        const btn = form.querySelector('[data-qb-author-submit]');
+        const cur = readDraft();
+        if (!cur.chapter) { msg.style.color = 'var(--qb-b)'; msg.textContent = '请先选择关联教材章节。'; return; }
+        if (nonSpaceLen(cur.stem) < 10) { msg.style.color = 'var(--qb-b)'; msg.textContent = '题干至少需要 10 个字。'; return; }
+        if (cur.options.some((o) => !o.trim())) { msg.style.color = 'var(--qb-b)'; msg.textContent = '请把 A、B、C、D 四个选项填写完整。'; return; }
+        if (new Set(cur.options.map((o) => o.trim().toLowerCase())).size < 4) { msg.style.color = 'var(--qb-b)'; msg.textContent = '四个选项内容不能重复。'; return; }
+        if (nonSpaceLen(cur.explain) < 20) { msg.style.color = 'var(--qb-b)'; msg.textContent = '权威解析至少需要 20 字（不含空格）。'; return; }
+        if (d.preview) {
+          msg.style.color = 'var(--qb-ok)';
+          msg.textContent = '✓ 学生测试版校验通过（预览模式不写入数据库）。';
+          return;
+        }
+        btn.disabled = true;
+        msg.style.color = 'var(--qb-muted)';
+        msg.textContent = '正在提交保存……';
+        try {
+          const res = one(await backend.rpc('ck_qb_save_question', {
+            p_classroom: roomId,
+            p_stem: cur.stem,
+            p_options: cur.options,
+            p_answer: cur.answer,
+            p_chapter: cur.chapter,
+            p_explain: cur.explain,
+            p_ai_note: cur.ai_note,
+          }));
+          if (res.status === 'ok') {
+            msg.style.color = 'var(--qb-ok)';
+            msg.textContent = `✓ 已成功保存（${fmtTime(new Date().toISOString())}），互攻答题开始前仍可随时修改。`;
+            st.renderedKey = '';
+            await poll(true);
+          } else {
+            msg.style.color = 'var(--qb-b)';
+            msg.textContent = res.message || `未能保存（${res.status || '错误'}）`;
+          }
+        } catch (e) {
+          msg.style.color = 'var(--qb-b)';
+          msg.textContent = errMsg(e);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
+    host.addEventListener('click', async (ev) => {
+      const refBtn = ev.target.closest('[data-qb-refresh]');
+      if (refBtn) { st.renderedKey = ''; await poll(true); return; }
+
+      const pickBtn = ev.target.closest('[data-qb-pick]');
+      if (pickBtn && st.data && st.data.phase === 'answering') {
+        const [qid, canon] = pickBtn.dataset.qbPick.split(':');
+        st.localAnswers[qid] = Number(canon);
+        saveLS(st.ansDraftKey, st.localAnswers);
+        const card = pickBtn.closest('[data-qb-q]');
+        if (card) {
+          card.querySelectorAll('[data-qb-pick]').forEach((b) => {
+            const on = b === pickBtn;
+            b.classList.toggle('is-picked', on);
+            b.setAttribute('aria-pressed', String(on));
+          });
+        }
+        const oppQs = st.data.opp_questions || [];
+        const done = oppQs.filter((q) => st.localAnswers[String(q.id)] != null).length;
+        const prog = host.querySelector('[data-qb-ans-prog]');
+        if (prog) prog.textContent = `已作答 ${done} / ${oppQs.length} 题`;
+        return;
+      }
+
+      const subBtn = ev.target.closest('[data-qb-submit-ans]');
+      if (subBtn && st.data && st.data.phase === 'answering') {
+        const oppQs = st.data.opp_questions || [];
+        const missingIdx = oppQs.findIndex((q) => st.localAnswers[String(q.id)] == null);
+        if (missingIdx >= 0) {
+          const target = host.querySelector(`[data-qb-q="${oppQs[missingIdx].id}"]`);
+          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          await askConfirm({ eyebrow: '尚未答完', title: `第 ${missingIdx + 1} 题还未作答`, tone: 'amber', icon: 'warn', message: '请完成全部对方题目后再确认交卷。', cancelText: '', okText: '去补答' });
+          return;
+        }
+        const ok = await askConfirm({
+          eyebrow: '确认交卷',
+          title: `确认提交全部 ${oppQs.length} 道题的答案？`,
+          tone: 'teal',
+          icon: 'check',
+          items: [
+            { kind: 'warn', head: '交卷后不可修改', body: '每人仅有一次交卷机会，提交后立即锁定。' },
+            { kind: 'safe', head: '统一揭晓成绩', body: '老师审核争议题并揭晓结果后，即可查看得分、解析与你的出题战报。' },
+          ],
+          cancelText: '再检查一下',
+          okText: '确认交卷',
+        });
+        if (!ok) return;
+        subBtn.disabled = true;
+        subBtn.textContent = '正在交卷……';
+        try {
+          const res = one(await backend.rpc('ck_qb_submit_answers', { p_classroom: roomId, p_answers: st.localAnswers }));
+          if (res.status === 'ok') {
+            st.renderedKey = '';
+            await poll(true);
+          } else {
+            subBtn.disabled = false;
+            subBtn.textContent = '确认交卷（锁定答案）';
+            await askConfirm({ eyebrow: '未能交卷', title: res.message || '交卷未成功', tone: 'danger', icon: 'warn', message: '将自动刷新最新题库状态，请核对后再交。', cancelText: '', okText: '知道了' });
+            st.renderedKey = '';
+            await poll(true);
+          }
+        } catch (e) {
+          subBtn.disabled = false;
+          subBtn.textContent = '确认交卷（锁定答案）';
+          await askConfirm({ eyebrow: '网络异常', title: '提交失败', tone: 'danger', icon: 'warn', message: errMsg(e), cancelText: '', okText: '知道了' });
+        }
+        return;
+      }
+
+      const flagOpen = ev.target.closest('[data-qb-flag-open]');
+      if (flagOpen && st.data) {
+        const qid = Number(flagOpen.dataset.qbFlagOpen);
+        const q = (st.data.opp_questions || []).find((x) => Number(x.id) === qid);
+        const dlg = host.querySelector('[data-qb-flag-dialog]');
+        if (!dlg || !q) return;
+        st.flagTargetId = qid;
+        st.flagTag = (q.my_flag && q.my_flag.tag) || 'wrong_key';
+        dlg.querySelectorAll('[data-qb-ftag]').forEach((b) => b.classList.toggle('is-on', b.dataset.qbFtag === st.flagTag));
+        dlg.querySelector('[data-qb-flag-reason]').value = (q.my_flag && q.my_flag.reason) || '';
+        dlg.querySelector('[data-qb-flag-withdraw]').hidden = !q.my_flag;
+        dlg.querySelector('[data-qb-flag-msg]').textContent = '';
+        if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+        return;
+      }
+
+      const ftagBtn = ev.target.closest('[data-qb-ftag]');
+      if (ftagBtn) {
+        st.flagTag = ftagBtn.dataset.qbFtag;
+        const dlg = ftagBtn.closest('[data-qb-flag-dialog]');
+        if (dlg) dlg.querySelectorAll('[data-qb-ftag]').forEach((b) => b.classList.toggle('is-on', b === ftagBtn));
+        return;
+      }
+
+      if (ev.target.closest('[data-qb-flag-cancel]')) {
+        const dlg = host.querySelector('[data-qb-flag-dialog]');
+        if (dlg && dlg.open) dlg.close();
+        return;
+      }
+
+      const flagAct = ev.target.closest('[data-qb-flag-submit], [data-qb-flag-withdraw]');
+      if (flagAct && st.flagTargetId) {
+        const withdraw = flagAct.hasAttribute('data-qb-flag-withdraw');
+        const dlg = host.querySelector('[data-qb-flag-dialog]');
+        const msg = dlg.querySelector('[data-qb-flag-msg]');
+        const reason = dlg.querySelector('[data-qb-flag-reason]').value.trim();
+        flagAct.disabled = true;
+        try {
+          const res = one(await backend.rpc('ck_qb_flag', {
+            p_classroom: roomId,
+            p_question_id: st.flagTargetId,
+            p_tag: st.flagTag,
+            p_reason: reason,
+            p_withdraw: withdraw,
+          }));
+          if (res.status === 'ok') {
+            if (dlg.open) dlg.close();
+            st.renderedKey = '';
+            await poll(true);
+          } else {
+            msg.textContent = res.message || '操作失败';
+          }
+        } catch (e) {
+          msg.textContent = errMsg(e);
+        } finally {
+          flagAct.disabled = false;
+        }
+        return;
+      }
+
+      const revF = ev.target.closest('[data-qb-rev-filter]');
+      if (revF && st.data) {
+        st.reviewFilter = revF.dataset.qbRevFilter;
+        renderStudentFull(st.data);
+      }
+    });
+
+    async function poll(force) {
+      clearTimeout(st.pollTimer);
+      try {
+        await backend.ensureAnonymous();
+        const d = one(await backend.rpc('ck_qb_state', { p_classroom: roomId }));
+        if (d.status === 'login') { renderFatal('请先登录课堂', '本设备登录状态已失效或尚未进入本作业课堂，请返回首页「我的课堂」重新点开。'); return; }
+        if (d.status === 'audit') { renderFatal('旁听同学暂不参与分组计分', '攻防战仅面向本班点名册正式同学分组计分。'); return; }
+        if (d.status === 'closed') { renderFatal('课程暂停开放', '任课教师暂时关闭了学生端登录，恢复后请刷新。'); return; }
+        if (d.status !== 'ok') { renderFatal('未找到攻防战作业', d.message || '该课堂不存在或不是攻防战作业。'); return; }
+        const sig = stateSignature(d);
+        if (force || sig !== st.renderedKey) {
+          st.renderedKey = sig;
+          renderStudentFull(d);
+        } else {
+          st.data = d;
+          syncLiveCounts(d);
+        }
+      } catch (e) {
+        if (!st.data) renderFatal('连接攻防战失败', errMsg(e));
+      }
+      st.pollTimer = setTimeout(() => poll(false), document.hidden ? 15000 : 5000);
+    }
+
+    poll(true);
+  }
+
+  /* ========================================================================
+   *  交互式「玩法演示模式」（纯本机沙盒，零数据库读写；含 9 步语音讲解＋向新之城式金色镂空框选导览）
+   * ======================================================================== */
+  const DEMO_STEPS = [
+    { no: '1', label: '随机均分演练' },
+    { no: '2', label: '出题好坏示范' },
+    { no: '3', label: '答题与举报废题' },
+    { no: '4', label: '公平计分实验室' },
+    { no: '5', label: '揭晓与复盘预览' },
+  ];
+  const DEMO_TOUR = [
+    {
+      code: '01', page: 0, spot: '[data-spot="scheme"]', tag: '👆 看这里：透明计分与限定前八章',
+      title: '公开计分方案与反向压分规则',
+      inst: '向全班指出四宫格计分规则：允许用 AI，每题 5 分并折算百分制，哪组均分更低、对方组获胜！',
+      why: '一开始把公式和限定前八章摊在明面上，大一同学能立刻理解“为什么出题要难倒 AI”。',
+      script: '欢迎进入出题答题攻防战玩法演示！先看金色框选区的公开计分方案：这场比赛全程允许使用 AI，每道有效题基础 5 分并同步折算百分制；最终看哪组答题均分更低，说明对方出的题更能难倒 AI，对方组就获胜！',
+    },
+    {
+      code: '02', page: 0, spot: '[data-spot="group-box"]', tag: '👆 点框内按钮：演示随机均分与迟到补组',
+      title: '一键随机均分与迟到自动补组',
+      inst: '直接点击金色框里的「演示一键随机均分」，再点「模拟迟到同学进入」，现场看系统自动补入人少一组。',
+      why: '无需手动点名分队；晚来同学自动进人少一组，保证双方规模均衡。',
+      script: '再看分组公平性。点击金色框里的随机均分按钮，系统会把已到场的同学瞬间均分为青岚队和赤霞队。就算有同学迟到进入，点击模拟迟到按钮，也会自动补入人数较少的一组，保持两边均衡。',
+    },
+    {
+      code: '03', page: 1, spot: '[data-spot="good-q"]', tag: '👆 看这里：高质量“坑 AI”好题长这样',
+      title: '22 分钟出题示范：什么是“坑 AI 好题”',
+      inst: '重点带学生看三项硬指标：关联本学期前八章、权威解析 ≥20 字、以及选填的「AI 试测笔记」。',
+      why: '把教材精准表述放进干扰场景，最容易让大模型顺着高频词翻车，同时经得起对手质疑。',
+      script: '进入 22 分钟的出题阶段，每位同学设计一道四选一单选题。看金色框里的好题范例：必须选定本学期前八章范围，并写清不少于二十字的权威解析。能赢分的好题，是把教材精准概念放进陷阱场景，让 AI 顺着惯性选错！',
+    },
+    {
+      code: '04', page: 1, spot: '[data-spot="author-toggle"]', tag: '👆 点这里切换：看超纲与水题如何被拦',
+      title: '避坑提醒：超纲题与凑数题会被拦截',
+      inst: '点一下框选区里的「❌ 易被判废的反面示例」，对比展示超纲选第九章、解析不足会被直接拒收。',
+      why: '提前亮出反例，大幅减少大一同学出“水题”或超纲题的概率。',
+      script: '点击框选区里的反面示例看看：如果超纲选了第九章，或者解析凑数不够二十字，系统会直接拦截拒收；就算勉强交上去，答题阶段一旦被对手举报判废，也不会计入成绩。',
+    },
+    {
+      code: '05', page: 2, spot: '[data-spot="shuffle-bar"]', tag: '👆 点框内按钮：体验选项独立乱序防抄',
+      title: '20 分钟互攻答题：独立乱序与现场试答',
+      inst: '点「🔀 切换另一位同学视角」演示 A/B/C/D 自动重排；也可以直接点下方选项带全班口头试答！',
+      why: '每人题序与选项顺序均按学号独立乱序，互相报字母无效，鼓励借助 AI 但独立判断。',
+      script: '接下来进入 20 分钟的互攻答题阶段。注意金色框里的切换视角按钮：每位同学看到的题目顺序和 A、B、C、D 选项顺序都独立随机打乱，互相报字母完全没用，大家可以借助 AI，但一定要结合教材自己核验真伪！',
+    },
+    {
+      code: '06', page: 2, spot: '[data-spot="flag-zone"]', tag: '👆 连续点击 3 次：触发满 3 人自动挂起',
+      title: '举报废题闸门：满 3 人自动挂起待审',
+      inst: '在金色框里连续点击「⚑ 模拟对手举报」到 3/3，演示争议题立刻挂起为「待人工审核（暂不计入均分）」。',
+      why: '同学共同把关题目质量，同时把最终裁决权留给老师，避免恶意刷举报。',
+      script: '如果答题时遇到答案有误、超纲或表述歧义的题怎么办？看下方金色框，点击举报废题。只要被三位不同对手举报，这道题就会自动挂起为待人工审核，未经老师审核通过，绝不计入有效题数和最终均分！',
+    },
+    {
+      code: '07', page: 3, spot: '[data-spot="score-lab"]', tag: '👆 拖动滑块试算：人数题数不等照样公平',
+      title: '公平计分实验室：人数与题数不等算给你看',
+      inst: '点上方三个场景预设或现场拖动滑块，展示百分制折算如何消除有效题数差异，且未交卷不拉低队友均分。',
+      why: '大一学生最关心“我们组题少或有人缺交会不会吃亏”，现场试算 15 秒就能打消全部顾虑。',
+      script: '如果两组人数不一样、有效题数不一样、甚至有人没交卷，算分还公平吗？看这个公平计分实验室：无论双方有效题有多少道，都会统一折算百分制；而且只算实际交卷同学的平均分，未交卷者绝不拉低队友均分。老师可以现场拖动滑块试算。',
+    },
+    {
+      code: '08', page: 4, spot: '[data-spot="battle-report"]', tag: '👆 看这里：个人出题杀伤战报与荣誉榜',
+      title: '揭晓战报：出题杀伤力与荣誉激励',
+      inst: '向学生展示揭晓后每人能看到「我的题坑倒了多少对手」以及 Top 3 坑 AI 出题王／破题高手榜单。',
+      why: '把抽象得分变成看得见的成就感，激发全班认真打磨高区分度选择题。',
+      script: '结果揭晓后，每位同学不仅能看到自己的答题得分，还会收到专属的出题杀伤战报，看看自己出的题一共坑倒了多少位对手；最难的题目还会登上坑 AI 出题王荣誉榜，老师也可以按需一键发放修为奖励！',
+    },
+    {
+      code: '09', page: 4, spot: '[data-spot="debrief-cta"]', tag: '👆 最后 17 分钟：从错最多的第 1 题开始复盘',
+      title: '全班错题复盘环节与正式开赛',
+      inst: '预告最后 17 分钟大屏会从答错最多的第 1 题讲起、标注出题队伍与作者，点右下角即可退出开始正式课堂！',
+      why: '把游戏胜负落回到教材重难点辨析与 AI 批判性使用，形成完整教学闭环。',
+      script: '最后 17 分钟进入全班错题复盘环节。教室大屏会从答错人数最多的第一题开始逐题讲评，醒目标注出题队伍、出题人姓名和头号陷阱项，还会展播作者的 AI 翻车实录。准备好了吗？现在就扫码进入正式对决吧！',
+    },
+  ];
+  const DEMO_BASE_ROSTER = ['张明远', '李思涵', '王景行', '陈若水', '刘知礼', '赵书瑶'];
+  const DEMO_LATE_POOL = ['孙晚来', '周后至', '吴补位', '郑新进'];
+  const DEMO_GOOD_Q = {
+    chapter: '第八章 推动高质量发展',
+    stem: '关于“两重”“两新”与超长期特别国债的协同作用，下列哪项表述准确区分了其与传统短期强刺激的本质差异？',
+    options: [
+      '核心目标在于短期内快速拉高地方政府基建投资增速，不涉及体制机制配套',
+      '坚持“项目建设与配套改革相结合”，统筹硬投资与软建设以培育高质量发展后劲',
+      '资金完全由商业银行市场化募集，不纳入中央财政跨周期预算安排',
+      '“两新”仅指新兴产业企业采购设备，不包含居民耐用消费品以旧换新',
+    ],
+    answer: 1,
+    explain: '依据教材第八章精神，“两重”强调硬投资与软建设同步发力，“两新”兼顾大规模设备更新与消费品以旧换新，旨在通过跨周期工具打通供需堵点，而非单纯追求短期增速。',
+    ai_note: '实测 AI 在未给限定语境时误选 A，因为它把特别国债简单套用成了传统短期基建刺激。',
+  };
+  const DEMO_BAD_Q = {
+    chapter: '第九章（超出本学期前八章范围！）',
+    stem: '新质生产力很重要，下面哪个说法最棒？',
+    options: ['非常好', '非常棒', '都很重要', '以上全对'],
+    answer: 0,
+    explain: '我觉得 A 最好。',
+    ai_note: '（无）',
+  };
+  const DEMO_ANS_QS = [
+    {
+      id: 'dq1',
+      chapter: '第四章 坚持和完善社会主义基本经济制度',
+      stem: '在平台经济“二选一”反垄断治理中，下列哪项最能体现“有效市场与有为政府更好结合”的制度边界？',
+      options: [
+        '政府直接替代平台制定全部商家佣金标准',
+        '通过明晰反垄断规则防止资本无序扩张，同时保护平台合法创新激励',
+        '放任头部平台排他协议以尽快实现自然垄断规模效应',
+        '对所有大型互联网平台一律拆分以消除网络外部性',
+      ],
+      answer: 1,
+      explain: '反垄断旨在维护公平竞争的市场秩序，既不能放任垄断，也不应由政府越位替代市场定价。',
+      flawed: false,
+    },
+    {
+      id: 'dq2',
+      chapter: '第一章 以经济建设为中心扎实推进中国式现代化',
+      stem: '【反面示例·争议题】中国式现代化是人口规模巨大的现代化，因此所有城市都必须无限扩张常住人口。此说法是否正确？',
+      options: ['完全正确，人口越多越好', '说法存在明显歧义与逻辑错误', '仅沿海城市适用', '以上都对'],
+      answer: 0,
+      explain: '该题标准答案与教材原意相反，正是「举报废题」机制要拦截的典型争议题。',
+      flawed: true,
+    },
+  ];
+  const DEMO_PERMS = [[0, 1, 2, 3], [2, 0, 3, 1], [3, 2, 1, 0]];
+
+  function createDemoController(parentEl) {
+    let dlg = parentEl.querySelector('[data-qb-demo-dialog]');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.className = 'qb-demo';
+      dlg.setAttribute('data-qb-demo-dialog', '');
+      dlg.setAttribute('aria-label', '出题／答题攻防战玩法演示模式');
+      parentEl.appendChild(dlg);
+    }
+
+    const freshState = () => ({
+      step: 0,
+      guided: true,
+      tourIdx: 0,
+      autoGuide: true,
+      rate: 1.0,
+      muted: false,
+      speaking: false,
+      curSec: 0,
+      durSec: 0,
+      audioBlocked: false,
+      grouped: false,
+      teamA: [],
+      teamB: [],
+      lateIdx: 0,
+      authorMode: 'good',
+      permIdx: 0,
+      picks: {},
+      showTrapHint: false,
+      demoFlags: 0,
+      demoModState: 'auto',
+      lab: { activeA: 28, activeB: 24, kA: 19, kB: 15, subA: 26, totA: 32, subB: 25, totB: 29, voidB: 2 },
+    });
+    let ds = freshState();
+
+    // 语音播放器（优先预录 AAC .m4a，兼容全部浏览器；异常时自动回退 speechSynthesis）
+    const audio = new Audio();
+    audio.preload = 'auto';
+    let autoTimer = 0;
+    let rafSpot = 0;
+    let usingSynth = false;
+
+    const fmtMMSS = (sec) => {
+      const s = Math.max(0, Math.floor(Number(sec) || 0));
+      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    };
+
+    function updateSpeechUI() {
+      const playBtn = dlg.querySelector('[data-speech-play]');
+      const fill = dlg.querySelector('[data-speech-fill]');
+      const timeEl = dlg.querySelector('[data-speech-time]');
+      const tipEl = dlg.querySelector('[data-speech-tip]');
+      if (playBtn) playBtn.textContent = ds.speaking ? '⏸ 暂停' : '▶ 播放讲解';
+      const pct = ds.durSec > 0 ? Math.min(100, Math.round((ds.curSec * 100) / ds.durSec)) : (ds.speaking ? 50 : 0);
+      if (fill) fill.style.width = `${pct}%`;
+      if (timeEl) timeEl.textContent = ds.durSec > 0 ? `${fmtMMSS(ds.curSec)} / ${fmtMMSS(ds.durSec)}` : (ds.speaking ? '播报中……' : '准备就绪');
+      if (tipEl) tipEl.textContent = ds.audioBlocked ? '浏览器拦截了自动发声，点「▶ 播放讲解」开启语音' : '';
+    }
+
+    function stopSpeech() {
+      clearTimeout(autoTimer);
+      usingSynth = false;
+      try { audio.pause(); } catch (e) { /* 忽略 */ }
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { /* 忽略 */ }
+      ds.speaking = false;
+      ds.audioBlocked = false;
+      updateSpeechUI();
+    }
+
+    function onSpeechFinished() {
+      ds.speaking = false;
+      ds.curSec = ds.durSec;
+      updateSpeechUI();
+      if (dlg.open && ds.guided && ds.autoGuide && ds.tourIdx < DEMO_TOUR.length - 1) {
+        clearTimeout(autoTimer);
+        autoTimer = setTimeout(() => {
+          if (dlg.open && ds.guided && ds.autoGuide && ds.tourIdx < DEMO_TOUR.length - 1) {
+            goTour(ds.tourIdx + 1, true);
+          }
+        }, 1000);
+      }
+    }
+
+    audio.addEventListener('loadedmetadata', () => { ds.durSec = audio.duration || 0; updateSpeechUI(); });
+    audio.addEventListener('timeupdate', () => { ds.curSec = audio.currentTime || 0; ds.durSec = audio.duration || ds.durSec; updateSpeechUI(); });
+    audio.addEventListener('ended', () => { if (!usingSynth) onSpeechFinished(); });
+    audio.addEventListener('error', () => {
+      if (!dlg.open || !ds.guided || ds.muted) return;
+      // 音频文件不可用时无缝回退浏览器 speechSynthesis
+      speakWithSynth(DEMO_TOUR[ds.tourIdx].script);
+    });
+
+    function speakWithSynth(text) {
+      if (!window.speechSynthesis || ds.muted) { ds.speaking = false; updateSpeechUI(); return; }
+      try {
+        window.speechSynthesis.cancel();
+        usingSynth = true;
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'zh-CN';
+        u.rate = ds.rate;
+        u.onstart = () => { ds.speaking = true; ds.audioBlocked = false; updateSpeechUI(); };
+        u.onend = () => { if (usingSynth) onSpeechFinished(); };
+        u.onerror = () => { ds.speaking = false; updateSpeechUI(); };
+        window.speechSynthesis.speak(u);
+      } catch (e) { ds.speaking = false; updateSpeechUI(); }
+    }
+
+    function playTourClip(restart = true) {
+      clearTimeout(autoTimer);
+      if (!ds.guided) return;
+      const item = DEMO_TOUR[ds.tourIdx];
+      if (!item) return;
+      if (ds.muted) { stopSpeech(); return; }
+      usingSynth = false;
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { /* 忽略 */ }
+      const src = `/audio/qb-demo/${item.code}.m4a`;
+      if (restart || !audio.src.endsWith(src)) {
+        audio.src = src;
+        audio.currentTime = 0;
+        ds.curSec = 0;
+        ds.durSec = 0;
+      }
+      audio.playbackRate = ds.rate;
+      audio.muted = ds.muted;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => { ds.speaking = true; ds.audioBlocked = false; updateSpeechUI(); })
+          .catch((err) => {
+            if (err && err.name === 'NotAllowedError') {
+              ds.speaking = false;
+              ds.audioBlocked = true;
+              updateSpeechUI();
+            } else {
+              speakWithSynth(item.script);
+            }
+          });
+      }
+    }
+
+    function positionSpotlight(allowScroll = false) {
+      cancelAnimationFrame(rafSpot);
+      rafSpot = requestAnimationFrame(() => {
+        const layer = dlg.querySelector('[data-qb-spot-layer]');
+        const coach = dlg.querySelector('[data-qb-coach]');
+        if (!layer || !ds.guided) { if (layer) layer.hidden = true; return; }
+        const item = DEMO_TOUR[ds.tourIdx];
+        const target = item ? dlg.querySelector(item.spot) : null;
+        if (!target) { layer.hidden = true; return; }
+        if (allowScroll) {
+          try { target.scrollIntoView({ behavior: 'auto', block: 'center' }); } catch (e) { /* 忽略 */ }
+        }
+        const r = target.getBoundingClientRect();
+        const stageEl = dlg.querySelector('[data-demo-stage]');
+        const sr = stageEl ? stageEl.getBoundingClientRect() : { left: 8, top: 8, right: window.innerWidth - 8, bottom: window.innerHeight - 8 };
+        const vw = window.innerWidth;
+        const pad = 8;
+        const left = Math.max(8, Math.max(sr.left - 4, r.left - pad));
+        const top = Math.max(8, Math.max(sr.top - 4, r.top - pad));
+        const right = Math.min(vw - 8, Math.min(sr.right + 4, r.right + pad));
+        const bottom = Math.min(window.innerHeight - 8, Math.min(sr.bottom + 4, r.bottom + pad));
+        const x = left;
+        const y = top;
+        const w = Math.max(0, right - left);
+        const h = Math.max(0, bottom - top);
+
+        layer.hidden = false;
+        const hole = layer.querySelector('[data-spot-hole]');
+        const out = layer.querySelector('[data-spot-outline]');
+        const tag = layer.querySelector('[data-spot-tag]');
+        [hole, out].forEach((el) => {
+          if (!el) return;
+          el.setAttribute('x', String(Math.round(x)));
+          el.setAttribute('y', String(Math.round(y)));
+          el.setAttribute('width', String(Math.round(w)));
+          el.setAttribute('height', String(Math.round(h)));
+        });
+        if (tag) {
+          const cx = Math.max(140, Math.min(vw - 140, x + w / 2));
+          const placeBelow = y < 120;
+          tag.classList.toggle('is-below', placeBelow);
+          tag.style.left = `${Math.round(cx)}px`;
+          tag.style.top = `${Math.round(placeBelow ? y + h + 12 : y - 12)}px`;
+          tag.textContent = item.tag;
+        }
+        // 智能避让：比较 4 个候选停靠位与金色框选区的重叠面积，自动挑零重叠／最小重叠位置
+        if (coach && vw > 860) {
+          const areaOf = (cr) => {
+            const ox = Math.max(0, Math.min(cr.right, x + w) - Math.max(cr.left, x));
+            const oy = Math.max(0, Math.min(cr.bottom, y + h) - Math.max(cr.top, y));
+            return ox * oy;
+          };
+          const candidates = ['', 'is-low', 'is-left', 'is-top'];
+          let bestCls = '';
+          let bestArea = Infinity;
+          candidates.forEach((cls) => {
+            coach.classList.remove('is-left', 'is-top', 'is-low');
+            if (cls) coach.classList.add(cls);
+            const a = areaOf(coach.getBoundingClientRect());
+            if (a < bestArea) { bestArea = a; bestCls = cls; }
+          });
+          coach.classList.remove('is-left', 'is-top', 'is-low');
+          if (bestCls) coach.classList.add(bestCls);
+        }
+      });
+    }
+
+    function goTour(idx, autoPlay = true) {
+      ds.tourIdx = Math.max(0, Math.min(DEMO_TOUR.length - 1, Number(idx) || 0));
+      ds.guided = true;
+      const item = DEMO_TOUR[ds.tourIdx];
+      ds.step = item.page;
+      paint(true);
+      if (autoPlay && !ds.muted) playTourClip(true);
+      else stopSpeech();
+    }
+
+    function paint(allowScroll = false) {
+      dlg.classList.toggle('is-guided', ds.guided);
+      let body = '';
+      if (ds.step === 0) {
+        const waiting = DEMO_BASE_ROSTER;
+        body = `
+          <div data-spot="scheme">${scoringSchemeHtml(true, 5, 3, ['第一章', '第二章', '第三章', '第四章', '第五章', '第六章', '第七章', '第八章'], [])}</div>
+          <section class="qb-card" data-spot="group-box">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div><h2 style="margin:0;">① 现场演示：在线集结、随机均分与迟到自动补组</h2>
+              <p style="margin:4px 0 0;font-size:13.5px;color:var(--qb-muted);">以下均为虚拟示例姓名，点击按钮直观演示系统如何保证双方人数均衡。</p></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="qb-btn is-primary" data-demo-act="shuffle">🎲 ${ds.grouped ? '重新随机均分' : '演示一键随机均分（6 人）'}</button>
+                <button type="button" class="qb-btn is-gold" data-demo-act="late"${!ds.grouped || ds.lateIdx >= DEMO_LATE_POOL.length ? ' disabled' : ''}>＋ 模拟迟到同学进入</button>
+              </div>
+            </div>
+            ${!ds.grouped ? `<div class="qb-banner is-info" style="margin-bottom:0;"><div><b>当前候场区（6 位虚拟同学已扫码进入）：</b>点击右上角「演示一键随机均分」，看系统瞬间打乱分进青岚队与赤霞队。
+              <div class="qb-demo-roster">${waiting.map((n) => `<span class="qb-demo-stu">👤 ${esc(n)}</span>`).join('')}</div></div></div>` : `
+              <div class="qb-duel-bar" style="margin-bottom:0;">
+                <div class="qb-team-box is-a">
+                  <div class="qb-team-head"><span class="qb-team-name">A 组 · 青岚队</span><span class="qb-chip is-a">${ds.teamA.length} 人</span></div>
+                  <div class="qb-demo-roster">${ds.teamA.map((s) => `<span class="qb-demo-stu${s.late ? ' is-late' : ''}">👤 ${esc(s.name)}${s.late ? ' <span class="qb-chip is-gold">迟到自动补入</span>' : ''}</span>`).join('')}</div>
+                </div>
+                <div class="qb-team-box is-b">
+                  <div class="qb-team-head"><span class="qb-team-name">B 组 · 赤霞队</span><span class="qb-chip is-b">${ds.teamB.length} 人</span></div>
+                  <div class="qb-demo-roster">${ds.teamB.map((s) => `<span class="qb-demo-stu${s.late ? ' is-late' : ''}">👤 ${esc(s.name)}${s.late ? ' <span class="qb-chip is-gold">迟到自动补入</span>' : ''}</span>`).join('')}</div>
+                </div>
+              </div>`}
+          </section>`;
+      } else if (ds.step === 1) {
+        const isGood = ds.authorMode === 'good';
+        const q = isGood ? DEMO_GOOD_Q : DEMO_BAD_Q;
+        body = `<section class="qb-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+            <div><h2 style="margin:0;">② 现场示范：学生端出题界面与“好题 vs 废题”对照（建议 22 分钟）</h2>
+            <p style="margin:4px 0 0;font-size:13.5px;color:var(--qb-muted);">切换下面两个按钮，对比能难倒 AI 的高质好题与会被系统拦截／举报判废的劣质题。</p></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;" data-spot="author-toggle">
+              <button type="button" class="qb-btn ${isGood ? 'is-primary' : ''}" data-demo-author="good">✅ 高质量“坑 AI”范例题</button>
+              <button type="button" class="qb-btn ${!isGood ? 'is-danger' : ''}" data-demo-author="bad">❌ 易被判废的反面示例</button>
+            </div>
+          </div>
+          <div class="qb-author-grid">
+            <div class="qb-card" data-spot="good-q" style="margin:0;background:#fdfbf7;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                <span class="qb-chip ${isGood ? 'is-ok' : 'is-bad'}">${isGood ? '✓ 符合前八章限定范围' : '✕ 违规：超出前八章范围，服务端直接拒收'}</span>
+                <span class="qb-chip">${esc(q.chapter)}</span>
+              </div>
+              <p class="qb-q-stem">${esc(q.stem)}</p>
+              <div class="qb-choices">${q.options.map((opt, idx) => `<div class="qb-choice${q.answer === idx ? ' is-right' : ''}" style="cursor:default;">
+                <span class="qb-choice-letter">${LETTERS[idx]}</span><span>${esc(opt)}${q.answer === idx ? ' <span class="qb-chip is-ok">标准答案</span>' : ''}</span></div>`).join('')}</div>
+              <div class="qb-explain-box" style="margin-top:12px;">
+                <p><b>权威解析（要求 ≥ 20 字，当前 ${nonSpaceLen(q.explain)} 字）：</b>${esc(q.explain)}</p>
+              </div>
+              <div class="qb-ai-note"><b>🤖 AI 试测笔记（选填）：</b>${esc(q.ai_note)}</div>
+            </div>
+            <div class="qb-card" style="margin:0;${isGood ? 'border-color:var(--qb-a-border);background:#f5fbf9;' : 'border-color:var(--qb-b-border);background:#fef6f5;'}">
+              <h3>${isGood ? '✅ 为什么这道题能赢分？' : '❌ 为什么这道题一定拿不到分？'}</h3>
+              <ul style="margin:8px 0 0;padding-left:18px;display:grid;gap:8px;font-size:14px;">
+                ${isGood ? `
+                  <li><b>紧扣本学期范围：</b>明确落在限定前八章内，依据教材权威表述命题，对手挑不出毛病。</li>
+                  <li><b>精准狙击 AI 盲区：</b>干扰项 A 用高频词包装“传统基建刺激”，AI 很容易顺着惯性选错。</li>
+                  <li><b>解析经得起质询：</b>超过 20 字、清晰说明正误依据，即使对手质疑也能顺利通过老师复核。</li>
+                  <li><b>大屏荣誉加分项：</b>写清 AI 翻车过程，揭晓时有机会入选「错题复盘」全场展播！</li>
+                ` : `
+                  <li><b>超纲即拦截：</b>第九章不在本学期前八章可选列表中，系统直接拒绝提交。</li>
+                  <li><b>解析不足 20 字：</b>无法自圆其说，表单自动挡回，防止随意凑数。</li>
+                  <li><b>选项空泛多解：</b>即便强行拼凑字数，答题期一旦被 ≥ 3 位对手举报，自动挂起判废不计分，且失去胜队修为资格！</li>
+                `}
+              </ul>
+            </div>
+          </div>
+        </section>`;
+      } else if (ds.step === 2) {
+        const perm = DEMO_PERMS[ds.permIdx % DEMO_PERMS.length];
+        const q2Pending = ds.demoModState === 'auto' && ds.demoFlags >= 3;
+        const q2Status = ds.demoModState === 'approved' ? 'active' : ds.demoModState === 'voided' ? 'void' : (q2Pending ? 'pending' : 'active');
+        body = `<section class="qb-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;" data-spot="shuffle-bar">
+            <div><h2 style="margin:0;">③ 现场体验：互攻答题、选项乱序防抄 & 举报废题演示（建议 20 分钟）</h2>
+            <p style="margin:4px 0 0;font-size:13.5px;color:var(--qb-muted);">可直接点击选项邀请全班口头抢答，并点击「切换视角」与「模拟举报」演示两大公平机制。</p></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="qb-btn" data-demo-act="shuffle_opts">🔀 切换另一位同学视角（第 ${(ds.permIdx % 3) + 1} 种选项乱序）</button>
+              <button type="button" class="qb-btn is-gold" data-demo-act="toggle_hint">${ds.showTrapHint ? '隐藏第 1 题点评' : '👁 揭晓第 1 题点评'}</button>
+            </div>
+          </div>
+          <div class="qb-q-list">
+            ${DEMO_ANS_QS.map((q, qi) => {
+              const picked = ds.picks[q.id];
+              const isFlawed = q.flawed;
+              const statusMeta = STATUS_META[isFlawed ? q2Status : 'active'];
+              return `<article class="qb-q-card${isFlawed && q2Status === 'pending' ? ' is-pending' : isFlawed && q2Status === 'void' ? ' is-void' : ''}"${isFlawed ? ' data-spot="flag-zone"' : ''}>
+                <div class="qb-q-head">
+                  <div class="qb-q-meta">
+                    <span class="qb-q-no">示例题 ${qi + 1}</span>
+                    <span class="qb-chip">${esc(q.chapter)}</span>
+                    ${isFlawed ? `<span class="qb-chip ${statusMeta.cls}">${esc(statusMeta.label)}${q2Status === 'pending' ? '（暂不计入均分！）' : q2Status === 'void' ? '（已剔除）' : ''}</span>` : '<span class="qb-chip is-a">选项已按学号独立乱序</span>'}
+                  </div>
+                  ${isFlawed ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="qb-btn is-sm is-danger" data-demo-act="flag_inc">⚑ 模拟对手举报（${ds.demoFlags} / 3）</button>
+                    ${ds.demoFlags >= 3 ? `<button type="button" class="qb-btn is-sm is-ok" data-demo-act="mod_approve">✓ 演示审核通过</button>
+                      <button type="button" class="qb-btn is-sm" data-demo-act="mod_void">✕ 演示判为废题</button>` : ''}
+                  </div>` : '<span class="qb-chip">正常高质好题</span>'}
+                </div>
+                <p class="qb-q-stem">${esc(q.stem)}</p>
+                <div class="qb-choices">${perm.map((canonIdx, dispIdx) => {
+                  const on = picked === canonIdx;
+                  const revealRight = !isFlawed && ds.showTrapHint && canonIdx === q.answer;
+                  return `<button type="button" class="qb-choice${revealRight ? ' is-right' : on ? ' is-picked' : ''}" data-demo-pick="${q.id}:${canonIdx}">
+                    <span class="qb-choice-letter">${LETTERS[dispIdx]}</span><span>${esc(q.options[canonIdx])}${revealRight ? ' <span class="qb-chip is-ok">✓ 正确答案</span>' : ''}</span>
+                  </button>`;
+                }).join('')}</div>
+                ${!isFlawed && ds.showTrapHint ? `<div class="qb-explain-box"><p><b>现场讲解：</b>${esc(q.explain)}</p></div>` : ''}
+                ${isFlawed && ds.demoFlags > 0 ? `<div class="qb-flags-box"><b>演示说明：</b>当前累计 ${ds.demoFlags} 位不同对手点击了「举报废题」。${ds.demoFlags < 3 ? `再有 ${3 - ds.demoFlags} 人举报即满 3 人，系统会自动挂起交老师审核！` : '已达到 3 人阈值！本题自动挂起为「待人工审核」，<b>未经老师人工审核通过绝不计入均分</b>；点击右上角可演示老师判废或放行。'}</div>` : ''}
+              </article>`;
+            }).join('')}
+          </div>
+        </section>`;
+      } else if (ds.step === 3) {
+        const L = ds.lab;
+        const pts = 5;
+        const kA = Math.min(L.kA, L.activeB);
+        const kB = Math.min(L.kB, L.activeA);
+        const pctA = L.activeB > 0 ? Math.round((kA * 1000) / L.activeB) / 10 : 0;
+        const pctB = L.activeA > 0 ? Math.round((kB * 1000) / L.activeA) / 10 : 0;
+        const rawA = Math.round(kA * pts * 10) / 10;
+        const rawB = Math.round(kB * pts * 10) / 10;
+        const win = pctB < pctA ? 'a' : pctA < pctB ? 'b' : 'tie';
+        const diff = Math.abs(Math.round((pctA - pctB) * 10) / 10);
+        body = `<div data-spot="score-lab">
+          <section class="qb-victory ${win === 'b' ? 'is-b' : win === 'tie' ? 'is-tie' : ''}" style="padding:18px 22px;margin-bottom:14px;">
+            <p class="qb-victory-kicker">INTERACTIVE SCORING LAB · 实时公平计分试算</p>
+            <h2 style="font-size:22px;">${win === 'a' ? `🏆 A 组 · 青岚队 获胜！（把 B 组均分压低了 ${diff} 分）` : win === 'b' ? `🏆 B 组 · 赤霞队 获胜！（把 A 组均分压低了 ${diff} 分）` : '🤝 双方均分持平！'}</h2>
+            <p>拖动下方滑块试试看：即便两组<b>总人数不同（${L.totA} vs ${L.totB}）</b>、<b>有效题数不同（${L.activeA} vs ${L.activeB}）</b>、且有未交卷同学，百分制均分照样绝对公平！</p>
+          </section>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <button type="button" class="qb-btn is-sm is-primary" data-demo-preset="asym">示例 1：不对称人数／题数（A 胜）</button>
+            <button type="button" class="qb-btn is-sm is-danger" data-demo-preset="flip">示例 2：B 组神题压低 A 组（B 反杀）</button>
+            <button type="button" class="qb-btn is-sm is-gold" data-demo-preset="void_drop">示例 3：判废 2 道争议题后立即重算</button>
+          </div>
+          <div class="qb-lab-grid">
+            <article class="qb-team-box is-a${win === 'a' ? ' is-win' : ''}">
+              <div class="qb-team-head"><span class="qb-team-name">A 组 · 青岚队（答 B 组题）</span><span class="qb-chip is-a">总 ${L.totA} 人 · 交卷 ${L.subA} 人</span></div>
+              <div class="qb-score-big">${pctA}<small>分（百分制均分）</small></div>
+              <div class="qb-score-sub">计算过程：平均答对 ${kA} ÷ B 组有效 ${L.activeB} 题 × 100 = <b>${pctA} 分</b> ｜ 原始均分 ${rawA} / ${L.activeB * pts}（每题 5 分）</div>
+              <div class="qb-score-sub" style="color:var(--qb-a);margin-top:4px;">✓ 未交卷 ${L.totA - L.subA} 人不计入分母，不拉低 A 组队友均分</div>
+              <div class="qb-lab-ctrl">
+                <label class="qb-lab-row"><span>B 组有效题总数 M</span><input type="range" min="5" max="35" value="${L.activeB}" data-demo-lab="activeB"><b>${L.activeB} 题</b></label>
+                <label class="qb-lab-row"><span>A 组平均答对 k</span><input type="range" min="0" max="${L.activeB}" value="${kA}" data-demo-lab="kA"><b>${kA} 题</b></label>
+              </div>
+            </article>
+            <article class="qb-team-box is-b${win === 'b' ? ' is-win' : ''}">
+              <div class="qb-team-head"><span class="qb-team-name">B 组 · 赤霞队（答 A 组题）</span><span class="qb-chip is-b">总 ${L.totB} 人 · 交卷 ${L.subB} 人</span></div>
+              <div class="qb-score-big">${pctB}<small>分（百分制均分）</small></div>
+              <div class="qb-score-sub">计算过程：平均答对 ${kB} ÷ A 组有效 ${L.activeA} 题 × 100 = <b>${pctB} 分</b> ｜ 原始均分 ${rawB} / ${L.activeA * pts}（每题 5 分）</div>
+              <div class="qb-score-sub" style="color:var(--qb-b);margin-top:4px;">✓ 未交卷 ${L.totB - L.subB} 人不计入分母；B 组另剔除废题 ${L.voidB} 道不计入 M</div>
+              <div class="qb-lab-ctrl">
+                <label class="qb-lab-row"><span>A 组有效题总数 M</span><input type="range" min="5" max="35" value="${L.activeA}" data-demo-lab="activeA"><b>${L.activeA} 题</b></label>
+                <label class="qb-lab-row"><span>B 组平均答对 k</span><input type="range" min="0" max="${L.activeA}" value="${kB}" data-demo-lab="kB"><b>${kB} 题</b></label>
+              </div>
+            </article>
+          </div>
+        </div>`;
+      } else {
+        body = `
+          <section class="qb-card">
+            <h2 style="margin-bottom:4px;">⑤ 揭晓与错题复盘抢先看：同学们最后能收获什么？（建议 17 分钟）</h2>
+            <p style="margin:0 0 14px;font-size:13.5px;color:var(--qb-muted);">揭晓后进入<b>「错题复盘环节」</b>：教室大屏将从<b>错误人数最多</b>的那道题开始逐题讲评，醒目标注<b>出题队伍与作者姓名</b>；每位同学也会收到个人答卷解析与出题杀伤战报！</p>
+            <div class="qb-two-col" style="margin-bottom:14px;" data-spot="battle-report">
+              <div class="qb-card" style="margin:0;background:#fdfbf7;">
+                <h3>💣 个人出题杀伤战报（示例）</h3>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <span class="qb-chip is-ok">有效计分</span>
+                  <b style="color:var(--qb-b);font-size:14px;">坑倒 20 / 25 位对手（对手正答率 20%）</b>
+                </div>
+                <p style="font-size:13.5px;font-weight:600;margin:0 0 8px;">${esc(DEMO_GOOD_Q.stem)}</p>
+                ${distBarsHtml(DEMO_GOOD_Q.options, 1, [16, 5, 3, 1], null, false)}
+              </div>
+              <div style="display:grid;gap:12px;">
+                ${honorsHtml(
+                  [{ author_name: '张明远', team: 'a', stem: '关于“两重”“两新”与超长期特别国债的协同作用……', accuracy: 20, wrong: 20, answered: 25 },
+                   { author_name: '陈若水', team: 'b', stem: '在平台经济“二选一”反垄断治理中……', accuracy: 28, wrong: 18, answered: 25 }],
+                  [{ name: '李思涵', team: 'a', correct: 22, total: 24, raw: 110, pct: 91.7 },
+                   { name: '刘知礼', team: 'b', correct: 25, total: 28, raw: 125, pct: 89.3 }]
+                )}
+              </div>
+            </div>
+            <div class="qb-banner is-ok" style="margin-bottom:0;align-items:center;" data-spot="debrief-cta">
+              <div><b>🔥 错题复盘与课后沉淀：</b>大屏将按答错人数从多到少逐题复盘（醒目标注出题队伍与作者＋头号陷阱项＋AI 翻车笔记），全班有效题库一键导出 Word 复习汇编，胜队与 Top 3 还可由老师一键发修为！</div>
+              <button type="button" class="qb-btn is-primary" data-demo-close>🚀 演示完毕，进入正式课堂</button>
+            </div>
+          </section>`;
+      }
+
+      const tour = DEMO_TOUR[ds.tourIdx];
+      const coachHtml = ds.guided && tour ? `
+        <div class="qb-spot-layer" data-qb-spot-layer aria-hidden="true">
+          <svg><defs><mask id="qbSpotMask"><rect width="100%" height="100%" fill="#fff"/><rect data-spot-hole fill="#000" rx="14"/></mask></defs>
+            <rect class="qb-spot-dim" width="100%" height="100%" mask="url(#qbSpotMask)"/>
+            <rect class="qb-spot-outline" data-spot-outline rx="14"/>
+          </svg>
+          <div class="qb-spot-tag" data-spot-tag>${esc(tour.tag)}</div>
+        </div>
+        <aside class="qb-coach-card" data-qb-coach aria-label="语音框选引导">
+          <div class="qb-coach-top">
+            <span class="qb-coach-kicker">导览第 ${ds.tourIdx + 1} / ${DEMO_TOUR.length} 步 · 语音框选讲解</span>
+            <button type="button" class="qb-speech-btn" data-demo-act="toggle_guide">✕ 关闭框选</button>
+          </div>
+          <h3>${esc(tour.title)}</h3>
+          <p class="qb-coach-inst">${esc(tour.inst)}</p>
+          <div class="qb-coach-why"><b>教学设计意图：</b>${esc(tour.why)}</div>
+          <div class="qb-speech-bar">
+            <div class="qb-speech-ctrls">
+              <button type="button" class="qb-speech-btn is-play" data-speech-play>${ds.speaking ? '⏸ 暂停' : '▶ 播放讲解'}</button>
+              <button type="button" class="qb-speech-btn" data-speech-replay>↻ 重听</button>
+              <button type="button" class="qb-speech-btn" data-speech-auto aria-pressed="${ds.autoGuide}" title="开启后播完本步语音自动移框到下一步">自动导览：${ds.autoGuide ? '开' : '关'}</button>
+              <button type="button" class="qb-speech-btn" data-speech-rate title="切换语音播报速度">${ds.rate.toFixed(2).replace(/\.00$/, '')}×</button>
+              <button type="button" class="qb-speech-btn" data-speech-mute title="静音或取消静音">${ds.muted ? '🔇' : '🔊'}</button>
+            </div>
+            <div class="qb-speech-prog-row">
+              <div class="qb-speech-prog"><i data-speech-fill style="width:0%"></i></div>
+              <span class="qb-speech-time" data-speech-time>准备就绪</span>
+            </div>
+            <div data-speech-tip style="font-size:11.5px;color:var(--qb-warn);margin-top:3px;"></div>
+            <details class="qb-speech-script"><summary>查看本步语音解说词（静音也能照读）</summary><p>${esc(tour.script)}</p></details>
+          </div>
+          <div class="qb-coach-acts">
+            <button type="button" class="qb-btn is-sm" data-tour-prev${ds.tourIdx <= 0 ? ' disabled' : ''}>← 上一步</button>
+            <button type="button" class="qb-btn is-sm is-primary" data-tour-next>${ds.tourIdx >= DEMO_TOUR.length - 1 ? '完成导览（进入自由演示）' : '下一步并播放 →'}</button>
+          </div>
+        </aside>` : '';
+
+      dlg.innerHTML = `<div class="qb-demo-wrap">
+        <div class="qb-demo-bar">
+          <strong>🎭 出题／答题攻防战 · 玩法演示模式 <small>纯本机沙盒 · 语音＋金色框选导览 · 绝不写入后台</small></strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="qb-proj-close" data-demo-act="toggle_guide" style="font-size:13px;padding:6px 12px;">${ds.guided ? '✨ 框选语音导览：开' : '✨ 开启框选语音导览'}</button>
+            <button type="button" class="qb-proj-close" data-demo-act="reset" style="font-size:13px;padding:6px 12px;">↻ 重置演示</button>
+            <button type="button" class="qb-proj-close" data-demo-close style="font-size:13px;padding:6px 14px;">✕ 退出（Esc）</button>
+          </div>
+        </div>
+        <div class="qb-demo-tabs" role="tablist">
+          ${DEMO_STEPS.map((s, i) => `<button type="button" class="qb-demo-tab${ds.step === i ? ' is-now' : ''}" data-demo-step="${i}"><b>${s.no}</b><span>${esc(s.label)}</span></button>`).join('')}
+        </div>
+        <div class="qb-demo-stage" data-demo-stage>${body}</div>
+        <div class="qb-demo-foot">
+          <span style="font-size:13px;color:var(--qb-muted);">${ds.guided ? `语音框选导览 ${ds.tourIdx + 1} / ${DEMO_TOUR.length} · 框内按钮可直接点击交互` : `自由演示第 ${ds.step + 1} / ${DEMO_STEPS.length} 页 · 可随时重新开启语音框选导览`}</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="qb-btn" data-demo-prev${(ds.guided ? ds.tourIdx <= 0 : ds.step <= 0) ? ' disabled' : ''}>← 上一步</button>
+            <button type="button" class="qb-btn is-primary" data-demo-next${(ds.guided ? ds.tourIdx >= DEMO_TOUR.length - 1 : ds.step >= DEMO_STEPS.length - 1) ? ' disabled' : ''}>下一步 →</button>
+          </div>
+        </div>
+      </div>${coachHtml}`;
+
+      const stage = dlg.querySelector('[data-demo-stage]');
+      if (stage) stage.addEventListener('scroll', () => positionSpotlight(false), { passive: true });
+      updateSpeechUI();
+      if (ds.guided) positionSpotlight(allowScroll);
+    }
+
+    if (!dlg.dataset.wired) {
+      dlg.dataset.wired = '1';
+      dlg.addEventListener('close', () => stopSpeech());
+      window.addEventListener('resize', () => { if (dlg.open && ds.guided) positionSpotlight(false); });
+      dlg.addEventListener('input', (ev) => {
+        if (!ev.target.matches('[data-demo-lab]')) return;
+        const k = ev.target.dataset.demoLab;
+        ds.lab[k] = Number(ev.target.value);
+        if (ds.lab.kA > ds.lab.activeB) ds.lab.kA = ds.lab.activeB;
+        if (ds.lab.kB > ds.lab.activeA) ds.lab.kB = ds.lab.activeA;
+        paint(false);
+      });
+      dlg.addEventListener('click', (ev) => {
+        if (ev.target.closest('[data-demo-close]')) { stopSpeech(); dlg.close(); return; }
+        if (ev.target.closest('[data-speech-play]')) {
+          if (ds.speaking) {
+            clearTimeout(autoTimer);
+            try { audio.pause(); } catch (e) { /* 忽略 */ }
+            try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { /* 忽略 */ }
+            ds.speaking = false;
+            updateSpeechUI();
+          } else {
+            ds.muted = false;
+            playTourClip(ds.curSec <= 0 || ds.curSec >= ds.durSec);
+          }
+          return;
+        }
+        if (ev.target.closest('[data-speech-replay]')) { ds.muted = false; playTourClip(true); return; }
+        if (ev.target.closest('[data-speech-auto]')) { ds.autoGuide = !ds.autoGuide; paint(false); return; }
+        if (ev.target.closest('[data-speech-rate]')) {
+          const rates = [1.0, 1.15, 1.25];
+          ds.rate = rates[(rates.indexOf(ds.rate) + 1) % rates.length];
+          audio.playbackRate = ds.rate;
+          paint(false);
+          return;
+        }
+        if (ev.target.closest('[data-speech-mute]')) {
+          ds.muted = !ds.muted;
+          if (ds.muted) stopSpeech();
+          else playTourClip(true);
+          paint(false);
+          return;
+        }
+        if (ev.target.closest('[data-tour-prev]')) { goTour(ds.tourIdx - 1, true); return; }
+        if (ev.target.closest('[data-tour-next]')) {
+          if (ds.tourIdx >= DEMO_TOUR.length - 1) { ds.guided = false; stopSpeech(); paint(false); }
+          else goTour(ds.tourIdx + 1, true);
+          return;
+        }
+        const stBtn = ev.target.closest('[data-demo-step]');
+        if (stBtn) {
+          const pg = Number(stBtn.dataset.demoStep);
+          if (ds.guided) {
+            const firstIdx = DEMO_TOUR.findIndex((t) => t.page === pg);
+            if (firstIdx >= 0) { goTour(firstIdx, true); return; }
+          }
+          ds.step = pg;
+          paint(false);
+          return;
+        }
+        if (ev.target.closest('[data-demo-prev]')) {
+          if (ds.guided) goTour(ds.tourIdx - 1, true);
+          else { ds.step = Math.max(0, ds.step - 1); paint(false); }
+          return;
+        }
+        if (ev.target.closest('[data-demo-next]')) {
+          if (ds.guided) goTour(ds.tourIdx + 1, true);
+          else { ds.step = Math.min(DEMO_STEPS.length - 1, ds.step + 1); paint(false); }
+          return;
+        }
+        const au = ev.target.closest('[data-demo-author]');
+        if (au) { ds.authorMode = au.dataset.demoAuthor; paint(false); return; }
+        const pk = ev.target.closest('[data-demo-pick]');
+        if (pk) { const [qid, c] = pk.dataset.demoPick.split(':'); ds.picks[qid] = Number(c); paint(false); return; }
+        const pr = ev.target.closest('[data-demo-preset]');
+        if (pr) {
+          const p = pr.dataset.demoPreset;
+          if (p === 'asym') ds.lab = { activeA: 28, activeB: 24, kA: 19, kB: 15, subA: 26, totA: 32, subB: 25, totB: 29, voidB: 2 };
+          else if (p === 'flip') ds.lab = { activeA: 28, activeB: 24, kA: 11, kB: 21, subA: 26, totA: 32, subB: 25, totB: 29, voidB: 0 };
+          else if (p === 'void_drop') ds.lab = { activeA: 28, activeB: 22, kA: 19, kB: 18, subA: 26, totA: 32, subB: 25, totB: 29, voidB: 4 };
+          paint(false);
+          return;
+        }
+        const act = ev.target.closest('[data-demo-act]');
+        if (act) {
+          const a = act.dataset.demoAct;
+          if (a === 'toggle_guide') {
+            ds.guided = !ds.guided;
+            if (ds.guided) {
+              const idx = Math.max(0, DEMO_TOUR.findIndex((t) => t.page === ds.step));
+              goTour(idx, true);
+            } else {
+              stopSpeech();
+              paint(false);
+            }
+          } else if (a === 'reset') { stopSpeech(); ds = freshState(); paint(true); playTourClip(true); }
+          else if (a === 'shuffle') {
+            const arr = DEMO_BASE_ROSTER.slice();
+            for (let i = arr.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+            ds.teamA = arr.slice(0, 3).map((name) => ({ name, late: false }));
+            ds.teamB = arr.slice(3).map((name) => ({ name, late: false }));
+            ds.lateIdx = 0;
+            ds.grouped = true;
+            paint(false);
+          } else if (a === 'late' && ds.grouped && ds.lateIdx < DEMO_LATE_POOL.length) {
+            const name = DEMO_LATE_POOL[ds.lateIdx++];
+            const target = ds.teamA.length <= ds.teamB.length ? ds.teamA : ds.teamB;
+            target.push({ name, late: true });
+            paint(false);
+          } else if (a === 'shuffle_opts') { ds.permIdx += 1; paint(false); }
+          else if (a === 'toggle_hint') { ds.showTrapHint = !ds.showTrapHint; paint(false); }
+          else if (a === 'flag_inc') { ds.demoFlags = Math.min(3, ds.demoFlags + 1); ds.demoModState = 'auto'; paint(false); }
+          else if (a === 'mod_approve') { ds.demoModState = 'approved'; paint(false); }
+          else if (a === 'mod_void') { ds.demoModState = 'voided'; paint(false); }
+        }
+      });
+      document.addEventListener('keydown', (ev) => {
+        if (!dlg.open) return;
+        if (ev.key === 'ArrowRight' || ev.key === 'PageDown') {
+          ev.preventDefault();
+          if (ds.guided && ds.tourIdx < DEMO_TOUR.length - 1) goTour(ds.tourIdx + 1, true);
+          else if (!ds.guided) { ds.step = Math.min(DEMO_STEPS.length - 1, ds.step + 1); paint(false); }
+        } else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') {
+          ev.preventDefault();
+          if (ds.guided && ds.tourIdx > 0) goTour(ds.tourIdx - 1, true);
+          else if (!ds.guided) { ds.step = Math.max(0, ds.step - 1); paint(false); }
+        }
+      });
+    }
+
+    return {
+      open(startStep = 0) {
+        ds.guided = true;
+        const firstIdx = Math.max(0, DEMO_TOUR.findIndex((t) => t.page === (Number(startStep) || 0)));
+        ds.tourIdx = firstIdx;
+        ds.step = DEMO_TOUR[firstIdx].page;
+        if (!dlg.open && typeof dlg.showModal === 'function') dlg.showModal();
+        paint(true);
+        playTourClip(true);
+      },
+    };
+  }
+
+  /* ========================================================================
+   *  模式二：课堂完整版（/teacher/xjp-economy/qb01.html）＋全屏投屏复盘
+   * ======================================================================== */
+  function initTeacherScreen(host, config) {
+    let backend = null;
+    try { backend = window.ClassLive && window.ClassLive.create(config); } catch (e) { console.error(e); }
+    if (!backend) {
+      host.innerHTML = `<div class="qb-card"><h2>课堂后台未连接</h2></div>`;
+      return;
+    }
+
+    const params = new URLSearchParams(location.search);
+    let roomId = Number(params.get('room')) || 0;
+    const classId = Number(params.get('class')) || 0;
+    const autoDemo = params.get('demo') === '1';
+    const autoReview = params.get('review') === '1';
+    const focusQid = Number(params.get('q')) || 0;
+    const demoCtrl = createDemoController(document.body);
+    let autoDemoOpened = false;
+    let autoReviewOpened = false;
+
+    const st = {
+      board: null,
+      filter: 'review',
+      userPickedFilter: false,
+      hideAnswers: true,
+      userToggledHide: false,
+      projOpen: false,
+      projSlide: 0,
+      projRevealed: false,
+      fixQid: null,
+      timer: 0,
+      statusMsg: '',
+    };
+
+    const reviewQueueOf = (b) => sortForReview((b && b.questions || []).filter((q) => q.status === 'active'));
+
+    const setStatus = (text) => {
+      st.statusMsg = text || '';
+      const el = host.querySelector('[data-qb-tstatus]');
+      if (el) el.textContent = st.statusMsg;
+    };
+
+    function renderProjectionDialog(b) {
+      const r = b.result || {};
+      const reviewQs = reviewQueueOf(b);
+      const totalSlides = 2 + reviewQs.length;
+      st.projSlide = Math.max(0, Math.min(totalSlides - 1, st.projSlide));
+      let stageHtml = '';
+      if (st.projSlide === 0) {
+        const w = r.winner || 'none';
+        const winText = w === 'a' ? '🏆 A 组 · 青岚队 获胜！' : w === 'b' ? '🏆 B 组 · 赤霞队 获胜！' : w === 'tie' ? '🤝 双方势均力敌 · 打平！' : '攻防战实时战报';
+        const diff = r.avg_pct_a != null && r.avg_pct_b != null ? Math.abs(Math.round((Number(r.avg_pct_a) - Number(r.avg_pct_b)) * 10) / 10) : null;
+        const subText = w === 'a' ? `A 组出题更难，将 B 组答题均分压低了 ${diff} 分`
+          : w === 'b' ? `B 组出题更难，将 A 组答题均分压低了 ${diff} 分`
+            : w === 'tie' ? `双方答题均分均为 ${r.avg_pct_a} 分` : '按对方有效题百分制均分定胜负（均分更低者败）';
+        stageHtml = `<div style="text-align:center;">
+          <p class="qb-kicker" style="color:#e9d8b3;">FINAL SHOWDOWN · 攻防总决战</p>
+          <h2 class="qb-proj-title">${esc(winText)}</h2>
+          <p class="qb-proj-sub">${esc(subText)}</p>
+        </div>
+        <div class="qb-proj-duel">
+          <div class="qb-proj-team${w === 'a' ? ' is-win' : ''}">
+            <div style="font-size:20px;font-weight:800;color:#8de3d7;">A 组 · 青岚队 ${w === 'a' ? '🏆 胜出' : ''}</div>
+            <div class="qb-proj-num">${fmtNum(r.avg_pct_a)}<span style="font-size:22px;font-weight:600;opacity:.75;"> 分</span></div>
+            <div style="font-size:16px;opacity:.85;">答 B 组 ${r.active_b || 0} 道有效题 · 原始均分 ${fmtNum(r.avg_raw_a)} / ${r.max_raw_a || 0} · 交卷 ${r.submitted_a || 0} 人</div>
+          </div>
+          <div class="qb-proj-team${w === 'b' ? ' is-win' : ''}">
+            <div style="font-size:20px;font-weight:800;color:#ffb4a8;">B 组 · 赤霞队 ${w === 'b' ? '🏆 胜出' : ''}</div>
+            <div class="qb-proj-num">${fmtNum(r.avg_pct_b)}<span style="font-size:22px;font-weight:600;opacity:.75;"> 分</span></div>
+            <div style="font-size:16px;opacity:.85;">答 A 组 ${r.active_a || 0} 道有效题 · 原始均分 ${fmtNum(r.avg_raw_b)} / ${r.max_raw_b || 0} · 交卷 ${r.submitted_b || 0} 人</div>
+          </div>
+        </div>`;
+      } else if (st.projSlide === 1) {
+        const authors = (r.top_authors || []).slice(0, 3);
+        const solvers = (r.top_solvers || []).slice(0, 3);
+        stageHtml = `<h2 class="qb-proj-title" style="text-align:center;margin-bottom:24px;">🎖️ 攻防战荣誉榜</h2>
+        <div class="qb-proj-duel">
+          <div class="qb-proj-team">
+            <h3 style="margin:0 0 16px;font-size:22px;color:#f5cf7b;">🔥 坑 AI 出题王 Top 3</h3>
+            ${authors.length ? authors.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.08);margin-bottom:10px;">
+              <div><b style="font-size:19px;">#${i + 1} ${esc(a.author_name)}</b> <span style="opacity:.75;font-size:14px;">（${teamLabel(a.team, true)} · ${esc(a.chapter)}）</span></div>
+              <div style="text-align:right;"><b style="color:#ffaba0;font-size:19px;">错 ${a.wrong}/${a.answered} 人</b><div style="font-size:13px;opacity:.78;">正答率 ${fmtNum(a.accuracy, '%')}</div></div>
+            </div>`).join('') : '<p style="opacity:.7;">暂无数据</p>'}
+          </div>
+          <div class="qb-proj-team">
+            <h3 style="margin:0 0 16px;font-size:22px;color:#8de3d7;">⚡ 破题高手 Top 3</h3>
+            ${solvers.length ? solvers.map((s, i) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.08);margin-bottom:10px;">
+              <div><b style="font-size:19px;">#${i + 1} ${esc(s.name)}</b> <span style="opacity:.75;font-size:14px;">（${teamLabel(s.team, true)}）</span></div>
+              <div style="text-align:right;"><b style="color:#8de3d7;font-size:21px;">${fmtNum(s.pct)} 分</b><div style="font-size:13px;opacity:.78;">答对 ${s.correct}/${s.total} 题</div></div>
+            </div>`).join('') : '<p style="opacity:.7;">暂无数据</p>'}
+          </div>
+        </div>
+        ${reviewQs.length ? `<div style="text-align:center;margin-top:22px;"><button type="button" class="qb-btn is-gold" style="font-size:16px;padding:11px 26px;" data-qb-proj-next>🔥 开始错题复盘环节（从错误最多的第 1 题讲起 →）</button></div>` : ''}`;
+      } else {
+        const revIdx = st.projSlide - 2;
+        const q = reviewQs[revIdx];
+        const stats = q.stats || { answered: 0, right: 0, wrong: 0, accuracy: null, dist: [0, 0, 0, 0] };
+        const dist = stats.dist || [0, 0, 0, 0];
+        const ansTotal = dist.reduce((s, n) => s + (Number(n) || 0), 0);
+        const trap = topTrapOf(q);
+        stageHtml = `<div class="qb-proj-qbox">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--qb-line);">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <span class="qb-review-rank" style="font-size:14.5px;padding:5px 14px;">🔥 错题复盘 第 ${revIdx + 1} / ${reviewQs.length} 题${revIdx === 0 ? '（错误最多）' : ''}</span>
+              <span class="qb-team-pill ${teamCls(q.team)}" style="font-size:14.5px;padding:5px 14px;"><i aria-hidden="true"></i>${esc(teamLabel(q.team, true))}</span>
+              <span class="qb-chip" style="font-size:14.5px;padding:5px 12px;color:var(--qb-ink);">出题人：<b>${esc(q.author_name || '同学')}</b></span>
+              <span class="qb-chip">${esc(q.chapter)}</span>
+            </div>
+            <span class="qb-chip is-bad" style="font-size:14.5px;padding:5px 13px;">❌ ${esc(wrongRateText(stats))}</span>
+          </div>
+          <p class="qb-proj-qstem">${esc(q.stem)}</p>
+          <div class="qb-proj-opts">${(q.options || []).map((opt, idx) => {
+            const isRight = st.projRevealed && Number(q.answer) === idx;
+            const isTrap = st.projRevealed && trap && trap.idx === idx;
+            const cnt = Number(dist[idx]) || 0;
+            const pct = ansTotal ? Math.round((cnt * 100) / ansTotal) : 0;
+            return `<div class="qb-proj-opt${isRight ? ' is-right' : isTrap ? ' is-trap' : ''}">
+              <span><b>${LETTERS[idx]}.</b> ${esc(opt)}</span>
+              ${st.projRevealed ? `<span style="white-space:nowrap;font-size:14px;color:${isRight ? 'var(--qb-ok)' : isTrap ? 'var(--qb-b)' : 'var(--qb-muted)'};">${isRight ? '✓ ' : isTrap ? '⚠ ' : ''}${cnt} 人 (${pct}%)</span>` : ''}
+            </div>`;
+          }).join('')}</div>
+          ${st.projRevealed ? `
+            ${trap ? `<div class="qb-trap-pill" style="font-size:14.5px;margin-top:12px;">⚠ 头号陷阱项：${trap.letter} 项（共误导了 ${trap.count} 位对手）</div>` : ''}
+            <div class="qb-explain-box" style="margin-top:12px;font-size:16px;">
+              <p><b>✓ 标准答案 ${LETTERS[q.answer]} · 权威解析：</b>${esc(q.explain)}</p>
+            </div>
+            ${q.ai_note ? `<div class="qb-ai-note" style="font-size:15px;"><b>🤖 出题人（${esc(teamLabel(q.team, false))} · ${esc(q.author_name)}）AI 翻车实录：</b>${esc(q.ai_note)}</div>` : ''}
+          ` : `<div style="margin-top:18px;text-align:center;"><button type="button" class="qb-btn is-gold" style="font-size:16px;padding:11px 26px;" data-qb-proj-reveal>✦ 揭晓答案、误选分布与 AI 翻车笔记（空格 / →）</button></div>`}
+        </div>`;
+      }
+
+      return `<div class="qb-proj-wrap">
+        <div class="qb-proj-head">
+          <span class="qb-proj-brand">🏛️ ${esc(config.courseTitle || '习近平经济思想概论')} · 攻防战大屏复盘（按错误最多排序 · 已隐藏学号）</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            ${b.stage_ends_at ? timerBadgeHtml(b.stage_ends_at, '复盘剩余', 'is-dark') : ''}
+            ${reviewQs.length && st.projSlide < 2 ? `<button type="button" class="qb-proj-close" data-qb-proj-at="0">🔥 直达错题复盘 #1</button>` : ''}
+            <button type="button" class="qb-proj-close" data-qb-proj-close>✕ 退出全屏（Esc）</button>
+          </div>
+        </div>
+        <div class="qb-proj-stage">${stageHtml}</div>
+        <div class="qb-proj-foot">
+          <span style="font-size:14px;opacity:.82;">第 ${st.projSlide + 1} / ${totalSlides} 页${st.projSlide >= 2 ? ` · 错题复盘 ${st.projSlide - 1}/${reviewQs.length}` : ''} · 键盘 ← / → 或翻页笔切换</span>
+          <div class="qb-proj-nav">
+            <button type="button" class="qb-proj-close" data-qb-proj-prev${st.projSlide <= 0 ? ' disabled style="opacity:.4;"' : ''}>← 上一页</button>
+            <button type="button" class="qb-proj-close" data-qb-proj-next${st.projSlide >= totalSlides - 1 && (st.projSlide < 2 || st.projRevealed) ? ' disabled style="opacity:.4;"' : ''}>下一页 →</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    function renderTeacherView(b) {
+      syncClock(b.server_now);
+      st.board = b;
+      const plan = { ...DEFAULT_STAGE_PLAN, ...(b.stage_plan || {}) };
+      if (!st.userToggledHide) st.hideAnswers = b.phase !== 'revealed';
+      if (!st.userPickedFilter) st.filter = b.phase === 'revealed' ? 'review' : 'all';
+      const r = b.result || {};
+      const cnt = b.counts || {};
+      const memA = (b.members || []).filter((m) => m.team === 'a');
+      const memB = (b.members || []).filter((m) => m.team === 'b');
+      const liveCounts = {
+        _teacher: true,
+        team_a: memA.length,
+        team_b: memB.length,
+        q_a: (b.questions || []).filter((q) => q.team === 'a' && q.status === 'active').length,
+        q_b: (b.questions || []).filter((q) => q.team === 'b' && q.status === 'active').length,
+        sub_a: memA.filter((m) => m.answered).length,
+        sub_b: memB.filter((m) => m.answered).length,
+      };
+      const pendingN = Number(r.pending_count) || 0;
+      const reviewQs = reviewQueueOf(b);
+      const qs = st.filter === 'review' ? reviewQs : (b.questions || []).filter((q) => {
+        if (st.filter === 'pending') return q.status === 'pending';
+        if (st.filter === 'a') return q.team === 'a';
+        if (st.filter === 'b') return q.team === 'b';
+        if (st.filter === 'void') return q.status === 'void' || q.status === 'returned';
+        return true;
+      });
+
+      host.innerHTML = `
+        <header class="qb-topbar">
+          <div class="qb-brand">
+            <span class="qb-seal">堂</span>
+            <div class="qb-brand-text">
+              <p class="qb-kicker">${esc(config.courseTitle || '习近平经济思想概论')} · 课堂完整版（实时同步）</p>
+              <h1>${esc(b.room_name || '出题／答题攻防战')}</h1>
+            </div>
+          </div>
+          <div class="qb-topbar-right">
+            <span class="qb-chip is-ok">在线 ${cnt.online_now || 0} 人 · 本作业已加入 ${cnt.joined_room || 0} 人</span>
+            <button type="button" class="qb-btn" data-qb-demo-open>🎭 玩法演示模式</button>
+            <button type="button" class="qb-btn is-gold" data-qb-proj-open>🖥 全屏投屏复盘</button>
+            <a class="qb-back" href="/teacher/">返回工作台</a>
+          </div>
+        </header>
+
+        ${stepperHtml(b.phase, b.stage_plan)}
+        ${scoringSchemeHtml(b.phase === 'lobby', b.points_per_q, b.flag_threshold, b.allowed_chapters, config.chapters || [])}
+
+        <section class="qb-card" style="padding:14px 18px;">
+          <div class="qb-toolbar" style="margin-bottom:6px;">
+            ${b.phase === 'lobby' || b.phase === 'authoring' ? `<button type="button" class="qb-btn" data-qb-tact="group_room">🎲 按已加入人数随机均分（${cnt.joined_room || 0} 人）</button>
+              <button type="button" class="qb-btn" data-qb-tact="group_roster">按全班点名册均分（${cnt.roster || 0} 人）</button>` : ''}
+            <button type="button" class="qb-btn ${b.phase === 'lobby' ? 'is-primary' : ''}" data-qb-tstage="authoring">② 开启 AI 辅助出题（${plan.authoring} 分）</button>
+            <button type="button" class="qb-btn ${b.phase === 'authoring' ? 'is-primary' : ''}" data-qb-tstage="answering">③ 开启互攻答题（${plan.answering} 分）</button>
+            <button type="button" class="qb-btn ${b.phase === 'answering' ? 'is-gold' : ''}" data-qb-tstage="revealed">④ 揭晓并进入错题复盘（${plan.revealed} 分）</button>
+            <label style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;user-select:none;">
+              <input type="checkbox" data-qb-hide-ans${st.hideAnswers ? ' checked' : ''}> 投屏隐私（隐藏答案与学号）
+            </label>
+          </div>
+          <div class="qb-timer-bar">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              ${timerBadgeHtml(b.stage_ends_at, '本环节倒计时')}
+              <span style="font-size:12.5px;color:var(--qb-muted);">全班学生端实时同步 · 80 分钟参考节奏：分组 ${plan.lobby}分 → 出题 ${plan.authoring}分 → 答题 ${plan.answering}分 → 审题揭晓 5分 → 复盘 ${plan.revealed}分</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="qb-btn is-sm" data-qb-ttimer="ext:3">+3 分钟</button>
+              <button type="button" class="qb-btn is-sm" data-qb-ttimer="ext:5">+5 分钟</button>
+              <button type="button" class="qb-btn is-sm" data-qb-ttimer="set:${plan[b.phase] || 10}">↻ 重置本环节（${plan[b.phase] || 10}分）</button>
+              <button type="button" class="qb-btn is-sm" data-qb-ttimer="clear">暂停计时</button>
+            </div>
+          </div>
+          <p data-qb-tstatus role="status" style="margin:6px 0 0;font-size:13px;color:var(--qb-a);min-height:1.2em;">${esc(st.statusMsg)}</p>
+        </section>
+
+        ${pendingN > 0 ? `<div class="qb-banner is-bad" style="align-items:center;">
+          <div><b>⚠ 争议题人工审核提醒：</b>当前有 <b>${pendingN} 道题</b>被不同对手举报满 ${b.flag_threshold || 3} 次，已自动挂起且<b>未计入最终均分</b>。请在下方审核通过或判为废题，操作后分数立即自动重算！</div>
+          <button type="button" class="qb-btn is-sm is-danger" data-qb-tfilter="pending">只看待审核 (${pendingN})</button>
+        </div>` : ''}
+
+        ${b.phase === 'revealed' ? victoryBannerHtml(r, '') : ''}
+        ${duelScoreboardHtml(r, liveCounts, b.phase)}
+        ${b.phase === 'revealed' ? honorsHtml(r.top_authors, r.top_solvers) : ''}
+
+        <section class="qb-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+            <h2 style="margin:0;">${st.filter === 'review' ? `🔥 错题复盘环节（按错误最多排序 · 共 ${reviewQs.length} 道有效题）` : `📋 实时题目与作答结果（共 ${(b.questions || []).length} 题 · 有效 A:${r.active_a || 0} / B:${r.active_b || 0}）`}</h2>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="qb-btn is-sm${st.filter === 'review' ? ' is-gold' : ''}" data-qb-tfilter="review">🔥 错题复盘（错误最多优先）</button>
+              <button type="button" class="qb-btn is-sm${st.filter === 'all' ? ' is-primary' : ''}" data-qb-tfilter="all">全部 (${(b.questions || []).length})</button>
+              <button type="button" class="qb-btn is-sm${st.filter === 'pending' ? ' is-primary' : pendingN ? ' is-danger' : ''}" data-qb-tfilter="pending">⚠ 待人工审核 (${pendingN})</button>
+              <button type="button" class="qb-btn is-sm${st.filter === 'a' ? ' is-primary' : ''}" data-qb-tfilter="a">A 组 (${(b.questions || []).filter((q) => q.team === 'a').length})</button>
+              <button type="button" class="qb-btn is-sm${st.filter === 'b' ? ' is-primary' : ''}" data-qb-tfilter="b">B 组 (${(b.questions || []).filter((q) => q.team === 'b').length})</button>
+              <button type="button" class="qb-btn is-sm${st.filter === 'void' ? ' is-primary' : ''}" data-qb-tfilter="void">废题/退回</button>
+            </div>
+          </div>
+          <div class="qb-q-list">${qs.length ? (st.filter === 'review' ? qs.map((q, i) => reviewCardHtml(q, i, { hideSensitive: st.hideAnswers, projIndex: i })).join('') : qs.map((q, i) => teacherQuestionCardHtml(q, i, b.phase, st.hideAnswers)).join('')) : '<p style="color:var(--qb-muted);">当前筛选下暂无题目。</p>'}</div>
+        </section>
+
+        <dialog class="qb-proj" data-qb-proj-dialog aria-label="全屏投屏复盘">${st.projOpen ? renderProjectionDialog(b) : ''}</dialog>
+        ${fixAnswerModalHtml()}`;
+
+      if (st.projOpen) {
+        const dlg = host.querySelector('[data-qb-proj-dialog]');
+        if (dlg && !dlg.open && typeof dlg.showModal === 'function') dlg.showModal();
+      }
+    }
+
+    function openProj(startSlide = 0) {
+      if (!st.board) return;
+      st.projOpen = true;
+      st.projSlide = Math.max(0, Number(startSlide) || 0);
+      st.projRevealed = false;
+      const dlg = host.querySelector('[data-qb-proj-dialog]');
+      if (!dlg) return;
+      dlg.innerHTML = renderProjectionDialog(st.board);
+      if (!dlg.open && typeof dlg.showModal === 'function') dlg.showModal();
+    }
+
+    function stepProj(delta) {
+      if (!st.board || !st.projOpen) return;
+      const revN = reviewQueueOf(st.board).length;
+      const totalSlides = 2 + revN;
+      if (delta > 0 && st.projSlide >= 2 && !st.projRevealed) {
+        st.projRevealed = true;
+      } else {
+        const next = Math.max(0, Math.min(totalSlides - 1, st.projSlide + delta));
+        if (next !== st.projSlide) { st.projSlide = next; st.projRevealed = false; }
+      }
+      const dlg = host.querySelector('[data-qb-proj-dialog]');
+      if (dlg) dlg.innerHTML = renderProjectionDialog(st.board);
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      if (!st.projOpen) return;
+      if (ev.key === 'ArrowRight' || ev.key === 'PageDown' || ev.key === ' ') { ev.preventDefault(); stepProj(1); }
+      else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); stepProj(-1); }
+      else if (ev.key === 'Escape') { st.projOpen = false; }
+    });
+
+    host.addEventListener('change', (ev) => {
+      if (ev.target.matches('[data-qb-hide-ans]')) {
+        st.hideAnswers = ev.target.checked;
+        st.userToggledHide = true;
+        if (st.board) renderTeacherView(st.board);
+      }
+    });
+
+    host.addEventListener('click', async (ev) => {
+      if (ev.target.closest('[data-qb-demo-open]')) { demoCtrl.open(0); return; }
+      if (ev.target.closest('[data-qb-proj-open]')) { openProj(0); return; }
+      const projAt = ev.target.closest('[data-qb-proj-at]');
+      if (projAt) { openProj(2 + (Number(projAt.dataset.qbProjAt) || 0)); return; }
+      if (ev.target.closest('[data-qb-proj-close]')) {
+        st.projOpen = false;
+        const dlg = host.querySelector('[data-qb-proj-dialog]');
+        if (dlg && dlg.open) dlg.close();
+        return;
+      }
+      if (ev.target.closest('[data-qb-proj-prev]')) { stepProj(-1); return; }
+      if (ev.target.closest('[data-qb-proj-next]')) { stepProj(1); return; }
+      if (ev.target.closest('[data-qb-proj-reveal]')) {
+        st.projRevealed = true;
+        const dlg = host.querySelector('[data-qb-proj-dialog]');
+        if (dlg && st.board) dlg.innerHTML = renderProjectionDialog(st.board);
+        return;
+      }
+      const fBtn = ev.target.closest('[data-qb-tfilter]');
+      if (fBtn && st.board) { st.filter = fBtn.dataset.qbTfilter; st.userPickedFilter = true; renderTeacherView(st.board); return; }
+
+      const actBtn = ev.target.closest('[data-qb-tact]');
+      if (actBtn) {
+        const scope = actBtn.dataset.qbTact === 'group_roster' ? 'roster' : 'room';
+        setStatus('正在随机均分 A／B 组……');
+        try {
+          const res = one(await backend.rpc('ck_qb_group', { p_classroom: roomId, p_scope: scope }));
+          setStatus(res.status === 'ok' ? `已完成随机分组：A 组 ${res.team_a} 人，B 组 ${res.team_b} 人。` : `人数不足（当前仅 ${res.count || 0} 人，至少需要 2 人）。`);
+          await refreshBoard();
+        } catch (e) { setStatus(errMsg(e)); }
+        return;
+      }
+
+      const tmBtn = ev.target.closest('[data-qb-ttimer]');
+      if (tmBtn && st.board) {
+        const val = tmBtn.dataset.qbTtimer;
+        const cfg = val === 'clear' ? { clear_timer: true }
+          : val.startsWith('ext:') ? { extend_minutes: Number(val.slice(4)) }
+            : { timer_minutes: Number(val.slice(4)) };
+        setStatus('正在同步倒计时……');
+        try {
+          await backend.rpc('ck_qb_stage', { p_classroom: roomId, p_phase: st.board.phase, p_config: cfg });
+          setStatus(val === 'clear' ? '已暂停本环节倒计时。' : '全班倒计时已更新同步。');
+          await refreshBoard();
+        } catch (e) { setStatus(errMsg(e)); }
+        return;
+      }
+
+      const stgBtn = ev.target.closest('[data-qb-tstage]');
+      if (stgBtn && st.board) {
+        const nextPhase = stgBtn.dataset.qbTstage;
+        if (nextPhase === 'revealed' && Number((st.board.result || {}).pending_count) > 0) {
+          const ok = await askConfirm({
+            eyebrow: '存在待审核争议题',
+            title: `还有 ${st.board.result.pending_count} 道被举报题目尚未人工审核`,
+            tone: 'amber',
+            icon: 'warn',
+            message: '未审核通过的待审题不会计入最终均分。建议先审核完毕再揭晓；若现在揭晓，之后审核仍会自动重算。确定立即揭晓吗？',
+            cancelText: '先去审核',
+            okText: '仍立即揭晓',
+          });
+          if (!ok) { st.filter = 'pending'; renderTeacherView(st.board); return; }
+        }
+        setStatus('正在切换阶段……');
+        try {
+          const res = one(await backend.rpc('ck_qb_stage', { p_classroom: roomId, p_phase: nextPhase }));
+          setStatus(res.status === 'ok' ? `已切换至「${(PHASE_STEPS.find((s) => s.id === nextPhase) || {}).label || nextPhase}」。` : (res.message || '切换失败'));
+          await refreshBoard();
+        } catch (e) { setStatus(errMsg(e)); }
+        return;
+      }
+
+      const handled = await handleModerationClick(ev, host, backend, st, refreshBoard, setStatus);
+      if (handled) return;
+    });
+
+    async function resolveRoom() {
+      if (roomId) return roomId;
+      const rooms = await backend.fetchAll('classrooms', { course: config.course || 'xjp-economy' });
+      const qbRooms = rooms.filter((r) => /^qb\d{2}$/.test(String(r.chapter || '')) && (!classId || String(r.class_id) === String(classId)))
+        .sort((a, b) => Number(b.is_current) - Number(a.is_current) || Number(b.id) - Number(a.id));
+      roomId = qbRooms[0] ? Number(qbRooms[0].id) : 0;
+      return roomId;
+    }
+
+    async function refreshBoard() {
+      clearTimeout(st.timer);
+      try {
+        const sess = typeof backend.session === 'function' ? await backend.session() : null;
+        if (!sess || sess.anonymous) {
+          host.innerHTML = `<div class="qb-card" style="text-align:center;padding:42px 20px;"><h2>请先登录教师账号</h2><p style="color:var(--qb-muted);">课堂完整版需验证教师身份后查看实时题目与结果。</p><a class="qb-btn is-primary" href="/teacher/">前往教师工作台登录</a></div>`;
+          return;
+        }
+        await resolveRoom();
+        if (!roomId) {
+          host.innerHTML = `<div class="qb-card" style="text-align:center;padding:42px 20px;"><h2>尚未发布「出题／答题攻防战」作业</h2><p style="color:var(--qb-muted);margin-bottom:18px;">可以先打开纯本机沙盒向全班演示玩法，或在教师工作台点击「发布攻防战作业」。</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;"><button type="button" class="qb-btn is-gold" data-qb-demo-open>🎭 打开玩法演示模式</button><a class="qb-btn is-primary" href="/teacher/">前往教师工作台</a></div></div>`;
+          if (autoDemo && !autoDemoOpened) { autoDemoOpened = true; demoCtrl.open(0); }
+          return;
+        }
+        const b = one(await backend.rpc('ck_qb_teacher_board', { p_classroom: roomId }));
+        if (b.status !== 'ok') { setStatus('读取攻防战数据失败'); return; }
+        renderTeacherView(b);
+        if (autoDemo && !autoDemoOpened) { autoDemoOpened = true; demoCtrl.open(0); }
+        else if (autoReview && !autoReviewOpened) {
+          autoReviewOpened = true;
+          const rqs = reviewQueueOf(b);
+          const idx = focusQid ? rqs.findIndex((q) => Number(q.id) === focusQid) : 0;
+          openProj(2 + Math.max(0, idx));
+        }
+      } catch (e) {
+        if (!st.board) host.innerHTML = `<div class="qb-card"><h2>连接失败</h2><p style="color:var(--qb-b);">${esc(errMsg(e))}</p></div>`;
+        else setStatus(errMsg(e));
+      }
+      st.timer = setTimeout(refreshBoard, document.hidden ? 15000 : 5000);
+    }
+
+    refreshBoard();
+  }
+
+  /* ========================================================================
+   *  共用：教师题目审核卡片 & 修正答案弹窗
+   * ======================================================================== */
+  function teacherQuestionCardHtml(q, idx, phase, hideSensitive) {
+    const sm = STATUS_META[q.status] || { label: q.status, cls: '' };
+    const flags = Array.isArray(q.flags) ? q.flags : [];
+    const stats = q.stats || { answered: 0, right: 0, wrong: 0, accuracy: null, dist: [0, 0, 0, 0] };
+    return `<article class="qb-q-card${q.status === 'pending' ? ' is-pending' : q.status === 'void' ? ' is-void' : ''}" data-qb-tq="${q.id}">
+      <div class="qb-q-head">
+        <div class="qb-q-meta">
+          <span class="qb-q-no">#${idx + 1}</span>
+          <span class="qb-chip ${teamCls(q.team)}">${esc(teamLabel(q.team, false))}</span>
+          <span class="qb-chip">${esc(q.chapter || '未选章节')}</span>
+          <span class="qb-chip ${sm.cls}">${esc(sm.label)}</span>
+          ${q.flag_count > 0 ? `<span class="qb-chip is-bad">⚑ 被举报 ${q.flag_count} 次</span>` : ''}
+          <span class="qb-chip">出题人：${esc(q.author_name || '')}${hideSensitive ? '' : `（${esc(q.author_sid || '')}）`}</span>
+        </div>
+        <span style="font-size:12.5px;color:var(--qb-muted);">对手作答 <b>${stats.answered || 0}</b> 人 · 正答率 <b>${fmtNum(stats.accuracy, '%')}</b></span>
+      </div>
+      <p class="qb-q-stem">${esc(q.stem)}</p>
+      ${distBarsHtml(q.options, q.answer, stats.dist, null, hideSensitive)}
+      ${hideSensitive ? '<p style="margin:6px 0 0;font-size:12.5px;color:var(--qb-muted);">（已开启投屏隐私，标准答案与解析已隐藏）</p>' : `
+        <div class="qb-explain-box">
+          <p><b>标准答案 ${LETTERS[q.answer] || '—'} · 解析：</b>${esc(q.explain)}</p>
+          ${q.review_note ? `<p style="color:var(--qb-warn);"><b>审核备注：</b>${esc(q.review_note)}</p>` : ''}
+        </div>
+        ${q.ai_note ? `<div class="qb-ai-note"><b>🤖 AI 试测笔记：</b>${esc(q.ai_note)}</div>` : ''}
+      `}
+      ${flags.length ? `<div class="qb-flags-box">
+        <b>⚑ 学生举报明细（${flags.length} 条${q.status === 'pending' ? ' · 已达阈值挂起，审核通过前不计入均分' : ''}）：</b>
+        <ul>${flags.map((f) => `<li><b>${esc(f.name || f.sid)}</b> [${esc(FLAG_LABEL[f.tag] || f.tag)}]${f.reason ? `：${esc(f.reason)}` : ''}</li>`).join('')}</ul>
+      </div>` : ''}
+      <div class="qb-mod-bar">
+        ${q.status !== 'active' ? `<button type="button" class="qb-btn is-sm is-ok" data-qb-mod="approve:${q.id}">✓ 审核通过（计入均分）</button>` : ''}
+        ${q.status !== 'void' ? `<button type="button" class="qb-btn is-sm is-danger" data-qb-mod="void:${q.id}">✕ 判为废题（剔除）</button>` : ''}
+        <button type="button" class="qb-btn is-sm" data-qb-fix-open="${q.id}">✎ 更正答案</button>
+        ${phase === 'authoring' && q.status !== 'returned' ? `<button type="button" class="qb-btn is-sm" data-qb-mod="return:${q.id}">↩ 退回修改</button>` : ''}
+      </div>
+    </article>`;
+  }
+
+  function fixAnswerModalHtml() {
+    return `<dialog class="qb-modal" data-qb-fix-dialog aria-label="更正标准答案">
+      <div class="qb-modal-inner">
+        <h3>✎ 更正标准答案并核准计分</h3>
+        <p style="margin:0 0 10px;font-size:13px;color:var(--qb-muted);">确认后将把本题标记为「有效计分（人工核准）」并立即重算全班得分与双方均分。</p>
+        <div class="qb-field"><label class="qb-lbl" for="qb-fix-ans"><span>正确选项</span></label>
+          <select id="qb-fix-ans" class="qb-select" data-qb-fix-ans>${LETTERS.map((L, i) => `<option value="${i}">选项 ${L}</option>`).join('')}</select></div>
+        <div class="qb-field"><label class="qb-lbl" for="qb-fix-note"><span>审核备注（学生可见）</span></label>
+          <input id="qb-fix-note" type="text" class="qb-input" data-qb-fix-note maxlength="200" placeholder="例如：原标准答案标注有误，已更正为 B 项并重新计分"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="qb-btn" data-qb-fix-cancel>取消</button>
+          <button type="button" class="qb-btn is-primary" data-qb-fix-save>保存并重算全班分数</button>
+        </div>
+      </div>
+    </dialog>`;
+  }
+
+  async function handleModerationClick(ev, root, backend, st, reloadFn, setStatus) {
+    const modBtn = ev.target.closest('[data-qb-mod]');
+    if (modBtn) {
+      const [action, qidStr] = modBtn.dataset.qbMod.split(':');
+      const qid = Number(qidStr);
+      let note = '';
+      if (action === 'void' || action === 'return') {
+        const label = action === 'void' ? '判为废题（剔除不计分）' : '退回作者修改';
+        if (window.ClassLive && typeof window.ClassLive.prompt === 'function') {
+          const val = await window.ClassLive.prompt({
+            eyebrow: '题目审核',
+            title: `确认将本题「${label}」？`,
+            tone: action === 'void' ? 'danger' : 'amber',
+            icon: 'warn',
+            inputLabel: '审核说明（选填，将展示给同学）',
+            placeholder: action === 'void' ? '例如：题干存在歧义 / 超出本课范围，剔除不计分' : '例如：解析不足，请补充教材依据后重交',
+            defaultValue: '',
+            cancelText: '取消',
+            okText: '确认执行',
+          });
+          if (val === null) return true;
+          note = val;
+        }
+      }
+      setStatus('正在保存审核并重算分数……');
+      try {
+        await backend.rpc('ck_qb_review', { p_question_id: qid, p_action: action, p_note: note });
+        setStatus('审核完成，全班分数与双方均分已自动重算。');
+        await reloadFn();
+      } catch (e) { setStatus(errMsg(e)); }
+      return true;
+    }
+
+    const fixOpen = ev.target.closest('[data-qb-fix-open]');
+    if (fixOpen && st.board) {
+      const qid = Number(fixOpen.dataset.qbFixOpen);
+      const q = (st.board.questions || []).find((x) => Number(x.id) === qid);
+      const dlg = root.querySelector('[data-qb-fix-dialog]');
+      if (!dlg || !q) return true;
+      st.fixQid = qid;
+      dlg.querySelector('[data-qb-fix-ans]').value = String(q.answer);
+      dlg.querySelector('[data-qb-fix-note]').value = q.review_note || '';
+      if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+      return true;
+    }
+
+    if (ev.target.closest('[data-qb-fix-cancel]')) {
+      const dlg = root.querySelector('[data-qb-fix-dialog]');
+      if (dlg && dlg.open) dlg.close();
+      return true;
+    }
+
+    if (ev.target.closest('[data-qb-fix-save]') && st.fixQid) {
+      const dlg = root.querySelector('[data-qb-fix-dialog]');
+      const ans = Number(dlg.querySelector('[data-qb-fix-ans]').value);
+      const note = dlg.querySelector('[data-qb-fix-note]').value.trim();
+      setStatus('正在更正标准答案并重算全班分数……');
+      try {
+        await backend.rpc('ck_qb_review', { p_question_id: st.fixQid, p_action: 'fix_answer', p_note: note, p_fix: { answer: ans } });
+        if (dlg.open) dlg.close();
+        setStatus('已更正答案并自动重算全班得分。');
+        await reloadFn();
+      } catch (e) { setStatus(errMsg(e)); }
+      return true;
+    }
+    return false;
+  }
+
+  /* ========================================================================
+   *  模式三：教师工作台「攻防战」标签页（teacherRoom）
+   * ======================================================================== */
+  const wb = {
+    ctx: null,
+    board: null,
+    subtab: 'flow',
+    qFilter: 'all',
+    search: '',
+    fixQid: null,
+    wired: false,
+    status: '',
+  };
+
+  function exportExcel(b, office) {
+    if (!office || !office.xlsxBook) return;
+    const r = b.result || {};
+    const members = b.members || [];
+    const qs = b.questions || [];
+    const qBySid = new Map(qs.map((q) => [q.author_sid, q]));
+    const winLabel = r.winner === 'a' ? 'A 组 · 青岚队 获胜' : r.winner === 'b' ? 'B 组 · 赤霞队 获胜' : r.winner === 'tie' ? '双方打平' : '暂未判定';
+
+    const sheet1 = {
+      name: '攻防总览',
+      widths: [24, 38],
+      rows: [
+        ['项目', '数值／说明'],
+        ['作业名称', b.room_name || '出题／答题攻防战'],
+        ['当前阶段', (PHASE_STEPS.find((s) => s.id === b.phase) || {}).label || b.phase],
+        ['攻防胜负', winLabel],
+        ['每题基础分', r.points_per_q || b.points_per_q || 5],
+        ['举报待审阈值', `${b.flag_threshold || 3} 人举报自动挂起`],
+        ['A 组有效题库数', r.active_a || 0],
+        ['B 组有效题库数', r.active_b || 0],
+        ['待审核争议题数（不计分）', r.pending_count || 0],
+        ['已判废题数（不计分）', r.void_count || 0],
+        ['A 组答题均分（百分制）', r.avg_pct_a != null ? r.avg_pct_a : '—'],
+        ['A 组原始均分', r.avg_raw_a != null ? `${r.avg_raw_a} / ${r.max_raw_a || 0}` : '—'],
+        ['A 组交卷人数', r.submitted_a || 0],
+        ['B 组答题均分（百分制）', r.avg_pct_b != null ? r.avg_pct_b : '—'],
+        ['B 组原始均分', r.avg_raw_b != null ? `${r.avg_raw_b} / ${r.max_raw_b || 0}` : '—'],
+        ['B 组交卷人数', r.submitted_b || 0],
+      ],
+    };
+
+    const sheet2 = {
+      name: '学生成绩明细',
+      widths: [16, 12, 10, 12, 12, 12, 10, 10, 10, 12, 12, 18],
+      rows: [
+        ['学号', '姓名', '组别', '出题状态', '举报数', '题目正答率%', '是否交卷', '答对题数', '有效题总数', '原始分', '百分制得分', '交卷时间'],
+        ...members.map((m) => {
+          const mq = qBySid.get(m.sid);
+          const acc = mq && mq.stats && mq.stats.accuracy != null ? mq.stats.accuracy : '—';
+          return [
+            m.sid, m.name, teamLabel(m.team, false),
+            m.question_status ? (STATUS_META[m.question_status] || {}).label || m.question_status : '未出题',
+            m.question_flags || 0, acc,
+            m.answered ? '已交卷' : '未交卷',
+            m.answered ? m.correct : '—', m.answered ? m.active_total : '—',
+            m.answered ? m.raw : '—', m.answered && m.pct != null ? m.pct : '—',
+            m.submitted_at ? fmtTime(m.submitted_at) : '',
+          ];
+        }),
+      ],
+    };
+
+    const sheet3 = {
+      name: '全班题目与举报明细',
+      widths: [8, 10, 14, 12, 20, 12, 8, 42, 26, 26, 26, 26, 10, 40, 28, 12],
+      rows: [
+        ['题号', '组别', '作者学号', '作者姓名', '关联章节', '审核状态', '举报数', '题干', '选项A', '选项B', '选项C', '选项D', '标准答案', '权威解析', 'AI试测笔记', '对手正答率%'],
+        ...qs.map((q, i) => [
+          i + 1, teamLabel(q.team, false), q.author_sid, q.author_name, q.chapter,
+          (STATUS_META[q.status] || {}).label || q.status, q.flag_count || 0,
+          q.stem, (q.options || [])[0] || '', (q.options || [])[1] || '', (q.options || [])[2] || '', (q.options || [])[3] || '',
+          LETTERS[q.answer] || '', q.explain, q.ai_note || '',
+          q.stats && q.stats.accuracy != null ? q.stats.accuracy : '—',
+        ]),
+      ],
+    };
+
+    office.save(office.xlsxBook([sheet1, sheet2, sheet3]), `${(b.room_name || '出题答题攻防战').replace(/\s+/g, '_')}_成绩与题库明细.xlsx`);
+  }
+
+  function exportWord(b, office) {
+    if (!office || !office.docx) return;
+    const r = b.result || {};
+    const activeQs = sortForReview((b.questions || []).filter((q) => q.status === 'active'));
+    const winLabel = r.winner === 'a' ? 'A 组（青岚队）获胜' : r.winner === 'b' ? 'B 组（赤霞队）获胜' : r.winner === 'tie' ? '双方打平' : '尚待判定';
+    let xml = office.para(`习近平经济思想概论 · ${b.room_name || '出题／答题攻防战'}`, 'title')
+      + office.para(`错题复盘与权威解析汇编（${winLabel}）`, 'subtitle')
+      + office.table([
+        ['阵营', '有效出题数', '交卷人数', '百分制答题均分', '原始均分'],
+        ['A 组（青岚队）', `${r.active_a || 0} 题`, `${r.submitted_a || 0} 人`, fmtNum(r.avg_pct_a, ' 分'), `${fmtNum(r.avg_raw_a)} / ${r.max_raw_a || 0}`],
+        ['B 组（赤霞队）', `${r.active_b || 0} 题`, `${r.submitted_b || 0} 人`, fmtNum(r.avg_pct_b, ' 分'), `${fmtNum(r.avg_raw_b)} / ${r.max_raw_b || 0}`],
+      ], [2200, 1500, 1400, 2000, 1926])
+      + office.para(`计分说明：每道有效题基础分 ${r.points_per_q || b.points_per_q || 5} 分，并同步折算百分制；组内均分按实际交卷同学计算，均分更低一组败、对方组获胜。本次共有 ${(Number(r.pending_count) || 0) + (Number(r.void_count) || 0)} 道待审／废题未计入均分。`, 'note');
+
+    xml += office.para(`一、错题复盘清单（按错误人数从多到少排序 · 共 ${activeQs.length} 道有效题）`, 'h');
+    activeQs.forEach((q, idx) => {
+      const stats = q.stats || {};
+      const trap = topTrapOf(q);
+      xml += office.para([{ text: `【复盘第 ${idx + 1} 题】${wrongRateText(stats)} · ${teamLabel(q.team, true)} · 出题人：${q.author_name}（${q.chapter || ''}）`, bold: true }], 'plain');
+      xml += office.para(q.stem, 'body');
+      (q.options || []).forEach((opt, oi) => { xml += office.para(`${LETTERS[oi]}. ${opt}`, 'plain'); });
+      xml += office.para([{ text: `标准答案：${LETTERS[q.answer]}`, bold: true }, { text: `${trap ? `（头号陷阱项：${trap.letter} 项，误导 ${trap.count} 人）` : ''}。权威解析：${q.explain}` }], 'body');
+      if (q.ai_note) xml += office.para(`AI 试测笔记：${q.ai_note}`, 'note');
+    });
+
+    office.save(office.docx(xml), `${(b.room_name || '出题答题攻防战').replace(/\s+/g, '_')}_题目与解析集.docx`);
+  }
+
+  function renderWorkbenchPanel() {
+    const panel = document.querySelector('[data-panel="qbattle"]');
+    if (!panel || !wb.ctx) return;
+    const b = wb.board;
+    if (!b) {
+      panel.innerHTML = `<div class="qb-wb"><p class="tw-hint" data-qb-wb-status>${esc(wb.status || '正在读取攻防战数据……')}</p></div>`;
+      return;
+    }
+    syncClock(b.server_now);
+    const plan = { ...DEFAULT_STAGE_PLAN, ...(b.stage_plan || {}) };
+    const totalMins = (Number(plan.lobby) || 0) + (Number(plan.authoring) || 0) + (Number(plan.answering) || 0) + (Number(plan.revealed) || 0);
+    const r = b.result || {};
+    const cnt = b.counts || {};
+    const pendingN = Number(r.pending_count) || 0;
+    const members = b.members || [];
+    const qs = b.questions || [];
+    const memA = members.filter((m) => m.team === 'a');
+    const memB = members.filter((m) => m.team === 'b');
+    const liveCounts = {
+      _teacher: true,
+      team_a: memA.length, team_b: memB.length,
+      q_a: qs.filter((q) => q.team === 'a' && q.status === 'active').length,
+      q_b: qs.filter((q) => q.team === 'b' && q.status === 'active').length,
+      sub_a: memA.filter((m) => m.answered).length,
+      sub_b: memB.filter((m) => m.answered).length,
+    };
+    const screenUrl = `/teacher/${wb.ctx.course.slug}/${wb.ctx.room.chapter}.html?class=${encodeURIComponent(wb.ctx.klass.id)}&room=${encodeURIComponent(wb.ctx.room.id)}`;
+
+    let subHtml = '';
+    if (wb.subtab === 'flow') {
+      subHtml = `
+        <div class="qb-card" style="padding:16px 18px;">
+          <h3>流程控制与参数设置</h3>
+          <div class="qb-toolbar">
+            ${b.phase === 'lobby' || b.phase === 'authoring' ? `
+              <button type="button" class="qb-btn is-primary" data-qb-wb-group="room">🎲 按本作业已加入同学均分（${cnt.joined_room || 0} 人）</button>
+              <button type="button" class="qb-btn" data-qb-wb-group="today">按今日在线同学均分（${cnt.joined_today || 0} 人）</button>
+              <button type="button" class="qb-btn" data-qb-wb-group="roster">按全班点名册均分（${cnt.roster || 0} 人）</button>
+            ` : ''}
+            <button type="button" class="qb-btn ${b.phase === 'lobby' ? 'is-primary' : ''}" data-qb-wb-stage="authoring">② 开启出题</button>
+            <button type="button" class="qb-btn ${b.phase === 'authoring' ? 'is-primary' : ''}" data-qb-wb-stage="answering">③ 开启互攻答题</button>
+            <button type="button" class="qb-btn ${b.phase === 'answering' ? 'is-gold' : ''}" data-qb-wb-stage="revealed">④ 揭晓最终结果</button>
+            <a class="qb-btn" href="${esc(screenUrl)}&demo=1" target="_blank" rel="noopener" style="margin-left:auto;" title="在新标签页打开纯本机玩法演示模式（可安全投屏给全班看，不露学生名单）">🎭 玩法演示模式 ↗</a>
+            <a class="qb-btn is-gold" href="${esc(screenUrl)}" target="_blank" rel="noopener">🖥 课堂完整版／全屏投屏 ↗</a>
+          </div>
+          <div class="qb-timer-bar">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              ${timerBadgeHtml(b.stage_ends_at, '当前环节倒计时')}
+              <span style="font-size:12.5px;color:var(--qb-muted);">切换环节自动启表 · 合计 ${totalMins} 分钟（加约 5 分钟审题揭晓，适配 80 分钟两课时）</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="qb-btn is-sm" data-qb-wb-timer="ext:3">+3 分钟</button>
+              <button type="button" class="qb-btn is-sm" data-qb-wb-timer="ext:5">+5 分钟</button>
+              <button type="button" class="qb-btn is-sm" data-qb-wb-timer="set:${plan[b.phase] || 10}">↻ 重置本环节（${plan[b.phase] || 10}分）</button>
+              <button type="button" class="qb-btn is-sm" data-qb-wb-timer="clear">暂停</button>
+            </div>
+          </div>
+          <form data-qb-wb-cfg style="margin-top:10px;">
+            <div style="display:grid;grid-template-columns:130px 150px minmax(220px,1fr) auto;gap:10px;align-items:end;">
+              <label style="font-size:12.5px;font-weight:600;">每题基础分<input class="qb-input" type="number" name="points_per_q" min="1" max="20" value="${b.points_per_q || 5}"></label>
+              <label style="font-size:12.5px;font-weight:600;">举报挂起阈值（人）<input class="qb-input" type="number" name="flag_threshold" min="2" max="10" value="${b.flag_threshold || 3}"></label>
+              <label style="font-size:12.5px;font-weight:600;">本次出题范围与要求（学生页顶部可见）<input class="qb-input" type="text" name="topic_note" maxlength="300" value="${esc(b.topic_note || '')}" placeholder="例如：围绕前八章设计易让 AI 翻车的辨析题"></label>
+              <button type="submit" class="qb-btn is-primary">保存设置</button>
+            </div>
+            <div class="qb-plan-grid">
+              <label style="font-size:12px;font-weight:600;">① 等候分组（分钟）<input class="qb-input" type="number" name="plan_lobby" min="0" max="60" value="${plan.lobby}"></label>
+              <label style="font-size:12px;font-weight:600;">② AI 辅助出题（分钟）<input class="qb-input" type="number" name="plan_authoring" min="0" max="90" value="${plan.authoring}"></label>
+              <label style="font-size:12px;font-weight:600;">③ 互攻答题（分钟）<input class="qb-input" type="number" name="plan_answering" min="0" max="90" value="${plan.answering}"></label>
+              <label style="font-size:12px;font-weight:600;">④ 错题复盘（分钟）<input class="qb-input" type="number" name="plan_revealed" min="0" max="60" value="${plan.revealed}"></label>
+            </div>
+            <div data-qb-wb-chaps></div>
+          </form>
+        </div>
+
+        ${duelScoreboardHtml(r, liveCounts, b.phase)}
+
+        <div class="qb-card" style="padding:16px 18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <h3 style="margin:0;">分组花名册与实时进度（已分组 ${members.length} 人 · 现在在线 ${cnt.online_now || 0} 人）</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="qb-btn is-sm" data-qb-wb-copy="noq">复制未出题名单</button>
+              <button type="button" class="qb-btn is-sm" data-qb-wb-copy="noa">复制未交卷名单</button>
+              <button type="button" class="qb-btn is-sm" data-qb-wb-refresh>↻ 刷新</button>
+            </div>
+          </div>
+          ${members.length ? `<div class="qb-table-wrap"><table class="qb-table">
+            <thead><tr><th>组别</th><th>学号</th><th>姓名</th><th>在线</th><th>出题状态</th><th>答题交卷</th><th>百分制得分</th><th>调整分组</th></tr></thead>
+            <tbody>${members.map((m) => {
+              const sm = m.question_status ? (STATUS_META[m.question_status] || { label: m.question_status, cls: '' }) : null;
+              return `<tr>
+                <td><span class="qb-chip ${teamCls(m.team)}">${teamLabel(m.team, false)}</span></td>
+                <td>${esc(m.sid)}</td>
+                <td><b>${esc(m.name)}</b></td>
+                <td><i class="qb-online-dot${m.online ? ' is-on' : ''}"></i>${m.online ? '在线' : '离线'}</td>
+                <td>${sm ? `<span class="qb-chip ${sm.cls}">${esc(sm.label)}</span>${m.question_flags ? ` <small style="color:var(--qb-b);">⚑${m.question_flags}</small>` : ''}` : '<span style="color:var(--qb-muted);">未出题</span>'}</td>
+                <td>${m.answered ? `<span class="qb-chip is-ok">已交卷</span>` : '<span style="color:var(--qb-muted);">未交卷</span>'}</td>
+                <td>${m.answered ? `<b>${fmtNum(m.pct, ' 分')}</b> <small style="color:var(--qb-muted);">(${m.correct}/${m.active_total})</small>` : '—'}</td>
+                <td>${b.phase === 'lobby' || b.phase === 'authoring' ? `<button type="button" class="qb-btn is-sm" data-qb-wb-move="${esc(m.sid)}:${oppTeam(m.team)}">调至 ${teamLabel(oppTeam(m.team), false)}</button>` : '<span style="color:var(--qb-muted);font-size:12px;">已锁定</span>'}</td>
+              </tr>`;
+            }).join('')}</tbody>
+          </table></div>` : '<p style="color:var(--qb-muted);">尚未完成分组。等待同学进入本作业后，点击上方「随机均分」即可。</p>'}
+        </div>`;
+    } else if (wb.subtab === 'review') {
+      const kw = wb.search.trim().toLowerCase();
+      const filtered = qs.filter((q) => {
+        if (wb.qFilter === 'pending' && q.status !== 'pending') return false;
+        if (wb.qFilter === 'a' && q.team !== 'a') return false;
+        if (wb.qFilter === 'b' && q.team !== 'b') return false;
+        if (wb.qFilter === 'void' && q.status !== 'void' && q.status !== 'returned') return false;
+        if (kw && !`${q.stem} ${q.author_name} ${q.author_sid} ${q.chapter}`.toLowerCase().includes(kw)) return false;
+        return true;
+      });
+      subHtml = `
+        ${pendingN > 0 ? `<div class="qb-banner is-bad"><div><b>⚠ 有 ${pendingN} 道被举报满 ${b.flag_threshold || 3} 次的待审核题目：</b>这些题目目前已被自动移出均分计算；请逐题核查，点击「审核通过」则恢复计分，点击「判为废题」则永久剔除。</div></div>` : ''}
+        <div class="qb-toolbar">
+          <button type="button" class="qb-btn is-sm${wb.qFilter === 'all' ? ' is-primary' : ''}" data-qb-wb-qf="all">全部 (${qs.length})</button>
+          <button type="button" class="qb-btn is-sm${wb.qFilter === 'pending' ? ' is-primary' : pendingN ? ' is-danger' : ''}" data-qb-wb-qf="pending">⚠ 待人工审核 (${pendingN})</button>
+          <button type="button" class="qb-btn is-sm${wb.qFilter === 'a' ? ' is-primary' : ''}" data-qb-wb-qf="a">A 组 (${qs.filter((q) => q.team === 'a').length})</button>
+          <button type="button" class="qb-btn is-sm${wb.qFilter === 'b' ? ' is-primary' : ''}" data-qb-wb-qf="b">B 组 (${qs.filter((q) => q.team === 'b').length})</button>
+          <button type="button" class="qb-btn is-sm${wb.qFilter === 'void' ? ' is-primary' : ''}" data-qb-wb-qf="void">废题/退回</button>
+          <input type="search" class="qb-input" style="max-width:240px;margin-left:auto;" data-qb-wb-search value="${esc(wb.search)}" placeholder="搜题干、姓名、学号或章节">
+        </div>
+        <div class="qb-q-list">${filtered.length ? filtered.map((q, i) => teacherQuestionCardHtml(q, i, b.phase, false)).join('') : '<p style="color:var(--qb-muted);">没有符合条件的题目。</p>'}</div>`;
+    } else if (wb.subtab === 'debrief') {
+      const reviewQs = sortForReview(qs.filter((q) => q.status === 'active'));
+      subHtml = `
+        <div class="qb-banner is-info" style="align-items:center;">
+          <div><b>🔥 错题复盘环节（共 ${reviewQs.length} 道有效题）：</b>已按<b>答错人数从多到少</b>自动排好复盘顺序，每题均标注出题队伍与作者，点击右侧「大屏复盘本题」可直接在新标签页全屏投屏该题（自动隐藏学号）。</div>
+          <a class="qb-btn is-gold" href="${esc(screenUrl)}&review=1" target="_blank" rel="noopener">🖥 从第 1 题全屏开始复盘 ↗</a>
+        </div>
+        <div class="qb-q-list">${reviewQs.length ? reviewQs.map((q, i) => reviewCardHtml(q, i, { hideSensitive: false, projHref: `${screenUrl}&review=1&q=${q.id}` })).join('') : '<p style="color:var(--qb-muted);">尚无有效题目可供复盘。</p>'}</div>`;
+    } else if (wb.subtab === 'scores') {
+      subHtml = `
+        ${b.phase === 'revealed' ? victoryBannerHtml(r, '') : ''}
+        ${duelScoreboardHtml(r, liveCounts, b.phase)}
+        <div class="qb-toolbar">
+          <button type="button" class="qb-btn is-primary" data-qb-wb-xlsx>📊 导出 Excel 成绩与题库明细（3 页）</button>
+          <button type="button" class="qb-btn is-gold" data-qb-wb-docx>📄 导出 Word 精选题目与解析集</button>
+          <button type="button" class="qb-btn" data-qb-wb-refresh>↻ 刷新重算</button>
+        </div>
+        ${honorsHtml(r.top_authors, r.top_solvers)}`;
+    } else if (wb.subtab === 'award') {
+      const log = b.award_log || {};
+      subHtml = `<div class="qb-card">
+        <h3>✨ 可选：一键发放修为奖励（与课程「修为境界」自动打通）</h3>
+        <p style="font-size:13.5px;color:var(--qb-muted);margin-top:-2px;">本作业默认独立统计与导出，不自动干预周常修为；若希望给表现突出的同学发放额外修为，可在此一键记入 <code>ck_bonus（qbattle）</code>。系统自动按课堂去重，重复点击只更新不叠加。</p>
+        <form data-qb-wb-award-form style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:14px 0;">
+          <label style="font-size:13px;font-weight:600;">胜队完赛成员（有效出题＋交卷）<input class="qb-input" type="number" name="win_pts" min="0" max="30" value="${log.win_pts != null ? log.win_pts : 10}" style="width:120px;"></label>
+          <label style="font-size:13px;font-weight:600;">Top 3 出题王 ／ Top 3 破题高手<input class="qb-input" type="number" name="mvp_pts" min="0" max="20" value="${log.mvp_pts != null ? log.mvp_pts : 5}" style="width:120px;"></label>
+          <button type="submit" class="qb-btn is-gold"${b.phase !== 'revealed' ? ' disabled title="请先揭晓最终结果后再发放修为"' : ''}>✨ 一键发放攻防战修为</button>
+        </form>
+        ${b.phase !== 'revealed' ? '<p style="font-size:13px;color:var(--qb-warn);">提示：请先审核争议题并在「流程与分组」中点击「④ 揭晓最终结果」后再发放修为。</p>' : ''}
+        ${log.awarded_at ? `<div class="qb-banner is-ok" style="margin-top:12px;"><div><b>已于 ${esc(fmtTime(log.awarded_at))} 发放修为：</b>共 ${log.count || 0} 位同学获奖（点「修为境界 → 结算」即可计入总修为）。</div></div>
+          <div class="qb-table-wrap"><table class="qb-table"><thead><tr><th>学号</th><th>姓名</th><th>加分原因</th><th>发放修为</th></tr></thead>
+          <tbody>${(log.items || []).map((it) => `<tr><td>${esc(it.sid)}</td><td><b>${esc(it.name)}</b></td><td>${esc(it.reason)}</td><td><b style="color:var(--qb-a);">+${it.points}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
+      </div>`;
+    }
+
+    panel.innerHTML = `<div class="qb-wb">
+      ${stepperHtml(b.phase, b.stage_plan)}
+      <div class="qb-wb-nav" role="tablist">
+        <button type="button" class="qb-subtab" data-qb-wb-sub="flow" aria-selected="${wb.subtab === 'flow'}">流程与分组</button>
+        <button type="button" class="qb-subtab" data-qb-wb-sub="review" aria-selected="${wb.subtab === 'review'}">题目与废题审核${pendingN ? `<span class="qb-dot-cnt">${pendingN}</span>` : ''}</button>
+        <button type="button" class="qb-subtab" data-qb-wb-sub="debrief" aria-selected="${wb.subtab === 'debrief'}">🔥 错题复盘</button>
+        <button type="button" class="qb-subtab" data-qb-wb-sub="scores" aria-selected="${wb.subtab === 'scores'}">成绩与导出</button>
+        <button type="button" class="qb-subtab" data-qb-wb-sub="award" aria-selected="${wb.subtab === 'award'}">发放修为（可选）</button>
+      </div>
+      <p class="tw-hint" data-qb-wb-status role="status" style="margin:0 0 12px;color:var(--qb-a);font-weight:600;">${esc(wb.status)}</p>
+      ${subHtml}
+      ${fixAnswerModalHtml()}
+    </div>`;
+    if (wb.subtab === 'flow') {
+      const chapHost = panel.querySelector('[data-qb-wb-chaps]');
+      const chList = (wb.ctx.course && wb.ctx.course.chapters) || [];
+      const klassUnits = (wb.ctx.klass && wb.ctx.klass.units) || [];
+      wb.chapPicker = mountChapterPicker(chapHost, chList, b.allowed_chapters, klassUnits);
+    }
+  }
+
+  async function reloadWorkbench() {
+    if (!wb.ctx || !wb.ctx.room) return;
+    const rid = Number(wb.ctx.room.id);
+    try {
+      const b = one(await wb.ctx.backend.rpc('ck_qb_teacher_board', { p_classroom: rid }));
+      if (b.status === 'ok') {
+        wb.board = b;
+        if (wb.status === '正在同步攻防战实时状态……') wb.status = '';
+      } else {
+        wb.status = '未读取到攻防战数据';
+      }
+    } catch (e) {
+      wb.status = errMsg(e);
+    }
+    renderWorkbenchPanel();
+  }
+
+  function wireWorkbenchOnce() {
+    if (wb.wired) return;
+    const panel = document.querySelector('[data-panel="qbattle"]');
+    if (!panel) return;
+    wb.wired = true;
+
+    const setWbStatus = (msg) => {
+      wb.status = msg || '';
+      const el = panel.querySelector('[data-qb-wb-status]');
+      if (el) el.textContent = wb.status;
+    };
+
+    panel.addEventListener('input', (ev) => {
+      if (ev.target.matches('[data-qb-wb-search]')) {
+        wb.search = ev.target.value;
+        renderWorkbenchPanel();
+        const inp = panel.querySelector('[data-qb-wb-search]');
+        if (inp) { inp.focus(); inp.setSelectionRange(wb.search.length, wb.search.length); }
+      }
+    });
+
+    panel.addEventListener('submit', async (ev) => {
+      if (!wb.ctx || !wb.ctx.room) return;
+      const rid = Number(wb.ctx.room.id);
+      if (ev.target.matches('[data-qb-wb-cfg]')) {
+        ev.preventDefault();
+        const f = ev.target;
+        setWbStatus('正在保存参数设置……');
+        try {
+          await wb.ctx.backend.rpc('ck_qb_stage', {
+            p_classroom: rid,
+            p_phase: (wb.board && wb.board.phase) || 'lobby',
+            p_config: {
+              points_per_q: Number(f.elements.points_per_q.value) || 5,
+              flag_threshold: Number(f.elements.flag_threshold.value) || 3,
+              topic_note: f.elements.topic_note.value.trim(),
+              allowed_chapters: wb.chapPicker ? wb.chapPicker.get() : [],
+              stage_plan: {
+                lobby: Math.max(0, Number(f.elements.plan_lobby.value) || 0),
+                authoring: Math.max(0, Number(f.elements.plan_authoring.value) || 0),
+                answering: Math.max(0, Number(f.elements.plan_answering.value) || 0),
+                revealed: Math.max(0, Number(f.elements.plan_revealed.value) || 0),
+              },
+            },
+          });
+          setWbStatus('参数设置已保存并同步重算。');
+          await reloadWorkbench();
+        } catch (e) { setWbStatus(errMsg(e)); }
+      } else if (ev.target.matches('[data-qb-wb-award-form]')) {
+        ev.preventDefault();
+        const f = ev.target;
+        const winPts = Number(f.elements.win_pts.value) || 0;
+        const mvpPts = Number(f.elements.mvp_pts.value) || 0;
+        const ok = await askConfirm({
+          eyebrow: '可选修为发放',
+          title: `确认发放本次攻防战修为？`,
+          tone: 'teal',
+          icon: 'check',
+          message: `胜队有效出题且交卷成员 +${winPts}，Top 3 出题王／Top 3 破题高手各 +${mvpPts}（自动按本课堂去重，不会重复叠加）。`,
+          cancelText: '暂不发放',
+          okText: '确认发放',
+        });
+        if (!ok) return;
+        setWbStatus('正在发放修为……');
+        try {
+          const res = one(await wb.ctx.backend.rpc('ck_qb_award', { p_classroom: rid, p_win_pts: winPts, p_mvp_pts: mvpPts }));
+          setWbStatus(res.status === 'ok' ? `已成功为 ${res.count} 位同学发放攻防战修为！` : (res.message || '发放失败'));
+          await reloadWorkbench();
+        } catch (e) { setWbStatus(errMsg(e)); }
+      }
+    });
+
+    panel.addEventListener('click', async (ev) => {
+      if (!wb.ctx || !wb.ctx.room) return;
+      const rid = Number(wb.ctx.room.id);
+
+      const subBtn = ev.target.closest('[data-qb-wb-sub]');
+      if (subBtn) { wb.subtab = subBtn.dataset.qbWbSub; renderWorkbenchPanel(); return; }
+
+      const qfBtn = ev.target.closest('[data-qb-wb-qf]');
+      if (qfBtn) { wb.qFilter = qfBtn.dataset.qbWbQf; renderWorkbenchPanel(); return; }
+
+      if (ev.target.closest('[data-qb-wb-refresh]')) { setWbStatus('正在刷新……'); await reloadWorkbench(); setWbStatus(`已刷新（${fmtTime(new Date().toISOString())}）`); return; }
+
+      const grpBtn = ev.target.closest('[data-qb-wb-group]');
+      if (grpBtn) {
+        const scope = grpBtn.dataset.qbWbGroup;
+        setWbStatus('正在随机均分 A／B 组……');
+        try {
+          const res = one(await wb.ctx.backend.rpc('ck_qb_group', { p_classroom: rid, p_scope: scope }));
+          setWbStatus(res.status === 'ok' ? `随机分组完成：A 组 ${res.team_a} 人，B 组 ${res.team_b} 人。` : `人数不足（当前仅 ${res.count || 0} 人，至少需要 2 人）。`);
+          await reloadWorkbench();
+        } catch (e) { setWbStatus(errMsg(e)); }
+        return;
+      }
+
+      const wbTm = ev.target.closest('[data-qb-wb-timer]');
+      if (wbTm && wb.board) {
+        const val = wbTm.dataset.qbWbTimer;
+        const cfg = val === 'clear' ? { clear_timer: true }
+          : val.startsWith('ext:') ? { extend_minutes: Number(val.slice(4)) }
+            : { timer_minutes: Number(val.slice(4)) };
+        setWbStatus('正在同步全班倒计时……');
+        try {
+          await wb.ctx.backend.rpc('ck_qb_stage', { p_classroom: rid, p_phase: wb.board.phase, p_config: cfg });
+          setWbStatus(val === 'clear' ? '已暂停当前环节倒计时。' : '已更新并同步至学生端与大屏！');
+          await reloadWorkbench();
+        } catch (e) { setWbStatus(errMsg(e)); }
+        return;
+      }
+
+      const stgBtn = ev.target.closest('[data-qb-wb-stage]');
+      if (stgBtn && wb.board) {
+        const nextPhase = stgBtn.dataset.qbWbStage;
+        if (nextPhase === 'revealed' && Number((wb.board.result || {}).pending_count) > 0) {
+          const ok = await askConfirm({
+            eyebrow: '存在待审核争议题',
+            title: `还有 ${wb.board.result.pending_count} 道被举报题目尚未人工审核`,
+            tone: 'amber',
+            icon: 'warn',
+            message: '未审核通过的待审题不会计入最终均分。建议先切到「题目与废题审核」审核完毕再揭晓；若现在揭晓，之后审核仍会自动重算。',
+            cancelText: '先去审核',
+            okText: '仍立即揭晓',
+          });
+          if (!ok) { wb.subtab = 'review'; wb.qFilter = 'pending'; renderWorkbenchPanel(); return; }
+        }
+        setWbStatus('正在切换阶段……');
+        try {
+          const res = one(await wb.ctx.backend.rpc('ck_qb_stage', { p_classroom: rid, p_phase: nextPhase }));
+          setWbStatus(res.status === 'ok' ? `已进入「${(PHASE_STEPS.find((s) => s.id === nextPhase) || {}).label || nextPhase}」。` : (res.message || '切换失败'));
+          await reloadWorkbench();
+        } catch (e) { setWbStatus(errMsg(e)); }
+        return;
+      }
+
+      const moveBtn = ev.target.closest('[data-qb-wb-move]');
+      if (moveBtn) {
+        const [sid, team] = moveBtn.dataset.qbWbMove.split(':');
+        setWbStatus('正在调整分组……');
+        try {
+          await wb.ctx.backend.rpc('ck_qb_move', { p_classroom: rid, p_sid: sid, p_team: team });
+          setWbStatus(`已将 ${sid} 调整至 ${teamLabel(team, false)}。`);
+          await reloadWorkbench();
+        } catch (e) { setWbStatus(errMsg(e)); }
+        return;
+      }
+
+      const copyBtn = ev.target.closest('[data-qb-wb-copy]');
+      if (copyBtn && wb.board) {
+        const kind = copyBtn.dataset.qbWbCopy;
+        const list = (wb.board.members || []).filter((m) => (kind === 'noq' ? !m.question_status : !m.answered));
+        const text = list.length ? list.map((m) => `${m.name}（${m.sid}，${teamLabel(m.team, false)}）`).join('、') : '全部已完成！';
+        try { await navigator.clipboard.writeText(text); setWbStatus(`已复制${kind === 'noq' ? '未出题' : '未交卷'}名单（${list.length} 人）。`); }
+        catch (e) { setWbStatus(text); }
+        return;
+      }
+
+      if (ev.target.closest('[data-qb-wb-xlsx]') && wb.board) {
+        exportExcel(wb.board, wb.ctx.office);
+        setWbStatus('已导出 Excel 成绩与题库明细（3 个工作表）。');
+        return;
+      }
+
+      if (ev.target.closest('[data-qb-wb-docx]') && wb.board) {
+        exportWord(wb.board, wb.ctx.office);
+        setWbStatus('已导出 Word 精选题目与解析集（.docx）。');
+        return;
+      }
+
+      await handleModerationClick(ev, panel, wb.ctx.backend, wb, reloadWorkbench, setWbStatus);
+    });
+  }
+
+  function teacherRoom(ctx) {
+    const tab = document.querySelector('[data-tab="qbattle"]');
+    const panel = document.querySelector('[data-panel="qbattle"]');
+    if (!tab || !panel) return;
+    const isBattle = Boolean(ctx && ctx.room && /^qb\d{2}$/.test(String(ctx.room.chapter || '')));
+    tab.hidden = !isBattle;
+    if (!isBattle) {
+      if (tab.getAttribute('aria-selected') === 'true') {
+        const first = document.querySelector('[data-tab="checkins"]');
+        if (first) first.click();
+      }
+      wb.ctx = null;
+      wb.board = null;
+      return;
+    }
+    const changed = !wb.ctx || !wb.ctx.room || String(wb.ctx.room.id) !== String(ctx.room.id);
+    wb.ctx = ctx;
+    wireWorkbenchOnce();
+    if (changed) {
+      wb.board = null;
+      wb.status = '正在同步攻防战实时状态……';
+      renderWorkbenchPanel();
+      reloadWorkbench();
+    }
+    tab.addEventListener('click', () => reloadWorkbench(), { once: true });
+  }
+
+  window.ClassLiveQBattle = { teacherRoom, reloadWorkbench, mountChapterPicker, openDemo: (step = 0) => createDemoController(document.body).open(step) };
+
+  /* 自动启动独立页 */
+  function boot() {
+    const host = document.querySelector('[data-qb-app]');
+    if (!host) return;
+    const config = window.CLASS_LIVE_CONFIG || { provider: 'off' };
+    if (host.dataset.qbApp === 'student') initStudent(host, config);
+    else if (host.dataset.qbApp === 'teacher') initTeacherScreen(host, config);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
+  else boot();
+})();
