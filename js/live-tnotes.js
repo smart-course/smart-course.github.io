@@ -190,13 +190,25 @@
   .tn-note textarea:focus { outline: none; border-color: #23655f; box-shadow: 0 0 0 3px rgba(35,101,95,.14); }
   .tn-note-state { margin: 6px 0 0; color: #6d6259; font: 12.5px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
   .tn-note-state.is-warn { color: #a4492d; }
-  .rm-bar .tn-pop { position: absolute; left: 0; bottom: calc(100% + 8px); display: grid; gap: 8px; min-width: 270px; padding: 10px 12px; border-radius: 10px;
-    background: rgba(32, 28, 24, .95); box-shadow: 0 8px 24px rgba(0,0,0,.3); font-weight: 600; line-height: 1.5; white-space: normal; }
+  .rm-bar .tn-pop { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 8; display: grid; gap: 8px; min-width: 280px; padding: 11px 13px;
+    border: 1.5px solid rgba(168, 128, 60, .42); border-radius: 14px; background: linear-gradient(180deg, rgba(255, 255, 255, .92) 0%, rgba(251, 247, 239, .86) 100%);
+    -webkit-backdrop-filter: blur(28px) saturate(190%); backdrop-filter: blur(28px) saturate(190%);
+    box-shadow: 0 22px 48px -6px rgba(32, 22, 10, .25), 0 8px 18px -3px rgba(32, 22, 10, .14), 0 2px 0 rgba(154, 118, 58, .24), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -2px 0 rgba(154, 118, 58, .15); font-weight: 600; line-height: 1.5; white-space: normal;
+    opacity: 0; transform: translateY(8px) scale(.97); transform-origin: right bottom; pointer-events: none;
+    transition: opacity .2s cubic-bezier(.22, 1, .36, 1), transform .22s cubic-bezier(.22, 1, .36, 1); }
+  .rm-bar .tn-pop::before { content: ""; position: absolute; inset: -1.5px; padding: 1.8px; border-radius: inherit; pointer-events: none;
+    background: conic-gradient(from var(--cl-beam), transparent 0deg 34deg, #f0be4a 80deg, #fffdf4 92deg, #d89b2d 106deg, transparent 142deg 216deg, #3ab09e 262deg, #e8fff9 274deg, transparent 318deg 360deg);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+    animation: cl-beam-spin 5.8s linear infinite paused; }
+  .rm-bar .tn-pop.is-open::before { animation-play-state: running; }
+  .rm-bar .tn-pop.is-open { opacity: 1; transform: none; pointer-events: auto; }
   .rm-bar .tn-pop[hidden] { display: none; }
-  .rm-bar .tn-pop p { margin: 0; color: rgba(255,255,255,.85); font-size: 12.5px; }
-  .rm-bar .tn-pop strong { color: #ffd98a; }
+  .rm-bar .tn-pop p { margin: 0; color: #524940; font-size: 12.5px; }
+  .rm-bar .tn-pop strong { color: #8c6218; }
   .rm-bar .tn-pop div { display: flex; flex-wrap: wrap; gap: 6px; }
-  .rm-bar [data-tn-menu].has-note::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: #ffd98a; vertical-align: 1px; }
+  .rm-bar .tn-pop button { border: 1px solid rgba(36, 30, 22, .12); background: rgba(255, 255, 255, .66); color: #2b251f; }
+  .rm-bar .tn-pop button:hover { background: rgba(255, 255, 255, .96); border-color: rgba(164, 114, 34, .42); }
+  .rm-bar [data-tn-menu].has-note::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 4px; border-radius: 50%; background: #c68d28; vertical-align: 1px; }
   /* 游戏卡片的备注（阶段 383）：按钮上带玩法名；大屏开着时右下角的“备注”小钮和只读的备注（备注框抬高到大屏底部按钮那一行上面，不挡按钮） */
   .tn-note > summary .tn-game { font-weight: 600; opacity: .88; }
   .tn-stage-pill { position: fixed; z-index: 2147483300; right: 16px; bottom: 14px; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px;
@@ -432,10 +444,25 @@
     pop.innerHTML = '<p data-tn-info></p><div><button type="button" data-tn-export="page">导出本页（Word）</button><button type="button" data-tn-export="course">导出本课程（Word）</button></div>'
       + '<div><button type="button" data-tn-export="page-text">本页存为文本</button><button type="button" data-tn-export="course-text">本课程存为文本</button><button type="button" data-tn-open>展开本页的备注</button></div>';
     const ops = bar.querySelector('[data-rm-ops]');
-    bar.insertBefore(menuButton, ops || null);
-    bar.insertBefore(pop, ops || null);
-    const showPop = (open) => { pop.hidden = !open; menuButton.setAttribute('aria-expanded', String(open)); paintMenu(); };
-    menuButton.addEventListener('click', () => showPop(pop.hidden));
+    const host = (ops && ops.parentNode) || bar;
+    const tray = bar.querySelector('[data-rm-tray]');
+    host.insertBefore(menuButton, ops || null);
+    (tray || bar).appendChild(pop);
+    let popTimer = 0;
+    const showPop = (open) => {
+      clearTimeout(popTimer);
+      menuButton.setAttribute('aria-expanded', String(open));
+      if (open) {
+        pop.hidden = false;
+        paintMenu();
+        void pop.offsetWidth;
+        pop.classList.add('is-open');
+      } else {
+        pop.classList.remove('is-open');
+        popTimer = setTimeout(() => { pop.hidden = true; }, 210);
+      }
+    };
+    menuButton.addEventListener('click', () => showPop(pop.hidden || !pop.classList.contains('is-open')));
     document.addEventListener('click', (event) => { if (!pop.hidden && !bar.contains(event.target)) showPop(false); });
     pop.addEventListener('click', (event) => {
       const button = event.target.closest('[data-tn-export]');
