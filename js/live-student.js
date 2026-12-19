@@ -7035,6 +7035,109 @@
   if (!OFFLINE && backend && window.ClassLiveWordGame && document.querySelector('[data-wgx]')) {
     window.ClassLiveWordGame.student({ backend, identity, joined, preview: PREVIEW, audit: AUDIT, makeup: MAKEUP, viewing, checkedIn, shield });
   }
+  // 2026-12-20 阶段 414：习经「出题／答题攻防战」学生端自动进入＋兜底手动按钮（老师在全屏模式点击开始游戏后自动弹出并跳转；未自动进入或切回看教材时保留底栏入口按钮）
+  if (!OFFLINE && !PREVIEW && !AUDIT && !viewing && backend && config.course === 'xjp-economy' && identity && identity.sid) {
+    (function setupQBattleAutoEnter() {
+      let qbTimer = 0;
+      let countTimer = 0;
+      let currentQb = null;
+      let entering = false;
+      const box = document.createElement('div');
+      box.setAttribute('data-qb-student-pop', '');
+      box.hidden = true;
+      box.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147481900;max-width:min(540px,calc(100vw - 24px));width:max-content;font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;';
+      document.body.appendChild(box);
+      const enteredBefore = (rid) => { try { return Boolean(localStorage.getItem(`qb-auto-entered:${rid}`)); } catch (e) { return false; } };
+      const markEntered = (rid) => { try { localStorage.setItem(`qb-auto-entered:${rid}`, String(Date.now())); } catch (e) { /* 忽略 */ } };
+      async function goEnter(rid) {
+        if (entering) return;
+        entering = true;
+        clearInterval(countTimer);
+        markEntered(rid);
+        const btn = box.querySelector('[data-qb-auto-go]');
+        if (btn) { btn.disabled = true; btn.textContent = '正在进入攻防战……'; }
+        try {
+          if (typeof backend.ensureAnonymous === 'function') await backend.ensureAnonymous();
+          let res = await backend.rpc('ck_enter', { p_classroom: Number(rid) || rid, p_purpose: null, p_sid: identity.sid || null });
+          if (Array.isArray(res)) res = res[0];
+          if (res && (res.status === 'ok' || res.status === 'view') && res.chapter) {
+            const url = `/${res.course || 'xjp-economy'}/cases/${res.chapter}.html?room=${encodeURIComponent(res.classroom || rid)}`
+              + (res.pwd_hash ? `#staticrypt_pwd=${res.pwd_hash}&remember_me` : '');
+            location.href = url;
+            return;
+          }
+        } catch (e) { /* 允许重试 */ }
+        entering = false;
+        if (btn) { btn.disabled = false; btn.textContent = '▶ 重试进入攻防战'; }
+      }
+      function renderPill(room) {
+        clearInterval(countTimer);
+        box.hidden = false;
+        box.innerHTML = `<button type="button" data-qb-auto-go="${esc(room.classroom)}" style="display:inline-flex;align-items:center;gap:9px;padding:11px 20px;border-radius:999px;border:1.5px solid #f2c96c;background:linear-gradient(135deg,#183b37,#245751);color:#fff8e8;font:800 15px/1.2 inherit;cursor:pointer;box-shadow:0 12px 30px rgba(15,43,40,.38);">
+          <span>⚔️ 攻防战进行中 · 点击进入「${esc(room.name || '出题／答题攻防战')}」→</span></button>`;
+      }
+      function renderAutoPop(room) {
+        let left = 3;
+        box.hidden = false;
+        const paintPop = () => {
+          box.innerHTML = `<div style="padding:16px 20px;border-radius:18px;border:1.5px solid #f0c96f;background:radial-gradient(ellipse at 50% 0%,#214c47,#122927 80%);color:#fff9ec;box-shadow:0 22px 54px rgba(10,28,26,.48),0 0 0 4px rgba(240,201,111,.22);">
+            <div style="font-size:12.5px;font-weight:800;letter-spacing:.06em;color:#f3cf7b;margin-bottom:4px;">⚔️ 教师已在全屏模式开始游戏</div>
+            <div style="font-size:18px;font-weight:800;margin-bottom:6px;">${esc(room.name || '出题／答题攻防战')}</div>
+            <div style="font-size:14px;color:rgba(255,249,236,.85);margin-bottom:12px;">将在 <b style="color:#ffe49b;font-size:16px;">${left}</b> 秒后自动为你进入游戏（若未自动进入也可随时点按钮）</div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="button" data-qb-auto-go="${esc(room.classroom)}" style="padding:9px 18px;border:0;border-radius:11px;background:linear-gradient(135deg,#f8d67e,#d7982c);color:#24190c;font:800 15px/1.2 inherit;cursor:pointer;">▶ 立即进入游戏</button>
+              <button type="button" data-qb-auto-stay="${esc(room.classroom)}" style="padding:9px 14px;border:1px solid rgba(255,255,255,.34);border-radius:11px;background:transparent;color:#fff;font:700 14px/1.2 inherit;cursor:pointer;">暂不跳转（保留按钮）</button>
+            </div></div>`;
+        };
+        paintPop();
+        clearInterval(countTimer);
+        countTimer = setInterval(() => {
+          left -= 1;
+          if (left <= 0) { clearInterval(countTimer); goEnter(room.classroom); }
+          else paintPop();
+        }, 1000);
+      }
+      box.addEventListener('click', (ev) => {
+        const go = ev.target.closest('[data-qb-auto-go]');
+        if (go) { goEnter(go.dataset.qbAutoGo); return; }
+        const stay = ev.target.closest('[data-qb-auto-stay]');
+        if (stay && currentQb) { markEntered(stay.dataset.qbAutoStay); renderPill(currentQb); }
+      });
+      async function poll() {
+        clearTimeout(qbTimer);
+        try {
+          let res = await backend.rpc('ck_my_hub', { p_sid: identity.sid });
+          if (Array.isArray(res)) res = res[0];
+          if (res && res.status === 'ok') {
+            const xjp = (res.classes || []).filter((k) => k.active !== false && !k.audit && k.course === 'xjp-economy');
+            const qbRooms = xjp.flatMap((k) => (k.open || []).filter((r) => /^qb\d\d$/.test(String(r.chapter || '')) && !r.makeup && r.submissions_open !== false));
+            let openQb = null;
+            if (qbRooms.length) {
+              let lr = await backend.rpc('ck_rooms_locked', { p_ids: qbRooms.map((r) => Number(r.classroom)).filter((x) => x > 0) });
+              if (Array.isArray(lr)) lr = lr[0];
+              const locked = new Set(((lr && lr.locked) || []).map(String));
+              openQb = qbRooms.find((r) => !locked.has(String(r.classroom))) || null;
+            }
+            if (openQb) {
+              const changed = !currentQb || String(currentQb.classroom) !== String(openQb.classroom);
+              currentQb = openQb;
+              if (changed) {
+                if (enteredBefore(openQb.classroom)) renderPill(openQb);
+                else renderAutoPop(openQb);
+              }
+            } else if (currentQb) {
+              currentQb = null;
+              clearInterval(countTimer);
+              box.hidden = true;
+            }
+          }
+        } catch (e) { /* 静默等待下轮 */ }
+        qbTimer = setTimeout(poll, document.hidden ? 60000 : 8000);
+      }
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+      setTimeout(poll, 1800);
+    })();
+  }
   function setupPoll() {
     const P = Live.POLL || { check: 4000 };
     const room = Number(identity.classroom) || identity.classroom;

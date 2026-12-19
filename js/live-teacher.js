@@ -1231,8 +1231,8 @@
     const extra = exam || battle;
     $('[data-publish-error]').textContent = '';
     $('[data-publish-title]').textContent = exam ? '发布期中考查作业' : battle ? '发布出题／答题攻防战' : '发布本周课堂';
-    $('[data-publish-enter-row]').hidden = exam;   // 期中考查作业一发布就能进；攻防战可勾选立即开放（默认勾选）
-    publishForm.elements.enter.checked = battle;
+    $('[data-publish-enter-row]').hidden = exam;   // 期中考查作业一发布就能进；本周课堂与攻防战默认先待开放（上课时在全屏模式点“开始游戏”后自动拉入学生端）
+    publishForm.elements.enter.checked = false;
     $('[data-publish-unit]').textContent = exam ? '考查题目' : battle ? '攻防战作业' : `本次${UNIT}`;
     $('[data-publish-exam-hint]').hidden = !exam;
     const btHint = $('[data-publish-battle-hint]');
@@ -5601,11 +5601,12 @@
       return card({ href: `/${chapter.file}${classQuery}`, cls: status ? ` ${status.cls}` : '', badge: esc(numberOf(chapter)), label: chapter.cn, status, title: chapter.title,
         sub: PLAIN ? esc(chapter.chapter) : CONCEPT ? `教材：${esc(chapter.chapter)}` : chapter.cases.map((item) => `案例${item.number} ${esc(item.title)}`).join('<br>') });
     }).join('')
-      // 额外可发布作业（2026-12-19 阶段 414：习经出题／答题攻防战，支持随时打开玩法演示模式）
+      // 额外可发布作业（2026-12-19 阶段 414：习经出题／答题攻防战，支持全屏分步指挥与玩法演示模式）
       + (course.battles || []).map((bt) => {
         const status = stateOf(bt);
-        return card({ href: `/${bt.file}${classQuery ? `${classQuery}&demo=1` : '?demo=1'}`, cls: ` is-notes${status ? ` ${status.cls}` : ''}`, badge: '攻', label: '额外作业 · 含演示模式', status, title: bt.cn,
-          sub: `${esc(bt.title)}：打开课堂完整版并支持纯本机「玩法演示模式」（不写数据，可随时投屏向学生讲解规则与公平计分）。` });
+        const param = status ? 'fs=1' : 'demo=1';
+        return card({ href: `/${bt.file}${classQuery ? `${classQuery}&${param}` : `?${param}`}`, cls: ` is-notes${status ? ` ${status.cls}` : ''}`, badge: '攻', label: '额外作业 · 全屏分步指挥', status, title: bt.cn,
+          sub: `${esc(bt.title)}：支持全屏分步引导开始游戏（自动拉入学生端）及纯本机 12 步自然人声「玩法演示模式」。` });
       }).join('')
       // 教师工具页（《金融机构与市场》：课堂模拟控制台、期中经营模拟成绩）
       + (course.tools || []).map((tool) => card({ href: `/${tool.file}${classQuery}`, cls: ' is-notes', badge: pickSvg('users', 20), label: '教师工具', title: tool.title, sub: esc(tool.note) })).join('')
