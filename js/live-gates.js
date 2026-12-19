@@ -40,6 +40,41 @@
   const FLAG = ico('<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.6 4 2.6 4H6z" fill="currentColor"/>');
   const UNDO = ico('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/>');
   const SCREEN = ico('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>');
+  const FOLD = ico('<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M2 2l20 20"/>');
+  const KEEP = ico('<path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>');
+  const WARN = ico('<circle cx="12" cy="12" r="9"/><path d="M12 8v4.5"/><path d="M12 16h.01"/>');
+  const UNDO_COPY = {
+    biz: {
+      title: '收起经营沙盘，稍后重新开始？',
+      tone: 'safe',
+      items: [
+        { kind: 'fold', head: '学生页立即收起', body: '选角色组、本组聊天室和代表投票会重新隐藏，显示“等老师开始”；之后可随时再点“开始经营沙盘”。' },
+        { kind: 'safe', head: '已有记录不受影响', body: '学生已选的角色、聊天室发言、代表投票、已发修为，以及经营台当前进度都原样保留。' },
+      ],
+      hint: '小提示：如需清空本局的流程进度、代表与投票，请使用经营台下方的“清空本局”。',
+      confirm: '确认收起',
+    },
+    disc: {
+      title: '收起分组讨论，稍后重新开始？',
+      tone: 'safe',
+      items: [
+        { kind: 'fold', head: '学生页立即收起', body: '选角色、本组聊天室和全班表决会重新隐藏，显示“等老师开始”；之后可随时再点“开始分组讨论”。' },
+        { kind: 'safe', head: '已有记录不受影响', body: '学生已选的角色、聊天室发言和已递交的表决都原样保留。' },
+      ],
+      hint: '',
+      confirm: '确认收起',
+    },
+    mech: {
+      title: '收起机制图闯关，准备重开新局？',
+      tone: 'warn',
+      items: [
+        { kind: 'fold', head: '学生页立即收起', body: '学生页的机制图闯关会重新隐藏，显示“等老师开始”。' },
+        { kind: 'warn', head: '再次“开始”将重开新局', body: '下次点“开始机制图闯关”时，上一局的闯关进度、通关名单与计时会清零，全班重新计时（不计修为）。' },
+      ],
+      hint: '',
+      confirm: '确认收起',
+    },
+  };
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const missing = (problem) => /PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem));
   const rpcOne = async (name, params) => { const value = await backend.rpc(name, params); return (Array.isArray(value) ? value[0] : value) || {}; };
@@ -119,8 +154,155 @@
   .dmq-gate-state[data-tone="warn"] { color: #8a3a22; }
   .dmq-gate-state[data-tone="warn"]::before { background: #a4492d; box-shadow: 0 0 0 4px rgba(164, 73, 45, .16); }
   .gate-ctl.is-merged .gate-state { flex: 1 1 240px; }
+  /* “收起，重新开始”确认对话框（2026-12-19 阶段 408）：替换原生 confirm，适配教室投屏与移动端 */
+  .gate-dlg { box-sizing: border-box; width: min(516px, calc(100vw - 28px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1.5px solid rgba(164, 73, 45, .22);
+    border-radius: 20px; background: #fffdf8; color: #2a2118; text-align: left; text-indent: 0; overflow: hidden;
+    box-shadow: 0 28px 68px -18px rgba(32, 22, 12, .42), 0 0 0 1px rgba(255, 255, 255, .6) inset;
+    font: 15.5px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .gate-dlg[open] { animation: gate-dlg-in .18s cubic-bezier(.2, .9, .3, 1.15); }
+  .gate-dlg::backdrop { background: rgba(28, 22, 16, .48); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  .gate-dlg *, .gate-dlg *::before, .gate-dlg *::after { box-sizing: border-box; }
+  .gate-dlg-bar { height: 5px; background: linear-gradient(90deg, #b85132 0%, #d48a34 52%, #2f8478 100%); }
+  .gate-dlg[data-tone="warn"] .gate-dlg-bar { background: linear-gradient(90deg, #a4492d 0%, #cc5f34 58%, #e2a23f 100%); }
+  .gate-dlg-box { max-height: calc(100dvh - 38px); overflow-y: auto; padding: 20px 22px 18px; }
+  .gate-dlg-head { display: flex; align-items: flex-start; gap: 14px; }
+  .gate-dlg-badge { flex: 0 0 auto; display: grid; place-items: center; width: 46px; height: 46px; margin-top: 2px; border-radius: 50%;
+    color: #a4492d; background: linear-gradient(160deg, #fff5ee, #f8ded1);
+    box-shadow: inset 0 0 0 1.5px rgba(164, 73, 45, .22), 0 6px 14px -8px rgba(164, 73, 45, .55); }
+  .gate-dlg-badge svg { width: 22px; height: 22px; }
+  .gate-dlg-hgroup { flex: 1 1 auto; min-width: 0; }
+  .gate-dlg-eyebrow { display: inline-flex; align-items: center; gap: 7px; margin: 0; padding: 2px 10px 2px 8px; border-radius: 999px;
+    background: #eef7f2; border: 1px solid rgba(47, 158, 110, .28); color: #1e5b43; font-size: 13px; font-weight: 800; line-height: 1.5; text-indent: 0; }
+  .gate-dlg-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #2f9e6e; box-shadow: 0 0 0 3px rgba(47, 158, 110, .22); }
+  .gate-dlg-title { margin: 8px 0 0; padding: 0; border: 0; color: #2a2118; font: 800 20px/1.35 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; text-indent: 0; text-wrap: balance; }
+  .gate-dlg-x { flex: 0 0 auto; display: grid; place-items: center; width: 34px; height: 34px; margin: -2px -4px 0 0; padding: 0; border: 0; border-radius: 50%;
+    background: #f4ede2; color: #6d6259; font: 700 21px/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; transition: background .12s ease, color .12s ease; }
+  .gate-dlg-x:hover { background: #eadfce; color: #2a2118; }
+  .gate-dlg-x:focus-visible { outline: 3px solid rgba(35, 101, 95, .45); outline-offset: 2px; }
+  .gate-dlg-points { display: grid; gap: 10px; margin: 16px 0 0; padding: 0; list-style: none; }
+  .gate-dlg-item { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 11px; align-items: start; padding: 12px 14px; border-radius: 13px; border: 1px solid transparent; }
+  .gate-dlg-item.is-fold { background: #fff9ee; border-color: rgba(211, 155, 42, .34); }
+  .gate-dlg-item.is-safe { background: #f2faf6; border-color: rgba(35, 101, 95, .24); }
+  .gate-dlg-item.is-warn { background: #fdf3ee; border-color: rgba(164, 73, 45, .3); }
+  .gate-dlg-ico { display: grid; place-items: center; width: 30px; height: 30px; margin-top: 1px; border-radius: 50%; }
+  .gate-dlg-ico svg { width: 17px; height: 17px; }
+  .gate-dlg-item.is-fold .gate-dlg-ico { background: rgba(211, 155, 42, .18); color: #9a5f10; }
+  .gate-dlg-item.is-safe .gate-dlg-ico { background: rgba(35, 101, 95, .14); color: #23655f; }
+  .gate-dlg-item.is-warn .gate-dlg-ico { background: rgba(164, 73, 45, .15); color: #a4492d; }
+  .gate-dlg-item b { display: block; font-size: 15.5px; font-weight: 800; line-height: 1.4; }
+  .gate-dlg-item.is-fold b { color: #7a4c0b; }
+  .gate-dlg-item.is-safe b { color: #1a524a; }
+  .gate-dlg-item.is-warn b { color: #8c341b; }
+  .gate-dlg-item p { margin: 3px 0 0; color: #473d33; font-size: 14.5px; line-height: 1.6; text-indent: 0; text-wrap: pretty; }
+  .gate-dlg-hint { margin: 11px 2px 0; padding: 0; color: #786b5e; font-size: 13.5px; line-height: 1.55; text-indent: 0; text-wrap: pretty; }
+  .gate-dlg-hint[hidden] { display: none; }
+  .gate-dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(70, 51, 34, .11); }
+  .gate-dlg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 20px; border: 0; border-radius: 12px;
+    font: 800 15.5px/1.2 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; white-space: nowrap; cursor: pointer;
+    transition: transform .12s ease, box-shadow .12s ease, filter .14s ease; }
+  .gate-dlg-btn svg { flex: 0 0 auto; width: 18px; height: 18px; }
+  .gate-dlg-btn:hover { transform: translateY(-1px); filter: brightness(1.03); }
+  .gate-dlg-btn:focus-visible { outline: 3px solid rgba(35, 101, 95, .45); outline-offset: 2px; }
+  .gate-dlg-btn.is-cancel { color: #3b2a07; background: linear-gradient(180deg, #ffffff, #f6efe2);
+    box-shadow: inset 0 0 0 1.5px rgba(70, 51, 34, .22), 0 3px 0 rgba(70, 51, 34, .18), 0 8px 16px -10px rgba(70, 51, 34, .42); }
+  .gate-dlg-btn.is-cancel:active { transform: translateY(2px); box-shadow: inset 0 0 0 1.5px rgba(70, 51, 34, .22), 0 1px 0 rgba(70, 51, 34, .18); }
+  .gate-dlg-btn.is-ok { padding: 0 22px; color: #fff; text-shadow: 0 1px 0 rgba(0, 0, 0, .24);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, 0) 50%), linear-gradient(180deg, #bc5434, #8f371d);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 3px 0 #5f210f, 0 10px 20px -10px rgba(143, 55, 29, .72); }
+  .gate-dlg-btn.is-ok:active { transform: translateY(2px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 1px 0 #5f210f; }
+  @keyframes gate-dlg-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+  @media (max-width: 520px) {
+    .gate-dlg { width: calc(100vw - 20px); border-radius: 16px; }
+    .gate-dlg-box { padding: 16px 16px 15px; }
+    .gate-dlg-head { gap: 11px; }
+    .gate-dlg-badge { width: 40px; height: 40px; }
+    .gate-dlg-badge svg { width: 20px; height: 20px; }
+    .gate-dlg-title { font-size: 18px; }
+    .gate-dlg-item { padding: 10px 12px; gap: 9px; }
+    .gate-dlg-foot { margin-top: 15px; padding-top: 13px; }
+    .gate-dlg-btn { flex: 1 1 0; padding: 0 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .gate-dlg[open], .gate-dlg-btn { animation: none; transition: none; } }
+  @media print { .gate-dlg { display: none !important; } }
   `;
   document.head.appendChild(style);
+
+  // 共享确认对话框（2026-12-19 阶段 408）：点击“收起，重新开始”时弹出，返回 Promise<boolean>
+  let undoDlg = null;
+  let undoResolve = null;
+  const closeUndoDlg = (ok) => {
+    const done = undoResolve;
+    undoResolve = null;
+    if (undoDlg && undoDlg.open) undoDlg.close();
+    if (done) done(Boolean(ok));
+  };
+  const ensureUndoDlg = () => {
+    if (undoDlg) return undoDlg;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'gate-dlg';
+    dlg.setAttribute('data-ix', '');
+    dlg.setAttribute('data-gate-dlg', '');
+    dlg.setAttribute('aria-labelledby', 'gate-dlg-title');
+    dlg.innerHTML = '<div class="gate-dlg-bar" aria-hidden="true"></div>'
+      + '<div class="gate-dlg-box">'
+      + `<div class="gate-dlg-head"><span class="gate-dlg-badge" aria-hidden="true">${UNDO}</span>`
+      + '<div class="gate-dlg-hgroup"><p class="gate-dlg-eyebrow" data-gate-dlg-tag></p><h2 class="gate-dlg-title" id="gate-dlg-title" data-gate-dlg-title></h2></div>'
+      + '<button type="button" class="gate-dlg-x" data-gate-dlg-cancel aria-label="关闭对话框">×</button></div>'
+      + '<ul class="gate-dlg-points" data-gate-dlg-points></ul>'
+      + '<p class="gate-dlg-hint" data-gate-dlg-hint hidden></p>'
+      + `<div class="gate-dlg-foot"><button type="button" class="gate-dlg-btn is-cancel" data-gate-dlg-cancel>先不收起</button>`
+      + `<button type="button" class="gate-dlg-btn is-ok" data-gate-dlg-ok>${UNDO}<span data-gate-dlg-ok-text>确认收起</span></button></div>`
+      + '</div>';
+    dlg.addEventListener('cancel', (event) => { event.preventDefault(); closeUndoDlg(false); });
+    dlg.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (event.target === dlg) { closeUndoDlg(false); return; }
+      if (event.target.closest('[data-gate-dlg-cancel]')) { closeUndoDlg(false); return; }
+      if (event.target.closest('[data-gate-dlg-ok]')) closeUndoDlg(true);
+    });
+    dlg.addEventListener('keydown', (event) => { event.stopPropagation(); });
+    document.addEventListener('classlive:games-reset', () => closeUndoDlg(false));
+    document.body.appendChild(dlg);
+    undoDlg = dlg;
+    return dlg;
+  };
+  const askUndo = (kind, startedAt) => {
+    const copy = UNDO_COPY[kind] || UNDO_COPY.disc;
+    const dlg = ensureUndoDlg();
+    if (typeof dlg.showModal !== 'function') {
+      return Promise.resolve(window.confirm(`${copy.title}\n\n${copy.items.map((x) => `· ${x.head}：${x.body}`).join('\n')}`));
+    }
+    if (undoResolve) closeUndoDlg(false);
+    const when = hhmm(startedAt);
+    const iconOf = { fold: FOLD, safe: KEEP, warn: WARN };
+    dlg.dataset.tone = copy.tone;
+    dlg.querySelector('[data-gate-dlg-tag]').innerHTML = `<span class="gate-dlg-dot" aria-hidden="true"></span>${esc(NAME[kind] || '小游戏')} · ${when ? `${esc(when)} 开始` : '进行中'}`;
+    dlg.querySelector('[data-gate-dlg-title]').textContent = copy.title;
+    dlg.querySelector('[data-gate-dlg-points]').innerHTML = copy.items.map((item) =>
+      `<li class="gate-dlg-item is-${item.kind}"><span class="gate-dlg-ico" aria-hidden="true">${iconOf[item.kind] || FOLD}</span>`
+      + `<div><b>${esc(item.head)}</b><p>${esc(item.body)}</p></div></li>`).join('');
+    const hintEl = dlg.querySelector('[data-gate-dlg-hint]');
+    hintEl.textContent = copy.hint || '';
+    hintEl.hidden = !copy.hint;
+    dlg.querySelector('[data-gate-dlg-ok-text]').textContent = copy.confirm || '确认收起';
+    const vv = window.visualViewport;
+    if (vv && vv.width && vv.width < window.innerWidth - 2) {
+      const w = Math.min(516, Math.max(280, Math.round(vv.width - 20)));
+      dlg.style.width = `${w}px`;
+      dlg.style.marginLeft = `${Math.max(10, Math.round(vv.offsetLeft + (vv.width - w) / 2))}px`;
+      dlg.style.marginRight = 'auto';
+    } else {
+      dlg.style.width = '';
+      dlg.style.marginLeft = '';
+      dlg.style.marginRight = '';
+    }
+    return new Promise((resolve) => {
+      undoResolve = resolve;
+      dlg.showModal();
+      const cancelBtn = dlg.querySelector('.gate-dlg-btn.is-cancel');
+      if (cancelBtn) cancelBtn.focus();
+    });
+  };
 
   list.forEach((t) => {
     const key = `${t.kind}:${t.no}`;
@@ -183,7 +365,8 @@
     }
     async function set(on) {
       if (busy || !room) return;
-      if (!on && !window.confirm(`收起${NAME[t.kind]}？学生页会重新显示“等老师开始”，已经递交的作答和聊天室的发言都不受影响。之后可以再点“开始”。`)) return;
+      if (!on && !(await askUndo(t.kind, at))) { if (!undo.hidden && !undo.disabled) undo.focus(); return; }
+      if (busy || !room) return;
       busy = true;
       paint();
       try {
