@@ -35,8 +35,8 @@
   /* 2026-12-19 阶段 413 v4：高透宣白磨砂玻璃＋鎏金青玉环绕流光描边＋极简一体两层浮窗＋悬停自动浮出工具屉＋两阶段淡入淡出收展 */
   @property --cl-beam { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
   @keyframes cl-beam-spin { to { --cl-beam: 360deg; } }
-  .rm-bar { position: fixed; z-index: 301; left: var(--dock-left, 84px); bottom: 69px; display: flex; flex-wrap: wrap; gap: 3px 5px; align-items: center; box-sizing: border-box;
-    max-width: calc(100vw - var(--dock-left, 84px) - 24px); padding: 6px 12px; border: 1.5px solid rgba(168, 128, 60, .38); border-radius: 15px;
+  .rm-bar { position: fixed; z-index: 301; left: var(--dock-left, 84px); bottom: 69px; display: flex; flex-wrap: wrap; gap: 3px 4px; align-items: center; box-sizing: border-box;
+    max-width: calc(100vw - var(--dock-left, 84px) - 24px); padding: 5px 10px; border: 1.5px solid rgba(168, 128, 60, .38); border-radius: 15px;
     background: linear-gradient(180deg, rgba(255, 255, 255, .74) 0%, rgba(254, 250, 243, .6) 52%, rgba(247, 240, 228, .56) 100%); -webkit-backdrop-filter: blur(26px) saturate(185%); backdrop-filter: blur(26px) saturate(185%);
     box-shadow: 0 18px 42px -4px rgba(34, 24, 12, .22), 0 7px 16px -2px rgba(34, 24, 12, .12), 0 2px 0 rgba(154, 118, 58, .24), inset 0 1.5px 0 rgba(255, 255, 255, .96), inset 0 -2px 0 rgba(154, 118, 58, .15);
     color: #231f1a; font: 600 13px/1.3 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -59,7 +59,7 @@
   .rm-bar .rm-sep { width: 1px; height: 14px; margin: 0 3px; background: rgba(36, 30, 22, .12); flex: 0 0 auto; }
   .rm-bar:not(.is-current) .rm-sep { display: none; }
   /* 极简无框轻量按钮 */
-  .rm-bar button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid transparent; border-radius: 8px;
+  .rm-bar button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px;
     color: #312b25; background: transparent; font: inherit; cursor: pointer; white-space: nowrap;
     transition: background-color .18s ease, border-color .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease, opacity .18s ease; }
   .rm-bar button:hover, .rm-bar button:focus-visible { background: rgba(36, 30, 22, .07); color: #161310; outline: none; }
@@ -70,11 +70,17 @@
   .rm-bar button[data-rm-ops][aria-pressed="true"]::before { background: #1c996f; box-shadow: 0 0 0 2.5px rgba(28, 153, 111, .2); }
   .rm-bar button[aria-pressed="false"] { color: #7a7167; }
   .rm-bar button[data-rm-trial][aria-pressed="true"] { background: rgba(164, 114, 34, .16); border-color: rgba(164, 114, 34, .28); color: #7a4f0a; }
+  /* 常用高频按钮（试讲、复原）：常驻主栏最显眼位置，右侧动作组统一靠右对齐 */
+  .rm-right { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding-left: 6px; }
+  .rm-bar button.rm-quick { border-color: rgba(164, 114, 34, .28); background: rgba(255, 255, 255, .78); color: #2a241d; font-weight: 700; box-shadow: 0 1px 3px rgba(34, 24, 12, .07); }
+  .rm-bar button.rm-quick:hover, .rm-bar button.rm-quick:focus-visible { border-color: rgba(164, 114, 34, .5); background: rgba(255, 255, 255, .96); color: #161310; }
+  .rm-bar button[data-rm-trial].rm-quick { border-color: rgba(35, 101, 95, .28); background: rgba(35, 101, 95, .09); color: #18514b; }
+  .rm-bar button[data-rm-trial].rm-quick:hover, .rm-bar button[data-rm-trial].rm-quick:focus-visible { border-color: rgba(35, 101, 95, .52); background: rgba(35, 101, 95, .16); color: #0f3f3a; }
   .rm-bar button.is-warn { color: #b43b2c; }
   .rm-bar button.is-warn:hover, .rm-bar button.is-warn:focus-visible { background: rgba(180, 59, 44, .1); color: #96261a; }
   .rm-bar button[disabled] { opacity: .42; cursor: default; }
-  /* 悬停自动浮出的「工具 ▾」小抽屉：收起试讲／复原／备注／操作提示／投屏字号，让主条保持极致简洁 */
-  .rm-tools { position: relative; display: inline-flex; align-items: center; margin-left: auto; }
+  /* 悬停自动浮出的「工具 ▾」小抽屉：收纳课堂控制（结束提交／停止课堂）与辅助项（备注／操作提示／投屏字号），缩短主条宽度 */
+  .rm-tools { position: relative; display: inline-flex; align-items: center; }
   .rm-tools-btn { color: #52493f; font-weight: 700; }
   .rm-tools-btn::after { content: ""; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg) translateY(-1.5px); opacity: .65; transition: transform .2s ease; }
   .rm-tools.is-open .rm-tools-btn::after { transform: rotate(-135deg) translateY(-1px); }
@@ -93,9 +99,13 @@
   .rm-tools.is-open .rm-tray { opacity: 1; transform: none; pointer-events: auto; }
   .rm-tray-row { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
   .rm-tray-row + .rm-tray-row { padding-top: 7px; border-top: 1px solid rgba(36, 30, 22, .08); }
+  .rm-bar:not(.is-current) .rm-tray-room { display: none; }
+  .rm-bar:not(.is-current) .rm-tray-room + .rm-tray-row { padding-top: 0; border-top: 0; }
   .rm-tray-label { color: #7a7065; font-size: 12px; font-weight: 700; margin-right: 4px; white-space: nowrap; }
   .rm-tray button { background: rgba(255, 255, 255, .44); border-color: rgba(36, 30, 22, .08); }
   .rm-tray button:hover, .rm-tray button:focus-visible { background: rgba(255, 255, 255, .86); border-color: rgba(164, 114, 34, .34); }
+  .rm-tray button.is-warn { background: rgba(180, 59, 44, .06); border-color: rgba(180, 59, 44, .2); color: #b43b2c; }
+  .rm-tray button.is-warn:hover, .rm-tray button.is-warn:focus-visible { background: rgba(180, 59, 44, .14); border-color: rgba(180, 59, 44, .38); color: #96261a; }
   .rm-tray [data-rm-font] { display: none; }   /* 投屏字号三档已直接内嵌在工具屉第二行，免去二次点击 */
   .rm-tray .rm-font { position: static; display: inline-flex; align-items: center; gap: 3px; padding: 2px; border: 0; border-radius: 9px;
     background: rgba(36, 30, 22, .06); box-shadow: none; opacity: 1; transform: none; pointer-events: auto; backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -170,21 +180,23 @@
   bar.setAttribute('role', 'group');
   bar.setAttribute('aria-label', '课堂控制');
   const K = TRIAL ? '试讲' : '课堂';   // 控件条最前面的两个字（收起时只剩这两个字）；试讲中写“试讲”
-  const trialBtn = window.ClassTrial ? `<button type="button" data-rm-trial aria-pressed="${window.ClassTrial.on}" title="${window.ClassTrial.on
+  const trialBtn = window.ClassTrial ? `<button type="button" class="rm-quick" data-rm-trial aria-pressed="${window.ClassTrial.on}" title="${window.ClassTrial.on
     ? '退出试讲：试讲期间的记录都清掉，页面回到进入试讲以前的样子，再连回正式课堂' : '试讲模式：上课前先在这台电脑上把流程走一遍——核对、大屏游戏、辩论等都只在本机演示，不写到云端、学生页看不到'}">${window.ClassTrial.on ? '退出试讲' : '试讲'}</button>` : '';
   bar.innerHTML = `<span data-rm-state><span class="rm-k">${K}</span><span class="rm-rest">：连接中……</span></span>`
-    + '<button type="button" data-rm-open hidden>结束提交</button>'
-    + '<button type="button" class="is-warn" data-rm-stop hidden>停止课堂</button>'
-    + (TRIAL ? trialBtn : '')
-    + '<span class="rm-sep" aria-hidden="true"></span>'
+    + '<div class="rm-right">'
+    + trialBtn
+    + `<button type="button" class="rm-quick" data-rm-reset title="${RESET_TIP}">复原</button>`
     + '<div class="rm-tools" data-rm-tools>'
-    + '<button type="button" class="rm-tools-btn" data-rm-tools-btn aria-haspopup="true" aria-expanded="false" title="悬停或点击展开授课辅助工具（试讲、复原、备注、操作提示、投屏字号）">工具</button>'
-    + '<div class="rm-tray" data-rm-tray role="group" aria-label="授课辅助工具">'
-    + `<div class="rm-tray-row">${TRIAL ? '' : trialBtn}<button type="button" data-rm-reset title="${RESET_TIP}">复原</button>`
+    + '<button type="button" class="rm-tools-btn" data-rm-tools-btn aria-haspopup="true" aria-expanded="false" title="悬停或点击展开课堂控制与辅助工具（结束提交、停止课堂、备注、操作提示、投屏字号）；移开鼠标或再点一下立即缩回">工具</button>'
+    + '<div class="rm-tray" data-rm-tray role="group" aria-label="课堂控制与辅助工具">'
+    + '<div class="rm-tray-row rm-tray-room"><span class="rm-tray-label">课堂控制</span>'
+    + '<button type="button" data-rm-open hidden>结束提交</button>'
+    + '<button type="button" class="is-warn" data-rm-stop hidden>停止课堂</button></div>'
+    + '<div class="rm-tray-row">'
     + '<button type="button" data-rm-ops aria-pressed="true" title="投屏页上只写给老师看的操作说明（步骤条的说明、活动的组织提示等）：开＝显示，关＝先藏起来；这台电脑记住">操作提示：开</button></div>'
     + (window.ClassReadable ? '<div class="rm-tray-row"><span class="rm-tray-label">投屏字号</span><button type="button" data-rm-font aria-haspopup="true" aria-expanded="false" hidden>字号</button>'
       + `<div class="rm-font" data-rm-font-pop role="group" aria-label="投屏字号"><span>投屏字号</span>${window.ClassReadable.LEVELS.map((name, i) => `<button type="button" data-font="${i}">${esc(name)}</button>`).join('')}</div></div>` : '')
-    + '</div></div>'
+    + '</div></div></div>'
     + '<button type="button" data-rm-min title="收起 / 展开课堂控件">课堂</button>';
   ['click', 'keydown', 'keyup'].forEach((type) => bar.addEventListener(type, (event) => event.stopPropagation()));
   document.body.appendChild(bar);
@@ -196,29 +208,87 @@
   // 投屏字号：三档（live-readable.js 改写页面字号），选择存在这台电脑上，与学生页分开
   const toolsWrap = bar.querySelector('[data-rm-tools]');
   const toolsBtn = bar.querySelector('[data-rm-tools-btn]');
-  let toolsPin = false;
+  const toolsTray = bar.querySelector('[data-rm-tray]');
   let toolsTimer = 0;
-  const setTools = (open, pin) => {
+  let toolsEnterTimer = 0;
+  let toolsOpenedAt = 0;
+  let toolsHoverBlock = false;
+  const inRect = (el, x, y, pad = 6, extraBottom = 0) => {
+    if (!el || !el.getClientRects().length) return false;
+    const r = el.getBoundingClientRect();
+    return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad + extraBottom;
+  };
+  const setTools = (open) => {
     clearTimeout(toolsTimer);
-    if (pin !== undefined) toolsPin = pin;
+    clearTimeout(toolsEnterTimer);
+    const wasOpen = toolsWrap.classList.contains('is-open');
     toolsWrap.classList.toggle('is-open', open);
     bar.classList.toggle('is-tray-open', open);
     toolsBtn.setAttribute('aria-expanded', String(open));
+    if (open && !wasOpen) {
+      toolsOpenedAt = Date.now();
+      window.dispatchEvent(new CustomEvent('cl-dock-pop', { detail: { who: 'rm-tools' } }));
+    } else if (!open && wasOpen) {
+      window.dispatchEvent(new CustomEvent('cl-dock-pop', { detail: { who: 'rm-tools-close' } }));
+    }
+  };
+  const closeToolsNow = () => {
+    clearTimeout(toolsTimer);
+    clearTimeout(toolsEnterTimer);
+    if (toolsWrap.classList.contains('is-open')) setTools(false);
   };
   const closeToolsSoon = () => {
     clearTimeout(toolsTimer);
-    if (toolsPin || bar.querySelector('.tn-pop:not([hidden])')) return;
     toolsTimer = setTimeout(() => {
-      if (!toolsWrap.matches(':hover') && !toolsPin && !bar.querySelector('.tn-pop:not([hidden])')) setTools(false);
-    }, 240);
+      const tnPop = bar.querySelector('.tn-pop:not([hidden])');
+      if (!toolsWrap.matches(':hover') && !(tnPop && tnPop.matches(':hover'))) setTools(false);
+    }, 80);
   };
-  toolsWrap.addEventListener('pointerenter', () => setTools(true));
-  toolsWrap.addEventListener('pointerleave', closeToolsSoon);
-  toolsBtn.addEventListener('click', () => {
-    const next = !toolsPin || !toolsWrap.classList.contains('is-open');
-    setTools(next, next);
+  toolsWrap.addEventListener('pointerenter', () => {
+    clearTimeout(toolsTimer);
+    clearTimeout(toolsEnterTimer);
+    if (toolsHoverBlock) return;
+    const demoOpen = Boolean(document.querySelector('.dm-demo.is-open'));
+    if (demoOpen) {
+      toolsEnterTimer = setTimeout(() => { if (!toolsHoverBlock && toolsWrap.matches(':hover')) setTools(true); }, 120);
+    } else {
+      setTools(true);
+    }
   });
-  document.addEventListener('click', (event) => { if (toolsWrap.classList.contains('is-open') && !toolsWrap.contains(event.target)) setTools(false, false); });
+  toolsWrap.addEventListener('pointerleave', () => {
+    clearTimeout(toolsEnterTimer);
+    toolsHoverBlock = false;
+    closeToolsSoon();
+  });
+  toolsBtn.addEventListener('click', () => {
+    clearTimeout(toolsEnterTimer);
+    const isOpen = toolsWrap.classList.contains('is-open');
+    if (isOpen && Date.now() - toolsOpenedAt >= 200) {
+      toolsHoverBlock = true;
+      setTools(false);
+    } else if (!isOpen) {
+      toolsHoverBlock = false;
+      setTools(true);
+    }
+  });
+  window.addEventListener('cl-dock-pop', (event) => {
+    const who = event && event.detail && event.detail.who;
+    if (who && who !== 'rm-tools' && who !== 'tn-pop' && who !== 'rm-tools-close') closeToolsNow();
+  });
+  document.addEventListener('pointermove', (event) => {
+    if (!toolsWrap.classList.contains('is-open')) return;
+    const x = event.clientX, y = event.clientY;
+    const tnPop = bar.querySelector('.tn-pop:not([hidden])');
+    if (!inRect(toolsBtn, x, y, 6, 4) && !inRect(toolsTray, x, y, 6, 16) && !(tnPop && inRect(tnPop, x, y, 6, 16))) closeToolsSoon();
+  }, { passive: true });
+  document.addEventListener('pointerdown', (event) => {
+    if (toolsWrap.classList.contains('is-open') && !toolsWrap.contains(event.target)) {
+      toolsHoverBlock = false;
+      setTools(false);
+    }
+  }, true);
+  document.addEventListener('pointerleave', closeToolsNow);
+  window.addEventListener('blur', closeToolsNow);
 
   const fontButton = bar.querySelector('[data-rm-font]');
   const fontPop = bar.querySelector('[data-rm-font-pop]');
@@ -937,6 +1007,7 @@
     }
   }
   openButton.addEventListener('click', async () => {
+    setTools(false);
     if (!room) return;
     const open = !room.submissions_open;
     if (!open) {
@@ -957,6 +1028,7 @@
     act(open ? '重新开放提交' : '结束提交', () => backend.rpc('ck_set_open', { p_classroom: Number(room.id), p_open: open }));
   });
   stopButton.addEventListener('click', async () => {
+    setTools(false);
     if (!room) return;
     const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
       eyebrow: '课堂控制 · 停止课堂',

@@ -201,6 +201,7 @@
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
     animation: cl-beam-spin 5.8s linear infinite paused; }
   .rm-bar .tn-pop.is-open::before { animation-play-state: running; }
+  .rm-bar .tn-pop::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; }
   .rm-bar .tn-pop.is-open { opacity: 1; transform: none; pointer-events: auto; }
   .rm-bar .tn-pop[hidden] { display: none; }
   .rm-bar .tn-pop p { margin: 0; color: #524940; font-size: 12.5px; }
@@ -463,7 +464,18 @@
       }
     };
     menuButton.addEventListener('click', () => showPop(pop.hidden || !pop.classList.contains('is-open')));
-    document.addEventListener('click', (event) => { if (!pop.hidden && !bar.contains(event.target)) showPop(false); });
+    pop.addEventListener('pointerleave', () => {
+      setTimeout(() => {
+        if (!pop.matches(':hover') && !menuButton.matches(':hover')) showPop(false);
+      }, 100);
+    });
+    window.addEventListener('cl-dock-pop', (event) => {
+      const who = event && event.detail && event.detail.who;
+      if (who && who !== 'rm-tools' && who !== 'tn-pop' && !pop.hidden) showPop(false);
+    });
+    document.addEventListener('pointerdown', (event) => { if (!pop.hidden && !pop.contains(event.target) && !menuButton.contains(event.target)) showPop(false); }, true);
+    document.addEventListener('pointerleave', () => { if (!pop.hidden) showPop(false); });
+    window.addEventListener('blur', () => { if (!pop.hidden) showPop(false); });
     pop.addEventListener('click', (event) => {
       const button = event.target.closest('[data-tn-export]');
       if (button) {

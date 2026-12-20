@@ -285,8 +285,8 @@
   panelStyle.textContent = `
   @property --cl-beam { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
   @keyframes cl-beam-spin { to { --cl-beam: 360deg; } }
-  .dm-bar { position: fixed; z-index: 301; left: var(--dock-left, 84px); bottom: 22px; display: flex; flex-wrap: wrap; gap: 3px 5px; align-items: center; box-sizing: border-box;
-    max-width: calc(100vw - var(--dock-left, 84px) - 24px); padding: 6px 12px; border: 1.5px solid rgba(168, 128, 60, .38); border-radius: 15px;
+  .dm-bar { position: fixed; z-index: 301; left: var(--dock-left, 84px); bottom: 22px; display: flex; flex-wrap: wrap; gap: 3px 4px; align-items: center; box-sizing: border-box;
+    max-width: calc(100vw - var(--dock-left, 84px) - 24px); padding: 5px 10px; border: 1.5px solid rgba(168, 128, 60, .38); border-radius: 15px;
     background: linear-gradient(180deg, rgba(255, 254, 250, .68) 0%, rgba(248, 242, 230, .56) 100%); -webkit-backdrop-filter: blur(26px) saturate(185%); backdrop-filter: blur(26px) saturate(185%);
     box-shadow: 0 18px 42px -4px rgba(34, 24, 12, .22), 0 7px 16px -2px rgba(34, 24, 12, .12), 0 2px 0 rgba(154, 118, 58, .24), inset 0 1.5px 0 rgba(255, 255, 255, .94), inset 0 -2px 0 rgba(154, 118, 58, .16);
     color: #231f1a; font: 600 13px/1.3 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -301,7 +301,11 @@
     background: linear-gradient(180deg, rgba(253, 249, 242, .62) 0%, rgba(246, 239, 227, .54) 100%);
     box-shadow: 0 20px 44px -4px rgba(34, 24, 12, .24), 0 8px 18px -2px rgba(34, 24, 12, .13), 0 2.5px 0 rgba(154, 118, 58, .26), inset 1px 0 0 rgba(255, 255, 255, .78), inset -1px 0 0 rgba(255, 255, 255, .74), inset 0 -2px 0 rgba(154, 118, 58, .18); }
   .dm-bar > * { white-space: nowrap; transition: opacity .18s ease, transform .2s cubic-bezier(.22, 1, .36, 1); }
-  .dm-bar label { display: inline-flex; align-items: center; gap: 6px; color: #8c6218; font-weight: 800; letter-spacing: .04em; }
+  .dm-bar label { display: inline-flex; align-items: center; gap: 5px; color: #8c6218; font-weight: 800; letter-spacing: .04em; }
+  html.cl-dock-idle .dm-bar label { gap: 0; }
+  html.cl-dock-idle .dm-bar.is-dm-room label::after { content: ""; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: #cc5a47; flex: 0 0 auto; }
+  html.cl-dock-idle .dm-bar.is-dm-direct label::after { background: #1c996f; box-shadow: 0 0 5px rgba(28, 153, 111, .45); }
+  html.cl-dock-idle .dm-bar.is-dm-review label::after { background: #d97706; box-shadow: 0 0 4px rgba(217, 119, 6, .35); }
   .dm-bar select { -webkit-appearance: none; appearance: none; padding: 4px 24px 4px 9px; border: 1px solid rgba(36, 30, 22, .11); border-radius: 8px; color: #24201b; font: 600 inherit; letter-spacing: 0; cursor: pointer;
     background: rgba(255,255,255,.46) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%236e655b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 8px center / 9px 6px;
     transition: background-color .18s ease, border-color .18s ease, opacity .18s ease, transform .2s ease; }
@@ -315,7 +319,7 @@
   .dm-bar [data-dm-likes]:empty { display: none; }
   .dm-bar .dm-sep { width: 1px; height: 14px; margin: 0 3px; background: rgba(36, 30, 22, .12); flex: 0 0 auto; }
   html:not(.cl-dock-idle) .dm-bar.is-joined .dm-sep { display: none; }
-  .dm-bar button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid transparent; border-radius: 8px;
+  .dm-bar button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px;
     color: #312b25; background: transparent; font: inherit; cursor: pointer;
     transition: background-color .18s ease, border-color .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease, opacity .18s ease; }
   .dm-bar button:hover, .dm-bar button:focus-visible { background: rgba(36, 30, 22, .07); color: #161310; outline: none; }
@@ -325,15 +329,19 @@
   .dm-bar button[aria-pressed="true"] { background: rgba(27, 138, 100, .11); color: #16664a; }
   .dm-bar button[data-dm-anon][aria-pressed="true"]::before, .dm-bar button[data-dm-loop][aria-pressed="true"]::before { background: #1c996f; box-shadow: 0 0 0 2.5px rgba(28, 153, 111, .2); }
   .dm-bar button[aria-pressed="false"] { color: #7a7167; }
-  /* 弹幕「控制 ▾」悬停浮层：收进匿名／循环／暂停／清屏 */
-  .dm-ctrl { position: relative; display: inline-flex; align-items: center; margin-left: auto; }
+  /* 常用高频按钮（暂停、清屏）：常驻弹幕主栏最显眼位置，右侧动作组统一靠右对齐 */
+  .dm-right { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding-left: 6px; }
+  .dm-bar button.dm-quick { border-color: rgba(164, 114, 34, .28); background: rgba(255, 255, 255, .78); color: #2a241d; font-weight: 700; box-shadow: 0 1px 3px rgba(34, 24, 12, .07); }
+  .dm-bar button.dm-quick:hover, .dm-bar button.dm-quick:focus-visible { border-color: rgba(164, 114, 34, .5); background: rgba(255, 255, 255, .96); color: #161310; }
+  .dm-bar button[data-dm-pause].is-paused { border-color: rgba(217, 119, 6, .48); background: rgba(217, 119, 6, .16); color: #9a4b06; }
+  /* 弹幕「控制 ▾」悬停浮层：收进低频项（匿名／循环），移开鼠标或再点立即缩回 */
+  .dm-ctrl { position: relative; display: inline-flex; align-items: center; }
   .dm-ctrl-btn { color: #52493f; font-weight: 700; }
   .dm-ctrl-btn::after { content: ""; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg) translateY(-1.5px); opacity: .65; transition: transform .2s ease; }
   .dm-ctrl.is-open .dm-ctrl-btn::after { transform: rotate(-135deg) translateY(-1px); }
-  .dm-ctrl.is-paused-hint .dm-ctrl-btn::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #d97706; box-shadow: 0 0 0 2px rgba(217, 119, 6, .2); }
   .dm-tray { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 6; display: flex; align-items: center; gap: 4px; padding: 7px 9px;
-    border: 1.5px solid rgba(168, 128, 60, .4); border-radius: 13px; background: linear-gradient(180deg, rgba(255, 255, 255, .94) 0%, rgba(251, 247, 239, .88) 100%);
-    -webkit-backdrop-filter: blur(30px) saturate(190%); backdrop-filter: blur(30px) saturate(190%);
+    border: 1.5px solid rgba(168, 128, 60, .44); border-radius: 13px; background: linear-gradient(180deg, rgba(255, 254, 251, .985) 0%, rgba(251, 247, 239, .965) 100%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
     box-shadow: 0 22px 46px -6px rgba(32, 22, 10, .25), 0 8px 18px -3px rgba(32, 22, 10, .14), 0 2px 0 rgba(154, 118, 58, .24), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -2px 0 rgba(154, 118, 58, .15);
     opacity: 0; transform: translateY(8px) scale(.97); transform-origin: right bottom; pointer-events: none;
     transition: opacity .22s cubic-bezier(.22, 1, .36, 1), transform .24s cubic-bezier(.22, 1, .36, 1); }
@@ -346,7 +354,7 @@
   .dm-ctrl.is-open .dm-tray { opacity: 1; transform: none; pointer-events: auto; }
   .dm-tray button { background: rgba(255, 255, 255, .46); border-color: rgba(36, 30, 22, .08); }
   .dm-tray button:hover, .dm-tray button:focus-visible { background: rgba(255, 255, 255, .88); border-color: rgba(164, 114, 34, .34); }
-  /* 试用特效入口：悬停自动浮现预览，点击固定 */
+  /* 试用特效入口：悬停或点击展开，移开鼠标或再点立即缩回 */
   .dm-bar button[data-dm-demo] { border-color: rgba(164, 114, 34, .26); background: rgba(164, 114, 34, .1); color: #7d5410; font-weight: 700; }
   .dm-bar button[data-dm-demo]::before { content: "✦"; font-size: .85em; color: #b47d1e; line-height: 1; }
   .dm-bar button[data-dm-demo]:hover, .dm-bar button[data-dm-demo]:focus-visible { border-color: rgba(164, 114, 34, .48); background: rgba(164, 114, 34, .18); color: #634008; }
@@ -422,9 +430,9 @@
     background: conic-gradient(from var(--cl-beam), transparent 0deg 34deg, #f0be4a 80deg, #fffdf4 92deg, #d89b2d 106deg, transparent 142deg 216deg, #3ab09e 262deg, #e8fff9 274deg, transparent 318deg 360deg);
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
     animation: cl-beam-spin 5.2s linear infinite paused; }
-  .dm-batch:hover .dm-batch-pop::before, .dm-batch:focus-within .dm-batch-pop::before { animation-play-state: running; }
+  .dm-batch:hover .dm-batch-pop::before { animation-play-state: running; }
   .dm-batch-pop::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 12px; }
-  .dm-batch:hover .dm-batch-pop, .dm-batch:focus-within .dm-batch-pop { opacity: 1; transform: none; pointer-events: auto; }
+  .dm-batch:hover .dm-batch-pop { opacity: 1; transform: none; pointer-events: auto; }
   .dm-demo input[type=text] { flex: 1 1 auto; min-width: 0; padding: 6px 9px; border: 1px solid rgba(36,30,22,.16); border-radius: 10px; background: rgba(255,255,255,.78); color: #201c18; font: inherit; }
   .dm-demo .dm-demo-btn { display: inline-flex; align-items: center; gap: .42em; min-height: 2.12em; box-sizing: border-box; padding: .2em .85em;
     border: 1px solid rgba(36, 30, 22, .1); border-radius: 999px; color: #2c2722; background: rgba(255, 255, 255, .52); font: inherit; line-height: 1.3; white-space: nowrap; cursor: pointer;
@@ -507,15 +515,16 @@
   bar.innerHTML = '<label>弹幕<select data-dm-mode disabled aria-label="弹幕模式"><option value="off">关闭</option><option value="direct">直接上屏</option><option value="review">审核后上屏</option></select></label>'
     + '<span data-dm-state>连接中</span><span data-dm-likes title="鼠标停在弹幕上可点赞；被赞的同学额外加修为"></span>'
     + '<span class="dm-sep" aria-hidden="true"></span>'
+    + '<div class="dm-right">'
+    + '<button type="button" class="dm-quick" data-dm-pause>暂停</button>'
+    + '<button type="button" class="dm-quick" data-dm-clear title="撤下屏幕上流动的弹幕，且不再循环播放；正文里弹幕墙上的弹幕保留，之后的新弹幕照常显示">清屏</button>'
     + '<div class="dm-ctrl" data-dm-ctrl>'
-    + '<button type="button" class="dm-ctrl-btn" data-dm-ctrl-btn aria-haspopup="true" aria-expanded="false" title="悬停或点击展开弹幕控制（匿名、循环、暂停、清屏）">控制</button>'
+    + '<button type="button" class="dm-ctrl-btn" data-dm-ctrl-btn aria-haspopup="true" aria-expanded="false" title="悬停或点击展开更多弹幕选项（匿名、循环）；移开鼠标或再点一下立即缩回">控制</button>'
     + '<div class="dm-tray" data-dm-tray role="group" aria-label="弹幕控制">'
     + '<button type="button" data-dm-anon aria-pressed="false" disabled title="开启后投屏不显示学生姓名；工作台和导出里仍记录是谁发的">匿名：关</button>'
     + '<button type="button" data-dm-loop aria-pressed="true">循环：开</button>'
-    + '<button type="button" data-dm-pause>暂停</button>'
-    + '<button type="button" data-dm-clear title="撤下屏幕上流动的弹幕，且不再循环播放；正文里弹幕墙上的弹幕保留，之后的新弹幕照常显示">清屏</button>'
     + '</div></div>'
-    + '<button type="button" data-dm-demo aria-expanded="false" title="悬停预览或点击固定：试放各境界弹幕、法宝、灵宠与表情（仅本机播放，学生不可见）">试用特效</button><button type="button" data-dm-toggle>收起</button>';
+    + '<button type="button" data-dm-demo aria-expanded="false" title="悬停或点击展开试用特效面板；移开鼠标或再点一下立即缩回">试用特效</button></div><button type="button" data-dm-toggle>收起</button>';
   ['click', 'keydown'].forEach((type) => bar.addEventListener(type, (event) => event.stopPropagation()));
   const giftLayer = document.createElement('div');
   giftLayer.className = 'dm-gifts';
@@ -531,26 +540,81 @@
   const modeSelect = bar.querySelector('[data-dm-mode]');
   const ctrlWrap = bar.querySelector('[data-dm-ctrl]');
   const ctrlBtn = bar.querySelector('[data-dm-ctrl-btn]');
-  let ctrlPin = false;
+  const ctrlTray = bar.querySelector('[data-dm-tray]');
   let ctrlTimer = 0;
-  const setCtrl = (open, pin) => {
+  let ctrlEnterTimer = 0;
+  let ctrlOpenedAt = 0;
+  let ctrlHoverBlock = false;
+  const inRect = (el, x, y, pad = 6, extraBottom = 0) => {
+    if (!el || !el.getClientRects().length) return false;
+    const r = el.getBoundingClientRect();
+    return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad + extraBottom;
+  };
+  const setCtrl = (open) => {
     clearTimeout(ctrlTimer);
-    if (pin !== undefined) ctrlPin = pin;
+    clearTimeout(ctrlEnterTimer);
+    const wasOpen = ctrlWrap.classList.contains('is-open');
     ctrlWrap.classList.toggle('is-open', open);
     bar.classList.toggle('is-tray-open', open);
     ctrlBtn.setAttribute('aria-expanded', String(open));
+    if (open && !wasOpen) {
+      ctrlOpenedAt = Date.now();
+      window.dispatchEvent(new CustomEvent('cl-dock-pop', { detail: { who: 'dm-ctrl' } }));
+    }
   };
-  ctrlWrap.addEventListener('pointerenter', () => setCtrl(true));
-  ctrlWrap.addEventListener('pointerleave', () => {
+  const closeCtrlNow = () => {
     clearTimeout(ctrlTimer);
-    if (ctrlPin) return;
-    ctrlTimer = setTimeout(() => { if (!ctrlWrap.matches(':hover') && !ctrlPin) setCtrl(false); }, 240);
+    clearTimeout(ctrlEnterTimer);
+    if (ctrlWrap.classList.contains('is-open')) setCtrl(false);
+  };
+  const closeCtrlSoon = () => {
+    clearTimeout(ctrlTimer);
+    ctrlTimer = setTimeout(() => { if (!ctrlWrap.matches(':hover')) setCtrl(false); }, 80);
+  };
+  ctrlWrap.addEventListener('pointerenter', () => {
+    clearTimeout(ctrlTimer);
+    clearTimeout(ctrlEnterTimer);
+    if (ctrlHoverBlock) return;
+    const demoOpen = Boolean(document.querySelector('.dm-demo.is-open'));
+    if (demoOpen) {
+      ctrlEnterTimer = setTimeout(() => { if (!ctrlHoverBlock && ctrlWrap.matches(':hover')) setCtrl(true); }, 120);
+    } else {
+      setCtrl(true);
+    }
+  });
+  ctrlWrap.addEventListener('pointerleave', () => {
+    clearTimeout(ctrlEnterTimer);
+    ctrlHoverBlock = false;
+    closeCtrlSoon();
   });
   ctrlBtn.addEventListener('click', () => {
-    const next = !ctrlPin || !ctrlWrap.classList.contains('is-open');
-    setCtrl(next, next);
+    clearTimeout(ctrlEnterTimer);
+    const isOpen = ctrlWrap.classList.contains('is-open');
+    if (isOpen && Date.now() - ctrlOpenedAt >= 200) {
+      ctrlHoverBlock = true;
+      setCtrl(false);
+    } else if (!isOpen) {
+      ctrlHoverBlock = false;
+      setCtrl(true);
+    }
   });
-  document.addEventListener('click', (event) => { if (ctrlWrap.classList.contains('is-open') && !ctrlWrap.contains(event.target)) setCtrl(false, false); });
+  window.addEventListener('cl-dock-pop', (event) => {
+    const who = event && event.detail && event.detail.who;
+    if (who && who !== 'dm-ctrl' && who !== 'rm-tools-close') closeCtrlNow();
+  });
+  document.addEventListener('pointermove', (event) => {
+    if (!ctrlWrap.classList.contains('is-open')) return;
+    const x = event.clientX, y = event.clientY;
+    if (!inRect(ctrlBtn, x, y, 6, 4) && !inRect(ctrlTray, x, y, 6, 16)) closeCtrlSoon();
+  }, { passive: true });
+  document.addEventListener('pointerdown', (event) => {
+    if (ctrlWrap.classList.contains('is-open') && !ctrlWrap.contains(event.target)) {
+      ctrlHoverBlock = false;
+      setCtrl(false);
+    }
+  }, true);
+  document.addEventListener('pointerleave', closeCtrlNow);
+  window.addEventListener('blur', closeCtrlNow);
 
   let room = null;
   let paused = false;
@@ -570,7 +634,16 @@
   const laneFree = new Array(LANES).fill(0);
 
   const modeText = () => (room.danmaku === 'review' ? '审核后上屏' : '直接上屏');
+  const dmLabel = bar.querySelector('label');
+  const paintPillDot = () => {
+    const mode = room ? (room.danmaku || 'off') : '';
+    bar.classList.toggle('is-dm-room', Boolean(room));
+    bar.classList.toggle('is-dm-direct', mode === 'direct');
+    bar.classList.toggle('is-dm-review', mode === 'review');
+    if (dmLabel) dmLabel.title = !room ? '弹幕' : mode === 'direct' ? '弹幕：直接上屏（已开启）' : mode === 'review' ? '弹幕：审核后上屏' : '弹幕：已关闭';
+  };
   const refreshState = () => {
+    paintPillDot();
     if (!room) return;
     if (!modeSelect.matches(':focus')) modeSelect.value = room.danmaku || 'off';
     modeSelect.disabled = false;
@@ -995,11 +1068,14 @@
   const demoToggle = bar.querySelector('[data-dm-demo]');
   let demoCloseTimer = 0;
   let demoLeaveTimer = 0;
-  let demoPin = false;
-  function toggleDemo(open, pin) {
+  let demoOpenedAt = 0;
+  let demoHoverBlock = false;
+  let demoKeepUntilEnter = false;
+  let demoTransitUntil = 0;
+  function toggleDemo(open) {
     clearTimeout(demoCloseTimer);
     clearTimeout(demoLeaveTimer);
-    if (pin !== undefined) demoPin = pin;
+    const wasOpen = !demo.hidden && demo.classList.contains('is-open');
     demoToggle.setAttribute('aria-expanded', String(open));
     if (open) {
       demo.classList.remove('is-yielding');
@@ -1008,25 +1084,84 @@
       placeDemo();
       void demo.offsetWidth;
       demo.classList.add('is-open');
+      if (!wasOpen) {
+        demoOpenedAt = Date.now();
+        window.dispatchEvent(new CustomEvent('cl-dock-pop', { detail: { who: 'dm-demo' } }));
+      }
       if (paused) bar.querySelector('[data-dm-pause]').click();
     } else {
-      demoPin = false;
+      demoKeepUntilEnter = false;
+      demoTransitUntil = 0;
       demo.classList.remove('is-open', 'is-yielding');
       if (document.activeElement && (demo.contains(document.activeElement) || document.activeElement === demoToggle)) document.activeElement.blur();
-      demoCloseTimer = setTimeout(() => { demo.hidden = true; }, 250);
+      demoCloseTimer = setTimeout(() => { demo.hidden = true; }, 210);
     }
   }
-  const closeDemoSoon = () => {
+  const closeDemoSoon = (delay = 85) => {
     clearTimeout(demoLeaveTimer);
-    if (demoPin || demo.classList.contains('is-yielding') || document.activeElement === demoText) return;
+    if (demoKeepUntilEnter || demo.classList.contains('is-yielding') || document.activeElement === demoText) return;
     demoLeaveTimer = setTimeout(() => {
-      if (!demoPin && !demo.matches(':hover') && document.activeElement !== demoText && !demoToggle.matches(':hover')) toggleDemo(false, false);
-    }, 340);
+      if (!demoKeepUntilEnter && !demo.matches(':hover') && document.activeElement !== demoText && !demoToggle.matches(':hover')) toggleDemo(false);
+    }, delay);
   };
-  demoToggle.addEventListener('pointerenter', () => { clearTimeout(demoLeaveTimer); if (demo.hidden || !demo.classList.contains('is-open')) toggleDemo(true); });
-  demoToggle.addEventListener('pointerleave', closeDemoSoon);
-  demo.addEventListener('pointerenter', () => clearTimeout(demoLeaveTimer));
-  demo.addEventListener('pointerleave', closeDemoSoon);
+  demoToggle.addEventListener('pointerenter', () => {
+    clearTimeout(demoLeaveTimer);
+    demoTransitUntil = 0;
+    if (!demoHoverBlock && (demo.hidden || !demo.classList.contains('is-open'))) toggleDemo(true);
+  });
+  demoToggle.addEventListener('pointerleave', (event) => {
+    demoHoverBlock = false;
+    const tr = demoToggle.getBoundingClientRect();
+    const goingUp = !demo.hidden && demo.classList.contains('is-open') && event.clientY <= tr.top + 4 && event.clientX >= tr.left - 24 && event.clientX <= tr.right + 24;
+    if (goingUp) {
+      demoTransitUntil = Date.now() + 320;
+      closeDemoSoon(320);
+    } else {
+      demoTransitUntil = 0;
+      closeDemoSoon(85);
+    }
+  });
+  demo.addEventListener('pointerenter', () => {
+    demoKeepUntilEnter = false;
+    demoTransitUntil = 0;
+    clearTimeout(demoLeaveTimer);
+  });
+  demo.addEventListener('pointerleave', () => {
+    demoTransitUntil = 0;
+    closeDemoSoon(85);
+  });
+  demoText.addEventListener('blur', () => {
+    if (!demo.hidden && demo.classList.contains('is-open') && !demo.matches(':hover') && !demoToggle.matches(':hover')) closeDemoSoon(60);
+  });
+  window.addEventListener('cl-dock-pop', (event) => {
+    const who = event && event.detail && event.detail.who;
+    if (who && who !== 'dm-demo' && who !== 'rm-tools-close' && !demo.hidden && demo.classList.contains('is-open')) toggleDemo(false);
+  });
+  document.addEventListener('pointermove', (event) => {
+    if (demo.hidden || !demo.classList.contains('is-open')) return;
+    if (demoKeepUntilEnter || demo.classList.contains('is-yielding') || document.activeElement === demoText) return;
+    const x = event.clientX, y = event.clientY;
+    if (inRect(demo, x, y, 6, 16) || inRect(demoToggle, x, y, 6, 4)) {
+      clearTimeout(demoLeaveTimer);
+      return;
+    }
+    if (Date.now() < demoTransitUntil) {
+      const dr = demo.getBoundingClientRect();
+      const tr = demoToggle.getBoundingClientRect();
+      const inCorridor = x >= Math.min(dr.left, tr.left) - 10 && x <= Math.max(dr.right, tr.right) + 10 && y >= dr.bottom - 4 && y <= tr.top + 8;
+      if (inCorridor) return;
+      demoTransitUntil = 0;
+    }
+    closeDemoSoon(80);
+  }, { passive: true });
+  document.addEventListener('pointerdown', (event) => {
+    if (!demo.hidden && demo.classList.contains('is-open') && !demo.contains(event.target) && !demoToggle.contains(event.target)) {
+      demoHoverBlock = false;
+      toggleDemo(false);
+    }
+  }, true);
+  document.addEventListener('pointerleave', () => { if (!demo.hidden && demo.classList.contains('is-open')) toggleDemo(false); });
+  window.addEventListener('blur', () => { if (!demo.hidden && demo.classList.contains('is-open')) toggleDemo(false); });
   // 位置跟着字号走（投屏字号放大后页码、控件条都变大，写死的 108px、64px 会叠在一起）：
   // 弹幕条放在左下角页码（.page-counter／.page-progress）的右边；试用面板放在弹幕条上方，左边与弹幕条对齐，
   // 和右下角的课堂控件条（.rm-bar）左右有重叠时，再抬到控件条上方
@@ -1065,12 +1200,17 @@
   setTimeout(place, 1200);   // 页码、课堂控件条是别的脚本后建的
   demoToggle.addEventListener('click', () => {
     const isOpen = !demo.hidden && demo.classList.contains('is-open');
-    if (isOpen && demoPin) toggleDemo(false, false);
-    else toggleDemo(true, true);
+    if (isOpen && Date.now() - demoOpenedAt >= 200) {
+      demoHoverBlock = true;
+      toggleDemo(false);
+    } else if (!isOpen) {
+      demoHoverBlock = false;
+      toggleDemo(true);
+    }
   });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !demo.hidden && demo.classList.contains('is-open') && !(window.ClassPetDex && window.ClassPetDex.isOpen && window.ClassPetDex.isOpen())) { event.stopPropagation(); toggleDemo(false, false); } }, true);
-  // 工作台“修为境界”里的“试用境界特效与法宝”链接带 ?demo=1：打开投屏页时直接展开试用面板
-  if (new URLSearchParams(location.search).get('demo') === '1') toggleDemo(true, true);
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !demo.hidden && demo.classList.contains('is-open') && !(window.ClassPetDex && window.ClassPetDex.isOpen && window.ClassPetDex.isOpen())) { event.stopPropagation(); toggleDemo(false); } }, true);
+  // 工作台“修为境界”里的“试用境界特效与法宝”链接带 ?demo=1：打开投屏页时直接展开试用面板（鼠标移入再移出或点击外部即收起）
+  if (new URLSearchParams(location.search).get('demo') === '1') { demoKeepUntilEnter = true; toggleDemo(true); }
 
   // 学生撤回的（withdrawn_at）不再上屏；记录仍在工作台
   const visible = (doc) => !doc.withdrawn_at && (room.danmaku === 'review' ? doc.status === 'shown' : doc.status !== 'hidden');
@@ -1424,6 +1564,7 @@
       room = next;
       if (anonChanged) applyAnonymous();
       if (!room) {
+        paintPillDot();
         if (had) dropRoom();
         modeSelect.disabled = true;
         setState(picked ? `当前课堂“${esc(picked.name)}”不是${HERE}，这里不显示弹幕` : '没有当前课堂');
@@ -1433,6 +1574,7 @@
       return changed;
     } catch (error) {
       room = null;
+      paintPillDot();
       modeSelect.disabled = true;
       setState('请先<a href="/teacher/" target="_blank" rel="noopener">登录教师工作台</a>');
       return false;
@@ -1524,7 +1666,7 @@
   bar.querySelector('[data-dm-pause]').addEventListener('click', (event) => {
     paused = !paused;
     stage.classList.toggle('is-paused', paused);
-    ctrlWrap.classList.toggle('is-paused-hint', paused);
+    event.currentTarget.classList.toggle('is-paused', paused);
     event.currentTarget.textContent = paused ? '继续' : '暂停';
   });
   // 清屏：撤下现有弹幕，并把已出现过的弹幕移出循环；之后的新弹幕照常显示
