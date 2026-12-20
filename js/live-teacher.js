@@ -295,6 +295,7 @@
     realmSaved = '';
     renderRealms();
     if (!$('[data-panel="insight"]').hidden) renderInsights(true);
+    if (!$('[data-panel="reflect"]').hidden) renderReflect(true);
     if (!$('[data-panel="updates"]').hidden) renderUpdates();
     if (!$('[data-panel="lingtian"]').hidden) ltLoad();   // 2026-11-23：正开着“云间灵田”时按新班级重新读取（数据统计、种田行为分析）
     if (!$('[data-panel="focus"]').hidden) ltFocusLoad();   // 正开着“静修数据”时同样重读
@@ -1602,42 +1603,58 @@
       feedbackProblem = missingTable(error) ? '建议箱的数据表还没有建好：请先在云开发 SQL 编辑器执行 tools/cloudbase-pg-20261010-匿名建议.sql。' : `读取建议失败：${error.message || error}`;
     }
     renderFeedback();
-    loadMoods(rooms);
+    // 2026-12-20 阶段 417：“这堂课感觉怎么样”统计移至“学习心得”板块（renderReflect 内联动调用 loadMoods）
   }
-  // 这堂课感觉怎么样（2026-10-28）：只有各课堂每天笑脸、不高兴的人数（ck_mood_stats），看不到是谁选的
-  async function loadMoods(rooms) {
+  // 这堂课感觉怎么样（2026-10-28）：只有各课堂每天笑脸、不高兴的人数（ck_mood_stats），看不到是谁选的；2026-12-20 阶段 417 移至“学习心得”板块
+  const moodState = { run: 0, key: '', rows: null, at: 0 };
+  async function loadMoods(rooms, force) {
     const box = $('[data-mood-box]');
+    if (!box) return;
+    const roomList = Array.isArray(rooms) ? rooms : [];
+    const ids = roomList.map((room) => Number(room.id) || room.id);
+    const key = `${course.slug}:${state.klass ? state.klass.id : ''}:${ids.join(',')}`;
+    const run = ++moodState.run;
     let rows = [];
-    try {
-      rows = await backend.rpc('ck_mood_stats', { p_classrooms: rooms.map((room) => Number(room.id) || room.id) });
-    } catch (error) {
-      if (!missingFunction(error)) console.warn('[这堂课感觉怎么样]', error);
-      box.hidden = true;
-      return;
+    if (ids.length) {
+      if (!force && moodState.rows && moodState.key === key && Date.now() - moodState.at < 30000) {
+        rows = moodState.rows;
+      } else {
+        try {
+          rows = await backend.rpc('ck_mood_stats', { p_classrooms: ids });
+        } catch (error) {
+          if (run !== moodState.run) return;
+          if (!missingFunction(error)) console.warn('[这堂课感觉怎么样]', error);
+          box.hidden = true;
+          return;
+        }
+        if (run !== moodState.run) return;
+        rows = Array.isArray(rows) ? rows : [];
+        Object.assign(moodState, { key, rows, at: Date.now() });
+      }
     }
-    rows = Array.isArray(rows) ? rows : [];
     const roomName = new Map(state.rooms.map((room) => [String(room.id), room.name]));
     // 2026-11-19 用户：“把每堂课的笑脸数量汇总即可，不用出现具体日期”——按课堂把各天加起来记“人次”
     // （原来每人每天一票；2026-12-03 起每人每堂课一票、选了不能改，以前每天一票留下的旧数据照旧一起加，所以仍叫“人次”）
     const total = new Map();
     rows.forEach((row) => {
-      const key = String(row.classroom);
-      const t = total.get(key) || { up: 0, down: 0 };
+      const keyId = String(row.classroom);
+      const t = total.get(keyId) || { up: 0, down: 0 };
       t.up += Number(row.up) || 0;
       t.down += Number(row.down) || 0;
-      total.set(key, t);
+      total.set(keyId, t);
     });
-    const order = rooms.map((room) => String(room.id)).filter((id) => total.has(id)).concat(Array.from(total.keys()).filter((id) => !rooms.some((room) => String(room.id) === id)));
+    const order = roomList.map((room) => String(room.id)).filter((id) => total.has(id)).concat(Array.from(total.keys()).filter((id) => !roomList.some((room) => String(room.id) === id)));
     box.hidden = false;
-    // 2026-11-22 第二档美化：每个课堂一条比例条（绿色笑脸、灰色不高兴），后面写人次和笑脸占比
-    box.innerHTML = '<b>这堂课感觉怎么样</b>' + (order.map((id) => {
+    // 2026-11-22 第二档美化：每个课堂一条比例条（绿色笑脸、灰色不高兴），后面写人次和笑脸占比；2026-12-20 阶段 417 移至“学习心得”板块并加副标提示
+    const html = '<div class="tw-mood-head"><b>这堂课感觉怎么样</b><small>匿名统计 · 每人每堂课一票</small></div>' + (order.map((id) => {
       const { up, down } = total.get(id);
       const n = up + down;
       const share = n ? Math.round((up * 100) / n) : 0;
       return `<div class="tw-mood-row"><span class="tw-mood-room">${esc(roomName.get(id) || '这堂课')}</span>`
         + `<span class="tw-mood-bar" role="img" aria-label="笑脸 ${up} 人次，不高兴 ${down} 人次"><i class="is-up" style="width:${share}%"></i><i class="is-down" style="width:${n ? 100 - share : 0}%"></i></span>`
         + `<span class="tw-mood-num">😊 ${up} 人次 · ☹️ ${down} 人次${n ? `<small>笑脸 ${share}%</small>` : ''}</span></div>`;
-    }).join('') || `<small>还没有同学选。学生在${PLAIN ? '建议箱上方' : '“课后心得”的 ① 前面'}点笑脸或不高兴的脸，每人每堂课一票、选了不能改。</small>`);   // 2026-12-09 起两门课挪到课后心得
+    }).join('') || `<small>还没有同学选。学生在${PLAIN ? '每次课页面最后' : '“课后心得”的 ① 前面'}点笑脸或不高兴的脸，每人每堂课一票、选了不能改。</small>`);   // 2026-12-09 起两门课挪到课后心得
+    if (box.innerHTML !== html) box.innerHTML = html;
   }
   // 建议是针对一堂课的：习经一个案例（两课时）就是一次课，政经一个案例一次课，用案例标明是哪次课
   const sessionLabel = (caseNo) => {
@@ -7521,6 +7538,21 @@
     $('[data-ins-root]').style.opacity = '';
     $('[data-ins-status]').textContent = '';
     $$('[data-learn-status]').forEach((el) => { el.textContent = ''; });
+    rfState.run += 1;
+    rfState.key = '';
+    rfState.rows = null;
+    rfState.at = 0;
+    rfState.export = null;
+    moodState.run += 1;
+    moodState.key = '';
+    moodState.rows = null;
+    moodState.at = 0;
+    const rfRoot = $('[data-rf-root]');
+    if (rfRoot) rfRoot.textContent = '';
+    const rfStatus = $('[data-rf-status]');
+    if (rfStatus) rfStatus.textContent = '';
+    const moodBox = $('[data-mood-box]');
+    if (moodBox) { moodBox.hidden = true; moodBox.textContent = ''; }
   }
   // 学情分析隐藏姓名（2026-11-19 用户：“学情分析里面可以设置一个按钮，可以一键打开/隐藏图表中学生姓名等个人信息，这样方便我向第三方展示学情”）：
   //   打开后，图表、悬停提示、表格、放大图里的姓名换成“学生01、学生02……”（按学号顺序编号，每次一样），学号换成“••••”。
@@ -8218,7 +8250,11 @@
       ['改标签', '学生没选对标签的，点这条建议左上角的标签，在弹出的小菜单里选课程共建、课程疑问或纯唠嗑就改好了（“未分类”的也可以补上）；学生自己“我提过的建议”里也跟着显示新标签。'],
       ['标记', '想在下节课解答的建议，点它右边的“标记”：标记的排在最前面（上面还可以只看“已标记”），解答完再点一下取消，它就回到原来的位置。标记只有你看得到。'],
       ['匿名', '这里和导出文件里只有内容和提交时间（2026-11-24 以前的建议只记了日期），看不到是谁写的。'],
-      ['这堂课感觉怎么样', '建议箱上方还有“这堂课感觉怎么样”：学生点笑脸或不高兴的脸，每人每堂课一票、选了不能改，这里只显示人数，看不到是谁选的。'],
+    ]);
+    setIntro('reflect', '学生在每次课提交的“这堂课感觉怎么样”与课后心得统计。', [
+      ['这堂课感觉怎么样', '学生在每次课页面最后点笑脸或不高兴的脸，每人每堂课一票、选了不能改，这里只显示人数，看不到是谁选的。'],
+      ['印象最深与掌握情况', '如有概念心得，这里统计各概念的印象最深人数、掌握情况以及每位同学的心得，可按课堂切换或导出 Excel。'],
+      ['隐藏姓名', '给别人看时用，和“学情分析”的“隐藏姓名”是同一个开关。'],
     ]);
     const plainCss = document.createElement('style');
     plainCss.textContent = '.tw-fb-like, .tw-fb-reply { display: none !important; }';
@@ -8305,6 +8341,9 @@
     I.addStyle();
     addReflectStyle();
     paintReflectRooms();
+    const pick = $('[data-rf-room]').value;
+    const pickedRoom = state.rooms.find((item) => String(item.id) === pick);
+    loadMoods(pick === 'all' ? state.rooms : (pickedRoom ? [pickedRoom] : []), force);
     const run = ++rfState.run;
     status.textContent = '正在读取本班的课后心得……';
     let rows;
@@ -8323,7 +8362,6 @@
     privacyMap(people, roster);
     const nameOf = (sid) => people.get(sidKey(sid)) || '';
     const rooms = state.rooms.filter((room) => !isExtra(room.chapter));
-    const pick = $('[data-rf-room]').value;
     const total = core.length;
     const read = `数据读于 ${clock(Date.now())}。${insPrivacy.on ? ' · 已隐藏姓名和学号' : ''}`;
     const T = I.tones;
@@ -8451,6 +8489,12 @@
     const O = window.ClassLive.office;
     O.save(O.xlsxBook(rfState.export.sheets), `${course.title}_${safeName(state.klass.name)}_学习心得_${safeName(rfState.export.name)}_${window.ClassLive.today()}.xlsx`);
   });
+  setInterval(() => {
+    if (!state.klass || $('[data-panel="reflect"]').hidden) return;
+    const pick = $('[data-rf-room]').value;
+    const pickedRoom = state.rooms.find((item) => String(item.id) === pick);
+    loadMoods(pick === 'all' ? state.rooms : (pickedRoom ? [pickedRoom] : []), true);
+  }, 30000);
   // ---------------- 更新说明（2026-11-06 用户：“超过20天以上的更新状态不在学生端的‘更新说明’中显示。但是在教师控制台专门设置一个新的‘更新说明’板块记录所有更新情况。”） ----------------
   //   上半部分：本课程学生页“更新说明”的全部条目（live-core 的 newsList），标出哪些已超过 20 天、学生页不再显示；
   //   下半部分：全部更新记录（构建时从对话记录整理，TEACHER_DATA.updates：编号、日期、内容、上线提交），可搜索
