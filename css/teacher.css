@@ -1529,7 +1529,7 @@ details.tw-up-sec > ul > li { min-width: 0; }
 .tw-up-sec.is-off .tw-up-item > summary b, .tw-up-sec.is-off .tw-up-item > p { color: var(--muted); }
 .tw-up-more { margin: 12px 0 0; text-align: center; }
 
-/* ⑥ 匿名建议：一条一张卡片；往来回复缩进排在建议下面；“这堂课感觉怎么样”每个课堂一条比例条 */
+/* ⑥ 匿名建议（一条一张卡片；往来回复缩进排在建议下面）与学习心得“这堂课感觉怎么样”（每个课堂一条比例条） */
 .tw-fb-list { display: grid; gap: 10px; }
 .tw-fb-card { display: grid; grid-template-columns: 172px minmax(0, 1fr) auto; align-items: start; gap: 8px 18px; padding: 14px 16px;
   border: 1px solid var(--line); border-radius: 14px; background: var(--white); box-shadow: 0 4px 14px rgba(53, 38, 24, .05); }
@@ -1546,6 +1546,9 @@ details.tw-up-sec > ul > li { min-width: 0; }
 .tw-fb-card .tw-fb-thread { margin: 8px 0 0 10px; padding: 2px 0 0 12px; border-top: 0; border-left: 2px solid rgba(35, 101, 95, .22); }
 .tw-fb-card .tw-fb-actions { display: flex; align-items: center; white-space: nowrap; }
 .tw-panel .tw-mood { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 16px; }
+[data-panel="reflect"] .tw-mood { margin: 10px 0 14px; border-radius: 14px; box-shadow: 0 4px 14px rgba(53, 38, 24, .05); }
+.tw-mood-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.tw-mood-head small { font-size: 12.5px; color: var(--muted); }
 .tw-panel .tw-mood[hidden] { display: none; }
 .tw-mood-row { display: grid; grid-template-columns: minmax(90px, 220px) minmax(120px, 1fr) auto; align-items: center; gap: 12px; }
 .tw-mood-room { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
