@@ -14,12 +14,13 @@
   // 表格里的短内容（日期、时间、姓名、学号、班级、状态、按钮等）不折行（2026-10-29 用户截图：“2026-10-27”“李星羽”被拆成两行）：
   // 每次表格重画后，把文字不超过 SHORT_CELL 个字的格子标成 tw-nowrap；弹幕、建议、评语等长文字照常换行。窗口窄时表格在外框里左右滑动
   const SHORT_CELL = 20;
-  let shortPending = 0;
+  let shortQueued = false;
   const keepShortCells = () => {
-    shortPending = 0;
-    $$('.tw-table td:not(.tw-nowrap)').forEach((cell) => { if (cell.textContent.trim().length <= SHORT_CELL) cell.classList.add('tw-nowrap'); });
+    shortQueued = false;
+    $$('.tw-table td:not(.tw-nowrap):not(.empty)').forEach((cell) => { if (cell.textContent.trim().length <= SHORT_CELL) cell.classList.add('tw-nowrap'); });
   };
-  new MutationObserver(() => { if (!shortPending) shortPending = setTimeout(keepShortCells, 30); })   // 不用 requestAnimationFrame：工作台在后台标签页时它不跑
+  // 2026-12-21 阶段 419：改用 queueMicrotask 在本帧绘制前补上 tw-nowrap（不再延迟 30ms 等绘完再跳回，彻底消除刷新时的表格列宽频闪）
+  new MutationObserver(() => { if (!shortQueued) { shortQueued = true; queueMicrotask(keepShortCells); } })
     .observe(document.body, { childList: true, subtree: true });
   const store = {
     get: (key) => { try { return localStorage.getItem('teacher:' + key); } catch (error) { return null; } },
@@ -293,6 +294,7 @@
     renderCheckins();
     realmResult = null;
     realmSaved = '';
+    if (gradebook) gradebook.onClassChange();
     renderRealms();
     if (!$('[data-panel="insight"]').hidden) renderInsights(true);
     if (!$('[data-panel="reflect"]').hidden) renderReflect(true);
@@ -1439,12 +1441,31 @@
   }
 
   // ---------------- 数据同步 ----------------
+  const setText = (el, value) => {
+    if (!el) return;
+    const text = String(value);
+    if (el.textContent !== text) el.textContent = text;
+  };
   const setLive = (text, bad) => {
     const badge = $('[data-live-state]');
-    badge.textContent = text;
+    setText(badge, text);
     badge.classList.toggle('is-bad', Boolean(bad));
   };
+  let renderAllFrame = 0;
+  let renderAllTimer = 0;
+  const cancelScheduledRender = () => {
+    if (renderAllFrame) { cancelAnimationFrame(renderAllFrame); renderAllFrame = 0; }
+    if (renderAllTimer) { clearTimeout(renderAllTimer); renderAllTimer = 0; }
+  };
+  // 2026-12-21 阶段 419：多条实时通道（checkins/choices/answers/danmaku）同批回调合并为同一帧渲染，减少冗余重绘
+  const scheduleRenderAll = () => {
+    if (renderAllFrame || renderAllTimer) return;
+    const flush = () => { renderAllFrame = 0; renderAllTimer = 0; renderAll(); };
+    if (!document.hidden && typeof requestAnimationFrame === 'function') renderAllFrame = requestAnimationFrame(flush);
+    else renderAllTimer = setTimeout(flush, 60);
+  };
   function stopWatching() {
+    cancelScheduledRender();
     state.stops.forEach((stop) => stop());
     state.stops = [];
   }
@@ -1473,7 +1494,7 @@
         if (kind === 'checkins' && docs.length !== state.docs.checkins.length) presenceAfterJoin();
         state.docs[kind] = docs;
         setLive(`${mode()} · ${clock(Date.now())}`);
-        renderAll();
+        scheduleRenderAll();
       }, (error) => {
         console.error(error);
         setLive('读取数据失败，请刷新页面或重新登录', true);
@@ -4119,7 +4140,7 @@
     const put = (selector, value) => {
       const el = $(selector);
       if (!el) return;
-      el.textContent = value;
+      setText(el, value);
       const box = el.closest('.tw-stat');
       if (box) box.classList.toggle('is-quiet', !Number(value));
     };
@@ -4139,15 +4160,20 @@
   $('[data-checkin-search]').addEventListener('input', renderCheckins);
   $('[data-checkin-date]').addEventListener('change', renderCheckins);
   // 日期选项：本课堂有登录记录的每一天，附当天登录人数；返回当前选择（空＝全部日期）
+  let lastCheckinDayHtml = '';
   function checkinDay() {
     const select = $('[data-checkin-date]');
     const counts = new Map();
     state.docs.checkins.forEach((doc) => { const set = counts.get(dayOf(doc)) || new Set(); set.add(doc.sid); counts.set(dayOf(doc), set); });
     const days = Array.from(counts.keys()).filter(Boolean).sort();
     const chosen = days.includes(select.value) ? select.value : '';
-    select.innerHTML = `<option value="">全部日期${days.length > 1 ? `（${days.length} 天）` : ''}</option>`
+    const html = `<option value="">全部日期${days.length > 1 ? `（${days.length} 天）` : ''}</option>`
       + days.map((day) => `<option value="${day}">${day}（${counts.get(day).size} 人）</option>`).join('');
-    select.value = chosen;
+    if (html !== lastCheckinDayHtml) {
+      select.innerHTML = html;
+      lastCheckinDayHtml = html;
+    }
+    if (select.value !== chosen) select.value = chosen;
     select.hidden = days.length < 2 && !chosen;
     return chosen;
   }
@@ -4182,16 +4208,21 @@
     if (state.room && state.room.is_current) days.add(window.ClassLive.today());
     return Array.from(days);
   };
+  let lastLeavesHtml = '';
   function renderLeaves() {
     const box = $('[data-leave-box]');
     if (!box) return;
     const rows = state.leaves.slice().sort((a, b) => String(b.start_day).localeCompare(String(a.start_day)) || Number(b.id) - Number(a.id));
     box.hidden = !state.klass;
-    $('[data-leave-count]').textContent = rows.length ? `（${rows.length} 条）` : '（暂无）';
-    $('[data-leave-rows]').innerHTML = rows.map((row) => `<tr><td class="tw-nowrap">${esc(leaveRange(row))}</td><td>${esc(row.sid)}</td><td>${esc(row.name)}</td>
+    setText($('[data-leave-count]'), rows.length ? `（${rows.length} 条）` : '（暂无）');
+    const html = rows.map((row) => `<tr><td class="tw-nowrap">${esc(leaveRange(row))}</td><td class="tw-nowrap">${esc(row.sid)}</td><td class="tw-nowrap">${esc(row.name)}</td>
       <td>${esc(row.reason)}</td><td class="tw-nowrap">${esc(isoDay(millis(row.created_at)))} ${esc(clock(millis(row.created_at)).slice(0, 5))}</td>
-      <td class="tw-col-action"><button type="button" class="tw-trash" data-leave-delete="${esc(row.id)}" title="撤销这条请假" aria-label="撤销 ${esc(row.name)} 的请假">${TRASH_ICON}</button></td></tr>`).join('')
+      <td class="tw-col-action tw-nowrap"><button type="button" class="tw-trash" data-leave-delete="${esc(row.id)}" title="撤销这条请假" aria-label="撤销 ${esc(row.name)} 的请假">${TRASH_ICON}</button></td></tr>`).join('')
       || '<tr><td colspan="6" class="empty">本班还没有同学请假。</td></tr>';
+    if (html !== lastLeavesHtml) {
+      $('[data-leave-rows]').innerHTML = html;
+      lastLeavesHtml = html;
+    }
   }
   $('[data-leave-rows]').addEventListener('click', async (event) => {
     const trash = event.target.closest('[data-leave-delete]');
@@ -4227,10 +4258,12 @@
   async function loadPresence() {
     const room = state.room;
     if (!room) return;
+    const roomKey = String(room.id);
     try {
       const rows = await backend.fetchAll('presence', { classroom: Number(room.id) || room.id });
+      if (!state.room || String(state.room.id) !== roomKey) return;
       // lt：从云间灵田报到的时间（2026-11-22，ck_presence.lt_seen）；ltKnown：后台已经有这一列（还没执行 SQL 时没有，“灵田在线”显示“—”）
-      state.presence = { room: String(room.id), map: new Map(rows.map((row) => [sidKey(row.sid), millis(row.last_seen)])),
+      state.presence = { room: roomKey, map: new Map(rows.map((row) => [sidKey(row.sid), millis(row.last_seen)])),
         lt: new Map(rows.filter((row) => row.lt_seen).map((row) => [sidKey(row.sid), millis(row.lt_seen)])),
         ltKnown: !rows.length || rows.some((row) => 'lt_seen' in row),
         // focus：从静修报到的时间（2026-11-23，ck_presence.focus_seen）；focusKnown：后台已经有这一列
@@ -4238,7 +4271,10 @@
         focusKnown: !rows.length || rows.some((row) => 'focus_seen' in row) };
     } catch (error) {
       if (!missingTable(error)) console.warn('[在线状态]', error);
-      state.presence = { room: String(room.id), map: new Map(), lt: new Map(), ltKnown: false, focus: new Map(), focusKnown: false };
+      // 2026-12-21 阶段 419：同一课堂后台轮询偶发超时或波动时保留上一次在线状态，避免全部绿点瞬间闪灭再闪亮
+      if (missingTable(error) || state.presence.room !== roomKey) {
+        state.presence = { room: roomKey, map: new Map(), lt: new Map(), ltKnown: false, focus: new Map(), focusKnown: false };
+      }
     }
     await loadToday();
   }
@@ -4276,11 +4312,11 @@
     const at = state.room && state.presence.room === String(state.room.id) && state.presence.focus ? state.presence.focus.get(sidKey(sid)) || 0 : 0;
     return Boolean(at) && Date.now() - at < ONLINE_MS;
   };
-  const onlineDot = (sid) => {
+  const onlineDotInfo = (sid) => {
     const at = seenAt(sid);
-    if (!at) return '';
+    if (!at) return { show: false, on: false, title: '', aria: '' };
     const on = Date.now() - at < ONLINE_MS;
-    return `<i class="tw-dot${on ? ' is-on' : ''}" title="${on ? '在线' : '不在线'}（最近一次在线 ${clock(at).slice(0, 5)}）" aria-label="${on ? '在线' : '不在线'}"></i>`;
+    return { show: true, on, title: `${on ? '在线' : '不在线'}（最近一次在线 ${clock(at).slice(0, 5)}）`, aria: on ? '在线' : '不在线' };
   };
   // 每 20 秒（加入名单页开着、工作台在前台时）、回到工作台窗口时：重新读取在线状态
   const refreshPresence = async () => {
@@ -4298,50 +4334,146 @@
     presenceSoon = setTimeout(refreshPresence, 4000);
   };
   // 旁听名单（2026-11-05）：只列出，不计入上面的统计
-  function renderAuditors() {
+  function renderAuditors(dayArg) {
     const box = $('[data-audit-list]');
     if (!box) return;
-    const day = checkinDay();
+    const day = dayArg === undefined ? checkinDay() : dayArg;
     const people = new Map();
     (state.auditors || []).filter((doc) => !day || dayOf(doc) === day).forEach((doc) => { if (!people.has(sidKey(doc.sid))) people.set(sidKey(doc.sid), doc); });
     box.hidden = !people.size;
-    box.textContent = people.size ? `旁听 ${people.size} 人（点名册外、老师允许旁听，凭这堂课的课堂码进来；只能看内容和做题，答案只在本人设备上，不计入上面的统计和修为）：`
+    const text = people.size ? `旁听 ${people.size} 人（点名册外、老师允许旁听，凭这堂课的课堂码进来；只能看内容和做题，答案只在本人设备上，不计入上面的统计和修为）：`
       + Array.from(people.values()).map((doc) => `${doc.name}（${doc.sid}）`).join('、') : '';
+    setText(box, text);
+  }
+  // 2026-12-21 阶段 419：加入名单按学号/行键就地增量更新，只改实际变化的单元格；
+  // 姓名列的在线绿点节点（<i class="tw-dot">）全程复用不销毁，短内容列首帧自带 tw-nowrap，消除刷新频闪且不降低刷新实时性
+  let lastCheckinHeadHtml = '';
+  const cellCls = (base, plainText) => {
+    const short = String(plainText || '').trim().length <= SHORT_CELL;
+    return [base || '', short ? 'tw-nowrap' : ''].filter(Boolean).join(' ');
+  };
+  const deleteBtnHtml = (row, extra) => `<button type="button" class="tw-trash" data-student-delete="${esc(row.sid)}"${extra ? ' data-student-extra="1"' : ''} title="${extra ? '把这位班外同学从本班移除' : '删除该学生在本课堂的记录'}" aria-label="${extra ? `把 ${esc(Array.from(row.names).join('、'))} 从本班移除` : `删除 ${esc(Array.from(row.names).join('、'))} 在本课堂的记录`}">${TRASH_ICON}</button>`;
+  function patchCheckinRows(tbody, specs) {
+    const existing = new Map();
+    Array.from(tbody.children).forEach((tr) => {
+      if (tr.dataset && tr.dataset.rowKey) existing.set(tr.dataset.rowKey, tr);
+    });
+    const used = new Set();
+    specs.forEach((spec, idx) => {
+      let tr = existing.get(spec.key);
+      if (!tr || used.has(tr)) {
+        tr = document.createElement('tr');
+        tr.dataset.rowKey = spec.key;
+      }
+      used.add(tr);
+      if (tr.className !== spec.cls) tr.className = spec.cls;
+      while (tr.children.length > spec.cells.length) tr.lastElementChild.remove();
+      spec.cells.forEach((cell, cIdx) => {
+        let td = tr.children[cIdx];
+        if (!td) {
+          td = document.createElement('td');
+          tr.appendChild(td);
+        }
+        const wantColspan = cell.colspan || 1;
+        if (td.colSpan !== wantColspan) td.colSpan = wantColspan;
+        const wantCls = cell.cls || '';
+        if (td.className !== wantCls) td.className = wantCls;
+        if (cell.kind === 'name') {
+          let dot = td._dot;
+          let label = td._label;
+          if (!dot || !label || dot.parentNode !== td || label.parentNode !== td) {
+            td.textContent = '';
+            dot = document.createElement('i');
+            dot.className = 'tw-dot';
+            label = document.createElement('span');
+            td.append(dot, label);
+            td._dot = dot;
+            td._label = label;
+            td._html = undefined;
+          }
+          const d = cell.dot;
+          if (dot.hidden !== !d.show) dot.hidden = !d.show;
+          const dotCls = d.on ? 'tw-dot is-on' : 'tw-dot';
+          if (dot.className !== dotCls) dot.className = dotCls;
+          if (dot.title !== d.title) dot.title = d.title;
+          if (d.aria) {
+            if (dot.getAttribute('aria-label') !== d.aria) dot.setAttribute('aria-label', d.aria);
+          } else if (dot.hasAttribute('aria-label')) {
+            dot.removeAttribute('aria-label');
+          }
+          if (label.textContent !== cell.name) label.textContent = cell.name;
+        } else {
+          if (td._dot) { td._dot = null; td._label = null; }
+          if (td._html !== cell.html) {
+            td.innerHTML = cell.html;
+            td._html = cell.html;
+          }
+        }
+      });
+      const currentAt = tbody.children[idx];
+      if (currentAt !== tr) tbody.insertBefore(tr, currentAt || null);
+    });
+    Array.from(tbody.children).forEach((tr) => { if (!used.has(tr)) tr.remove(); });
   }
   function renderCheckins() {
-    renderAuditors();
+    const day = checkinDay();
+    renderAuditors(day);
     const submitted = submissions();
     const total = CONCEPT ? 0 : roomTotal();
     const progress = new Map(CONCEPT ? homeworkRows().map((doc) => [doc.sid, { done: doc.progress, total: doc.total }])
       : Array.from(caseProgress().entries()).map(([sid, row]) => [sid, { done: row.keys.size, total }]));
     // 2026-11-22：全部递交是绿色小标签＋时间；做了一部分的写题数、下面一条细进度条；还没有递交是灰色小标签（原来一律红字）
-    const workCell = (sid) => {
+    const workCellSpec = (sid) => {
       const done = submitted.get(sid);
       const work = progress.get(sid);
-      return `<td class="tw-nowrap">${done ? statusTag('全部递交', 'ok') + whenSmall(clock(done)) : work ? progLine(`已递交 ${work.done}/${work.total} 题`, work.done, work.total) : statusTag('还没有递交')}</td>`;
+      return {
+        cls: 'tw-nowrap',
+        html: done ? statusTag('全部递交', 'ok') + whenSmall(clock(done)) : work ? progLine(`已递交 ${work.done}/${work.total} 题`, work.done, work.total) : statusTag('还没有递交'),
+      };
     };
     const query = $('[data-checkin-search]').value.trim();
     const hit = (values) => !query || values.some((value) => String(value || '').includes(query));
     const roster = rosterOf();
     const hasRoster = roster.length > 0;
     ['[data-roster-filter]', '[data-roster-export]', '[data-attendance-export]', '[data-roster-stats]', '[data-attend-menu]'].forEach((selector) => { $(selector).hidden = !hasRoster; });
-    const day = checkinDay();
     const joinedList = students(day);
     // 现在在线：本课堂所有登录过的学号里，2 分钟内报到过的人数（与按日期查看无关）
     const onlineCount = students().filter((row) => isOnline(row.sid)).length;
-    $('[data-online-count]').textContent = onlineCount;
+    setText($('[data-online-count]'), onlineCount);
     // 2026-11-22：统计条里的“现在在线”换成“已全部递交”（“现在在线”放到上面“我的课堂”的四项统计里）
-    $('[data-roster-done]').textContent = submitted.size;
+    setText($('[data-roster-done]'), submitted.size);
     $('[data-roster-done]').closest('.tw-stat').classList.toggle('is-quiet', !submitted.size);
+    const head = $('[data-checkin-head]');
+    const tbody = $('[data-checkin-rows]');
     if (!hasRoster) {
-      $('[data-checkin-head]').innerHTML = `<tr><th>#</th><th>学号</th><th>姓名</th><th>班级</th><th>小组</th><th>${day ? `登录时间（${shortDay(day)}）` : '登录记录'}</th><th>递交情况</th><th>备注</th>${ACTION_HEAD}</tr>`;
+      const headHtml = `<tr><th>#</th><th>学号</th><th>姓名</th><th>班级</th><th>小组</th><th>${day ? `登录时间（${shortDay(day)}）` : '登录记录'}</th><th>递交情况</th><th>备注</th>${ACTION_HEAD}</tr>`;
+      if (headHtml !== lastCheckinHeadHtml) { head.innerHTML = headHtml; lastCheckinHeadHtml = headHtml; }
       const rows = joinedList.filter((row) => hit([row.sid, row.class_name, row.group_name, ...row.names]));
-      $('[data-checkin-rows]').innerHTML = rows.map((row, index) => {
+      const specs = rows.length ? rows.map((row, index) => {
         const names = Array.from(row.names);
         const remark = names.length > 1 ? `同一学号填写了不同姓名：${names.join('、')}` : '';
-        return `<tr><td>${index + 1}</td><td>${esc(row.sid)}</td><td class="tw-nowrap">${onlineDot(row.sid)}${esc(names[0])}</td><td>${esc(row.class_name)}</td><td>${esc(row.group_name)}</td><td>${esc(loginText(row, day))}</td>
-          ${workCell(row.sid)}<td class="warn">${esc(remark)}</td>${deleteCell(row)}</tr>`;
-      }).join('') || `<tr><td colspan="9" class="empty">${day ? '这一天没有登录记录。' : '还没有学生加入这个课堂。把课堂码或加入链接展示给学生。'}</td></tr>`;
+        const loginStr = loginText(row, day);
+        return {
+          key: `s:${sidKey(row.sid)}`,
+          cls: '',
+          cells: [
+            { cls: 'tw-nowrap', html: String(index + 1) },
+            { cls: 'tw-nowrap', html: esc(row.sid) },
+            { kind: 'name', cls: 'tw-nowrap', name: names[0] || '', dot: onlineDotInfo(row.sid) },
+            { cls: cellCls('', row.class_name), html: esc(row.class_name) },
+            { cls: cellCls('', row.group_name), html: esc(row.group_name) },
+            { cls: cellCls('', loginStr), html: esc(loginStr) },
+            workCellSpec(row.sid),
+            { cls: cellCls('warn', remark), html: esc(remark) },
+            { cls: 'tw-col-action tw-nowrap', html: deleteBtnHtml(row) },
+          ],
+        };
+      }) : [{
+        key: 'empty-noroster',
+        cls: '',
+        cells: [{ cls: 'empty', colspan: 9, html: day ? '这一天没有登录记录。' : '还没有学生加入这个课堂。把课堂码或加入链接展示给学生。' }],
+      }];
+      patchCheckinRows(tbody, specs);
       return;
     }
     // 按点名册核对：已登录 / 请假 / 未登录 / 名单外（请假看选中的那一天；全部日期时看本课堂各上课日）
@@ -4352,36 +4484,67 @@
     const scope = day ? [day] : roomDays();
     const leaveOf = new Map(roster.map((person) => [sidKey(person.sid), leavesOf(person.sid, scope)]));
     const onLeave = roster.filter((person) => !joined.has(sidKey(person.sid)) && leaveOf.get(sidKey(person.sid)).length).length;
-    $('[data-roster-total]').textContent = roster.length;
-    $('[data-roster-present]').textContent = present;
-    $('[data-roster-leave]').textContent = onLeave;
-    $('[data-roster-absent]').textContent = roster.length - present - onLeave;
-    $('[data-roster-extra]').textContent = extra.length;
+    setText($('[data-roster-total]'), roster.length);
+    setText($('[data-roster-present]'), present);
+    setText($('[data-roster-leave]'), onLeave);
+    setText($('[data-roster-absent]'), roster.length - present - onLeave);
+    setText($('[data-roster-extra]'), extra.length);
     // 统计条的图标：有人请假、名单外登录时黄色，有人未登录时红色，是 0 时灰色
     const tone = (selector, n, on) => { const box = $(selector).closest('.tw-stat'); box.classList.toggle(on, n > 0); box.classList.toggle('is-quiet', !n); };
     tone('[data-roster-leave]', onLeave, 'is-wait');
     tone('[data-roster-absent]', roster.length - present - onLeave, 'is-alert');
     tone('[data-roster-extra]', extra.length, 'is-wait');
     const filter = $('[data-roster-filter]').value;
-    $('[data-checkin-head]').innerHTML = `<tr><th>#</th><th>学号</th><th>姓名</th><th>${day ? `${shortDay(day)} 登录` : '本次课堂'}</th><th>班级 / 小组</th><th>递交情况</th><th>备注</th>${ACTION_HEAD}</tr>`;
+    const headHtml = `<tr><th>#</th><th>学号</th><th>姓名</th><th>${day ? `${shortDay(day)} 登录` : '本次课堂'}</th><th>班级 / 小组</th><th>递交情况</th><th>备注</th>${ACTION_HEAD}</tr>`;
+    if (headHtml !== lastCheckinHeadHtml) { head.innerHTML = headHtml; lastCheckinHeadHtml = headHtml; }
     const rosterRows = filter === 'extra' ? [] : roster.map((person, index) => ({ person, index, row: joined.get(sidKey(person.sid)) }))
       .filter(({ person, row }) => filter === 'all' || (filter === 'present' ? row : filter === 'leave' ? !row && leaveOf.get(sidKey(person.sid)).length : !row && !leaveOf.get(sidKey(person.sid)).length))
       .filter(({ person, row }) => hit([person.sid, person.name, person.class, row && row.group_name, ...(row ? Array.from(row.names) : [])]));
     const extraRows = filter === 'all' || filter === 'extra' ? extra.filter((row) => hit([row.sid, row.class_name, row.group_name, ...row.names])) : [];
-    $('[data-checkin-rows]').innerHTML = rosterRows.map(({ person, index, row }) => {
+    const specs = rosterRows.map(({ person, index, row }) => {
       const names = row ? Array.from(row.names) : [];
       const leave = leaveOf.get(sidKey(person.sid));
       const leaveText = leave.length ? `请假（${leave.map((item) => `${leaveRange(item)}：${item.reason}`).join('；')}） ` : '';
       const makeupText = row && row.makeup ? `请假补做（${Array.from(row.makeup).sort().map(shortDay).join('、')} 登录补交） ` : '';
       const remark = leaveText + makeupText + (person.extra ? '班外（老师已允许） ' : '') + (row && !names.includes(person.name) ? `登录时填写的姓名：${names.join('、')}` : names.length > 1 ? `同一学号填写了不同姓名：${names.join('、')}` : '');
-      return `<tr class="${row ? '' : leave.length ? 'tw-leave' : 'tw-absent'}"><td>${index + 1}</td><td>${esc(person.sid)}</td><td class="tw-nowrap">${onlineDot(person.sid)}${esc(person.name)}</td>
-        <td class="tw-nowrap">${row ? statusTag('已登录', 'ok') + loginWhen(row, day) : leave.length ? statusTag('请假', 'warn') : statusTag('未登录', 'bad')}</td>
-        <td>${esc((row && row.class_name) || person.class || '')}${row && row.group_name ? ` / ${esc(row.group_name)}` : ''}</td>
-        ${row ? workCell(row.sid) : '<td></td>'}<td class="warn">${esc(remark)}</td>${person.extra ? deleteCell(row || { sid: person.sid, names: new Set([person.name]) }, true) : row ? deleteCell(row) : '<td></td>'}</tr>`;
-    }).join('') + extraRows.map((row) => `<tr class="tw-extra"><td>外</td><td>${esc(row.sid)}</td><td class="tw-nowrap">${onlineDot(row.sid)}${esc(Array.from(row.names).join('、'))}</td>
-        <td class="tw-nowrap">${statusTag('名单外登录', 'warn')}${loginWhen(row, day)}</td><td>${esc(row.class_name)}${row.group_name ? ` / ${esc(row.group_name)}` : ''}</td>${workCell(row.sid)}
-        <td class="warn">学号不在点名册里（可能填错学号，或不是本班学生）</td>${deleteCell(row)}</tr>`).join('')
-      || '<tr><td colspan="8" class="empty">没有符合条件的学生。</td></tr>';
+      const groupStr = `${(row && row.class_name) || person.class || ''}${row && row.group_name ? ` / ${row.group_name}` : ''}`;
+      return {
+        key: `r:${sidKey(person.sid)}`,
+        cls: row ? '' : leave.length ? 'tw-leave' : 'tw-absent',
+        cells: [
+          { cls: 'tw-nowrap', html: String(index + 1) },
+          { cls: 'tw-nowrap', html: esc(person.sid) },
+          { kind: 'name', cls: 'tw-nowrap', name: person.name || '', dot: onlineDotInfo(person.sid) },
+          { cls: 'tw-nowrap', html: row ? statusTag('已登录', 'ok') + loginWhen(row, day) : leave.length ? statusTag('请假', 'warn') : statusTag('未登录', 'bad') },
+          { cls: cellCls('', groupStr), html: esc(groupStr) },
+          row ? workCellSpec(row.sid) : { cls: 'tw-nowrap', html: '' },
+          { cls: cellCls('warn', remark), html: esc(remark) },
+          { cls: 'tw-col-action tw-nowrap', html: person.extra ? deleteBtnHtml(row || { sid: person.sid, names: new Set([person.name]) }, true) : row ? deleteBtnHtml(row) : '' },
+        ],
+      };
+    }).concat(extraRows.map((row) => {
+      const groupStr = `${row.class_name || ''}${row.group_name ? ` / ${row.group_name}` : ''}`;
+      const remark = '学号不在点名册里（可能填错学号，或不是本班学生）';
+      return {
+        key: `x:${sidKey(row.sid)}`,
+        cls: 'tw-extra',
+        cells: [
+          { cls: 'tw-nowrap', html: '外' },
+          { cls: 'tw-nowrap', html: esc(row.sid) },
+          { kind: 'name', cls: 'tw-nowrap', name: Array.from(row.names).join('、'), dot: onlineDotInfo(row.sid) },
+          { cls: 'tw-nowrap', html: statusTag('名单外登录', 'warn') + loginWhen(row, day) },
+          { cls: cellCls('', groupStr), html: esc(groupStr) },
+          workCellSpec(row.sid),
+          { cls: cellCls('warn', remark), html: esc(remark) },
+          { cls: 'tw-col-action tw-nowrap', html: deleteBtnHtml(row) },
+        ],
+      };
+    }));
+    patchCheckinRows(tbody, specs.length ? specs : [{
+      key: 'empty-roster',
+      cls: '',
+      cells: [{ cls: 'empty', colspan: 8, html: '没有符合条件的学生。' }],
+    }]);
   }
   // 删除某个学生在本课堂的记录（加入、选择、作答、作业、弹幕），其他课堂不受影响
   $('[data-checkin-rows]').addEventListener('click', async (event) => {
@@ -6288,7 +6451,9 @@
     return payload;
   };
 
-  async function computeRealms() {
+  async function computeRealms(overrideCutoffMs, forceFresh) {
+    const freezeCutoff = overrideCutoffMs > 0 ? overrideCutoffMs
+      : (gradebook && gradebook.getFreezeState().effective ? gradebook.getFreezeState().cutoffMs : 0);
     const rooms = (await backend.fetchAll('classrooms', { course: course.slug })).filter((room) => sameClass(room, state.klass));
     const roomUnit = new Map(rooms.map((room) => [String(room.id), room.chapter]));
     const reviewRoom = new Set(rooms.filter((room) => room.danmaku === 'review').map((room) => String(room.id)));   // 审核模式：只算已通过的
@@ -6299,22 +6464,45 @@
     const classId = Number(state.klass.id) || state.klass.id;
     const orNone = (fallback, also) => (error) => { if (missingTable(error) || (also && missingFunction(error))) return fallback; throw error; };
     const [lists, bonusRows, practiceList, ltMap, leaves] = await Promise.all([
-      Promise.all(kinds.map((kind) => classData.get(kind, rooms))),
+      Promise.all(kinds.map((kind) => classData.get(kind, rooms, Boolean(forceFresh)))),
       // 额外修为：ck_bonus 各类（猜词第一 wordgame、猜谜抢答 puzzle、PK、辩论 debate、经营沙盘 biz、匿名建议 feedback、
       // 2026-11-05 起：建议被点赞采纳 adopt、点笑脸 mood、一周登录满 3 天 week；时间轴排排站 timeline、分组讨论 discuss、随机抢答 rush、小资料闯关 quest；
       // 2026-12-17 起课后心得 reflect（每堂课第一次交上写好的心得 +5，后台 ck_reflect_save）；
       // 2026-12-03 起 PK 对决·全班分队的擂台、因果链、数据猜猜猜 team，名称见 BONUS_KIND_NAME）；后台还没有这张表时按 0 算
-      classData.get('bonus', rooms).catch(orNone([])),
+      classData.get('bonus', rooms, Boolean(forceFresh)).catch(orNone([])),
       // 修炼场（2026-10-22）：本班每人在本课程修炼场累计得到的修为（后台已按每天上限、每题一次核对；还没建表时按 0 算）
       backend.rpc('ck_practice_totals', { p_course: course.slug, p_class: classId }).catch(orNone([], true)),
       // 云间灵田（2026-11-15）：服丹折算的网站修为（后台已按每天 1、每周 5、学期为满分 3% 的上限记好；还没建好时按 0 算）
       backend.rpc('lt_points', { p_course: course.slug, p_class: classId }).catch(orNone({}, true)),
       backend.fetchAll('leaves', { class_id: classId }).catch(orNone([])),
     ]);
-    kinds.forEach((kind, i) => { docs[kind] = lists[i].filter((doc) => roomUnit.has(String(doc.classroom)) && !doc.auditor); });   // 旁听不计修为
+    const beforeFreeze = (doc) => {
+      if (!freezeCutoff) return true;
+      const at = serverAt(doc);
+      return !at || at <= freezeCutoff;
+    };
+    kinds.forEach((kind, i) => {
+      let filtered = lists[i].filter((doc) => roomUnit.has(String(doc.classroom)) && !doc.auditor);   // 旁听不计修为
+      if (freezeCutoff) {
+        if (kind === 'homework') {
+          filtered = filtered.map((doc) => {
+            const kept = {};
+            const docAt = serverAt(doc);
+            Object.entries(doc.payload || {}).forEach(([k, entry]) => {
+              const eAt = entry && entry.at ? millis(entry.at) : docAt;
+              if (!eAt || eAt <= freezeCutoff) kept[k] = entry;
+            });
+            return { ...doc, payload: kept };
+          });
+        } else {
+          filtered = filtered.filter(beforeFreeze);
+        }
+      }
+      docs[kind] = filtered;
+    });
     const gameBonus = new Map();
     const gameKinds = new Map();   // 学号 → { 种类: 修为 }（2026-12-03：修为表“额外加分”悬停明细、导出用）
-    bonusRows.filter((doc) => roomUnit.has(String(doc.classroom)))
+    bonusRows.filter((doc) => roomUnit.has(String(doc.classroom)) && beforeFreeze(doc))
       .forEach((doc) => {
         const key = sidKey(doc.sid);
         gameBonus.set(key, (gameBonus.get(key) || 0) + (Number(doc.points) || 0));
@@ -6511,7 +6699,7 @@
         let likes = 0;
         (info.danmaku.get(person.sid) || []).forEach((doc) => {
           if (doc.gift || doc.withdrawn_at || doc.status === 'hidden') return;
-          if (doc.liked_at) likes += 1;   // 老师点赞的（点赞即认可，审核模式下也算）
+          if (doc.liked_at && (!freezeCutoff || millis(doc.liked_at) <= freezeCutoff)) likes += 1;   // 老师点赞的（点赞即认可，审核模式下也算）
           if (reviewRoom.has(String(doc.classroom)) && doc.status !== 'shown') return;
           const text = meaningful(String(doc.text || '').replace(/^(【[^】]{1,12}】\s*)+/, ''));
           if (text.length >= 4) said.add(text);
@@ -6554,7 +6742,7 @@
       }
     });
     rows.sort((a, b) => b.points - a.points || String(a.sid).localeCompare(String(b.sid)));
-    return { rows, max, units: perUnit.filter((info) => info.held).length, total: units.length, meetings: units.reduce((s, u) => s + u.meetings, 0) };
+    return { rows, max, units: perUnit.filter((info) => info.held).length, total: units.length, meetings: units.reduce((s, u) => s + u.meetings, 0), cutoffMs: freezeCutoff };
   }
 
   // 没有选中课堂时，试用特效用本课程第一个投屏页
@@ -6781,9 +6969,10 @@
     }).join('')
       || '<tr><td colspan="14" class="empty">本班还没有学生记录。</td></tr>';
     renderSects();
+    if (gradebook) gradebook.onRealmUpdated();
   }
-  async function refreshRealms(save, quiet) {
-    if (!state.klass) return;
+  async function refreshRealms(save, quiet, overrideCutoffMs, forceFresh) {
+    if (!state.klass) return false;
     // 只用这一个班的结果（2026-11-29 用户：“2648班的修为榜、灵根好像都出bug了，修为榜不是这个班的，灵根很多统计为0？”）：
     //   结算要读很多记录、算几秒到几十秒。以前算到一半换了班，后半段读的是新班的点名册和上课范围，保存时又按“这时选中的班”存，
     //   上一个班的名单和成绩会存进新切到的班（新班修为榜成了别班的，灵根的悟性、根基成了 0），还把新班记成“刚结算过”。
@@ -6793,33 +6982,37 @@
     const status = $('[data-realm-status]');
     if (!quiet) status.textContent = realmResult && realmResult.saved ? savedNote() : '正在读取本班各次课的记录并计算……';
     realmBusy += 1;
+    let ok = false;
     try {
-      const result = await computeRealms();
-      if (gen !== classGen) return;   // 算的时候换过班：作废
+      const result = await computeRealms(overrideCutoffMs, forceFresh);
+      if (gen !== classGen) return false;   // 算的时候换过班：作废
       realmResult = result;
       await loadSects();
       if (save) {
-        if (gen !== classGen) return;   // 读宗门名单的时候换过班：作废，不保存
+        if (gen !== classGen) return false;   // 读宗门名单的时候换过班：作废，不保存
         const rows = result.rows.filter((row) => row.inRoster)
           .map((row) => ({ sid: row.sid, name: row.name, points: row.points, max: row.max, realm: row.realm, stage: row.stage, detail: row.detail }));
         await backend.rpc('ck_save_realms', { p_course: course.slug, p_class: Number(klass.id) || klass.id, p_rows: rows });
         store.set(`realm-saved:${course.slug}:${klass.id}`, String(Date.now()));
-        if (gen !== classGen) return;   // 保存的时候换了班：已经存到原来那个班，界面不再管它
+        if (gen !== classGen) return false;   // 保存的时候换了班：已经存到原来那个班，界面不再管它
         realmSaved = ` 已于 ${clock(Date.now())} 更新 ${rows.length} 位同学的称号。`;
         await loadSects();   // 结算时后台已同步宗门弟子的修为
       }
-      if (!quiet || save) status.textContent = save ? `已结算并更新称号（${clock(Date.now())}）。学生刷新页面后看到新境界。` : '已重新计算（尚未保存）。点“结算修为并更新学生称号”后学生端才会更新。';
+      ok = true;
+      const cutNote = result.cutoffMs ? `（已按封榜时刻 ${window.ClassLiveGradebook ? window.ClassLiveGradebook.fmtBj(result.cutoffMs) : ''} 截止）` : '';
+      if (!quiet || save) status.textContent = save ? `已结算并更新称号（${clock(Date.now())}）${cutNote}。学生刷新页面后看到新境界。` : `已重新计算${cutNote}（尚未保存）。点“结算修为并更新学生称号”后学生端才会更新。`;
     } catch (error) {
       console.error(error);
-      if (gen !== classGen) return;   // 换过班：不在新班的界面上报上一个班的错
+      if (gen !== classGen) return false;   // 换过班：不在新班的界面上报上一个班的错
       status.textContent = missingTable(error) || /PGRST202|42883|Could not find the function/i.test(String((error && error.message) || error))
         ? '修为境界的数据表还没有建好：请先在云开发 SQL 编辑器执行 tools/cloudbase-pg-20261010-修为境界.sql。'
         : `结算失败：${failReason(error)}${realmResult && realmResult.saved ? '（下面是上次结算的结果）' : ''}`;
     } finally {
       realmBusy -= 1;
     }
-    if (gen !== classGen) return;
+    if (gen !== classGen) return false;
     renderRealms();
+    return ok;
   }
   $('[data-tab="realm"]').addEventListener('click', () => {
     if (realmResult && !realmResult.saved) { renderRealms(); return; }
@@ -6937,11 +7130,53 @@
   const practiceButton = $('[data-practice-sync]');
   if (practiceButton) practiceButton.addEventListener('click', () => syncPractice(true));
 
-  // 打开班级时：距上次结算超过 6 小时就在后台自动结算一次（老师每周发布课堂时都会打开工作台）
+  // 打开班级时：距上次结算超过 6 小时就在后台自动结算一次（老师每周发布课堂时都会打开工作台）；若已封榜则不再覆盖，若定时封榜刚到期则自动完成封榜结算
+  const gradebook = window.ClassLiveGradebook ? window.ClassLiveGradebook.mount({
+    $,
+    course,
+    backend,
+    store,
+    getKlass: () => state.klass,
+    patchKlass: (patch) => {
+      if (!state.klass) return;
+      state.klass = { ...state.klass, ...patch };
+      const idx = state.classes.findIndex((c) => String(c.id) === String(state.klass.id));
+      if (idx >= 0) state.classes[idx] = { ...state.classes[idx], ...patch };
+    },
+    getRoster: () => rosterOf(),
+    getRealmResult: () => realmResult,
+    csv,
+    download,
+    safeName,
+    readCsv,
+    readXlsx,
+    confirm: (opts) => (window.ClassLive && window.ClassLive.confirm ? window.ClassLive.confirm(opts) : Promise.resolve(window.confirm(opts.title || ''))),
+    alert: (opts) => (window.ClassLive && window.ClassLive.alert ? window.ClassLive.alert(opts) : (window.alert(opts.message || opts.title || ''), Promise.resolve())),
+    canImportExam: () => Boolean(CONCEPT && exam && exam.room),
+    getExamScores: () => {
+      if (!CONCEPT || !exam || !exam.room) return {};
+      const out = {};
+      examList().forEach((person) => {
+        const sc = examScore(person.mark);
+        if (sc != null) out[sidKey(person.sid)] = sc;
+      });
+      return out;
+    },
+    settleWithCutoff: (cutoffMs, quiet) => refreshRealms(true, Boolean(quiet), cutoffMs, true),
+    refreshLive: () => refreshRealms(false, false, 0, true),
+  }) : null;
+
   async function autoSettle() {
-    if (PLAIN) return;   // 《金融机构与市场》没有修为境界
+    if (PLAIN || !state.klass) return;   // 《金融机构与市场》没有修为境界
+    if (gradebook) {
+      const fs = gradebook.getFreezeState();
+      if (fs.effective) {
+        if (!fs.settledForFreeze) await gradebook.checkScheduledFreeze();
+        return;
+      }
+    }
     const last = Number(store.get(`realm-saved:${course.slug}:${state.klass && state.klass.id}`)) || 0;
-    if (!state.klass || Date.now() - last < 6 * 3600 * 1000) return;
+    if (Date.now() - last < 6 * 3600 * 1000) return;
     await refreshRealms(true, true);
   }
   renderRealms();

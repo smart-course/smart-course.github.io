@@ -3038,7 +3038,7 @@
     const P = Live.PRACTICE || { of: () => ({ cap: 10 }) };
     let el = host.querySelector(':scope > .clp-xl-state');
     if (!el) { el = document.createElement('p'); el.className = 'clp-xl-state'; host.appendChild(el); }
-    const why = { earned: '这一项以前已经得过修为。', today: '今天先答错过：隔天在修炼场“回炉巩固”再答对才计修为。', cap: `今天的修炼修为已满 ${P.of(config.course).cap} 点，明天再来。` };
+    const why = { earned: '这一项以前已经得过修为。', today: '今天先答错过：隔天在修炼场“回炉巩固”再答对才计修为。', cap: `今天的修炼修为已满 ${P.of(config.course).cap} 点，明天再来。`, frozen: '本学期修为已封榜结算，仍可刷题复习，不再增加修为。' };
     const text = res && res.status === 'ok' && blind ? '已记下。答案在下一次课讲评，答对的计入修为。'
       : res && res.status === 'ok' ? (res.points ? `+${res.points} 修为（今日 ${res.today}/${res.cap}）` : res.correct === false ? '没答对，这题不计修为。' : why[res.reason] || '已记录。')
       : res && res.status === 'short' ? `还没写满 ${res.min} 个字，写满再递交才计修为。`
@@ -7393,7 +7393,14 @@
     const next = at ? scale[at.level + 1] : null;
     const part = data.updated_at ? Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(data.updated_at)).map((x) => [x.type, x.value])) : null;
     const when = part ? `${part.month} 月 ${part.day} 日 ${part.hour}:${part.minute}` : '';
-    const now = at ? `<p class="clp-realm-now">你现在 <b>${ptsText(points)}</b> 修为，${next ? `<span style="white-space:nowrap">离「${esc(next.name)}」还差 <b>${ptsText(Math.round((next.from - points) * 10) / 10)}</b>。</span>` : '已经是最高的境界。'}${when ? `<br><small>按老师最近一次结算（${esc(when)}）算，之后得的修为下次结算时加上。</small>` : ''}</p>`
+    const fmtAt = (iso) => {
+      if (!iso) return '';
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+      return `${p.month} 月 ${p.day} 日 ${p.hour}:${p.minute}`;
+    };
+    const freezeTag = data.frozen_at ? `<br><small style="color:#9a5210;font-weight:700">🔒 本学期修为已于 ${esc(fmtAt(data.frozen_at))} 封榜结算，不再增长。</small>`
+      : data.freeze_scheduled_at ? `<br><small style="color:#23655f">⏱ 本学期修为将于 ${esc(fmtAt(data.freeze_scheduled_at))} 自动封榜结算。</small>` : '';
+    const now = at ? `<p class="clp-realm-now">你现在 <b>${ptsText(points)}</b> 修为，${next ? `<span style="white-space:nowrap">离「${esc(next.name)}」还差 <b>${ptsText(Math.round((next.from - points) * 10) / 10)}</b>。</span>` : '已经是最高的境界。'}${when ? `<br><small>按老师最近一次结算（${esc(when)}）算${data.frozen_at ? '' : '，之后得的修为下次结算时加上'}。</small>` : ''}${freezeTag}</p>`
       : PREVIEW ? '<p class="clp-realm-now">测试页：同学们在这里看到自己现在有多少修为、离下一个境界还差多少。</p>' : '';
     return `${now}<ul class="clp-need">${scale.map((realm) => {
       const me = Boolean(at && at.level === realm.level);
@@ -7515,15 +7522,18 @@
     const top = data.top || [];
     if (!top.length) return '<p class="clp-rank-state">老师还没有结算修为。结算以后，这里会显示本班修为前十名。</p>';
     const when = data.updated_at ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(data.updated_at)) : '';
+    const fmtAt = (iso) => (iso ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '');
+    const freezeMeta = data.frozen_at ? ` · 🔒 已于 ${esc(fmtAt(data.frozen_at))} 封榜`
+      : data.freeze_scheduled_at ? ` · ⏱ 将于 ${esc(fmtAt(data.freeze_scheduled_at))} 封榜` : '';
     const rest = top.slice(3);
     const mine = data.mine;
     rankCanHide = Boolean(mine && mine.can_hide);
     const onBoard = top.some((row) => row.me);
     const mineHtml = PREVIEW ? ''
-      : mine && onBoard ? `<p class="clp-rank-mine">你在榜上：第 ${Number(mine.rank)} 名${mine.points != null ? `，修为 ${ptsText(mine.points)}` : ''}！${Number(mine.rank) === 1 ? '傲视全班，' : ''}继续保持。</p>`
-      : mine ? `<p class="clp-rank-mine">你目前第 ${Number(mine.rank)} 名（共 ${Number(data.total) || 0} 人上榜）${mine.points != null ? `，修为 ${ptsText(mine.points)}` : ''}，境界 ${chip(Number(mine.realm) || 0, realmText(mine))}。签到、作答、发弹幕、修炼场做题都能积累修为，冲进前十！</p>`
+      : mine && onBoard ? `<p class="clp-rank-mine">你在榜上：第 ${Number(mine.rank)} 名${mine.points != null ? `，修为 ${ptsText(mine.points)}` : ''}！${Number(mine.rank) === 1 ? '傲视全班，' : ''}${data.frozen_at ? '本学期修为已封榜定格。' : '继续保持。'}</p>`
+      : mine ? `<p class="clp-rank-mine">你目前第 ${Number(mine.rank)} 名（共 ${Number(data.total) || 0} 人上榜）${mine.points != null ? `，修为 ${ptsText(mine.points)}` : ''}，境界 ${chip(Number(mine.realm) || 0, realmText(mine))}。${data.frozen_at ? '本学期修为已封榜结算。' : '签到、作答、发弹幕、修炼场做题都能积累修为，冲进前十！'}</p>`
       : '<p class="clp-rank-mine">你还没有上榜：老师下次结算修为时，签到、作答、发弹幕积累的修为都会算进来。</p>';
-    return `<p class="clp-rank-meta">共 ${Number(data.total) || 0} 人上榜${when ? ` · 结算于 ${esc(when)}` : ''}</p>
+    return `<p class="clp-rank-meta">共 ${Number(data.total) || 0} 人上榜${when ? ` · 结算于 ${esc(when)}` : ''}${freezeMeta}</p>
       ${podiumHtml(top)}
       ${rest.length ? `<ol class="clp-rank-list">${rest.map((row, i) => `<li class="clp-rank-row${row.me ? ' is-me' : ''}" style="--i:${i}">
         <span class="clp-rank-no">${Number(row.rank) || ''}</span><span class="clp-rank-ava is-r${Number(row.realm) || 0}">${esc(avatarText(row))}</span>

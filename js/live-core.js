@@ -1089,6 +1089,19 @@
       async rpc(name, params = {}) {
         // 2026-12-17 阶段 407：学生首页问哪些课堂还没开放
         if (name === 'ck_rooms_locked') return { status: 'ok', locked: read('classrooms').filter((r) => (params.p_ids || []).map(String).includes(String(r.id)) && r.is_current && r.entry_open === false).map((r) => r.id) };
+        // 2026-12-21 阶段 420：本机离线模拟测试若写入了 ltpoints，则按封榜截止时间本地汇总（不干扰联调本机灵田服务）
+        if (name === 'lt_points' && localStorage.getItem(prefix + 'ltpoints') !== null) {
+          const klassF = read('classes').find((c) => String(c.id) === String(params.p_class || 0));
+          const fMs = klassF && klassF.realm_frozen_at ? Date.parse(klassF.realm_frozen_at) : NaN;
+          const cutoff = Number.isFinite(fMs) && Date.now() >= fMs ? fMs : null;
+          const out = {};
+          read('ltpoints').filter((q) => q.course === params.p_course && String(q.class_id || 0) === String(params.p_class || 0)
+            && (!cutoff || !q.created_at || Date.parse(q.created_at) <= cutoff)).forEach((q) => {
+            const k = sidKey(q.sid);
+            out[k] = Math.round(((out[k] || 0) + (Number(q.points) || 0)) * 10) / 10;
+          });
+          return out;
+        }
         if (/^lt_/.test(name) || name === 'ck_my_sect_role') {
           if (TRIAL) throw new Error('试讲模式不连接云间灵田');
           const as = localStorage.getItem(prefix + 'teacher') ? 'TEACHER_UID' : (new URLSearchParams(location.search).get('as') || localStorage.getItem('lingtian-dev-as') || 'uA');
@@ -3702,7 +3715,12 @@
           const mine = sid === null ? null : rows.find((row) => row.sid === sid);
           const max = Number((mine || last || {}).max_points) || 0;
           if (!max) return { status: 'none' };
-          return { status: 'ok', max, points: mine ? Number(mine.points) : null, updated_at: (mine || last).updated_at || null };
+          const klass = read('classes').find((row) => String(row.id) === String(room.class_id));
+          const fAt = klass && klass.realm_frozen_at ? String(klass.realm_frozen_at) : null;
+          const fMs = fAt ? Date.parse(fAt) : NaN;
+          const frozenNow = Number.isFinite(fMs) && Date.now() >= fMs;
+          return { status: 'ok', max, points: mine ? Number(mine.points) : null, updated_at: (mine || last).updated_at || null,
+            frozen_at: frozenNow ? fAt : null, freeze_scheduled_at: !frozenNow && Number.isFinite(fMs) ? fAt : null };
         }
         // 修为榜（规则同 cloudbase-pg.sql 的 ck_realm_top：修为相同名次并列，并列第十的都列出、最多 15 行，修为 0 的不上榜，带修为值）
         if (name === 'ck_realm_top') {
@@ -3722,7 +3740,12 @@
           // 2026-11-11：元婴（3）以上照常显示姓名
           const ranked = rows.map((row) => ({ ...row, hidden: Number(row.realm) < 3 && hidden.has(row.sid), sect: sectOf.get(row.sid) || null, rank: 1 + rows.filter((other) => Number(other.points) > Number(row.points)).length }));
           const mine = ranked.find((row) => row.sid === sid);
+          const klass = read('classes').find((row) => String(row.id) === String(room.class_id));
+          const fAt = klass && klass.realm_frozen_at ? String(klass.realm_frozen_at) : null;
+          const fMs = fAt ? Date.parse(fAt) : NaN;
+          const frozenNow = Number.isFinite(fMs) && Date.now() >= fMs;
           return { status: 'ok', total: ranked.length, updated_at: ranked.reduce((at, row) => (row.updated_at > at ? row.updated_at : at), '') || null,
+            frozen_at: frozenNow ? fAt : null, freeze_scheduled_at: !frozenNow && Number.isFinite(fMs) ? fAt : null,
             top: ranked.filter((row, i) => row.rank <= 10 && i < 15).map((row) => ({ rank: row.rank, name: row.hidden && sid !== null && row.sid !== sid ? '***' : row.name,
               hidden: row.hidden, sect: row.sect, realm: row.realm, stage: row.stage, points: Number(row.points), me: sid !== null && row.sid === sid })),
             mine: mine ? { rank: mine.rank, realm: mine.realm, stage: mine.stage, points: Number(mine.points), hidden: mine.hidden, can_hide: Number(mine.realm) === 2, locked: Number(mine.realm) >= 3, sect: mine.sect } : null };
@@ -4265,7 +4288,11 @@
           let reason = null;
           let wait = 0;
           const limit = essay || row.kind === 'review' ? 1 : most;   // 课后自修只算一次
-          if (correct && s.times >= limit) reason = 'earned';
+          const klassF = read('classes').find((c) => String(c.id) === String(room.class_id));
+          const fMs = klassF && klassF.realm_frozen_at ? Date.parse(klassF.realm_frozen_at) : NaN;
+          const frozenNow = Number.isFinite(fMs) && Date.now() >= fMs;
+          if (correct && frozenNow) reason = 'frozen';
+          else if (correct && s.times >= limit) reason = 'earned';
           else if (correct && s.times > 0 && addDays(s.lastEarn, gap) > day) { reason = 'wait'; wait = s.wait; }
           else if (correct && !essay && s.today) reason = 'today';
           else if (correct) { points = Math.max(0, Math.min(row.points, PRACTICE.of(room.course).cap - have)); if (!points) reason = 'cap'; }
@@ -5124,6 +5151,15 @@
           return updateRoom(params.p_classroom, (room) => { room.deadline = params.p_deadline || null; });
         }
         // 课表、日程（规则同 cloudbase-pg.sql 的 ck_set_class_schedule / ck_save_teacher_setting / ck_save_event）
+        if (name === 'ck_set_class_gradebook') {
+          teacherOnly();
+          const gb = params.p_gradebook == null ? null : params.p_gradebook;
+          if (gb !== null && (typeof gb !== 'object' || Array.isArray(gb) || new TextEncoder().encode(JSON.stringify(gb)).length > 200000)) {
+            throw new Error('赋分与成绩数据格式不正确或超出大小上限');
+          }
+          const frozenAt = params.p_frozen_at || null;
+          return updateClass(params.p_class, (row) => { row.gradebook = gb; row.realm_frozen_at = frozenAt; });
+        }
         if (name === 'ck_set_class_schedule') {
           teacherOnly();
           const plan = params.p_schedule;
@@ -5465,8 +5501,12 @@
           return out;
         }
         if (name === 'ck_practice_totals') {
+          const klassF = read('classes').find((c) => String(c.id) === String(params.p_class || 0));
+          const fMs = klassF && klassF.realm_frozen_at ? Date.parse(klassF.realm_frozen_at) : NaN;
+          const cutoff = Number.isFinite(fMs) && Date.now() >= fMs ? fMs : null;
           const by = new Map();
-          read('practice').filter((l) => l.course === params.p_course && String(l.class_id || 0) === String(params.p_class || 0) && l.sid !== 'WBF0001').forEach((l) => {
+          read('practice').filter((l) => l.course === params.p_course && String(l.class_id || 0) === String(params.p_class || 0) && l.sid !== 'WBF0001'
+            && (!cutoff || !l.created_at || Date.parse(l.created_at) <= cutoff)).forEach((l) => {
             const t = by.get(l.sid) || { sid: l.sid, name: l.name, points: 0, answered: 0, correct: 0, days: new Set(), last: '' };
             t.points += l.points; t.answered += 1; t.correct += l.correct ? 1 : 0; t.days.add(l.day); if (l.day > t.last) t.last = l.day;
             by.set(l.sid, t);
