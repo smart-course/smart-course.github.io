@@ -90,3 +90,18 @@ button.wg-box-btn:hover .pq-chest, button.wg-box-btn:focus-visible .pq-chest { t
   .wg-stage-open > .pq-actions { justify-content: flex-start; }
   .wg-line { font-size: 15px; line-height: 1.7; }
 }
+
+/* 阶段 418（2026-12-20）：星夜圣诞树冬日惊喜礼盒（复用 .wg-gift，补充星夜揭晓台与链接按钮） */
+.stg-gift a.pq-btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.stg-stage-open { background: radial-gradient(ellipse 75% 48% at 50% 24%, rgba(255, 224, 134, .18), transparent 66%), radial-gradient(circle at 20% 18%, rgba(114, 198, 255, .14), transparent 46%), linear-gradient(180deg, #0e2438 0%, #102a2e 52%, #0c1f24 100%) !important; }
+.stg-reveal-stage { width: min(230px, 58vw); aspect-ratio: .96; }
+.stg-reveal-tree { grid-area: 1 / 1; width: 100%; height: 100%; display: grid; place-items: center; position: relative; }
+.stg-reveal-tree::before { content: ''; position: absolute; inset: 8%; border-radius: 50%; background: radial-gradient(circle, rgba(255, 225, 140, .42) 0, rgba(130, 210, 255, .14) 55%, transparent 74%); filter: blur(6px); }
+.stg-reveal-tree .stg-tree-svg { position: relative; display: block; width: 90%; height: auto; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, .45)); }
+@media (prefers-reduced-motion: no-preference) {
+  .stg-reveal-tree { animation: pq-card-show .05s linear 2.5s both; }
+  .stg-reveal-tree .stg-tree-svg { animation: wg-deer-rise .75s cubic-bezier(.2, .8, .3, 1) 2.5s both; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .stg-stage-open > .stg-reveal-stage { grid-column: 1; grid-row: 2 / span 5; width: 100%; justify-self: center; }
+}
