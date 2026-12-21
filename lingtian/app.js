@@ -1483,12 +1483,19 @@
     const bid = bagBid(c);
     return bid ? `<p class="bag-market-hint">${icon('gem')}<span>坊市有人出 <b>${fmt(bid.price)}</b> 收（×${fmt(bid.quantity)}），比药铺多 ${fmt(bid.price-c.sellPrice)}</span><button type="button" class="bag-market-go" data-goto-market="herb:${c.id}" data-price="${bid.price}">去坊市卖</button></p>` : '';
   }
-  // 乾坤袋里的“道具”（2026-12-02）：小绿瓶、坊市免手续费券各有几个、怎么用；都没有时整块不显示
+  // 乾坤袋里的“道具”（2026-12-02）：小绿瓶、坊市免手续费券各有几个、怎么用；阶段 418（2026-12-20）新增 12 月 25 日—31 日冬日限定“星夜圣诞树”入口；都没有时整块不显示
   function bagItemsMarkup() {
     const own = engine.state.items || {}, tonic = Number(own.tonic) || 0, coupon = Number(own.feeCoupon) || 0;
-    if (!tonic && !coupon) return '';
+    const starTree = window.SpiritStarTreeGift?.bagItemMarkup?.(engine.now()) || '';
+    if (!tonic && !coupon && !starTree) return '';
     const row = (art, name, n, text) => `<li class="bag-item"><span class="bag-item-icon">${art}</span><div><strong>${name} <b>×${fmt(n)}</b></strong><p>${text}</p></div></li>`;
-    return `<section class="bag-items" aria-label="道具"><h3>道具</h3><ul>${tonic ? row(tonicIcon,'小绿瓶',tonic,'对一块正在生长的田用一瓶，这一茬剩下的等待减半。点开田块使用。') : ''}${coupon ? row(couponIcon,'坊市免手续费券',coupon,'卖出成交时自动用一张，这一笔免手续费。') : ''}</ul><small>从灵宠宝箱里得。</small></section>`;
+    const regular = tonic || coupon;
+    const foot = regular && starTree
+      ? '小绿瓶、免手续费券从灵宠宝箱里得；冬日限定礼物开放至 12 月 31 日，到期后自动收起。'
+      : starTree
+        ? '冬日限定礼物开放至 12 月 31 日，到期后自动收起。'
+        : '从灵宠宝箱里得。';
+    return `<section class="bag-items" aria-label="道具"><h3>道具</h3><ul>${starTree}${tonic ? row(tonicIcon,'小绿瓶',tonic,'对一块正在生长的田用一瓶，这一茬剩下的等待减半。点开田块使用。') : ''}${coupon ? row(couponIcon,'坊市免手续费券',coupon,'卖出成交时自动用一张，这一笔免手续费。') : ''}</ul><small>${foot}</small></section>`;
   }
   function inventoryMarkup() {
     const items = crops.filter(c => engine.state.bag[c.id] > 0), stats = engine.getStats();
@@ -2045,6 +2052,8 @@
     toast,
     syncRendering(){syncGardenRendering();if(document.body.dataset.focusOpen!=='1'&&!document.hidden){engine.tick();render(true);}},
   });
+  // 阶段 418（2026-12-20）：12 月 25 日 06:00 起发放星夜圣诞树冬日惊喜礼盒（不写进学生端更新说明）
+  try { window.SpiritStarTreeGift?.offer?.(engine); } catch (_) { /* 礼盒不影响灵田运行 */ }
   let neighborTick = 0;
   const timer = setInterval(() => { if (document.hidden || document.body.dataset.focusOpen === '1') return; engine.tick(); render(false); if (++neighborTick % 4 === 0) renderNeighbors(); },1000);
   function resumeGarden(){
@@ -2054,6 +2063,7 @@
     if(engine.online)void engine.refresh({settlePending:false});
     engine.tick();render(true);
     window.SpiritGameBoot?.tryDaily();
+    try { window.SpiritStarTreeGift?.offer?.(engine); } catch (_) { /* 忽略 */ }
   }
   document.addEventListener('visibilitychange',resumeGarden);
   window.addEventListener('pageshow',event=>{if(event.persisted)resumeGarden();});
