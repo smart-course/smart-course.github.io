@@ -140,6 +140,7 @@
   // 按课程类型显示标签页与文字
   $$('[data-kind-only]').forEach((tab) => { tab.hidden = tab.dataset.kindOnly !== course.kind; });
   if (!(course.exams || []).length) $('[data-tab="exam"]').hidden = true;   // 只有政经有期中考查作业
+  if ($('[data-tab="fim-midterm"]')) $('[data-tab="fim-midterm"]').hidden = !course.midterm;   // 金融机构与市场：模拟经营双游戏最高分与分析报告
   if (PLAIN) $$('[data-tab="realm"], [data-tab="lingtian"], [data-tab="focus"], [data-tab="exam"]').forEach((tab) => { tab.hidden = true; });
   $$('[data-unit-label]').forEach((el) => { el.textContent = UNIT; });
   $('[data-publish-unit]').textContent = `本次${UNIT}`;
@@ -930,6 +931,15 @@
     if (window.ClassLiveCity) window.ClassLiveCity.teacherRoom({ backend, course, klass: state.klass, room, office: window.ClassLive.office });
     // 出题／答题攻防战（2026-12-19 阶段 414，live-qbattle.js）：只在习经 qbNN 课堂显示“攻防战”标签
     if (window.ClassLiveQBattle) window.ClassLiveQBattle.teacherRoom({ backend, course, klass: state.klass, room, office: window.ClassLive.office });
+    // 金融机构与市场 · 期中考查（2026-12-24 阶段 432，live-fim-midterm.js）：汇总两款模拟经营游戏最高分并自动生成分析报告
+    if (window.ClassLiveFimMidterm) window.ClassLiveFimMidterm.teacherRoom({ backend, course, klass: state.klass, rooms: state.rooms, room, office: window.ClassLive.office });
+    if (course.midterm && room.chapter === course.midterm.unit) {
+      const curTab = $('[role="tab"][aria-selected="true"]');
+      if (curTab && (curTab.dataset.tab === 'pe-stats' || curTab.dataset.tab === 'pe-students')) {
+        const fmTab = $('[data-tab="fim-midterm"]');
+        if (fmTab && !fmTab.hidden) fmTab.click();
+      }
+    }
     if (battleRoom) {
       const curTab = $('[role="tab"][aria-selected="true"]');
       if (curTab && (curTab.dataset.tab === 'choices' || curTab.dataset.tab === 'answers')) {
@@ -6587,6 +6597,7 @@
   const HUB_ICONS = {
     lingtian: '<path d="M12 20.5v-7.6"/><path d="M12 12.9c-.4-3.6-2.9-5.8-6.9-5.9.1 3.9 2.6 6.2 6.9 5.9z"/><path d="M12 15.2c.4-3.9 3-6.3 7.3-6.4-.1 4.2-2.8 6.7-7.3 6.4z"/><path d="M7.5 20.5h9"/>',
     memo: '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4"/><path d="M9 11.5h7M9 15h7M9 18.5h4"/>',
+    starTree: '<path d="m12 2.4 1.05 2.1 2.3.34-1.66 1.62.39 2.29L12 7.67 9.92 8.75l.39-2.29L8.65 4.84l2.3-.34z"/><path d="M12 8.3 7.6 13.7h2.4l-3 4.3h10l-3-4.3h2.4z"/><path d="M12 18v2.8M9.5 20.8h5"/>',
   };
   function renderHub() {
     const host = $('[data-hub]');
@@ -6623,6 +6634,11 @@
     //   （live-memo.js 接管点击：再点一次回到同一个标签页）
     cards.push(`<a class="tw-kit-card tw-hub-card is-memo"${toneAttr} href="${esc(location.pathname)}?memo=1" target="classlive-memo" data-memo-open title="在新标签页打开云间笔记"><span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.memo)}</span>`
       + `${middle('教师工具', '云间笔记', '记 prompt、备忘和备课笔记，连着课表、日程和校历', true)}<span class="tw-kit-acts"><span class="tw-kit-num" data-memo-summary></span></span></a>`);
+    cards.push(`<div class="tw-kit-card tw-hub-card is-tree"${toneAttr}><a class="tw-kit-open" href="/lingtian/star-tree/" target="_blank" rel="noopener" title="在新标签页打开星夜圣诞树">`
+      + `<span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.starTree)}</span>${middle('教师工具', '星夜圣诞树', '3D 手势与触控粒子圣诞树，点击右上角可复制链接', true)}</a>`
+      + `<span class="tw-kit-acts tw-hub-acts is-top-right"><button type="button" class="tw-hub-btn tw-kit-copy" data-copy-hub-link="/lingtian/star-tree/" title="复制星夜圣诞树链接">`
+      + `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></svg>`
+      + `<span data-copy-hub-txt>复制链接</span></button></span></div>`);
     host.innerHTML = cards.join('');
     host.hidden = !cards.length;
     band.hidden = !cards.length;   // 一个入口都没有时整条带子不显示
@@ -6631,6 +6647,37 @@
   }
   if ($('[data-hub]')) {
     $('[data-hub]').addEventListener('click', (event) => {
+      const copyBtn = event.target.closest('[data-copy-hub-link]');
+      if (copyBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        const rel = copyBtn.getAttribute('data-copy-hub-link') || '/lingtian/star-tree/';
+        let fullUrl = rel;
+        try { fullUrl = new URL(rel, location.origin).href; } catch (_) {}
+        const writeClip = async () => {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(fullUrl);
+            return;
+          }
+          const ta = document.createElement('textarea');
+          ta.value = fullUrl;
+          ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); } finally { ta.remove(); }
+        };
+        writeClip().catch(() => {});
+        copyBtn.classList.add('is-copied');
+        const labelEl = $('[data-copy-hub-txt]', copyBtn);
+        if (labelEl) labelEl.textContent = '已复制';
+        clearTimeout(copyBtn._copyTimer);
+        copyBtn._copyTimer = setTimeout(() => {
+          if (!copyBtn.isConnected) return;
+          copyBtn.classList.remove('is-copied');
+          if (labelEl) labelEl.textContent = '复制链接';
+        }, 1800);
+        return;
+      }
       const lt = event.target.closest('[data-hub-lt]');
       if (!lt || lt.disabled) return;
       const tab = $('[data-tab="lingtian"]');

@@ -271,6 +271,9 @@
       expand: svg('<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>'),
       shrink: svg('<path d="M4 14h6v6M20 10h-6V4M14 10l6-6M10 14l-6 6"/>'),
       mail: svg('<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 6.5 8 6 8-6"/>'),
+      github: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.04 1.53 1.04.9 1.53 2.35 1.09 2.92.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03a9.5 9.5 0 0 1 5 0c1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.7-4.57 4.94.36.31.68.92.68 1.86v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg>',
+      fork: svg('<circle cx="7" cy="6" r="2.2"/><circle cx="17" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M7 8.2v1.6a2.6 2.6 0 0 0 2.6 2.6h4.8A2.6 2.6 0 0 0 17 9.8V8.2M12 12.4v3.4"/>', ' width="14" height="14"'),
+      camera: svg('<path d="M4 8.5A2 2 0 0 1 6 6.5h2.2l1.3-2h5l1.3 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.8" r="3.4"/>', ' width="14" height="14"'),
     };
   })();
 
@@ -4952,6 +4955,108 @@
   .mm-lp-urlgrid dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
   .mm-lp-imgstage { flex: 1; display: grid; place-items: center; overflow: auto; padding: 20px; background: radial-gradient(circle, #fbf8f2 0%, #efe9dd 100%); }
   .mm-lp-imgstage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; box-shadow: 0 10px 30px rgba(45, 32, 18, .15); }
+  .mm-lp-strip-btns { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  /* GitHub 原生页内预览（仓库、目录树、README、源码、Issue/PR、Gist） */
+  .mm-gh-wrap { flex: 1; overflow: auto; padding: 16px 20px 26px; background: #f6f2e9; }
+  .mm-gh-inner { max-width: 830px; margin: 0 auto; display: grid; gap: 12px; }
+  .mm-gh-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 11px; background: #fffdf9; border: 1px solid rgba(70, 51, 34, .13); font-size: 12.5px; flex-wrap: wrap; }
+  .mm-gh-crumbs { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; color: #5f5449; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .mm-gh-crumbs button { border: 0; background: transparent; color: #1e5f58; font: 700 12px/1.3 inherit; padding: 2px 5px; border-radius: 6px; cursor: pointer; }
+  .mm-gh-crumbs button:hover { background: #eaf3f0; text-decoration: underline; }
+  .mm-gh-back { display: inline-flex; align-items: center; gap: 3px; padding: 3px 9px !important; border: 1px solid rgba(35, 101, 95, .28) !important; background: #eef6f3 !important; border-radius: 7px !important; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important; margin-right: 4px; }
+  .mm-gh-back svg { width: 13px; height: 13px; }
+  .mm-gh-hero { padding: 15px 18px; border-radius: 14px; background: #fffdf9; border: 1px solid rgba(70, 51, 34, .13); box-shadow: 0 5px 16px rgba(45, 32, 18, .05); display: grid; gap: 10px; }
+  .mm-gh-hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .mm-gh-repo-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .mm-gh-avatar { width: 38px; height: 38px; border-radius: 10px; border: 1px solid rgba(70, 51, 34, .12); background: #fff; object-fit: cover; flex: 0 0 auto; }
+  .mm-gh-repo-name { font-size: 16.5px; font-weight: 800; color: #1c2024; line-height: 1.3; word-break: break-word; }
+  .mm-gh-repo-name button { border: 0; background: none; padding: 0; font: inherit; color: #1e5f58; cursor: pointer; }
+  .mm-gh-repo-name button:hover { text-decoration: underline; }
+  .mm-gh-repo-sub { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 3px; font-size: 11.5px; color: #72675c; }
+  .mm-gh-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: #f2ece0; border: 1px solid rgba(70, 51, 34, .1); color: #4c4238; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+  .mm-gh-pill svg { width: 12.5px; height: 12.5px; color: #b88324; }
+  .mm-gh-pill.is-lang::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #23655f; display: inline-block; }
+  .mm-gh-stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .mm-gh-desc { margin: 0; color: #36302a; font-size: 13.8px; line-height: 1.62; }
+  .mm-gh-topics { display: flex; flex-wrap: wrap; gap: 5px; }
+  .mm-gh-topic { padding: 2px 9px; border-radius: 999px; background: #e8f2ef; color: #1d5d56; font-size: 11.5px; font-weight: 700; }
+  .mm-gh-home { color: #1e5f58; font-size: 12.5px; font-weight: 700; text-decoration: none; word-break: break-all; }
+  .mm-gh-home:hover { text-decoration: underline; }
+  details.mm-gh-tree { border-radius: 13px; background: #fffdf9; border: 1px solid rgba(70, 51, 34, .13); overflow: hidden; }
+  details.mm-gh-tree > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 15px; cursor: pointer; font-size: 13px; font-weight: 800; color: #2f2923; background: linear-gradient(180deg, #fffdf9, #f7f1e5); user-select: none; }
+  details.mm-gh-tree > summary::-webkit-details-marker { display: none; }
+  details.mm-gh-tree > summary:hover { color: #1e5f58; }
+  .mm-gh-tree-title { display: inline-flex; align-items: center; gap: 7px; }
+  .mm-gh-tree-title svg { width: 16px; height: 16px; color: #c58927; }
+  .mm-gh-tree-hint { font-size: 11.5px; font-weight: 700; color: #6e6358; }
+  details.mm-gh-tree[open] > summary { border-bottom: 1px solid rgba(70, 51, 34, .1); }
+  .mm-gh-files { max-height: 270px; overflow: auto; divide-y: 1px solid rgba(70, 51, 34, .07); }
+  .mm-gh-file { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 7px 15px; border: 0; border-bottom: 1px solid rgba(70, 51, 34, .06); background: transparent; text-align: left; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #26221e; cursor: pointer; transition: background .1s; }
+  .mm-gh-file:last-child { border-bottom: 0; }
+  .mm-gh-file:hover { background: #f4efe4; color: #1b5c55; }
+  .mm-gh-file-l { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mm-gh-file-l svg { width: 15px; height: 15px; flex: 0 0 auto; color: #6f7781; }
+  .mm-gh-file.is-dir .mm-gh-file-l svg { color: #c98a26; fill: rgba(201, 138, 38, .18); }
+  .mm-gh-file-sz { flex: 0 0 auto; font-size: 11.5px; color: #857a6e; font-variant-numeric: tabular-nums; }
+  .mm-gh-doc { border-radius: 14px; background: #ffffff; border: 1px solid rgba(70, 51, 34, .13); box-shadow: 0 6px 20px rgba(45, 32, 18, .05); overflow: hidden; }
+  .mm-gh-doc-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 16px; border-bottom: 1px solid rgba(70, 51, 34, .1); background: #faf6ee; font-size: 12.5px; font-weight: 800; color: #3a322b; }
+  .mm-gh-doc-bar span { display: inline-flex; align-items: center; gap: 6px; }
+  .mm-gh-doc-bar svg { width: 15px; height: 15px; color: #23655f; }
+  .mm-gh-md { padding: 22px 26px 28px; color: #1f2328; font-size: 14.5px; line-height: 1.68; overflow-wrap: break-word; }
+  .mm-gh-md > :first-child { margin-top: 0 !important; }
+  .mm-gh-md > :last-child { margin-bottom: 0 !important; }
+  .mm-gh-md [align="center"] { text-align: center; }
+  .mm-gh-md [align="right"] { text-align: right; }
+  .mm-gh-md img { display: inline-block; max-width: 100%; height: auto; vertical-align: middle; border-radius: 4px; }
+  .mm-gh-md h1, .mm-gh-md h2, .mm-gh-md h3, .mm-gh-md h4 { color: #1f2328; font-weight: 800; line-height: 1.32; margin: 22px 0 11px; }
+  .mm-gh-md h1 { font-size: 22px; padding-bottom: 8px; border-bottom: 1px solid #e5e0d5; }
+  .mm-gh-md h2 { font-size: 18px; padding-bottom: 6px; border-bottom: 1px solid #ebe6dc; }
+  .mm-gh-md h3 { font-size: 15.5px; }
+  .mm-gh-md h4 { font-size: 14px; }
+  .mm-gh-md .markdown-heading h1, .mm-gh-md .markdown-heading h2, .mm-gh-md .markdown-heading h3, .mm-gh-md .markdown-heading h4 { margin-top: 18px; }
+  .mm-gh-md a.anchor { display: none !important; }
+  .mm-gh-md p, .mm-gh-md ul, .mm-gh-md ol, .mm-gh-md blockquote, .mm-gh-md table, .mm-gh-md pre, .mm-gh-md details { margin: 0 0 13px; }
+  .mm-gh-md ul, .mm-gh-md ol { padding-left: 22px; }
+  .mm-gh-md li + li { margin-top: 4px; }
+  .mm-gh-md a { color: #1c665f; text-decoration: none; font-weight: 600; }
+  .mm-gh-md a:hover { text-decoration: underline; }
+  .mm-gh-md code { padding: 2px 6px; border-radius: 6px; background: #f3efe6; color: #2b2520; font: 12.6px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .mm-gh-md pre { padding: 13px 15px; border-radius: 10px; background: #f6f8fa; border: 1px solid #e3e6ea; overflow-x: auto; font: 12.6px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: #1f2328; }
+  .mm-gh-md pre code { padding: 0; background: transparent; border-radius: 0; font-size: inherit; color: inherit; }
+  .mm-gh-md blockquote { padding: 6px 14px; border-left: 3.5px solid #23655f; background: #f8f5ed; color: #4e463e; border-radius: 0 8px 8px 0; }
+  .mm-gh-md table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 13.2px; }
+  .mm-gh-md th, .mm-gh-md td { padding: 7px 12px; border: 1px solid #ded8cc; }
+  .mm-gh-md th { background: #f7f3ea; font-weight: 800; }
+  .mm-gh-md tr:nth-child(2n) td { background: #fcfaf6; }
+  .mm-gh-md hr { border: 0; border-top: 1px solid #e6e0d4; margin: 18px 0; }
+  .mm-gh-md kbd { padding: 2px 6px; border-radius: 5px; border: 1px solid #cfc7b8; background: #faf7f0; font: 11.5px/1.2 ui-monospace, monospace; box-shadow: inset 0 -1px 0 #cfc7b8; }
+  .mm-gh-md details { padding: 8px 12px; border-radius: 9px; border: 1px solid #e6e0d4; background: #fcfaf5; }
+  .mm-gh-md details > summary { cursor: pointer; font-weight: 700; }
+  .mm-gh-code { margin: 0; padding: 12px 0; overflow: auto; background: #fbfcfe; font: 12.5px/1.58 ui-monospace, SFMono-Regular, Menlo, monospace; color: #1f2328; max-height: none; }
+  .mm-gh-line { display: grid; grid-template-columns: 48px minmax(0, 1fr); padding: 0 14px 0 0; }
+  .mm-gh-line:hover { background: #f2f5f8; }
+  .mm-gh-ln { text-align: right; padding-right: 12px; color: #958b7e; user-select: none; border-right: 1px solid #ebe6dc; margin-right: 12px; }
+  .mm-gh-lc { white-space: pre; }
+  .mm-gh-loading { padding: 36px 20px; text-align: center; color: #6f6458; font-size: 13.5px; display: grid; gap: 8px; justify-items: center; }
+  .mm-gh-spin { width: 24px; height: 24px; border-radius: 50%; border: 2.5px solid rgba(35, 101, 95, .2); border-top-color: #23655f; animation: mm-gh-rot .75s linear infinite; }
+  @keyframes mm-gh-rot { to { transform: rotate(360deg); } }
+  .mm-gh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+  .mm-gh-rcard { display: grid; gap: 6px; padding: 13px 15px; border-radius: 12px; border: 1px solid rgba(70, 51, 34, .13); background: #fffdf9; text-align: left; cursor: pointer; transition: all .12s; font: inherit; }
+  .mm-gh-rcard:hover { border-color: #23655f; box-shadow: 0 5px 15px rgba(35, 101, 95, .1); transform: translateY(-1px); }
+  .mm-gh-rcard strong { color: #1e5f58; font-size: 14px; }
+  .mm-gh-rcard p { margin: 0; font-size: 12.5px; color: #544b42; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* 外部受限站点网页快照（Microlink 实景截图＋正文速览） */
+  .mm-lp-shotwrap { flex: 1; overflow: auto; padding: 16px 20px 26px; background: #efeae0; }
+  .mm-lp-shotbox { max-width: 840px; margin: 0 auto; border-radius: 13px; background: #fffdf9; border: 1px solid rgba(70, 51, 34, .15); box-shadow: 0 12px 32px rgba(32, 23, 14, .13); overflow: hidden; }
+  .mm-lp-shotbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 13px; background: #f7f1e5; border-bottom: 1px solid rgba(70, 51, 34, .1); font-size: 12px; color: #64584c; }
+  .mm-lp-shotdots { display: inline-flex; gap: 5px; align-items: center; }
+  .mm-lp-shotdots i { width: 9px; height: 9px; border-radius: 50%; background: #d9cfc0; display: inline-block; }
+  .mm-lp-shotdots i:nth-child(1) { background: #e38b7d; }
+  .mm-lp-shotdots i:nth-child(2) { background: #e4bd6b; }
+  .mm-lp-shotdots i:nth-child(3) { background: #77b793; }
+  .mm-lp-shotimg { display: block; width: 100%; height: auto; background: #fff; cursor: zoom-in; }
+  .mm-lp-shotbox.is-zoom { max-width: none; overflow-x: auto; }
+  .mm-lp-shotbox.is-zoom .mm-lp-shotimg { width: 1280px; max-width: none; cursor: zoom-out; }
   @media (max-width: 640px) {
     dialog.mm-lp-dialog { width: calc(100vw - 12px); height: calc(100vh - 20px); border-radius: 14px; }
     .mm-lp-bar { flex-wrap: wrap; padding: 9px 11px; }
@@ -5347,8 +5452,17 @@
     return out;
   }
 
-  const NO_FRAME_HOSTS = /(^|\.)(github\.com|gist\.github\.com|mp\.weixin\.qq\.com|weixin\.qq\.com|zhihu\.com|zhuanlan\.zhihu\.com|weibo\.com|feishu\.cn|docs\.qq\.com|notion\.so|x\.com|twitter\.com|xiaohongshu\.com|douban\.com|baidu\.com)$/i;
-  const lpState = { href: '', anchorText: '', anchorEl: null, noteCtx: '', noteTitle: '', tab: 'frame', max: false, token: 0, abort: null, digest: null, loadingDigest: false };
+  const NO_FRAME_HOSTS = /(^|\.)(github\.com|gist\.github\.com|mp\.weixin\.qq\.com|weixin\.qq\.com|zhihu\.com|zhuanlan\.zhihu\.com|weibo\.com|feishu\.cn|docs\.qq\.com|notion\.so|x\.com|twitter\.com|xiaohongshu\.com|douban\.com|baidu\.com|csdn\.net|juejin\.cn|stackoverflow\.com|medium\.com|reddit\.com|google\.com)$/i;
+  const GH_RESERVED_SLUGS = new Set(['orgs', 'topics', 'trending', 'search', 'explore', 'marketplace', 'settings', 'notifications', 'login', 'signup', 'pricing', 'features', 'about', 'collections', 'events', 'sponsors', 'apps', 'codespaces', 'copilot', 'enterprise', 'advisories', 'security', 'pulls', 'issues']);
+  const ghCache = new Map();
+  const shotCache = new Map();
+  const lpState = {
+    href: '', anchorText: '', anchorEl: null, noteCtx: '', noteTitle: '',
+    tab: 'frame', tabs: [], max: false, token: 0, abort: null,
+    digest: null, loadingDigest: false,
+    ghTarget: null, ghHistory: [], ghData: null, loadingGh: false, ghError: '',
+    shotData: null, loadingShot: false, shotError: '', shotZoom: false,
+  };
 
   function isPrivateHost(hostname) {
     return /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\])$/i.test(hostname) || /\.local$/i.test(hostname);
@@ -5360,6 +5474,811 @@
     const yt = /(?:youtube\.com\/watch\?.*v=|youtu\.be\/)([0-9A-Za-z_-]{11})/.exec(u.href);
     if (yt) return `https://www.youtube.com/embed/${encodeURIComponent(yt[1])}`;
     return '';
+  }
+
+  function formatCompactNum(n) {
+    const num = Number(n) || 0;
+    if (num >= 10000) return `${(num / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    if (num >= 1000) return `${(num / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    return String(num);
+  }
+
+  function formatBytes(bytes) {
+    const b = Number(bytes) || 0;
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1).replace(/\.0$/, '')} KB`;
+    return `${(b / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`;
+  }
+
+  function ghEncodePath(p) {
+    return String(p || '').split('/').filter(Boolean).map((seg) => encodeURIComponent(seg)).join('/');
+  }
+
+  function parseGitHubTarget(input) {
+    let u;
+    try { u = input instanceof URL ? input : new URL(String(input), location.href); } catch (e) { return null; }
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const parts = u.pathname.split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch (e) { return s; } });
+
+    if (host === 'gist.github.com') {
+      const gistId = parts.length >= 2 ? parts[1] : (parts[0] || '');
+      if (gistId && /^[0-9a-fA-F]{6,}$/.test(gistId)) return { kind: 'gist', user: parts.length >= 2 ? parts[0] : '', gistId, href: u.href };
+      return null;
+    }
+    if (host === 'raw.githubusercontent.com' && parts.length >= 4) {
+      return { kind: 'blob', owner: parts[0], repo: parts[1], ref: parts[2], path: parts.slice(3).join('/'), href: u.href };
+    }
+    if (host !== 'github.com' || !parts.length) return null;
+    const owner = parts[0];
+    if (GH_RESERVED_SLUGS.has(owner.toLowerCase())) return null;
+    if (parts.length === 1) return { kind: 'user', owner, href: u.href };
+
+    const repo = parts[1].replace(/\.git$/i, '');
+    if (!repo) return null;
+    if (parts.length === 2) return { kind: 'repo', owner, repo, ref: '', path: '', href: u.href };
+
+    const action = parts[2].toLowerCase();
+    if (action === 'tree') {
+      const ref = parts[3] || '';
+      const subPath = parts.slice(4).join('/');
+      return ref ? { kind: 'tree', owner, repo, ref, path: subPath, href: u.href } : { kind: 'repo', owner, repo, ref: '', path: '', href: u.href };
+    }
+    if ((action === 'blob' || action === 'raw') && parts.length >= 5) {
+      const filePath = parts.slice(4).join('/');
+      if (/\.(zip|tar\.gz|tgz|rar|7z|dmg|exe|pkg|deb|rpm|apk|ipa|whl)$/i.test(filePath)) return null;
+      return { kind: 'blob', owner, repo, ref: parts[3], path: filePath, href: u.href };
+    }
+    if ((action === 'issues' || action === 'pull') && parts[3] && /^\d+$/.test(parts[3])) {
+      return { kind: 'issue', owner, repo, number: parts[3], isPR: action === 'pull', href: u.href };
+    }
+    if (action === 'releases') {
+      const tag = (parts[3] === 'tag' && parts[4]) ? parts.slice(4).join('/') : '';
+      if (parts[3] === 'download') return null;
+      return { kind: 'releases', owner, repo, tag, href: u.href };
+    }
+    if (action === 'commit' && parts[3]) {
+      return { kind: 'commit', owner, repo, sha: parts[3], href: u.href };
+    }
+    if (action === 'readme') {
+      return { kind: 'repo', owner, repo, ref: '', path: '', href: u.href };
+    }
+    return null;
+  }
+
+  async function ghCachedFetch(cacheKey, url, signal, { accept = 'application/vnd.github+json', asText = false, timeoutMs = 8000 } = {}) {
+    const now = Date.now();
+    const hit = ghCache.get(cacheKey);
+    if (hit && now - hit.ts < 600000) return hit.val;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    if (signal) signal.addEventListener('abort', () => ctrl.abort(), { once: true });
+    try {
+      const headers = accept ? { Accept: accept } : {};
+      const res = await fetch(url, { headers, credentials: 'omit', signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status}`);
+        err.status = res.status;
+        err.rateLimited = (res.status === 403 || res.status === 429);
+        throw err;
+      }
+      const val = asText ? await res.text() : await res.json();
+      ghCache.set(cacheKey, { ts: Date.now(), val });
+      return val;
+    } catch (e) {
+      clearTimeout(timer);
+      throw e;
+    }
+  }
+
+  function resolveGhRawUrl(rawUrl, ctx) {
+    const v = String(rawUrl || '').trim();
+    if (!v || /^(javascript|vbscript):/i.test(v)) return '';
+    if (/^data:image\/(png|jpe?g|gif|webp);/i.test(v)) return v;
+    const ghBlobMatch = /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/?#]+)\/([^?#]+)/i.exec(v);
+    if (ghBlobMatch) {
+      return `https://raw.githubusercontent.com/${ghBlobMatch[1]}/${ghBlobMatch[2]}/${ghBlobMatch[3]}/${ghBlobMatch[4]}`;
+    }
+    if (/^https?:\/\//i.test(v)) return v;
+    if (!ctx || !ctx.owner || !ctx.repo) return '';
+    const ref = ctx.ref || 'HEAD';
+    const baseDir = v.startsWith('/') ? '' : (ctx.baseDir || '');
+    const base = `https://raw.githubusercontent.com/${encodeURIComponent(ctx.owner)}/${encodeURIComponent(ctx.repo)}/${ghEncodePath(ref)}/${baseDir ? `${ghEncodePath(baseDir)}/` : ''}`;
+    try { return new URL(v.replace(/^\/+/, ''), base).href; } catch (e) { return ''; }
+  }
+
+  function resolveGhLinkUrl(rawHref, ctx) {
+    const v = String(rawHref || '').trim();
+    if (!v || /^(javascript|vbscript|data):/i.test(v)) return '';
+    if (v.startsWith('#') || /^mailto:/i.test(v) || /^https?:\/\//i.test(v)) return v;
+    if (!ctx || !ctx.owner || !ctx.repo) return '';
+    const ref = ctx.ref || 'HEAD';
+    const baseDir = v.startsWith('/') ? '' : (ctx.baseDir || '');
+    const base = `https://github.com/${encodeURIComponent(ctx.owner)}/${encodeURIComponent(ctx.repo)}/blob/${ghEncodePath(ref)}/${baseDir ? `${ghEncodePath(baseDir)}/` : ''}`;
+    try { return new URL(v.replace(/^\/+/, ''), base).href; } catch (e) { return ''; }
+  }
+
+  const SAFE_GH_TAGS = new Set([
+    'div', 'section', 'article', 'header', 'p', 'span', 'a', 'img', 'picture', 'source',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+    'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'pre', 'code', 'blockquote',
+    'hr', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ins', 'mark', 'small',
+    'sub', 'sup', 'kbd', 'samp', 'var', 'details', 'summary', 'figure', 'figcaption',
+    'svg', 'path', 'g', 'circle', 'rect',
+  ]);
+  const SAFE_GH_ATTRS = new Set([
+    'href', 'src', 'srcset', 'alt', 'title', 'width', 'height', 'align', 'dir',
+    'colspan', 'rowspan', 'open', 'class', 'id', 'viewbox', 'd', 'fill', 'aria-hidden', 'aria-label', 'data-path',
+  ]);
+
+  function sanitizeGitHubHtml(rawHtml, ctx = {}) {
+    const doc = new DOMParser().parseFromString(String(rawHtml || ''), 'text/html');
+    const readmeHolder = doc.querySelector('#readme[data-path]');
+    let effectiveCtx = { ...ctx };
+    if (readmeHolder && !effectiveCtx.filePath) {
+      const dp = readmeHolder.getAttribute('data-path') || '';
+      if (dp) {
+        effectiveCtx.filePath = dp;
+        const idx = dp.lastIndexOf('/');
+        effectiveCtx.baseDir = idx > 0 ? dp.slice(0, idx) : '';
+      }
+    }
+    doc.querySelectorAll('script, iframe, frame, frameset, object, embed, applet, form, input, button, select, textarea, style, link, meta, base, noscript').forEach((n) => n.remove());
+    doc.querySelectorAll('a.anchor').forEach((n) => n.remove());
+    doc.querySelectorAll('picture > source').forEach((s) => {
+      if (/dark/i.test(s.getAttribute('media') || '')) s.remove();
+    });
+
+    const root = doc.querySelector('.markdown-body') || readmeHolder || doc.body;
+    if (!root) return { html: '', filePath: effectiveCtx.filePath || '' };
+
+    const walk = (node) => {
+      Array.from(node.children).forEach((el) => {
+        const tag = el.tagName.toLowerCase();
+        if (!SAFE_GH_TAGS.has(tag)) {
+          walk(el);
+          el.replaceWith(...Array.from(el.childNodes));
+          return;
+        }
+        Array.from(el.attributes).forEach((attr) => {
+          const name = attr.name.toLowerCase();
+          if (name === 'style') {
+            const safeParts = String(attr.value || '').split(';')
+              .map((s) => s.trim())
+              .filter((s) => /^(max-width|max-height|width|height|text-align)\s*:\s*[0-9a-zA-Z.% -]+$/i.test(s));
+            if (safeParts.length) el.setAttribute('style', safeParts.join('; '));
+            else el.removeAttribute('style');
+            return;
+          }
+          if (!SAFE_GH_ATTRS.has(name)) el.removeAttribute(attr.name);
+        });
+
+        if (tag === 'img') {
+          const resolved = resolveGhRawUrl(el.getAttribute('src'), effectiveCtx);
+          if (!resolved) { el.remove(); return; }
+          el.setAttribute('src', resolved);
+          el.setAttribute('loading', 'lazy');
+          el.setAttribute('referrerpolicy', 'no-referrer');
+        } else if (tag === 'source') {
+          const rawSet = String(el.getAttribute('srcset') || '').trim();
+          if (rawSet) {
+            const fixedSet = rawSet.split(',').map((item) => {
+              const segs = item.trim().split(/\s+/);
+              const u0 = resolveGhRawUrl(segs[0], effectiveCtx);
+              return u0 ? [u0, ...segs.slice(1)].join(' ') : '';
+            }).filter(Boolean).join(', ');
+            if (fixedSet) el.setAttribute('srcset', fixedSet);
+            else el.remove();
+          }
+        } else if (tag === 'a') {
+          const resolved = resolveGhLinkUrl(el.getAttribute('href'), effectiveCtx);
+          if (!resolved) {
+            el.removeAttribute('href');
+          } else if (resolved.startsWith('#')) {
+            el.setAttribute('href', resolved);
+            el.setAttribute('data-gh-anchor', resolved.slice(1));
+          } else {
+            el.setAttribute('href', resolved);
+            el.setAttribute('target', '_blank');
+            el.setAttribute('rel', 'noopener noreferrer');
+            const navTarget = parseGitHubTarget(resolved);
+            if (navTarget) {
+              el.setAttribute('data-gh-nav', resolved);
+              el.setAttribute('title', '点击在当前小窗口内直接预览（按住 ⌘/Ctrl 点击可在新标签页打开）');
+            }
+          }
+        }
+        walk(el);
+      });
+    };
+    walk(root);
+    return { html: root.innerHTML, filePath: effectiveCtx.filePath || '' };
+  }
+
+  function renderSimpleMarkdown(mdText, ctx = {}) {
+    const src = String(mdText || '').replace(/\r\n/g, '\n');
+    const blocks = [];
+    const stash = (html) => { const idx = blocks.push(html) - 1; return `\u0000BLK_${idx}\u0000`; };
+    let text = src.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) =>
+      stash(`<pre><code${lang ? ` class="language-${escAttr(lang)}"` : ''}>${esc(code.replace(/\n$/, ''))}</code></pre>`));
+
+    const inlineFmt = (line) => {
+      const codes = [];
+      let s = line.replace(/`([^`\n]+)`/g, (_, c) => { const i = codes.push(`<code>${esc(c)}</code>`) - 1; return `\u0000CD_${i}\u0000`; });
+      s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, alt, url) => {
+        const ru = resolveGhRawUrl(url, ctx);
+        return ru ? `<img src="${escAttr(ru)}" alt="${escAttr(alt)}" loading="lazy" referrerpolicy="no-referrer">` : '';
+      });
+      s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label, url) => {
+        const ru = resolveGhLinkUrl(url, ctx);
+        if (!ru) return label;
+        const nav = !ru.startsWith('#') && parseGitHubTarget(ru);
+        return `<a href="${escAttr(ru)}"${ru.startsWith('#') ? ` data-gh-anchor="${escAttr(ru.slice(1))}"` : ' target="_blank" rel="noopener noreferrer"'}${nav ? ` data-gh-nav="${escAttr(ru)}"` : ''}>${label}</a>`;
+      });
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+      return s.replace(/\u0000CD_(\d+)\u0000/g, (_, i) => codes[Number(i)] || '');
+    };
+
+    const lines = text.split('\n');
+    const out = [];
+    let listBuf = [];
+    const flushList = () => { if (listBuf.length) { out.push(`<ul>${listBuf.map((x) => `<li>${x}</li>`).join('')}</ul>`); listBuf = []; } };
+
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      const t = raw.trim();
+      if (!t) { flushList(); continue; }
+      const blkM = /^\u0000BLK_(\d+)\u0000$/.exec(t);
+      if (blkM) { flushList(); out.push(blocks[Number(blkM[1])]); continue; }
+      const hM = /^(#{1,4})\s+(.+)$/.exec(t);
+      if (hM) { flushList(); const lv = hM[1].length; out.push(`<h${lv}>${inlineFmt(hM[2])}</h${lv}>`); continue; }
+      if (/^---+$/.test(t) || /^\*\*\*+$/.test(t)) { flushList(); out.push('<hr>'); continue; }
+      const liM = /^[-*+]\s+(.+)$/.exec(t);
+      if (liM) { listBuf.push(inlineFmt(liM[1])); continue; }
+      const bqM = /^>\s?(.*)$/.exec(t);
+      if (bqM) { flushList(); out.push(`<blockquote><p>${inlineFmt(bqM[1])}</p></blockquote>`); continue; }
+      flushList();
+      if (/^<(div|p|img|a|table|thead|tbody|tr|th|td|h[1-6]|details|summary|picture|source|br|hr|blockquote|ul|ol|li)\b/i.test(t) || /^<\/(div|p|table|details|picture|blockquote|ul|ol)>/i.test(t)) {
+        out.push(inlineFmt(raw));
+      } else {
+        out.push(`<p>${inlineFmt(raw)}</p>`);
+      }
+    }
+    flushList();
+    const joined = out.join('\n').replace(/\u0000BLK_(\d+)\u0000/g, (_, i) => blocks[Number(i)] || '');
+    return sanitizeGitHubHtml(joined, ctx).html;
+  }
+
+  async function loadGitHubData(target, token, signal) {
+    const owner = target.owner || '';
+    const repo = target.repo || '';
+
+    if (target.kind === 'repo' || target.kind === 'tree') {
+      const repoApi = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+      let repoInfo = null;
+      try {
+        repoInfo = await ghCachedFetch(`json:${repoApi}`, repoApi, signal);
+      } catch (e) { /* allow raw fallback if rate-limited */ }
+      if (lpState.token !== token) return null;
+
+      let ref = target.ref || (repoInfo && repoInfo.default_branch) || 'HEAD';
+      let subPath = target.path || '';
+      if (target.kind === 'tree' && repoInfo && repoInfo.default_branch && repoInfo.default_branch.includes('/')) {
+        const combined = [target.ref, target.path].filter(Boolean).join('/');
+        if (combined === repoInfo.default_branch) { ref = repoInfo.default_branch; subPath = ''; }
+        else if (combined.startsWith(`${repoInfo.default_branch}/`)) { ref = repoInfo.default_branch; subPath = combined.slice(repoInfo.default_branch.length + 1); }
+      }
+
+      const readmeEndpoint = subPath
+        ? `${repoApi}/readme/${ghEncodePath(subPath)}?ref=${encodeURIComponent(ref)}`
+        : `${repoApi}/readme${target.ref ? `?ref=${encodeURIComponent(ref)}` : ''}`;
+
+      let readmeHtml = '';
+      let readmeFile = subPath ? `${subPath}/README.md` : 'README.md';
+      try {
+        const rawRendered = await ghCachedFetch(`html:${readmeEndpoint}`, readmeEndpoint, signal, { accept: 'application/vnd.github.html', asText: true, timeoutMs: 9000 });
+        const cleaned = sanitizeGitHubHtml(rawRendered, { owner, repo, ref, baseDir: subPath });
+        readmeHtml = cleaned.html;
+        if (cleaned.filePath) readmeFile = cleaned.filePath;
+      } catch (e) {
+        if (!e || e.status !== 404) {
+          for (const cand of ['README.md', 'readme.md', 'README_zh.md']) {
+            const relCand = subPath ? `${subPath}/${cand}` : cand;
+            const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${ghEncodePath(ref)}/${ghEncodePath(relCand)}`;
+            try {
+              const md = await ghCachedFetch(`raw:${rawUrl}`, rawUrl, signal, { accept: '', asText: true, timeoutMs: 7000 });
+              readmeHtml = renderSimpleMarkdown(md, { owner, repo, ref, baseDir: subPath, filePath: relCand });
+              readmeFile = relCand;
+              break;
+            } catch (_) { /* next candidate */ }
+          }
+        }
+      }
+      if (lpState.token !== token) return null;
+
+      const contentsApi = `${repoApi}/contents${subPath ? `/${ghEncodePath(subPath)}` : ''}?ref=${encodeURIComponent(ref)}`;
+      const sortFiles = (arr) => Array.isArray(arr)
+        ? arr.slice().sort((a, b) => (a.type === 'dir' ? 0 : 1) - (b.type === 'dir' ? 0 : 1) || String(a.name).localeCompare(String(b.name)))
+        : null;
+
+      if (subPath) {
+        let files = null;
+        try {
+          const rawContents = await ghCachedFetch(`json:${contentsApi}`, contentsApi, signal);
+          if (rawContents && !Array.isArray(rawContents) && rawContents.type === 'file') {
+            return loadGitHubData({ kind: 'blob', owner, repo, ref, path: subPath, href: target.href }, token, signal);
+          }
+          files = sortFiles(rawContents);
+        } catch (e) { /* ignore */ }
+        return { kind: 'repo', owner, repo, ref, path: subPath, repoInfo, files, readmeHtml, readmeFile };
+      }
+
+      const dataObj = { kind: 'repo', owner, repo, ref, path: '', repoInfo, files: null, filesLoading: true, readmeHtml, readmeFile };
+      ghCachedFetch(`json:${contentsApi}`, contentsApi, signal, { timeoutMs: 10000 })
+        .then((rawContents) => {
+          if (lpState.token !== token || !ed.linkDialog || !ed.linkDialog.open) return;
+          dataObj.files = sortFiles(rawContents);
+          dataObj.filesLoading = false;
+          updateGitHubTreeInPlace(dataObj);
+        })
+        .catch(() => {
+          if (lpState.token !== token) return;
+          dataObj.filesLoading = false;
+          updateGitHubTreeInPlace(dataObj);
+        });
+      return dataObj;
+    }
+
+    if (target.kind === 'blob') {
+      const repoApi = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+      const cachedRepo = ghCache.get(`json:${repoApi}`);
+      const repoInfo = cachedRepo ? cachedRepo.val : null;
+      const ref = target.ref || 'HEAD';
+      const filePath = target.path || '';
+      const baseDir = filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : '';
+      const isImg = /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(filePath);
+      const isMd = /\.(md|mdx|markdown)$/i.test(filePath);
+      const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${ghEncodePath(ref)}/${ghEncodePath(filePath)}`;
+
+      if (isImg) {
+        return { kind: 'blob', blobType: 'image', owner, repo, ref, path: filePath, repoInfo, rawUrl };
+      }
+      if (isMd) {
+        const contentsApi = `${repoApi}/contents/${ghEncodePath(filePath)}?ref=${encodeURIComponent(ref)}`;
+        try {
+          const rendered = await ghCachedFetch(`html:${contentsApi}`, contentsApi, signal, { accept: 'application/vnd.github.html', asText: true, timeoutMs: 9000 });
+          const cleaned = sanitizeGitHubHtml(rendered, { owner, repo, ref, baseDir, filePath });
+          return { kind: 'blob', blobType: 'markdown', owner, repo, ref, path: filePath, repoInfo, html: cleaned.html, rawUrl };
+        } catch (e) {
+          if (e && e.status === 200) { /* noop */ }
+        }
+        try {
+          const probe = await ghCachedFetch(`json:${contentsApi}`, contentsApi, signal);
+          if (Array.isArray(probe)) {
+            return loadGitHubData({ kind: 'tree', owner, repo, ref, path: filePath, href: target.href }, token, signal);
+          }
+        } catch (_) { /* try raw */ }
+        const mdText = await ghCachedFetch(`raw:${rawUrl}`, rawUrl, signal, { accept: '', asText: true, timeoutMs: 8000 });
+        return { kind: 'blob', blobType: 'markdown', owner, repo, ref, path: filePath, repoInfo, html: renderSimpleMarkdown(mdText, { owner, repo, ref, baseDir, filePath }), rawUrl };
+      }
+
+      // 代码或纯文本文件（可能是指向目录的相对链接，若 raw 404 则回退查目录）
+      try {
+        const codeText = await ghCachedFetch(`raw:${rawUrl}`, rawUrl, signal, { accept: '', asText: true, timeoutMs: 8000 });
+        return { kind: 'blob', blobType: 'code', owner, repo, ref, path: filePath, repoInfo, code: codeText.slice(0, 220000), truncated: codeText.length > 220000, size: codeText.length, rawUrl };
+      } catch (e) {
+        const contentsApi = `${repoApi}/contents/${ghEncodePath(filePath)}?ref=${encodeURIComponent(ref)}`;
+        const probe = await ghCachedFetch(`json:${contentsApi}`, contentsApi, signal);
+        if (Array.isArray(probe)) {
+          return loadGitHubData({ kind: 'tree', owner, repo, ref, path: filePath, href: target.href }, token, signal);
+        }
+        throw e;
+      }
+    }
+
+    if (target.kind === 'issue') {
+      const baseApi = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${encodeURIComponent(target.number)}`;
+      const [issue, comments] = await Promise.all([
+        ghCachedFetch(`full:${baseApi}`, baseApi, signal, { accept: 'application/vnd.github.full+json' }),
+        ghCachedFetch(`full:${baseApi}/comments?per_page=8`, `${baseApi}/comments?per_page=8`, signal, { accept: 'application/vnd.github.full+json' }).catch(() => []),
+      ]);
+      const ctx = { owner, repo, ref: 'HEAD', baseDir: '' };
+      return {
+        kind: 'issue', owner, repo, isPR: target.isPR || Boolean(issue.pull_request), issue,
+        bodyHtml: issue.body_html ? sanitizeGitHubHtml(issue.body_html, ctx).html : renderSimpleMarkdown(issue.body || '', ctx),
+        comments: (Array.isArray(comments) ? comments : []).map((c) => ({
+          user: (c.user && c.user.login) || 'user',
+          avatar: (c.user && c.user.avatar_url) || '',
+          createdAt: (c.created_at || '').slice(0, 10),
+          html: c.body_html ? sanitizeGitHubHtml(c.body_html, ctx).html : renderSimpleMarkdown(c.body || '', ctx),
+        })),
+      };
+    }
+
+    if (target.kind === 'releases') {
+      const api = target.tag
+        ? `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/tags/${encodeURIComponent(target.tag)}`
+        : `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases?per_page=6`;
+      const raw = await ghCachedFetch(`full:${api}`, api, signal, { accept: 'application/vnd.github.full+json' });
+      const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+      const ctx = { owner, repo, ref: 'HEAD', baseDir: '' };
+      return {
+        kind: 'releases', owner, repo,
+        releases: list.map((r) => ({
+          name: r.name || r.tag_name || 'Release',
+          tag: r.tag_name || '',
+          date: (r.published_at || r.created_at || '').slice(0, 10),
+          prerelease: Boolean(r.prerelease),
+          html: r.body_html ? sanitizeGitHubHtml(r.body_html, ctx).html : renderSimpleMarkdown(r.body || '', ctx),
+          assets: (r.assets || []).slice(0, 6).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url })),
+        })),
+      };
+    }
+
+    if (target.kind === 'commit') {
+      const api = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(target.sha)}`;
+      const c = await ghCachedFetch(`json:${api}`, api, signal);
+      return { kind: 'commit', owner, repo, commit: c };
+    }
+
+    if (target.kind === 'user') {
+      const uApi = `https://api.github.com/users/${encodeURIComponent(owner)}`;
+      const [profile, repos] = await Promise.all([
+        ghCachedFetch(`json:${uApi}`, uApi, signal),
+        ghCachedFetch(`json:${uApi}/repos?sort=updated&per_page=10`, `${uApi}/repos?sort=updated&per_page=10`, signal).catch(() => []),
+      ]);
+      return { kind: 'user', owner, profile, repos: Array.isArray(repos) ? repos : [] };
+    }
+
+    if (target.kind === 'gist') {
+      const api = `https://api.github.com/gists/${encodeURIComponent(target.gistId)}`;
+      const gist = await ghCachedFetch(`json:${api}`, api, signal);
+      return { kind: 'gist', gist };
+    }
+    return null;
+  }
+
+  function renderGitHubFilesHtml(owner, repo, ref, subPath, files, loading) {
+    if (loading) return '<div class="mm-gh-loading" style="padding:14px"><span class="mm-gh-spin"></span><span>正在读取仓库目录…</span></div>';
+    if (!Array.isArray(files) || !files.length) return '<div class="mm-gh-loading" style="padding:14px">暂无可显示的目录条目</div>';
+    const rows = [];
+    if (subPath) {
+      const parentPath = subPath.includes('/') ? subPath.slice(0, subPath.lastIndexOf('/')) : '';
+      const parentHref = parentPath
+        ? `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree/${ghEncodePath(ref)}/${ghEncodePath(parentPath)}`
+        : `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+      rows.push(`<button type="button" class="mm-gh-file is-dir" data-gh-nav="${escAttr(parentHref)}"><span class="mm-gh-file-l">${I.folder}<span>..（返回上级目录）</span></span><span class="mm-gh-file-sz">上级</span></button>`);
+    }
+    files.forEach((f) => {
+      const isDir = f.type === 'dir';
+      const navHref = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${isDir ? 'tree' : 'blob'}/${ghEncodePath(ref)}/${ghEncodePath(f.path)}`;
+      rows.push(`<button type="button" class="mm-gh-file${isDir ? ' is-dir' : ''}" data-gh-nav="${escAttr(navHref)}">`
+        + `<span class="mm-gh-file-l">${isDir ? I.folder : I.notes}<span>${esc(f.name)}${isDir ? '/' : ''}</span></span>`
+        + `<span class="mm-gh-file-sz">${isDir ? '文件夹' : formatBytes(f.size)}</span></button>`);
+    });
+    return rows.join('');
+  }
+
+  function updateGitHubTreeInPlace(dataObj) {
+    if (!ed.linkDialog || !ed.linkDialog.open || lpState.tab !== 'github' || lpState.ghData !== dataObj) return;
+    const treeEl = $('details.mm-gh-tree', ed.linkDialog);
+    if (!treeEl) return;
+    const hint = $('[data-gh-tree-count]', treeEl);
+    const slot = $('[data-gh-files-slot]', treeEl);
+    if (hint) hint.textContent = Array.isArray(dataObj.files) ? `共 ${dataObj.files.length} 项 · 点击展开浏览目录与源码` : '点击查看';
+    if (slot) slot.innerHTML = renderGitHubFilesHtml(dataObj.owner, dataObj.repo, dataObj.ref, dataObj.path, dataObj.files, false);
+  }
+
+  function renderGitHubHeroHtml(owner, repo, ref, repoInfo) {
+    const repoRootHref = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    const userHref = `https://github.com/${encodeURIComponent(owner)}`;
+    const avatar = (repoInfo && repoInfo.owner && repoInfo.owner.avatar_url) || `https://github.com/${encodeURIComponent(owner)}.png?size=80`;
+    const desc = (repoInfo && repoInfo.description) || (lpState.digest && lpState.digest.description) || '';
+    const topics = (repoInfo && Array.isArray(repoInfo.topics)) ? repoInfo.topics.slice(0, 10) : [];
+    const homepage = repoInfo && safeHref(repoInfo.homepage);
+    const updated = repoInfo && (repoInfo.pushed_at || repoInfo.updated_at) ? String(repoInfo.pushed_at || repoInfo.updated_at).slice(0, 10) : '';
+    const license = repoInfo && repoInfo.license && repoInfo.license.spdx_id && repoInfo.license.spdx_id !== 'NOASSERTION' ? repoInfo.license.spdx_id : '';
+    return `<section class="mm-gh-hero">`
+      + `<div class="mm-gh-hero-top">`
+      + `<div class="mm-gh-repo-id">`
+      + `<img class="mm-gh-avatar" src="${escAttr(avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
+      + `<div><div class="mm-gh-repo-name"><button type="button" data-gh-nav="${escAttr(userHref)}">${esc(owner)}</button> / <button type="button" data-gh-nav="${escAttr(repoRootHref)}">${esc(repo)}</button></div>`
+      + `<div class="mm-gh-repo-sub"><span class="mm-gh-pill">分支 ${esc(ref === 'HEAD' ? ((repoInfo && repoInfo.default_branch) || 'main') : ref)}</span>`
+      + (license ? `<span class="mm-gh-pill">${esc(license)}</span>` : '')
+      + (updated ? `<span>更新于 ${esc(updated)}</span>` : '')
+      + `</div></div></div>`
+      + (repoInfo ? `<div class="mm-gh-stats">`
+        + `<span class="mm-gh-pill">${I.starFill}<span>${esc(formatCompactNum(repoInfo.stargazers_count))} Stars</span></span>`
+        + `<span class="mm-gh-pill">${I.fork}<span>${esc(formatCompactNum(repoInfo.forks_count))} Forks</span></span>`
+        + (repoInfo.language ? `<span class="mm-gh-pill is-lang">${esc(repoInfo.language)}</span>` : '')
+        + `</div>` : '')
+      + `</div>`
+      + (desc ? `<p class="mm-gh-desc">${esc(desc)}</p>` : '')
+      + (homepage ? `<div><a class="mm-gh-home" href="${escAttr(homepage)}" target="_blank" rel="noopener noreferrer">项目主页：${esc(homepage)} ↗</a></div>` : '')
+      + (topics.length ? `<div class="mm-gh-topics">${topics.map((t) => `<span class="mm-gh-topic">#${esc(t)}</span>`).join('')}</div>` : '')
+      + `</section>`;
+  }
+
+  function renderGitHubCrumbsHtml(owner, repo, ref, relPath, rightHtml = '') {
+    const hasBack = lpState.ghHistory.length > 0;
+    const repoRootHref = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    const segs = String(relPath || '').split('/').filter(Boolean);
+    if (!hasBack && !segs.length) return '';
+    let acc = '';
+    const crumbBtns = [`<button type="button" data-gh-nav="${escAttr(repoRootHref)}">${esc(owner)}/${esc(repo)}</button>`];
+    segs.forEach((seg, idx) => {
+      acc = acc ? `${acc}/${seg}` : seg;
+      const isLast = idx === segs.length - 1;
+      if (isLast) {
+        crumbBtns.push(`<span>/</span><strong>${esc(seg)}</strong>`);
+      } else {
+        const dirHref = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree/${ghEncodePath(ref)}/${ghEncodePath(acc)}`;
+        crumbBtns.push(`<span>/</span><button type="button" data-gh-nav="${escAttr(dirHref)}">${esc(seg)}</button>`);
+      }
+    });
+    return `<nav class="mm-gh-nav" aria-label="仓库路径导航">`
+      + `<div class="mm-gh-crumbs">`
+      + (hasBack ? `<button type="button" class="mm-gh-back" data-gh-back>${I.back}<span>返回</span></button>` : '')
+      + crumbBtns.join('')
+      + `</div>`
+      + (rightHtml ? `<div style="display:flex;align-items:center;gap:6px">${rightHtml}</div>` : '')
+      + `</nav>`;
+  }
+
+  function renderCodeLinesHtml(codeText) {
+    const lines = String(codeText || '').replace(/\r\n/g, '\n').split('\n');
+    return `<div class="mm-gh-code">${lines.map((ln, idx) => `<div class="mm-gh-line"><span class="mm-gh-ln">${idx + 1}</span><span class="mm-gh-lc">${esc(ln) || ' '}</span></div>`).join('')}</div>`;
+  }
+
+  function renderGitHubStageHtml() {
+    if (lpState.loadingGh) {
+      return `<div class="mm-gh-wrap"><div class="mm-gh-inner"><div class="mm-gh-doc"><div class="mm-gh-loading"><span class="mm-gh-spin"></span><span>正在读取 GitHub 仓库内容与文档…</span></div></div></div></div>`;
+    }
+    const d = lpState.ghData;
+    if (!d) {
+      return `<div class="mm-gh-wrap"><div class="mm-gh-inner"><div class="mm-gh-doc"><div class="mm-gh-loading">`
+        + `<span>暂未能直接读取该 GitHub 页面内容（${esc(lpState.ghError || '接口受限或仓库非公开')}）。</span>`
+        + `<div style="display:flex;gap:8px;margin-top:6px"><button type="button" class="mm-lp-btn" data-lp-switch="shot">${I.camera}<span>查看网页快照</span></button><button type="button" class="mm-lp-btn" data-lp-switch="digest"><span>查看摘要速览</span></button></div>`
+        + `</div></div></div></div>`;
+    }
+
+    if (d.kind === 'repo') {
+      const openTree = Boolean(d.path) || !d.readmeHtml;
+      const countTxt = d.filesLoading ? '正在读取目录…' : (Array.isArray(d.files) ? `共 ${d.files.length} 项 · 点击展开浏览目录与源码` : '点击查看仓库目录');
+      return `<div class="mm-gh-wrap"><div class="mm-gh-inner">`
+        + renderGitHubCrumbsHtml(d.owner, d.repo, d.ref, d.path)
+        + renderGitHubHeroHtml(d.owner, d.repo, d.ref, d.repoInfo)
+        + `<details class="mm-gh-tree"${openTree ? ' open' : ''}>`
+        + `<summary><span class="mm-gh-tree-title">${I.folder}<span>${d.path ? `目录：/${esc(d.path)}` : '仓库文件目录'}</span></span><span class="mm-gh-tree-hint" data-gh-tree-count>${esc(countTxt)}</span></summary>`
+        + `<div class="mm-gh-files" data-gh-files-slot>${renderGitHubFilesHtml(d.owner, d.repo, d.ref, d.path, d.files, d.filesLoading)}</div>`
+        + `</details>`
+        + (d.readmeHtml ? `<article class="mm-gh-doc"><div class="mm-gh-doc-bar"><span>${I.notes}<span>${esc(d.readmeFile || 'README.md')}</span></span><span style="font-weight:600;color:#7a6f65;font-size:11.5px">点击文档内相对链接可在窗口内继续预览</span></div><div class="mm-gh-md">${d.readmeHtml}</div></article>` : '')
+        + `</div></div>`;
+    }
+
+    if (d.kind === 'blob') {
+      const rightActs = `<a class="mm-lp-btn" style="height:26px;font-size:11.5px" href="${escAttr(d.rawUrl)}" target="_blank" rel="noopener noreferrer"><span>Raw 原文</span>${I.jump}</a>`;
+      let bodyHtml = '';
+      if (d.blobType === 'image') {
+        bodyHtml = `<div style="padding:22px;display:grid;place-items:center;background:#faf7f0"><img src="${escAttr(d.rawUrl)}" alt="${escAttr(d.path)}" style="max-width:100%;max-height:460px;border-radius:8px"></div>`;
+      } else if (d.blobType === 'markdown') {
+        bodyHtml = `<div class="mm-gh-md">${d.html}</div>`;
+      } else {
+        bodyHtml = renderCodeLinesHtml(d.code);
+      }
+      const lineCount = d.blobType === 'code' ? `${String(d.code || '').split('\n').length} 行 · ${formatBytes(d.size)}${d.truncated ? '（已截取前 220 KB）' : ''}` : '';
+      return `<div class="mm-gh-wrap"><div class="mm-gh-inner">`
+        + renderGitHubCrumbsHtml(d.owner, d.repo, d.ref, d.path, rightActs)
+        + `<article class="mm-gh-doc"><div class="mm-gh-doc-bar"><span>${I.notes}<span>${esc(d.path)}</span></span>`
+        + `<span style="display:inline-flex;align-items:center;gap:8px;font-size:11.5px;color:#7a6f65">${lineCount ? esc(lineCount) : ''}${d.blobType === 'code' ? `<button type="button" class="mm-lp-btn" style="height:24px;padding:0 8px;font-size:11.5px" data-gh-copy-code>复制代码</button>` : ''}</span></div>`
+        + bodyHtml + `</article></div></div>`;
+    }
+
+    if (d.kind === 'issue') {
+      const iss = d.issue;
+      const stateTxt = iss.state === 'open' ? '开放中 Open' : '已关闭 Closed';
+      const stateBg = iss.state === 'open' ? '#dff3e8;color:#17663c' : '#ede6f7;color:#5b3896';
+      const labels = (iss.labels || []).map((lb) => `<span class="mm-gh-topic">${esc(lb.name || '')}</span>`).join('');
+      return `<div class="mm-gh-wrap"><div class="mm-gh-inner">`
+        + renderGitHubCrumbsHtml(d.owner, d.repo, 'HEAD', `${d.isPR ? 'PR' : 'Issue'} #${iss.number}`)
+        + `<section class="mm-gh-hero"><div class="mm-gh-repo-sub"><span class="mm-gh-pill" style="background:${stateBg}">${esc(stateTxt)}</span><span>${esc(d.isPR ? 'Pull Request' : 'Issue')} #${esc(iss.number)}</span>`
+        + `<span>由 ${esc((iss.user && iss.user.login) || '')} 发布于 ${esc(String(iss.created_at || '').slice(0, 10))}</span></div>`
+        + `<div class="mm-gh-repo-name">${esc(iss.title || '')}</div>`
+        + (labels ? `<div class="mm-gh-topics">${labels}</div>` : '')
+        + `</section>`
+        + `<article class="mm-gh-doc"><div class="mm-gh-doc-bar"><span>${I.notes}<span>详细描述</span></span></div><div class="mm-gh-md">${d.bodyHtml || '<p style="color:#7a6f65">（无正文描述）</p>'}</div></article>`
+        + d.comments.map((c) => `<article class="mm-gh-doc"><div class="mm-gh-doc-bar"><span><strong>${esc(c.user)}</strong> <small style="color:#7a6f65;font-weight:600">评论于 ${esc(c.createdAt)}</small></span></div><div class="mm-gh-md">${c.html}</div></article>`).join('')
+        + `</div></div>`;
+    }
+
+    if (d.kind === 'releases') {
+      return `<div class="mm-gh-wrap"><div class="mm-gh-inner">`
+        + renderGitHubCrumbsHtml(d.owner, d.repo, 'HEAD', 'Releases 版本发布')
+        + (d.releases.length ? d.releases.map((r) => `<article class="mm-gh-doc"><div class="mm-gh-doc-bar"><span>${I.tag}<span>${esc(r.name)} ${r.tag && r.tag !== r.name ? `(${esc(r.tag)})` : ''}</span></span><span style="font-size:11.5px;color:#7a6f65">${esc(r.date)}${r.prerelease ? ' · 预发布' : ''}</span></div>`
+          + `<div class="mm-gh-md">${r.html || '<p style="color:#7a6f65">（无版本说明）</p>'}`
+          + (r.assets.length ? `<hr><p><strong>发行附件：</strong>${r.assets.map((a) => `<a href="${escAttr(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.name)} (${esc(formatBytes(a.size))})</a>`).join(' · ')}</p>` : '')
+          + `</div></article>`).join('') : '<div class="mm-gh-doc"><div class="mm-gh-loading">该仓库暂无公开发布的 Release 版本</div></div>')
+        + `</div></div>`;
+    }
+
+    if (d.kind === 'commit') {
+      const c = d.commit || {};
+      const msg = (c.commit && c.commit.message) || '';
+      const author = (c.commit && c.commit.author && c.commit.author.name) || (c.author && c.author.login) || '';
+      const date = (c.commit && c.commit.author && String(c.commit.author.date || '').slice(0, 10)) || '';
+      const files = Array.isArray(c.files) ? c.files.slice(0, 30) : [];
+      return `<div class="mm-gh-wrap"><div class="mm-gh-inner">`
+        + renderGitHubCrumbsHtml(d.owner, d.repo, 'HEAD', `Commit ${String(c.sha || '').slice(0, 7)}`)
+        + `<section class="mm-gh-hero"><div class="mm-gh-repo-name" style="white-space:pre-wrap;font-size:15px">${esc(msg)}</div>`
+        + `<div class="mm-gh-repo-sub"><span>作者：${esc(author)}</span><span>日期：${esc(date)}</span>`
+        + (c.stats ? `<span class="mm-gh-pill">+${esc(c.stats.additions)} / -${esc(c.stats.deletions)}</span>` : '')
+        + `</div></section>`
+        + `<article class="mm-gh-doc"><div class="mm-gh-doc-bar"><span>${I.notes}<span>变更文件（${files.length}）</span></span></div>`
+        + `<div class="mm-gh-files" style="max-height:none">${files.map((f) => `<div class="mm-gh-file" style="cursor:default"><span class="mm-gh-file-l">${I.notes}<span>${esc(f.filename)}</span></span><span class="mm-gh-file-sz">+${esc(f.additions)} / -${esc(f.deletions)}</span></div>`).join('')}</div></article>`
+        + `</div></div>`;
+    }
+
+    if (d.kind === 'user') {
+      const p = d.profile || {};
+      return `<div class="mm-gh-wrap"><div class="mm-gh-inner">`
+        + (lpState.ghHistory.length ? `<nav class="mm-gh-nav"><div class="mm-gh-crumbs"><button type="button" class="mm-gh-back" data-gh-back>${I.back}<span>返回</span></button><strong>@${esc(d.owner)}</strong></div></nav>` : '')
+        + `<section class="mm-gh-hero"><div class="mm-gh-hero-top"><div class="mm-gh-repo-id">`
+        + `<img class="mm-gh-avatar" src="${escAttr(p.avatar_url || '')}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+        + `<div><div class="mm-gh-repo-name">${esc(p.name || p.login || d.owner)} <small style="color:#72675c;font-weight:600">@${esc(p.login || d.owner)}</small></div>`
+        + `<div class="mm-gh-repo-sub"><span class="mm-gh-pill">公开仓库 ${esc(p.public_repos || 0)}</span><span class="mm-gh-pill">关注者 ${esc(formatCompactNum(p.followers || 0))}</span>${p.location ? `<span>${esc(p.location)}</span>` : ''}</div></div></div></div>`
+        + (p.bio ? `<p class="mm-gh-desc">${esc(p.bio)}</p>` : '')
+        + `</section>`
+        + (d.repos.length ? `<div class="mm-gh-grid">${d.repos.map((r) => `<button type="button" class="mm-gh-rcard" data-gh-nav="${escAttr(r.html_url)}"><strong>${esc(r.name)}</strong><p>${esc(r.description || '暂无简介')}</p><div class="mm-gh-repo-sub"><span class="mm-gh-pill">${I.starFill}<span>${esc(formatCompactNum(r.stargazers_count))}</span></span>${r.language ? `<span class="mm-gh-pill is-lang">${esc(r.language)}</span>` : ''}</div></button>`).join('')}</div>` : '')
+        + `</div></div>`;
+    }
+
+    if (d.kind === 'gist') {
+      const g = d.gist || {};
+      const files = Object.values(g.files || {});
+      return `<div class="mm-gh-wrap"><div class="mm-gh-inner">`
+        + `<section class="mm-gh-hero"><div class="mm-gh-repo-name">${esc(g.description || `Gist · ${(files[0] && files[0].filename) || ''}`)}</div>`
+        + `<div class="mm-gh-repo-sub"><span>作者：${esc((g.owner && g.owner.login) || 'anonymous')}</span><span>共 ${files.length} 个文件</span></div></section>`
+        + files.map((f) => {
+          const isMd = /\.(md|markdown)$/i.test(f.filename || '');
+          const inner = isMd ? `<div class="mm-gh-md">${renderSimpleMarkdown(f.content || '')}</div>` : renderCodeLinesHtml((f.content || '').slice(0, 120000));
+          return `<article class="mm-gh-doc"><div class="mm-gh-doc-bar"><span>${I.notes}<span>${esc(f.filename || 'file')}</span></span><span style="font-size:11.5px;color:#7a6f65">${esc(formatBytes(f.size || 0))}</span></div>${inner}</article>`;
+        }).join('')
+        + `</div></div>`;
+    }
+    return '';
+  }
+
+  async function ensureWebpageShot(href, token, signal) {
+    const hit = shotCache.get(href);
+    if (hit && Date.now() - hit.ts < 900000) return hit.val;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 24000);
+    if (signal) signal.addEventListener('abort', () => ctrl.abort(), { once: true });
+    try {
+      const api = `https://api.microlink.io/?url=${encodeURIComponent(href)}&screenshot=true`;
+      const res = await fetch(api, { credentials: 'omit', signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const d = (json && json.data) || {};
+      const shotUrl = (d.screenshot && safeHref(d.screenshot.url)) || '';
+      if (!shotUrl) throw new Error('未能生成页面快照');
+      const val = {
+        shotUrl,
+        title: String(d.title || '').trim(),
+        description: String(d.description || '').trim(),
+        siteName: String(d.publisher || '').trim(),
+        image: (d.image && safeHref(d.image.url)) || '',
+      };
+      shotCache.set(href, { ts: Date.now(), val });
+      return val;
+    } catch (e) {
+      clearTimeout(timer);
+      throw e;
+    }
+  }
+
+  function triggerShotLoadIfNeeded() {
+    if (lpState.shotData || lpState.loadingShot || !lpState.abort) return;
+    let u;
+    try { u = new URL(lpState.href, location.href); } catch (e) { return; }
+    if (isPrivateHost(u.hostname) || navigator.onLine === false) {
+      lpState.shotError = '当前为本地或离线环境，无法云端生成外部网页快照';
+      return;
+    }
+    const token = lpState.token;
+    const targetHref = lpState.href;
+    lpState.loadingShot = true;
+    lpState.shotError = '';
+    ensureWebpageShot(targetHref, token, lpState.abort.signal)
+      .then((val) => {
+        if (lpState.token !== token || !ed.linkDialog || !ed.linkDialog.open) return;
+        lpState.shotData = val;
+        lpState.loadingShot = false;
+        if (val.title && (!lpState.digest || !lpState.digest.title)) {
+          lpState.digest = {
+            title: val.title,
+            siteName: val.siteName || u.hostname,
+            description: val.description,
+            image: val.image,
+            headings: [],
+            paras: (lpState.digest && lpState.digest.paras) || [],
+            fetched: true,
+          };
+          const titleNode = $('[data-lp-title]', ed.linkDialog);
+          if (titleNode) titleNode.textContent = val.title;
+        }
+        if (lpState.tab === 'shot') paintLinkPreviewBody();
+      })
+      .catch((err) => {
+        if (lpState.token !== token || !ed.linkDialog || !ed.linkDialog.open) return;
+        lpState.loadingShot = false;
+        lpState.shotError = (err && err.message) || '生成快照超时';
+        if (lpState.tab === 'shot') paintLinkPreviewBody();
+      });
+  }
+
+  function triggerGitHubLoad(target, pushPrevHref = '') {
+    if (!target || !ed.linkDialog) return;
+    if (pushPrevHref) lpState.ghHistory.push(pushPrevHref);
+    lpState.ghTarget = target;
+    lpState.href = target.href;
+    lpState.ghData = null;
+    lpState.loadingGh = true;
+    lpState.ghError = '';
+    lpState.shotData = null;
+    lpState.loadingShot = false;
+    lpState.shotZoom = false;
+
+    const firstSeg = $('[data-lp-tab="github"]', ed.linkDialog);
+    if (firstSeg) {
+      firstSeg.textContent = target.kind === 'blob' ? '文件预览' : target.kind === 'issue' ? '议题预览' : target.kind === 'gist' ? '代码片段' : '仓库预览';
+    }
+    const urlEl = $('.mm-lp-url', ed.linkDialog);
+    if (urlEl) { urlEl.textContent = target.href; urlEl.title = target.href; }
+    const openBtn = $('a.mm-lp-btn.is-primary', ed.linkDialog);
+    if (openBtn) openBtn.setAttribute('href', target.href);
+
+    if (lpState.abort) lpState.abort.abort();
+    const abort = new AbortController();
+    lpState.abort = abort;
+    const token = ++lpState.token;
+    paintLinkPreviewBody();
+
+    loadGitHubData(target, token, abort.signal)
+      .then((data) => {
+        if (lpState.token !== token || !ed.linkDialog || !ed.linkDialog.open) return;
+        lpState.ghData = data;
+        lpState.loadingGh = false;
+        if (data) {
+          const titleNode = $('[data-lp-title]', ed.linkDialog);
+          const nextTitle = (data.repoInfo && `${data.owner}/${data.repo}${data.repoInfo.description ? ` · ${data.repoInfo.description}` : ''}`)
+            || (data.issue && `#${data.issue.number} ${data.issue.title || ''} · ${data.owner}/${data.repo}`)
+            || (data.profile && `${data.profile.name || data.owner} (@${data.owner})`)
+            || (data.gist && (data.gist.description || `Gist · ${data.gist.id}`))
+            || (data.owner && data.repo ? `${data.owner}/${data.repo}${data.path ? `/${data.path}` : ''}` : '');
+          if (titleNode && nextTitle) titleNode.textContent = nextTitle;
+          if (!lpState.digest || !lpState.digest.fetched) {
+            lpState.digest = {
+              title: nextTitle || `${data.owner || ''}/${data.repo || ''}`,
+              siteName: 'GitHub',
+              description: (data.repoInfo && data.repoInfo.description) || (data.issue && data.issue.title) || (data.profile && data.profile.bio) || '',
+              image: (data.repoInfo && data.repoInfo.owner && data.repoInfo.owner.avatar_url) || '',
+              headings: (data.repoInfo && Array.isArray(data.repoInfo.topics) && data.repoInfo.topics.length) ? data.repoInfo.topics.map((t) => `#${t}`) : [],
+              paras: [],
+              fetched: true,
+            };
+            lpState.loadingDigest = false;
+          }
+        }
+        if (lpState.tab === 'github') paintLinkPreviewBody();
+      })
+      .catch((err) => {
+        if (lpState.token !== token || !ed.linkDialog || !ed.linkDialog.open) return;
+        lpState.loadingGh = false;
+        lpState.ghError = (err && err.rateLimited) ? 'GitHub 匿名接口频率暂时达上限' : ((err && err.message) || '读取失败');
+        if (lpState.tab === 'github') paintLinkPreviewBody();
+      });
   }
 
   function parseHtmlDigest(htmlText, baseUrl, fallbackSite) {
@@ -5411,7 +6330,7 @@
     if (!sameOrigin && !isPrivateHost(u.hostname) && navigator.onLine !== false) {
       try {
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 4200);
+        const timer = setTimeout(() => ctrl.abort(), 4500);
         signal.addEventListener('abort', () => ctrl.abort(), { once: true });
         const api = `https://api.microlink.io/?url=${encodeURIComponent(u.href)}`;
         const res = await fetch(api, { credentials: 'omit', signal: ctrl.signal });
@@ -5445,7 +6364,7 @@
     if (!stage) return;
 
     const dg = lpState.digest;
-    if (titleNode && dg && dg.title) titleNode.textContent = dg.title;
+    if (titleNode && dg && dg.title && lpState.tab !== 'github') titleNode.textContent = dg.title;
     $$('[data-lp-tab]', dlgEl).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lpTab === lpState.tab)));
 
     if (/^mailto:/i.test(lpState.href)) {
@@ -5462,6 +6381,39 @@
     let u;
     try { u = new URL(lpState.href, location.href); } catch (e) { return; }
     const sameOrigin = u.origin === location.origin;
+
+    if (lpState.tab === 'github') {
+      if (strip) strip.hidden = true;
+      stage.innerHTML = renderGitHubStageHtml();
+      return;
+    }
+
+    if (lpState.tab === 'shot') {
+      if (strip) strip.hidden = true;
+      triggerShotLoadIfNeeded();
+      if (lpState.loadingShot) {
+        stage.innerHTML = `<div class="mm-lp-shotwrap"><div class="mm-lp-shotbox">`
+          + `<div class="mm-lp-shotbar"><span class="mm-lp-shotdots"><i></i><i></i><i></i></span><span>${esc(u.host)} · 正在渲染网页实景快照…</span><span></span></div>`
+          + `<div class="mm-gh-loading" style="padding:52px 24px"><span class="mm-gh-spin"></span><span>该网站限制 iframe 直接嵌入，正在为您生成高清网页快照画面（首次约需数秒）…</span>`
+          + (dg && dg.description ? `<p style="max-width:560px;margin:8px 0 0;color:#4a4037;font-size:13px;line-height:1.6">${esc(dg.description)}</p>` : '')
+          + `</div></div></div>`;
+        return;
+      }
+      if (lpState.shotData && lpState.shotData.shotUrl) {
+        stage.innerHTML = `<div class="mm-lp-shotwrap"><div class="mm-lp-shotbox${lpState.shotZoom ? ' is-zoom' : ''}" data-lp-shotbox>`
+          + `<div class="mm-lp-shotbar"><span class="mm-lp-shotdots"><i></i><i></i><i></i></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(u.href)}</span>`
+          + `<button type="button" class="mm-lp-btn" style="height:24px;padding:0 8px;font-size:11.5px" data-lp-shot-zoom>${lpState.shotZoom ? '适应窗口' : '放大看细节'}</button></div>`
+          + `<img class="mm-lp-shotimg" data-lp-shot-zoom src="${escAttr(lpState.shotData.shotUrl)}" alt="${escAttr((dg && dg.title) || u.hostname)}">`
+          + `</div></div>`;
+        return;
+      }
+      stage.innerHTML = `<div class="mm-lp-shotwrap"><div class="mm-lp-shotbox">`
+        + `<div class="mm-lp-shotbar"><span class="mm-lp-shotdots"><i></i><i></i><i></i></span><span>${esc(u.host)}</span><span></span></div>`
+        + `<div class="mm-gh-loading" style="padding:44px 24px"><span>${esc(lpState.shotError || '该页面暂无法生成快照画面')}</span>`
+        + `<div style="display:flex;gap:8px;margin-top:6px"><button type="button" class="mm-lp-btn" data-lp-shot-retry>重试生成快照</button><button type="button" class="mm-lp-btn" data-lp-switch="digest">查看摘要速览</button></div></div>`
+        + `</div></div>`;
+      return;
+    }
 
     if (lpState.tab === 'image') {
       if (strip) strip.hidden = true;
@@ -5483,8 +6435,8 @@
     if (lpState.tab === 'frame' || lpState.tab === 'pdf') {
       if (strip) {
         if (!sameOrigin && lpState.tab === 'frame') {
-          const sumTxt = dg && dg.description ? `摘要：${dg.description}` : '若外部网站限制在页内嵌入画面，可切换至“摘要速览”或点右上角“新标签页打开”';
-          strip.innerHTML = `<span>${esc(sumTxt)}</span><button type="button" data-lp-switch="digest">查看摘要速览</button>`;
+          const sumTxt = dg && dg.description ? `内容提要：${dg.description}` : '若目标网站拒绝嵌入连接或画面空白，可一键切换为“网页快照”或“摘要速览”';
+          strip.innerHTML = `<span>${esc(sumTxt)}</span><span class="mm-lp-strip-btns"><button type="button" data-lp-switch="shot">切换网页快照</button><button type="button" data-lp-switch="digest">查看摘要速览</button></span>`;
           strip.hidden = false;
         } else {
           strip.hidden = true;
@@ -5511,7 +6463,7 @@
     const pathParts = decodeURIComponent(u.pathname || '/').split('/').filter(Boolean);
     const queryPairs = Array.from(u.searchParams.entries()).slice(0, 6);
     stage.innerHTML = `<div class="mm-lp-digest"><article class="mm-lp-card">`
-      + `<span class="mm-lp-card-site">${I.globe}<span>${esc(siteBadge)}</span></span>`
+      + `<span class="mm-lp-card-site">${lpState.ghTarget ? I.github : I.globe}<span>${esc(siteBadge)}</span></span>`
       + `<h3>${esc(dispTitle)}</h3>`
       + (lpState.loadingDigest ? '<p class="mm-lp-desc" style="color:#7a6f65">正在读取链接标题与内容概要…</p>' : '')
       + (dg && dg.description ? `<p class="mm-lp-desc">${esc(dg.description)}</p>` : '')
@@ -5531,6 +6483,7 @@
   function closeLinkPreview() {
     if (lpState.abort) { lpState.abort.abort(); lpState.abort = null; }
     lpState.anchorEl = null;
+    lpState.ghHistory = [];
     if (ed.linkDialog && ed.linkDialog.open) {
       ed.linkDialog.innerHTML = '';
       ed.linkDialog.close();
@@ -5550,6 +6503,16 @@
     lpState.max = false;
     lpState.abort = abort;
     lpState.digest = null;
+    lpState.ghTarget = null;
+    lpState.ghHistory = [];
+    lpState.ghData = null;
+    lpState.loadingGh = false;
+    lpState.ghError = '';
+    lpState.shotData = null;
+    lpState.loadingShot = false;
+    lpState.shotError = '';
+    lpState.shotZoom = false;
+    lpState.tabs = [];
 
     let noteCtx = '';
     let noteTitle = '';
@@ -5567,7 +6530,6 @@
     let sameOrigin = false;
     let kindLabel = '外部网页';
     let favHtml = I.globe;
-    let canSwitchView = false;
 
     if (isMail) {
       lpState.tab = 'mail';
@@ -5577,36 +6539,79 @@
     } else {
       u = new URL(href, location.href);
       sameOrigin = u.origin === location.origin;
-      const isImg = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(u.pathname);
-      const isPdf = /\.pdf$/i.test(u.pathname);
-      const isMedia = /\.(mp4|webm|ogg|mov|mp3|m4a|wav|flac|aac)$/i.test(u.pathname) || Boolean(videoEmbedOf(u));
-      if (isImg) { lpState.tab = 'image'; kindLabel = '图片预览'; lpState.loadingDigest = false; }
-      else if (isPdf) { lpState.tab = 'pdf'; kindLabel = 'PDF 文档'; lpState.loadingDigest = false; }
-      else if (isMedia) { lpState.tab = 'media'; kindLabel = '音视频预览'; lpState.loadingDigest = false; }
-      else {
-        canSwitchView = true;
-        kindLabel = sameOrigin ? '本站页面' : '网页预览';
-        lpState.tab = (!sameOrigin && NO_FRAME_HOSTS.test(u.hostname)) ? 'digest' : 'frame';
+      const ghTarget = !sameOrigin ? parseGitHubTarget(u) : null;
+      const isImg = !ghTarget && /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(u.pathname);
+      const isPdf = !ghTarget && /\.pdf$/i.test(u.pathname);
+      const isMedia = !ghTarget && (/\.(mp4|webm|ogg|mov|mp3|m4a|wav|flac|aac)$/i.test(u.pathname) || Boolean(videoEmbedOf(u)));
+      if (ghTarget) {
+        lpState.ghTarget = ghTarget;
+        lpState.tab = 'github';
+        lpState.loadingGh = true;
+        lpState.loadingDigest = false;
+        kindLabel = 'GitHub 预览';
+        favHtml = I.github;
+        const ghTabLabel = ghTarget.kind === 'blob' ? '文件预览' : ghTarget.kind === 'issue' ? '议题预览' : ghTarget.kind === 'gist' ? '代码片段' : '仓库预览';
+        lpState.tabs = [
+          { id: 'github', label: ghTabLabel },
+          { id: 'shot', label: '网页快照' },
+          { id: 'digest', label: '摘要速览' },
+        ];
+      } else if (isImg) {
+        lpState.tab = 'image'; kindLabel = '图片预览'; lpState.loadingDigest = false;
+      } else if (isPdf) {
+        lpState.tab = 'pdf'; kindLabel = 'PDF 文档'; lpState.loadingDigest = false;
+      } else if (isMedia) {
+        lpState.tab = 'media'; kindLabel = '音视频预览'; lpState.loadingDigest = false;
+      } else if (sameOrigin) {
+        kindLabel = '本站页面';
+        lpState.tab = 'frame';
         lpState.loadingDigest = true;
+        lpState.tabs = [
+          { id: 'frame', label: '网页画面' },
+          { id: 'digest', label: '摘要速览' },
+        ];
+      } else if (NO_FRAME_HOSTS.test(u.hostname)) {
+        kindLabel = '网页预览';
+        lpState.tab = 'shot';
+        lpState.loadingDigest = true;
+        lpState.tabs = [
+          { id: 'shot', label: '网页快照' },
+          { id: 'digest', label: '摘要速览' },
+        ];
+      } else {
+        kindLabel = '网页预览';
+        lpState.tab = 'frame';
+        lpState.loadingDigest = true;
+        lpState.tabs = [
+          { id: 'frame', label: '网页画面' },
+          { id: 'shot', label: '网页快照' },
+          { id: 'digest', label: '摘要速览' },
+        ];
       }
-      const initial = (u.hostname.replace(/^www\./i, '')[0] || 'W').toUpperCase();
-      favHtml = sameOrigin ? '云' : (!isPrivateHost(u.hostname) && navigator.onLine !== false
-        ? `<img src="${escAttr(`${u.origin}/favicon.ico`)}" alt="" onerror="this.replaceWith(document.createTextNode('${escAttr(initial)}'))">`
-        : esc(initial));
+      if (!ghTarget) {
+        const initial = (u.hostname.replace(/^www\./i, '')[0] || 'W').toUpperCase();
+        favHtml = sameOrigin ? '云' : (!isPrivateHost(u.hostname) && navigator.onLine !== false
+          ? `<img src="${escAttr(`${u.origin}/favicon.ico`)}" alt="" onerror="this.replaceWith(document.createTextNode('${escAttr(initial)}'))">`
+          : esc(initial));
+      }
     }
 
     const dlgEl = ed.linkDialog;
     dlgEl.classList.remove('is-max');
     dlgEl.classList.toggle('is-compact', isMail);
     const canEdit = Boolean(lpState.anchorEl && !ed.readonly && ed.memo && !shut(ed.memo));
-    const initTitle = anchorText && anchorText !== href ? anchorText : (u ? (decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '') || u.hostname) : href);
+    const initTitle = anchorText && anchorText !== href
+      ? anchorText
+      : (lpState.ghTarget && lpState.ghTarget.owner
+        ? `${lpState.ghTarget.owner}${lpState.ghTarget.repo ? `/${lpState.ghTarget.repo}` : ''}${lpState.ghTarget.path ? `/${lpState.ghTarget.path}` : ''}`
+        : (u ? (decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '') || u.hostname) : href));
 
     dlgEl.innerHTML = `<header class="mm-lp-bar">`
       + `<div class="mm-lp-id"><span class="mm-lp-fav">${favHtml}</span>`
       + `<div class="mm-lp-meta"><div class="mm-lp-title-row"><strong data-lp-title>${esc(initTitle)}</strong><span class="mm-lp-kind${sameOrigin ? ' is-same' : ''}">${esc(kindLabel)}</span></div>`
       + `<small class="mm-lp-url" title="${escAttr(href)}">${esc(href)}</small></div></div>`
       + `<div class="mm-lp-acts">`
-      + (canSwitchView ? `<div class="mm-lp-seg" role="group" aria-label="预览模式"><button type="button" data-lp-tab="frame" aria-pressed="${lpState.tab === 'frame'}">网页画面</button><button type="button" data-lp-tab="digest" aria-pressed="${lpState.tab === 'digest'}">摘要速览</button></div>` : '')
+      + (lpState.tabs.length ? `<div class="mm-lp-seg" role="group" aria-label="预览模式">${lpState.tabs.map((tb) => `<button type="button" data-lp-tab="${escAttr(tb.id)}" aria-pressed="${lpState.tab === tb.id}">${esc(tb.label)}</button>`).join('')}</div>` : '')
       + (canEdit ? `<button type="button" class="mm-lp-btn" data-lp-edit title="修改或移除这条超链接">${I.compose}<span>编辑</span></button>` : '')
       + `<button type="button" class="mm-lp-btn" data-lp-copy title="复制链接地址">${I.copy}<span data-lp-copy-txt>复制</span></button>`
       + (!isMail ? `<button type="button" class="mm-lp-btn is-icon" data-lp-max title="放大或还原预览窗口" aria-label="放大或还原预览窗口">${I.expand}</button>` : '')
@@ -5617,9 +6622,15 @@
       + `<div class="mm-lp-stage" data-lp-stage></div>`;
 
     if (!dlgEl.open) dlgEl.showModal();
+
+    if (lpState.ghTarget) {
+      triggerGitHubLoad(lpState.ghTarget);
+      return;
+    }
+
     paintLinkPreviewBody();
 
-    if (canSwitchView && u) {
+    if (lpState.tabs.length && u) {
       loadLinkDigest(u, sameOrigin, token, abort.signal).then((dg) => {
         if (lpState.token !== token || !dlgEl.open) return;
         lpState.digest = dg;
@@ -5627,7 +6638,7 @@
         const titleNode = $('[data-lp-title]', dlgEl);
         if (titleNode && dg && dg.title) titleNode.textContent = dg.title;
         if (lpState.tab === 'digest') paintLinkPreviewBody();
-        else if (!sameOrigin && dg && dg.description) {
+        else if (!sameOrigin && lpState.tab === 'frame' && dg && dg.description) {
           const strip = $('[data-lp-strip]', dlgEl);
           if (strip && !strip.hidden) {
             const sp = $('span', strip);
@@ -5793,6 +6804,69 @@
       if (tabBtn) { lpState.tab = tabBtn.dataset.lpTab; paintLinkPreviewBody(); return; }
       const swBtn = ev.target.closest('[data-lp-switch]');
       if (swBtn) { lpState.tab = swBtn.dataset.lpSwitch; paintLinkPreviewBody(); return; }
+      const ghAnchor = ev.target.closest('[data-gh-anchor]');
+      if (ghAnchor) {
+        ev.preventDefault();
+        const slug = ghAnchor.dataset.ghAnchor || '';
+        const escSlug = CSS.escape ? CSS.escape(slug) : slug.replace(/["\\]/g, '');
+        const hit = slug && ($(`#${escSlug}`, linkDialog) || $(`#user-content-${escSlug}`, linkDialog));
+        if (hit) hit.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      const ghBack = ev.target.closest('[data-gh-back]');
+      if (ghBack) {
+        ev.preventDefault();
+        const prevHref = lpState.ghHistory.pop();
+        const prevTarget = prevHref && parseGitHubTarget(prevHref);
+        if (prevTarget) {
+          lpState.tab = 'github';
+          triggerGitHubLoad(prevTarget);
+        }
+        return;
+      }
+      const ghNav = ev.target.closest('[data-gh-nav]');
+      if (ghNav) {
+        if (IS_MAC ? ev.metaKey : ev.ctrlKey) return;
+        const nextHref = ghNav.dataset.ghNav || '';
+        const nextTarget = parseGitHubTarget(nextHref);
+        if (nextTarget) {
+          ev.preventDefault();
+          lpState.tab = 'github';
+          const firstSeg = $('[data-lp-tab="github"]', linkDialog);
+          if (firstSeg) {
+            firstSeg.textContent = nextTarget.kind === 'blob' ? '文件预览' : nextTarget.kind === 'issue' ? '议题预览' : nextTarget.kind === 'gist' ? '代码片段' : '仓库预览';
+          }
+          triggerGitHubLoad(nextTarget, nextHref !== lpState.href ? lpState.href : '');
+        }
+        return;
+      }
+      const ghCopyCode = ev.target.closest('[data-gh-copy-code]');
+      if (ghCopyCode) {
+        const codeStr = (lpState.ghData && lpState.ghData.code) || '';
+        if (codeStr && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(codeStr).catch(() => {});
+        }
+        ghCopyCode.textContent = '已复制代码';
+        setTimeout(() => { if (ghCopyCode.isConnected) ghCopyCode.textContent = '复制代码'; }, 1600);
+        return;
+      }
+      const shotZoom = ev.target.closest('[data-lp-shot-zoom]');
+      if (shotZoom) {
+        lpState.shotZoom = !lpState.shotZoom;
+        const box = $('[data-lp-shotbox]', linkDialog);
+        if (box) box.classList.toggle('is-zoom', lpState.shotZoom);
+        const btn = $('button[data-lp-shot-zoom]', linkDialog);
+        if (btn) btn.textContent = lpState.shotZoom ? '适应窗口' : '放大看细节';
+        return;
+      }
+      if (ev.target.closest('[data-lp-shot-retry]')) {
+        shotCache.delete(lpState.href);
+        lpState.shotData = null;
+        lpState.loadingShot = false;
+        lpState.shotError = '';
+        paintLinkPreviewBody();
+        return;
+      }
       const maxBtn = ev.target.closest('[data-lp-max]');
       if (maxBtn) {
         lpState.max = !lpState.max;

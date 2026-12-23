@@ -173,6 +173,16 @@
             }
           } catch (e) { /* 忽略 */ }
         }
+        if (!game || game === 'broker') {
+          try {
+            const fcKey = `fim-mock:fc52:${room}`;
+            const fc = load(fcKey, null);
+            if (fc && typeof fc === 'object' && Array.isArray(fc.runs)) {
+              fc.runs = fc.runs.filter((r) => !(r && r.task_id === 'base' && sidUp(r.sid) === up));
+              storage.setItem(fcKey, JSON.stringify(fc));
+            }
+          } catch (e) { /* 忽略 */ }
+        }
         const detail = game === 'bank' ? '老师重置（行长的一年）' : game === 'broker' ? '老师重置（掌舵营业部）' : '老师重置';
         db.log.push({ classroom: Number(room), sid: up, game: game || null, at: new Date().toISOString(), kind: 'reset', detail });
         put(db);
@@ -202,6 +212,34 @@
                 }
               });
               storage.setItem(fbKey, JSON.stringify(fb));
+            }
+          } catch (e) { /* 忽略 */ }
+        }
+        if (!game || game === 'broker') {
+          try {
+            const fcKey = `fim-mock:fc52:${room}`;
+            const fc = load(fcKey, null);
+            if (fc && typeof fc === 'object' && Array.isArray(fc.runs)) {
+              fc.runs.forEach((rec) => {
+                if (rec && rec.task_id === 'base' && rec.is_live && sidUp(rec.sid) === up && rec.receipt) {
+                  rec.receipt = null;
+                  rec.rev = (rec.rev || 1) + 1;
+                  if (rec.state && Array.isArray(rec.state.events)) {
+                    while (rec.state.events.length && rec.state.events[rec.state.events.length - 1] && rec.state.events[rec.state.events.length - 1].t === 'submit') {
+                      rec.state.events.pop();
+                    }
+                  }
+                  if (rec.summary) rec.summary.signed = false;
+                  const fgBrk = db.saves[rowKey(room, up, 'broker')];
+                  if (fgBrk && fgBrk.state && fgBrk.state.broker52) {
+                    fgBrk.state.broker52.receipt = null;
+                    fgBrk.state.broker52.revision = rec.rev;
+                    fgBrk.state.broker52.progress = rec.state;
+                  }
+                  if (fgBrk && fgBrk.summary) fgBrk.summary.receiptCode = null;
+                }
+              });
+              storage.setItem(fcKey, JSON.stringify(fc));
             }
           } catch (e) { /* 忽略 */ }
         }
@@ -282,6 +320,7 @@
       if (!row) { panel.hidden = true; panel.innerHTML = ''; return; }
       const g = GAMES[k] || { name: k };
       const isBank27 = g.kind === 'bank-website-2.7';
+      const isBroker52 = g.kind === 'broker-website-5.2';
       const s = row.summary || {};
       const months = Number(s.months || SETTINGS.months) || 12;
       const done = Math.max(0, Number(row.done) || 0);
@@ -289,12 +328,20 @@
       const hasScore = s.score != null && Number.isFinite(Number(s.score));
       const scoreHtml = hasScore
         ? `<span class="mid-gstat-num">${row.submitted_at ? '' : '<em>当前</em>'}${esc(String(s.score))}<small> 分</small></span>`
-        : `<span class="mid-gstat-meta">${done || s.stationCount ? '待首月结算后计分' : '已开启，待开始'}</span>`;
+        : `<span class="mid-gstat-meta">${done || s.stationCount || s.stationPassed ? (isBroker52 ? '签名交卷后核定总评' : '待首月结算后计分') : '已开启，待开始'}</span>`;
 
       const metaParts = [];
       if (isBank27) {
         if (s.skills != null && s.branch != null) metaParts.push(`实操 ${s.skills} · 经营 ${s.branch}`);
         else if (s.stationCount) metaParts.push(`四岗实操已办 ${s.stationCount} 笔${s.appointed ? ' · 已接任' : ''}`);
+      } else if (isBroker52) {
+        const comp = s.grading && s.grading.components;
+        if (comp && comp.first != null) {
+          metaParts.push(`首过 ${comp.first} · 操作 ${comp.ops} · 决策 ${comp.decision} · 结果 ${comp.result}`);
+        } else if (s.stationPassed) {
+          metaParts.push(`四岗实操已过 ${s.stationPassed}/${s.stationRequired || 15} 项`);
+        }
+        if (s.receiptCode) metaParts.push(`回执 ${s.receiptCode}`);
       }
       if (s.cap && s.cap < 100) metaParts.push(`操守上限 ${s.cap} 分`);
       if (row.submitted_at) metaParts.push(`交卷 ${stamp(row.submitted_at)}${s.collected ? '（教师代收）' : ''}`);
@@ -304,7 +351,12 @@
       if (s.mark && s.mark.feedback) {
         alertHtml = `<p class="mid-gstat-alert is-ok">教师评语：${esc(s.mark.feedback)}</p>`;
       } else if (!row.submitted_at && row.ended) {
-        alertHtml = `<p class="mid-gstat-alert">${isBank27 ? '12 个月已结算，请进入游戏点“交卷前核对 → 确认提交最终成绩”。' : '12 个月已结算，请进入游戏点右下角“递交期中成绩”。'}</p>`;
+        const endHint = isBank27
+          ? '12 个月已结算，请进入游戏点“交卷前核对 → 确认提交最终成绩”。'
+          : isBroker52
+            ? '12 个月已办结，请进入游戏完成任期签名并点“正式交卷”。'
+            : '12 个月已结算，请进入游戏点右下角“递交期中成绩”。';
+        alertHtml = `<p class="mid-gstat-alert">${endHint}</p>`;
       } else if (row.restarts_left > 0 && !row.submitted_at) {
         alertHtml = `<p class="mid-gstat-alert is-info">老师已批准本款重开 ${esc(String(row.restarts_left))} 次</p>`;
       }
@@ -341,6 +393,7 @@
         const row = gamesMap[k] && gamesMap[k].game === k ? gamesMap[k] : null;
         const g = GAMES[k] || { name: k };
         const isBank27 = g.kind === 'bank-website-2.7';
+        const isBroker52 = g.kind === 'broker-website-5.2';
         const winner = Boolean(row && row.submitted_at && isWinnerKey(k));
 
         const pickBtn = $(`[data-game-pick="${k}"]`);
@@ -359,7 +412,7 @@
         if (slidesLink) slidesLink.hidden = false;
 
         const tasksLink = $(`[data-game-tasks="${k}"]`);
-        if (tasksLink) tasksLink.hidden = !row || !isBank27;
+        if (tasksLink) tasksLink.hidden = !row || (!isBank27 && !isBroker52);
 
         const badge = $(`[data-game-badge="${k}"]`);
         if (badge) {

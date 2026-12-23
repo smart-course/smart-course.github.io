@@ -27,8 +27,40 @@
   };
 
   function recheck(row, wrapper) {
-    const out = { ok: false, total: null, cap: null, parts: null, skills: null, branch: null, note: '', flags: [] };
-    const Engine = ENGINES[row.game];
+    const out = { ok: false, total: null, cap: null, parts: null, brokerComp: null, skills: null, branch: null, note: '', flags: [] };
+    const b52 = row.game === 'broker' && wrapper && wrapper.broker52 && typeof wrapper.broker52 === 'object' ? wrapper.broker52 : null;
+    const brt = window.__FIM_BROKER_RUNTIME__ || null;
+    if (b52 && brt && b52.progress) {
+      try {
+        const run = brt.Run.load(b52.progress);
+        const st = run.stats();
+        const total = Math.round(Number(st.score) * 100) / 100;
+        const cap = st.cap != null ? Number(st.cap) : 100;
+        const comp = st.assessment && st.assessment.parts
+          ? Object.fromEntries(Object.entries(st.assessment.parts).map(([k, p]) => [k, p.earned]))
+          : null;
+        const comment = (b52.comment && String(b52.comment).trim()) || (row.summary && row.summary.mark && row.summary.mark.feedback) || '';
+        if (comment) out.note = '已评阅';
+        out.ok = true;
+        out.total = total;
+        out.cap = cap;
+        out.brokerComp = comp;
+        out.parts = st.parts || null;
+        if (Number(run.cfg.months) !== SETTINGS.months || run.cfg.difficulty !== SETTINGS.difficulty || String(run.cfg.seed || '') !== SETTINGS.seed) {
+          out.flags.push('任期设置不对');
+        }
+        if (Number(st.completed) !== Number(row.done)) out.flags.push('月数与后台记录不一致');
+        if (row.submitted_at && !run.signed) out.flags.push('缺少交卷签名事件');
+        if (row.summary && row.summary.score != null && Math.abs(Number(row.summary.score) - total) > 0.011) {
+          out.flags.push(`记录分是 ${row.summary.score} 分`);
+        }
+      } catch (error) {
+        out.flags.push(`存档无效：${String(error.message || error).slice(0, 40)}`);
+      }
+      return out;
+    }
+
+    const Engine = ENGINES[row.game] || (row.game === 'bank' && window.__FIM_BANK_RUNTIME__ && window.__FIM_BANK_RUNTIME__.BankGame);
     const b27 = row.game === 'bank' && wrapper && wrapper.bank27 && typeof wrapper.bank27 === 'object' ? wrapper.bank27 : null;
     const rt = window.__FIM_BANK_RUNTIME__ || null;
     let s = wrapper && wrapper.game;
@@ -184,22 +216,27 @@
           : (r.updated_at ? `保存 ${stamp(r.updated_at)}` : '刚开启');
         const stInfo = g === 'bank' && r.summary && r.summary.stationCount && !r.ended
           ? ` · 轮岗${r.summary.stationCount}笔`
-          : '';
+          : (g === 'broker' && r.summary && r.summary.stationPassed && !r.ended ? ` · 轮岗${r.summary.stationPassed}/${r.summary.stationRequired || 15}项` : '');
 
         const subParts = c && c.parts
           ? Object.entries({ operating: '营', customer: '客', risk: '风', compliance: '合', learning: '学' })
             .map(([k, label]) => `${label}${fmt1(c.parts[k])}`).join(' ')
           : '';
-        const breakdown = c && c.skills != null && c.branch != null
-          ? `实操 ${fmt1(c.skills)} · 经营 ${fmt1(c.branch)}（${subParts}）`
-          : subParts;
+        const brokerParts = c && c.brokerComp
+          ? `首过 ${fmt1(c.brokerComp.first)} · 操作 ${fmt1(c.brokerComp.ops)} · 决策 ${fmt1(c.brokerComp.decision)} · 结果 ${fmt1(c.brokerComp.result)}`
+          : '';
+        const breakdown = brokerParts
+          ? brokerParts
+          : (c && c.skills != null && c.branch != null
+            ? `实操 ${fmt1(c.skills)} · 经营 ${fmt1(c.branch)}（${subParts}）`
+            : subParts);
         const capTag = c && c.cap != null && c.cap < 100 ? ` <span class="mid-pill is-warn">封顶 ${c.cap}</span>` : '';
         const noteTag = c && c.note ? ` <span class="mid-pill is-run">${esc(c.note)}</span>` : '';
         const flags = c ? c.flags.map((f) => `<em class="mid-flag">${esc(f)}</em>`).join('') : '';
         let scoreCell = '—';
         if (c && c.total != null) {
           scoreCell = `<b>${c.total}</b>${capTag}${noteTag}${flags}${breakdown ? `<span class="mid-subline">${esc(breakdown)}</span>` : ''}`;
-        } else if (!c && (r.done || (r.summary && r.summary.stationCount))) {
+        } else if (!c && (r.done || (r.summary && (r.summary.stationCount || r.summary.stationPassed)))) {
           scoreCell = '<span class="mid-subline">正在重算…</span>';
         } else if (flags) {
           scoreCell = flags;
@@ -225,7 +262,10 @@
             <span class="mid-pill ${roomStatus.cls}">${roomStatus.text}</span>
             <span class="mid-head-meta">课堂码 <b>${esc(room.code)}</b> · ${SETTINGS.months}个月标准任期（${esc(SETTINGS.seed)}） · 单选或双玩自动取最高分</span>
           </div>
-          <a class="fim-btn is-clay mid-btn-sub" style="color:#fff !important;border:0" href="bank-grades.html${esc(bankQuery)}">行长的一年 · 实训工作台与复盘 →</a>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a class="fim-btn is-clay mid-btn-sub" style="color:#fff !important;border:0" href="bank-grades.html${esc(bankQuery)}">行长的一年工作台 →</a>
+            <a class="fim-btn mid-btn-sub" style="color:#fff !important;border:0" href="broker-grades.html${esc(bankQuery)}">掌舵营业部工作台 →</a>
+          </div>
         </div>
         <div class="mid-head-sub">
           <div class="mid-deadline"><label>递交截止 <input type="datetime-local" data-deadline value="${esc(deadlineLocal)}"></label>
@@ -266,7 +306,8 @@
       const k = checkKey(row.sid, row.game);
       const tag = `${row.revision}|${row.submitted_at || ''}`;
       const old = state.checked.get(k);
-      if (!row.done && !row.ended) { state.checked.set(k, { tag, ok: false, total: null, cap: null, parts: null, flags: [] }); continue; }
+      const hasWork = Boolean(row.done || row.ended || row.submitted_at || (row.summary && (row.summary.stationCount || row.summary.stationPassed)));
+      if (!hasWork) { state.checked.set(k, { tag, ok: false, total: null, cap: null, parts: null, flags: [] }); continue; }
       if (old && old.tag === tag) continue;
       try {
         const res = await api.state(state.room.id, row.sid, row.game);
