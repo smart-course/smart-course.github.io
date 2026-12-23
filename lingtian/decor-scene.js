@@ -283,6 +283,35 @@
         for(const hit of hits){let node=hit.object;while(node&&node!==layer){if(node.userData.decorationId)return node.userData.decorationId;node=node.parent;}}
         return null;
       },
+      pickHit(raycaster){
+        if(!layer.children.length)return null;
+        layer.updateMatrixWorld(true);
+        const hits=raycaster.intersectObjects(layer.children,true);
+        for(const hit of hits){
+          let node=hit.object;
+          while(node&&node!==layer){
+            if(node.userData.decorationId)return {id:node.userData.decorationId,distance:hit.distance,object:node,theme:currentThemes[node.userData.decorationId]||''};
+            node=node.parent;
+          }
+        }
+        const hitPt=new T.Vector3();let best=null;
+        for(const object of layer.children){
+          const id=object.userData.decorationId;if(!id)continue;
+          const box=new T.Box3().setFromObject(object).expandByScalar(.14);
+          if(!box.isEmpty()&&raycaster.ray.intersectBox(box,hitPt)){
+            const dist=raycaster.ray.origin.distanceTo(hitPt)+.22;
+            if(!best||dist<best.distance)best={id,distance:dist,object,theme:currentThemes[id]||'',near:true};
+          }
+        }
+        return best;
+      },
+      inspect(id){
+        const object=layer.children.find(item=>item.userData.decorationId===id);
+        if(!object)return null;
+        object.updateMatrixWorld(true);
+        const box=new T.Box3().setFromObject(object);
+        return box.isEmpty()?null:{id,theme:currentThemes[id]||'',object,box};
+      },
       getAnchor(id){
         const key=modelKey(id,currentThemes[id]),object=cache.get(key);if(!object||object.parent!==layer)return null;
         return new T.Vector3(object.position.x,groundY()+(heights.get(key)||1.4)+.32,object.position.z);

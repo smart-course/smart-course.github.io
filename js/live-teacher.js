@@ -2116,7 +2116,26 @@
           if (!isEntry(entry) || !filled(entry.v)) return;
           const key = sidKey(doc.sid);
           const old = exam.subs.get(key);
-          if (!old || millis(entry.at) < millis(old.at)) exam.subs.set(key, { sid: doc.sid, name: doc.name, class_name: doc.class_name || '', text: String(entry.v), at: entry.at });
+          // 若是教师补传覆盖更新（by_teacher），取最新一条；学生本人线上递交仍取最早一条
+          const preferNew = Boolean(entry.by_teacher && (!old || old.by_teacher));
+          if (!old || (preferNew ? millis(entry.uploaded_at || entry.at) >= millis(old.uploaded_at || old.at) : (!old.by_teacher && millis(entry.at) < millis(old.at)))) {
+            exam.subs.set(key, {
+              sid: doc.sid,
+              name: doc.name,
+              class_name: doc.class_name || '',
+              text: String(entry.v),
+              html: String(entry.html || ''),
+              at: entry.at,
+              late: Boolean(entry.late || entry.by_teacher),
+              late_at: entry.late_at || entry.at,
+              uploaded_at: entry.uploaded_at || '',
+              by_teacher: Boolean(entry.by_teacher),
+              file_name: String(entry.file_name || ''),
+              late_way: String(entry.late_way || ''),
+              late_note: String(entry.late_note || ''),
+              overdue_text: String(entry.overdue_text || ''),
+            });
+          }
         });
         try {
           (await backend.fetchAll('examscores', where)).forEach((row) => exam.marks.set(sidKey(row.sid), row));
@@ -2163,13 +2182,14 @@
     const list = examList();
     exam.order = list;
     const done = list.filter((person) => person.sub);
+    const lateDone = done.filter((person) => person.sub && (person.sub.late || person.sub.by_teacher));
     const scored = list.filter((person) => examScore(person.mark) != null);
     const avg = scored.length ? (scored.reduce((sum, person) => sum + examScore(person.mark), 0) / scored.length).toFixed(1) : '—';
     const info = examInfo();
     const tally = examTally(list);
     const over = exam.room.deadline && Date.now() > millis(exam.room.deadline);
     summary.textContent = (exam.problem ? `${exam.problem} ` : '')
-      + `${info.case || ''} · ${info.title || ''}：${tally.roster ? `点名册 ${tally.roster} 人，` : ''}已递交 ${done.length} 人${tally.roster ? `，未递交 ${tally.missing} 人` : ''}，已打分 ${scored.length} 人，平均分 ${avg}。`
+      + `${info.case || ''} · ${info.title || ''}：${tally.roster ? `点名册 ${tally.roster} 人，` : ''}已递交 ${done.length} 人${lateDone.length ? `（含补交 ${lateDone.length} 人）` : ''}${tally.roster ? `，未递交 ${tally.missing} 人` : ''}，已打分 ${scored.length} 人，平均分 ${avg}。`
       + (exam.room.deadline ? `递交截止 ${deadlineText(exam.room.deadline)}${over ? '（已截止）' : ''}。` : '');
     // 2026-11-11 用户：“期中考查”里面要统计未递交的人数——统计卡片（未递交只算点名册里的同学，点一下只看未递交的），筛选菜单也带人数
     // 2026-11-22 第一档美化：统计卡片排成一条、各带图标（同“我的课堂”）；有人未递交时图标和数字变红，都交了显示绿色的勾；还有待批阅的图标是黄色
@@ -2183,12 +2203,12 @@
     const stat = (value, label, key, cls, icon) => `<button type="button" class="tw-stat tw-exam-stat ${cls}" data-exam-stat="${key}" aria-pressed="${$('[data-exam-filter]').value === key}"><i class="tw-stat-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${EXAM_ICONS[icon]}</svg></i><b>${value}</b><span>${label}</span></button>`;
     const todoCount = done.length - scored.filter((person) => person.sub).length;
     $('[data-exam-stats]').innerHTML = (tally.roster ? stat(tally.roster, '点名册人数', 'all', '', 'all') : '')
-      + stat(done.length, tally.outside ? `已递交（含点名册外 ${tally.outside}）` : '已递交', 'submitted', 'is-good', 'check')
-      + (tally.roster ? stat(tally.missing, over ? '未递交（已截止）' : '未递交', 'none', tally.missing ? 'is-missing is-alert' : 'is-clear is-good', tally.missing ? 'alert' : 'check') : '')
+      + stat(done.length, tally.outside ? `已递交（含点名册外 ${tally.outside}）` : (lateDone.length ? `已递交（含补交 ${lateDone.length}）` : '已递交'), 'submitted', 'is-good', 'check')
+      + (tally.roster ? stat(tally.missing, over ? '未递交（可补传/登分）' : '未递交', 'none', tally.missing ? 'is-missing is-alert' : 'is-clear is-good', tally.missing ? 'alert' : 'check') : '')
       + stat(todoCount, '待批阅', 'todo', todoCount ? 'is-wait' : 'is-quiet', 'pen')
       + stat(scored.length, `已打分 · 平均 ${avg}`, 'done', '', 'star');
     const filterBox = $('[data-exam-filter]');
-    const counts = { all: list.length, submitted: done.length, todo: done.length - scored.filter((person) => person.sub).length, done: scored.length, none: list.filter((person) => !person.sub).length };
+    const counts = { all: list.length, submitted: done.length, late: lateDone.length, todo: done.length - scored.filter((person) => person.sub).length, done: scored.length, none: list.filter((person) => !person.sub).length };
     Array.from(filterBox.options).forEach((option) => {
       option.textContent = `${option.dataset.label || (option.dataset.label = option.textContent)}（${counts[option.value] != null ? counts[option.value] : 0}）`;
     });
@@ -2196,40 +2216,487 @@
     const filter = $('[data-exam-filter]').value;
     const shown = list.map((person, index) => ({ person, index })).filter(({ person }) => (!query || [person.sid, person.name].some((v) => String(v || '').includes(query)))
       && (filter === 'all' || (filter === 'todo' ? person.sub && examScore(person.mark) == null : filter === 'done' ? examScore(person.mark) != null
-        : filter === 'submitted' ? Boolean(person.sub) : !person.sub)));
+        : filter === 'late' ? Boolean(person.sub && (person.sub.late || person.sub.by_teacher))
+          : filter === 'submitted' ? Boolean(person.sub) : !person.sub)));
     body.innerHTML = shown.map(({ person, index }) => {
       const score = examScore(person.mark);
+      const isLate = Boolean(person.sub && (person.sub.late || person.sub.by_teacher));
+      const lateSubInfo = isLate
+        ? [person.sub.overdue_text, person.sub.late_way, person.sub.late_note].filter(Boolean).join(' · ')
+        : '';
+      const statusCell = person.sub
+        ? (isLate
+          ? statusTag('已补交', 'warn') + whenSmall(examAt(person.sub.late_at || person.sub.at)) + (lateSubInfo ? `<small class="tw-exam-late-sub" title="${esc(lateSubInfo)}">${esc(lateSubInfo)}</small>` : '')
+          : statusTag('已递交', 'ok') + whenSmall(examAt(person.sub.at)))
+        : statusTag('未递交', over ? 'bad' : 'mute') + (score != null ? whenSmall('已直接登分') : '');
+      const actionCell = person.sub
+        ? `<div class="tw-exam-row-acts"><button type="button" class="tw-secondary" data-exam-open="${index}">${score == null ? '批阅' : '改分'}</button>${isLate ? `<button type="button" class="tw-secondary tw-btn-ghost" data-exam-upload="${index}" title="修改补交记录或重新上传 Word">补交记录</button>` : ''}</div>`
+        : `<div class="tw-exam-row-acts"><button type="button" class="tw-secondary tw-btn-makeup" data-exam-upload="${index}">补传作业</button><button type="button" class="tw-secondary" data-exam-direct="${index}">${score == null ? '登记分数' : '改分'}</button></div>`;
       return `<tr class="${person.sub ? '' : 'tw-absent'}"><td>${person.no || '外'}</td><td>${esc(person.sid)}</td><td class="tw-nowrap">${esc(person.name)}</td><td>${esc(person.class_name)}</td>
-        <td class="tw-nowrap">${person.sub ? statusTag('已递交', 'ok') + whenSmall(examAt(person.sub.at)) : statusTag('未递交', over ? 'bad' : 'mute')}</td><td>${person.sub ? examWords(person.sub.text) : ''}</td>
+        <td class="tw-nowrap">${statusCell}</td><td>${person.sub ? examWords(person.sub.text) : ''}</td>
         <td class="score">${score == null ? '' : score}</td><td class="tw-exam-comment">${esc(short((person.mark && person.mark.comment) || '', 30))}</td>
-        <td class="tw-col-action">${person.sub ? `<button type="button" class="tw-secondary" data-exam-open="${index}">${score == null ? '批阅' : '改分'}</button>` : ''}</td></tr>`;
+        <td class="tw-col-action">${actionCell}</td></tr>`;
     }).join('') || '<tr><td colspan="9" class="empty">没有符合条件的学生。</td></tr>';
   }
+
+  // ---------------- 阶段 423：Word (.docx) 自动识别为网页内容格式 ＋ 补传记录 ＋ 未递交直接登分 ----------------
+  async function examInflateRaw(data) {
+    if (typeof DecompressionStream === 'function') {
+      try {
+        return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      } catch (_) { /* 降级纯 JS 解压 */ }
+    }
+    let out = new Uint8Array(Math.max(1024, data.length * 4)), n = 0, at = 0, bits = 0, hold = 0;
+    const need = (sz) => { if (n + sz > out.length) { const b = new Uint8Array(Math.max(out.length * 2, n + sz)); b.set(out.subarray(0, n)); out = b; } };
+    const take = (cnt) => { while (bits < cnt) { if (at >= data.length) throw new Error('Word 压缩包不完整'); hold |= data[at++] << bits; bits += 8; } const v = hold & ((1 << cnt) - 1); hold >>>= cnt; bits -= cnt; return v; };
+    const buildTbl = (lens) => { const count = new Uint16Array(16), symbols = new Uint16Array(lens.length), offs = new Uint16Array(16); lens.forEach((l) => { count[l] += 1; }); count[0] = 0; for (let i = 1; i < 16; i += 1) offs[i] = offs[i - 1] + count[i - 1]; lens.forEach((l, i) => { if (l) { symbols[offs[l]] = i; offs[l] += 1; } }); return { count, symbols }; };
+    const readSym = (t) => { let code = 0, first = 0, idx = 0; for (let l = 1; l <= 15; l += 1) { code |= take(1); const c = t.count[l]; if (code - c < first) return t.symbols[idx + (code - first)]; idx += c; first = (first + c) << 1; code <<= 1; } throw new Error('Word 文档解压失败'); };
+    const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+    const LX = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+    const DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+    const DX = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+    let fixed = null;
+    for (let last = 0; !last;) {
+      last = take(1);
+      const tp = take(2);
+      if (tp === 0) { bits = 0; hold = 0; const len = data[at] | (data[at + 1] << 8); at += 4; need(len); out.set(data.subarray(at, at + len), n); n += len; at += len; continue; }
+      if (tp === 3) throw new Error('Word 压缩数据损坏');
+      let lit; let dist;
+      if (tp === 1) {
+        if (!fixed) { const l = new Array(288); for (let i = 0; i < 288; i += 1) l[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8; fixed = [buildTbl(l), buildTbl(new Array(30).fill(5))]; }
+        [lit, dist] = fixed;
+      } else {
+        const a = take(5) + 257, b = take(5) + 1, c = take(4) + 4, order = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15], cl = new Array(19).fill(0);
+        for (let i = 0; i < c; i += 1) cl[order[i]] = take(3);
+        const ct = buildTbl(cl), all = [];
+        while (all.length < a + b) { const s = readSym(ct); if (s < 16) all.push(s); else { const v = s === 16 ? all[all.length - 1] : 0; let k = s === 16 ? 3 + take(2) : s === 17 ? 3 + take(3) : 11 + take(7); while (k > 0) { all.push(v); k -= 1; } } }
+        lit = buildTbl(all.slice(0, a)); dist = buildTbl(all.slice(a, a + b));
+      }
+      for (;;) {
+        const s = readSym(lit);
+        if (s < 256) { need(1); out[n++] = s; continue; }
+        if (s === 256) break;
+        const len = LB[s - 257] + take(LX[s - 257]), d = readSym(dist), back = DB[d] + take(DX[d]);
+        need(len);
+        for (let i = 0; i < len; i += 1, n += 1) out[n] = out[n - back];
+      }
+      if (n > 30e6) throw new Error('文档体积过大');
+    }
+    return out.subarray(0, n);
+  }
+
+  function sanitizeExamHtml(rawHtml) {
+    const allowedTags = new Set(['H3', 'H4', 'P', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'SUP', 'SUB', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD']);
+    const doc = new DOMParser().parseFromString(`<div>${rawHtml || ''}</div>`, 'text/html');
+    const root = doc.body.firstElementChild;
+    const walk = (node) => {
+      let html = '';
+      Array.from(node.childNodes || []).forEach((ch) => {
+        if (ch.nodeType === 3) {
+          html += esc(ch.nodeValue || '');
+        } else if (ch.nodeType === 1) {
+          const tag = ch.tagName.toUpperCase();
+          if (tag === 'SCRIPT' || tag === 'STYLE') return;
+          if (tag === 'BR') { html += '<br>'; return; }
+          const inner = walk(ch);
+          if (tag === 'H1' || tag === 'H2') { html += inner.trim() ? `<h3>${inner}</h3>` : ''; return; }
+          if (tag === 'DIV' || tag === 'SECTION' || tag === 'ARTICLE') { html += inner.trim() ? `<p>${inner}</p>` : ''; return; }
+          if (!allowedTags.has(tag)) { html += inner; return; }
+          const low = tag.toLowerCase();
+          let attrs = '';
+          if (tag === 'TD' || tag === 'TH') {
+            const cs = Number(ch.getAttribute('colspan'));
+            const rs = Number(ch.getAttribute('rowspan'));
+            if (cs > 1 && cs <= 20) attrs += ` colspan="${cs}"`;
+            if (rs > 1 && rs <= 50) attrs += ` rowspan="${rs}"`;
+          } else if (tag === 'TABLE') {
+            attrs = ' class="tw-doc-table"';
+          } else if (tag === 'UL' || tag === 'OL') {
+            attrs = ' class="tw-doc-list"';
+          } else if (tag === 'P' && ch.classList.contains('is-center')) {
+            attrs = ' class="is-center"';
+          }
+          html += `<${low}${attrs}>${inner}</${low}>`;
+        }
+      });
+      return html;
+    };
+    return walk(root).trim();
+  }
+
+  function extractPlainFromHtml(html) {
+    const doc = new DOMParser().parseFromString(`<div>${html || ''}</div>`, 'text/html');
+    const lines = [];
+    const collect = (parent) => {
+      Array.from(parent.children || []).forEach((el) => {
+        const tag = el.tagName.toUpperCase();
+        if (tag === 'TABLE') {
+          Array.from(el.querySelectorAll('tr')).forEach((tr) => {
+            const rowTxt = Array.from(tr.children).map((c) => (c.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join('\t');
+            if (rowTxt) lines.push(rowTxt);
+          });
+        } else if (tag === 'UL' || tag === 'OL') {
+          Array.from(el.children).forEach((li, idx) => {
+            const t = (li.textContent || '').trim();
+            if (t) lines.push(tag === 'OL' ? `${idx + 1}. ${t}` : `• ${t}`);
+          });
+        } else {
+          const cloned = el.cloneNode(true);
+          cloned.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+          const t = (cloned.textContent || '').trim();
+          if (t) t.split(/\n+/).map((s) => s.trim()).filter(Boolean).forEach((s) => lines.push(s));
+        }
+      });
+    };
+    const wrap = doc.body.firstElementChild;
+    if (wrap && wrap.children.length) collect(wrap);
+    else if (wrap && (wrap.textContent || '').trim()) lines.push((wrap.textContent || '').trim());
+    return lines.join('\n\n');
+  }
+
+  function plainToExamHtml(text) {
+    return String(text || '').split(/\n+/).map((line) => line.trim()).filter(Boolean)
+      .map((line) => (/^[一二三四五六七八九十]+、/.test(line) && line.length <= 38 ? `<h4>${esc(line)}</h4>` : `<p>${esc(line)}</p>`))
+      .join('');
+  }
+
+  async function parseStudentExamWord(file) {
+    const name = String((file && file.name) || '作业文档.docx');
+    const lower = name.toLowerCase();
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    // 检测旧版二进制 Word 97-2003 (.doc OLE2 头 D0 CF 11 E0)
+    if (bytes.length >= 4 && bytes[0] === 0xD0 && bytes[1] === 0xCF && bytes[2] === 0x11 && bytes[3] === 0xE0) {
+      throw new Error('检测到旧版 .doc 二进制格式。请用 Word 或 WPS 另存为 .docx 格式后再上传，或直接复制文档内容粘贴到下方预览框！');
+    }
+    // 若是 .txt / .md / .html，也直接智能兼容转换
+    const isZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4B;
+    if (!isZip) {
+      const rawStr = new TextDecoder('utf-8').decode(bytes).trim();
+      if (!rawStr) throw new Error('文件内容为空，请检查后重新选择');
+      if (/<(p|div|table|h[1-6]|html|body)\b/i.test(rawStr) || /\.html?$/i.test(lower)) {
+        const cleanH = sanitizeExamHtml(rawStr);
+        const cleanT = extractPlainFromHtml(cleanH);
+        return { rawHtml: cleanH, rawText: cleanT, cleanHtml: cleanH, cleanText: cleanT, hasTemplate: false, paraCount: cleanT.split(/\n+/).filter(Boolean).length };
+      }
+      const cleanH = plainToExamHtml(rawStr);
+      return { rawHtml: cleanH, rawText: rawStr, cleanHtml: cleanH, cleanText: rawStr, hasTemplate: false, paraCount: rawStr.split(/\n+/).filter(Boolean).length };
+    }
+
+    // 解析标准 .docx ZIP 包中的 word/document.xml
+    const view = new DataView(buf);
+    const decoder = new TextDecoder('utf-8');
+    let eocd = -1;
+    for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i -= 1) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('Word 文件不完整或已损坏，请重新保存后再试');
+    const entries = new Map();
+    let ptr = view.getUint32(eocd + 16, true);
+    const totalEntries = view.getUint16(eocd + 10, true);
+    for (let k = 0; k < totalEntries && ptr + 46 <= bytes.length; k += 1) {
+      if (view.getUint32(ptr, true) !== 0x02014b50) break;
+      const fnLen = view.getUint16(ptr + 28, true);
+      const exLen = view.getUint16(ptr + 30, true);
+      const cmLen = view.getUint16(ptr + 32, true);
+      const entryName = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + fnLen)).replace(/\\/g, '/');
+      entries.set(entryName, {
+        flag: view.getUint16(ptr + 8, true),
+        method: view.getUint16(ptr + 10, true),
+        compSize: view.getUint32(ptr + 20, true),
+        offset: view.getUint32(ptr + 42, true),
+      });
+      ptr += 46 + fnLen + exLen + cmLen;
+    }
+    const docEntry = entries.get('word/document.xml');
+    if (!docEntry) throw new Error('未在压缩包中找到 word/document.xml，请确认上传的是 Word (.docx) 文档');
+    if (docEntry.flag & 1) throw new Error('该 Word 文档设有打开密码，请先解除密码保护或直接复制正文粘贴');
+    const dataStart = docEntry.offset + 30 + view.getUint16(docEntry.offset + 26, true) + view.getUint16(docEntry.offset + 28, true);
+    const slice = bytes.subarray(dataStart, dataStart + docEntry.compSize);
+    if (docEntry.method !== 0 && docEntry.method !== 8) throw new Error('不支持该文档的压缩算法');
+    const xmlStr = decoder.decode(docEntry.method === 0 ? slice : await examInflateRaw(slice));
+    const xmlDoc = new DOMParser().parseFromString(xmlStr, 'application/xml');
+    if (xmlDoc.getElementsByTagName('parsererror').length) throw new Error('Word XML 解析失败');
+
+    const getAttr = (node, local) => {
+      if (!node || !node.attributes) return '';
+      for (let i = 0; i < node.attributes.length; i += 1) {
+        const a = node.attributes[i];
+        if (a.localName === local || a.name === local) return a.value;
+      }
+      return '';
+    };
+    const childEls = (node, local) => Array.from(node ? node.childNodes : []).filter((n) => n.nodeType === 1 && (!local || n.localName === local));
+    const boolProp = (pPr, propName) => {
+      const el = childEls(pPr, propName)[0];
+      if (!el) return false;
+      const v = getAttr(el, 'val').toLowerCase();
+      return v !== '0' && v !== 'false' && v !== 'none';
+    };
+
+    const renderInlineNode = (node) => {
+      let out = '';
+      Array.from(node.childNodes || []).forEach((ch) => {
+        if (ch.nodeType !== 1) return;
+        const ln = ch.localName;
+        if (ln === 'del' || ln === 'instrText' || ln === 'pPr' || ln === 'tblPr' || ln === 'tblGrid') return;
+        if (ln === 'r') {
+          const rPr = childEls(ch, 'rPr')[0];
+          let runHtml = '';
+          Array.from(ch.childNodes).forEach((rn) => {
+            if (rn.nodeType !== 1) return;
+            if (rn.localName === 't') runHtml += esc(rn.textContent || '');
+            else if (rn.localName === 'tab') runHtml += '&emsp;';
+            else if (rn.localName === 'br' || rn.localName === 'cr') runHtml += '<br>';
+          });
+          if (!runHtml) return;
+          if (rPr) {
+            const va = getAttr(childEls(rPr, 'vertAlign')[0], 'val');
+            if (va === 'superscript') runHtml = `<sup>${runHtml}</sup>`;
+            else if (va === 'subscript') runHtml = `<sub>${runHtml}</sub>`;
+            const uEl = childEls(rPr, 'u')[0];
+            if (uEl && !/^(none|0|false)$/i.test(getAttr(uEl, 'val') || 'single')) runHtml = `<u>${runHtml}</u>`;
+            if (boolProp(rPr, 'i')) runHtml = `<em>${runHtml}</em>`;
+            if (boolProp(rPr, 'b')) runHtml = `<strong>${runHtml}</strong>`;
+          }
+          out += runHtml;
+        } else if (ln === 'hyperlink' || ln === 'ins' || ln === 'sdt' || ln === 'sdtContent' || ln === 'smartTag') {
+          out += renderInlineNode(ch);
+        }
+      });
+      return out;
+    };
+
+    // 将 Word 正文按顶级块（段落 / 列表项 / 表格）顺序解析，便于精准转网页 HTML 并识别导出的试卷模板
+    const blocks = [];
+    const parseParagraphBlock = (pNode) => {
+      const pPr = childEls(pNode, 'pPr')[0];
+      const pStyle = getAttr(childEls(pPr, 'pStyle')[0], 'val');
+      const outlineEl = childEls(pPr, 'outlineLvl')[0];
+      const outlineVal = outlineEl ? Number(getAttr(outlineEl, 'val')) : NaN;
+      const isList = Boolean(pPr && childEls(pPr, 'numPr').length);
+      const jc = getAttr(childEls(pPr, 'jc')[0], 'val').toLowerCase();
+      const inlineHtml = renderInlineNode(pNode).trim();
+      const plain = (new DOMParser().parseFromString(`<div>${inlineHtml.replace(/<br\s*\/?>/gi, '\n')}</div>`, 'text/html').body.textContent || '').trim();
+      if (!plain) return;
+      let kind = 'p';
+      if (isList) kind = 'li';
+      else if (/^(heading\s*[12]|1|2|title)$/i.test(pStyle) || outlineVal === 0 || outlineVal === 1) kind = 'h3';
+      else if (/^(heading\s*[3-6]|[3-6]|subtitle)$/i.test(pStyle) || (outlineVal >= 2 && outlineVal <= 5)) kind = 'h4';
+      else if (/^[一二三四五六七八九十]+、/.test(plain) && plain.length <= 36) kind = 'h4';
+      blocks.push({ kind, html: inlineHtml, text: plain, center: jc === 'center' });
+    };
+
+    const parseTableBlock = (tblNode) => {
+      const trs = childEls(tblNode, 'tr');
+      const rowHtmls = [];
+      const rowTexts = [];
+      trs.forEach((tr, rIdx) => {
+        const tcs = childEls(tr, 'tc');
+        const cellHtmls = [];
+        const cellTexts = [];
+        tcs.forEach((tc) => {
+          const tcPr = childEls(tc, 'tcPr')[0];
+          const vm = tcPr && childEls(tcPr, 'vMerge')[0];
+          if (vm && getAttr(vm, 'val') !== 'restart' && rIdx > 0) return;
+          const span = Math.max(1, Math.min(20, Number(getAttr(tcPr && childEls(tcPr, 'gridSpan')[0], 'val')) || 1));
+          const ps = childEls(tc, 'p').map((p) => renderInlineNode(p).trim()).filter(Boolean);
+          const inner = ps.join('<br>') || '';
+          const txt = (new DOMParser().parseFromString(`<div>${inner.replace(/<br\s*\/?>/gi, ' ')}</div>`, 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim();
+          cellTexts.push(txt);
+          const tag = rIdx === 0 ? 'th' : 'td';
+          cellHtmls.push(`<${tag}${span > 1 ? ` colspan="${span}"` : ''}>${inner}</${tag}>`);
+        });
+        if (cellHtmls.length) {
+          rowHtmls.push(`<tr>${cellHtmls.join('')}</tr>`);
+          if (cellTexts.some(Boolean)) rowTexts.push(cellTexts.join('\t'));
+        }
+      });
+      if (rowHtmls.length) {
+        blocks.push({
+          kind: 'table',
+          html: `<table class="tw-doc-table"><tbody>${rowHtmls.join('')}</tbody></table>`,
+          text: rowTexts.join('\n'),
+        });
+      }
+    };
+
+    const walkBodyChildren = (containerNode) => {
+      Array.from(containerNode ? containerNode.childNodes : []).forEach((ch) => {
+        if (ch.nodeType !== 1) return;
+        if (ch.localName === 'p') parseParagraphBlock(ch);
+        else if (ch.localName === 'tbl') parseTableBlock(ch);
+        else if (ch.localName === 'sdt') {
+          const sdtContent = childEls(ch, 'sdtContent')[0];
+          if (sdtContent) walkBodyChildren(sdtContent);
+        }
+      });
+    };
+    const bodyEl = xmlDoc.getElementsByTagNameNS('*', 'body')[0] || xmlDoc.documentElement;
+    walkBodyChildren(bodyEl);
+    if (!blocks.length) throw new Error('未能从该 Word 文档中识别到有效文字内容');
+
+    const blocksToDoc = (list) => {
+      const htmlParts = [];
+      const textParts = [];
+      let liBuf = [];
+      const flushList = () => {
+        if (!liBuf.length) return;
+        htmlParts.push(`<ul class="tw-doc-list">${liBuf.map((b) => `<li>${b.html}</li>`).join('')}</ul>`);
+        liBuf.forEach((b) => textParts.push(`• ${b.text}`));
+        liBuf = [];
+      };
+      list.forEach((b) => {
+        if (b.kind === 'li') { liBuf.push(b); return; }
+        flushList();
+        if (b.kind === 'table') {
+          htmlParts.push(b.html);
+          if (b.text) textParts.push(b.text);
+        } else if (b.kind === 'h3' || b.kind === 'h4') {
+          htmlParts.push(`<${b.kind}>${b.html}</${b.kind}>`);
+          textParts.push(b.text);
+        } else {
+          htmlParts.push(`<p${b.center ? ' class="is-center"' : ''}>${b.html}</p>`);
+          textParts.push(b.text);
+        }
+      });
+      flushList();
+      return { html: sanitizeExamHtml(htmlParts.join('')), text: textParts.join('\n\n') };
+    };
+
+    const fullDoc = blocksToDoc(blocks);
+
+    // 智能检测本课导出的《政治经济学 · 期中考查作业》试卷模板（自动定位“二、作答”或“作答区”至“三、批阅”之间的学生作答区）
+    const ansStartIdx = blocks.findIndex((b) => /^(?:二、\s*作答|作答区)\s*$/.test(b.text));
+    const hasTemplateHead = blocks.some((b) => /期中考查作业|一、\s*作答题目|作答说明/.test(b.text));
+    if (hasTemplateHead && ansStartIdx >= 0 && ansStartIdx < blocks.length - 1) {
+      let endIdx = blocks.findIndex((b, idx) => idx > ansStartIdx && /^三、\s*批阅\s*$/.test(b.text));
+      if (endIdx < 0) endIdx = blocks.length;
+      const bodyBlocks = blocks.slice(ansStartIdx + 1, endIdx).filter((b) => !/^递交时间：.*字数：\d+\s*字$/.test(b.text) && !/^批阅教师：/.test(b.text));
+      if (bodyBlocks.length) {
+        const cleanDoc = blocksToDoc(bodyBlocks);
+        if (cleanDoc.text.trim()) {
+          return {
+            rawHtml: fullDoc.html,
+            rawText: fullDoc.text,
+            cleanHtml: cleanDoc.html,
+            cleanText: cleanDoc.text,
+            hasTemplate: true,
+            paraCount: bodyBlocks.length,
+          };
+        }
+      }
+    }
+
+    return {
+      rawHtml: fullDoc.html,
+      rawText: fullDoc.text,
+      cleanHtml: fullDoc.html,
+      cleanText: fullDoc.text,
+      hasTemplate: false,
+      paraCount: blocks.length,
+    };
+  }
+
+  function toLocalInputValue(ms) {
+    const t = Number.isFinite(ms) && ms > 0 ? ms : Date.now();
+    const parts = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(new Date(t));
+    const get = (type) => (parts.find((p) => p.type === type) || {}).value || '00';
+    return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+  }
+
+  function parseLocalInputToIso(val) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(val || '').trim());
+    if (!m) return new Date().toISOString();
+    return new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+08:00`).toISOString();
+  }
+
+  function computeOverdueInfo(lateIso) {
+    const lateMs = millis(lateIso) || Date.now();
+    const dlMs = exam.room && exam.room.deadline ? millis(exam.room.deadline) : 0;
+    if (!dlMs) return { text: '本作业未设固定截止时间 · 记录为教师补传', isLate: true, cls: '' };
+    const diffMin = Math.round((lateMs - dlMs) / 60000);
+    if (diffMin <= 0) {
+      return { text: `截止时间（${deadlineText(exam.room.deadline)}）前代为补传`, isLate: false, cls: 'is-ontime' };
+    }
+    const days = Math.floor(diffMin / 1440);
+    const hours = Math.floor((diffMin % 1440) / 60);
+    const mins = diffMin % 60;
+    const span = days > 0 ? `${days} 天${hours > 0 ? ` ${hours} 小时` : ''}` : hours > 0 ? `${hours} 小时${mins > 0 ? ` ${mins} 分钟` : ''}` : `${Math.max(1, mins)} 分钟`;
+    return { text: `逾期 ${span}补交（截止：${deadlineText(exam.room.deadline)}）`, isLate: true, cls: '' };
+  }
+
   const examDialog = $('[data-exam-dialog]');
   const examForm = $('[data-exam-form]');
-  function showExam(index) {
+  let examDirectMode = false;
+
+  function showExam(index, opts = {}) {
     const person = exam.order[index];
-    if (!person || !person.sub) return;
+    if (!person) return;
+    const hasSub = Boolean(person.sub);
+    if (!hasSub && !opts.allowEmpty) return;
+    examDirectMode = !hasSub;
     exam.current = index;
     const graded = exam.order.filter((item) => item.sub);
-    $('[data-exam-pos]').textContent = `期中考查作业 · 已递交的第 ${graded.indexOf(person) + 1} / ${graded.length} 位${person.no ? ` · 点名册第 ${person.no} 号` : ' · 点名册外'}`;
+    if (hasSub) {
+      const isLate = Boolean(person.sub.late || person.sub.by_teacher);
+      $('[data-exam-pos]').textContent = `期中考查作业${isLate ? ' · 补交归档' : ''} · 已递交的第 ${graded.indexOf(person) + 1} / ${graded.length} 位${person.no ? ` · 点名册第 ${person.no} 号` : ' · 点名册外'}`;
+      $('[data-exam-meta]').textContent = [
+        person.class_name,
+        `${isLate ? '补交时间' : '递交'} ${examAt(person.sub.late_at || person.sub.at)}`,
+        `${examWords(person.sub.text)} 字（要求 ${examInfo().words || ''} 字左右）`,
+      ].filter(Boolean).join(' · ');
+    } else {
+      $('[data-exam-pos]').textContent = `期中考查作业 · 未递交线上作业 · 直接登记分数${person.no ? ` · 点名册第 ${person.no} 号` : ''}`;
+      $('[data-exam-meta]').textContent = [person.class_name, '该生尚未递交线上作业（可直接登记分数与评语，或补传 Word 文档）'].filter(Boolean).join(' · ');
+    }
     $('[data-exam-who]').textContent = `${person.name}　${person.sid}`;
-    $('[data-exam-meta]').textContent = [person.class_name, `递交 ${examAt(person.sub.at)}`, `${examWords(person.sub.text)} 字（要求 ${examInfo().words || ''} 字左右）`].filter(Boolean).join(' · ');
     $('[data-exam-question]').textContent = (examUnit() && examUnit().exam && examUnit().exam.question) || examInfo().title || '';
-    const paras = person.sub.text.split(/\n+/).map((line) => line.trim()).filter(Boolean);
-    $('[data-exam-text]').innerHTML = paras.map((line) => `<p>${esc(line)}</p>`).join('') || '<p class="empty">（空）</p>';
+
+    if (hasSub) {
+      const isLate = Boolean(person.sub.late || person.sub.by_teacher);
+      const makeupBanner = isLate ? `<div class="tw-exam-makeup-card">
+        <div>
+          <b>补交档案记录：</b>补交时间 <b>${esc(examAt(person.sub.late_at || person.sub.at))}</b>
+          ${person.sub.overdue_text ? `（${esc(person.sub.overdue_text)}）` : ''}
+          ${person.sub.late_way ? `<br>补交方式：${esc(person.sub.late_way)}` : ''}
+          ${person.sub.late_note ? ` · 说明：${esc(person.sub.late_note)}` : ''}
+          ${person.sub.file_name ? `<br>来源文档：<code>${esc(person.sub.file_name)}</code>${person.sub.uploaded_at ? ` · 教师录入于 ${esc(examAt(person.sub.uploaded_at))}` : ''}` : ''}
+        </div>
+        <button type="button" class="tw-secondary tw-btn-xs" data-exam-switch-upload="${index}">修改补交记录／重传</button>
+      </div>` : '';
+      const bodyHtml = person.sub.html
+        ? sanitizeExamHtml(person.sub.html)
+        : (person.sub.text.split(/\n+/).map((line) => line.trim()).filter(Boolean).map((line) => `<p>${esc(line)}</p>`).join('') || '<p class="empty">（空）</p>');
+      $('[data-exam-text]').innerHTML = makeupBanner + bodyHtml;
+    } else {
+      $('[data-exam-text]').innerHTML = `<div class="tw-exam-empty-direct">
+        <p><b>该生暂未递交线上期中考查作业</b></p>
+        <p>可直接在下方录入核定得分与评语（如线下提交评分、缺交记分等），或点击按钮补传该生的 Word 作业文档。</p>
+        <button type="button" class="tw-secondary tw-btn-makeup" data-exam-switch-upload="${index}">补传该生 Word 作业 (.docx)</button>
+      </div>`;
+    }
     $('[data-exam-text]').scrollTop = 0;
     const score = examScore(person.mark);
     examForm.elements.score.value = score == null ? '' : score;
     examForm.elements.comment.value = (person.mark && person.mark.comment) || '';
     $('[data-exam-error]').textContent = exam.problem && /打分/.test(exam.problem) ? exam.problem : '';
-    $('[data-exam-prev]').disabled = !exam.order.slice(0, index).some((item) => item.sub);
-    $('[data-exam-next]').disabled = !exam.order.slice(index + 1).some((item) => item.sub);
+    const canStep = (item) => (examDirectMode ? true : Boolean(item.sub));
+    $('[data-exam-prev]').disabled = !exam.order.slice(0, index).some(canStep);
+    $('[data-exam-next]').disabled = !exam.order.slice(index + 1).some(canStep);
+    $('[data-exam-one]').hidden = !hasSub;
+    const subNextBtn = $('[data-exam-submit-next]');
+    if (subNextBtn) subNextBtn.textContent = examDirectMode ? '保存并登记下一位' : '保存并批阅下一位';
     if (!examDialog.open) { if (typeof examDialog.showModal === 'function') examDialog.showModal(); else examDialog.setAttribute('open', ''); }
     examForm.elements.score.focus();
   }
   const stepExam = (delta) => {
-    for (let i = exam.current + delta; i >= 0 && i < exam.order.length; i += delta) if (exam.order[i].sub) { showExam(i); return true; }
+    for (let i = exam.current + delta; i >= 0 && i < exam.order.length; i += delta) {
+      if (examDirectMode || exam.order[i].sub) { showExam(i, { allowEmpty: examDirectMode }); return true; }
+    }
     return false;
   };
   async function saveExam() {
@@ -2257,15 +2724,260 @@
   examForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!(await saveExam())) return;
-    if (!stepExam(1)) $('[data-exam-error]').textContent = '已保存。这是最后一位已递交的同学。';
+    if (!stepExam(1)) $('[data-exam-error]').textContent = examDirectMode ? '已保存。这是名单中的最后一位同学。' : '已保存。这是最后一位已递交的同学。';
   });
   $('[data-exam-save]').addEventListener('click', saveExam);
   $('[data-exam-prev]').addEventListener('click', () => stepExam(-1));
   $('[data-exam-next]').addEventListener('click', () => stepExam(1));
   $('[data-exam-close]').addEventListener('click', () => examDialog.close());
+  examDialog.addEventListener('click', (event) => {
+    const sw = event.target.closest('[data-exam-switch-upload]');
+    if (sw) {
+      const idx = Number(sw.dataset.examSwitchUpload);
+      examDialog.close();
+      openExamUpload(idx);
+    }
+  });
+
+  // 补传 Word 作业对话框控制逻辑
+  const examUpDialog = $('[data-exam-upload-dialog]');
+  const examUpForm = $('[data-exam-upload-form]');
+  const examUpState = {
+    index: -1,
+    tab: 'rich',
+    fileName: '',
+    fileMtime: 0,
+    parsed: null,
+  };
+
+  function syncExamUpWordCount() {
+    if (!examUpDialog) return;
+    const plain = examUpState.tab === 'plain'
+      ? $('[data-exam-up-plain]').value
+      : extractPlainFromHtml($('[data-exam-up-rich]').innerHTML);
+    $('[data-exam-up-wc]').textContent = `${examWords(plain)} 字`;
+  }
+
+  function syncExamUpOverdue() {
+    if (!examUpDialog) return;
+    const iso = parseLocalInputToIso($('[data-exam-up-time]').value);
+    const info = computeOverdueInfo(iso);
+    const el = $('[data-exam-up-overdue]');
+    el.textContent = info.text;
+    el.className = `tw-exam-up-overdue${info.cls ? ` ${info.cls}` : ''}`;
+  }
+
+  function setExamUpTab(nextTab) {
+    if (!examUpDialog) return;
+    const richEl = $('[data-exam-up-rich]');
+    const plainEl = $('[data-exam-up-plain]');
+    if (nextTab === 'plain' && examUpState.tab !== 'plain') {
+      plainEl.value = extractPlainFromHtml(richEl.innerHTML);
+    } else if (nextTab === 'rich' && examUpState.tab !== 'rich') {
+      richEl.innerHTML = plainToExamHtml(plainEl.value);
+    }
+    examUpState.tab = nextTab;
+    $$('[data-exam-up-tab]', examUpDialog).forEach((btn) => btn.classList.toggle('is-on', btn.dataset.examUpTab === nextTab));
+    richEl.hidden = nextTab !== 'rich';
+    plainEl.hidden = nextTab !== 'plain';
+    syncExamUpWordCount();
+  }
+
+  function applyParsedToEditor() {
+    if (!examUpState.parsed) return;
+    const useClean = $('[data-exam-up-strip]').checked && examUpState.parsed.hasTemplate;
+    const html = useClean ? examUpState.parsed.cleanHtml : examUpState.parsed.rawHtml;
+    const txt = useClean ? examUpState.parsed.cleanText : examUpState.parsed.rawText;
+    $('[data-exam-up-rich]').innerHTML = html;
+    $('[data-exam-up-plain]').value = txt;
+    syncExamUpWordCount();
+  }
+
+  async function handleExamWordPicked(file) {
+    if (!file || !examUpDialog) return;
+    $('[data-exam-up-error]').textContent = '正在解析文档内容并转换为网页排版……';
+    try {
+      const res = await parseStudentExamWord(file);
+      examUpState.fileName = file.name || '补传作业.docx';
+      examUpState.fileMtime = Number(file.lastModified) || 0;
+      examUpState.parsed = res;
+      $('[data-exam-up-tpl-row]').hidden = !res.hasTemplate;
+      $('[data-exam-up-strip]').checked = true;
+      applyParsedToEditor();
+      const mtimeBtn = $('[data-exam-up-mtime]');
+      if (examUpState.fileMtime > 0) {
+        mtimeBtn.hidden = false;
+        mtimeBtn.title = `文档最后修改于 ${examAt(new Date(examUpState.fileMtime).toISOString())}`;
+      } else {
+        mtimeBtn.hidden = true;
+      }
+      const activeText = res.hasTemplate ? res.cleanText : res.rawText;
+      $('[data-exam-up-filemeta]').textContent = `✓ 已识别「${examUpState.fileName}」· 提取 ${examWords(activeText)} 字（共 ${res.paraCount} 个段落／表格块）`;
+      $('[data-exam-up-error]').textContent = '';
+    } catch (err) {
+      console.error(err);
+      $('[data-exam-up-error]').textContent = err.message || '文档解析失败，请确认为 .docx 格式';
+    }
+  }
+
+  function openExamUpload(index) {
+    if (!examUpDialog || !exam.room) return;
+    const person = exam.order[index];
+    if (!person) return;
+    examUpState.index = index;
+    examUpState.parsed = null;
+    const prevSub = person.sub && (person.sub.by_teacher || person.sub.late) ? person.sub : null;
+    examUpState.fileName = prevSub ? (prevSub.file_name || '') : '';
+    examUpState.fileMtime = 0;
+
+    $('[data-exam-up-who]').textContent = `${person.name}　${person.sid}`;
+    $('[data-exam-up-sub]').textContent = [
+      person.class_name,
+      person.no ? `点名册第 ${person.no} 号` : '点名册外',
+      exam.room.deadline ? `本作业截止：${deadlineText(exam.room.deadline)}` : '本作业未设截止时间',
+    ].filter(Boolean).join(' · ');
+    $('[data-exam-up-file]').value = '';
+    $('[data-exam-up-tpl-row]').hidden = true;
+    $('[data-exam-up-mtime]').hidden = true;
+    $('[data-exam-up-filemeta]').textContent = prevSub && prevSub.file_name
+      ? `当前已归档文档：「${prevSub.file_name}」· 可重新选择 Word (.docx) 覆盖，或直接修改下方内容与补交记录`
+      : '支持点击选择或直接拖入 Word（.docx）／网页／文本文件，自动识别标题、段落、加粗、列表与表格并转为网页内容格式';
+
+    examUpState.tab = 'rich';
+    $$('[data-exam-up-tab]', examUpDialog).forEach((btn) => btn.classList.toggle('is-on', btn.dataset.examUpTab === 'rich'));
+    $('[data-exam-up-rich]').hidden = false;
+    $('[data-exam-up-plain]').hidden = true;
+    if (prevSub) {
+      $('[data-exam-up-rich]').innerHTML = prevSub.html ? sanitizeExamHtml(prevSub.html) : plainToExamHtml(prevSub.text);
+      $('[data-exam-up-plain]').value = prevSub.text || '';
+      $('[data-exam-up-time]').value = toLocalInputValue(millis(prevSub.late_at || prevSub.at));
+      $('[data-exam-up-way]').value = prevSub.late_way || '课后发送 Word 电子版补交';
+      $('[data-exam-up-note]').value = prevSub.late_note || '';
+    } else {
+      $('[data-exam-up-rich]').innerHTML = '';
+      $('[data-exam-up-plain]').value = '';
+      $('[data-exam-up-time]').value = toLocalInputValue(Date.now());
+      $('[data-exam-up-way]').value = '课后发送 Word 电子版补交';
+      $('[data-exam-up-note]').value = '';
+    }
+    const sc = examScore(person.mark);
+    $('[data-exam-up-score]').value = sc == null ? '' : sc;
+    $('[data-exam-up-comment]').value = (person.mark && person.mark.comment) || '';
+    $('[data-exam-up-error]').textContent = '';
+    syncExamUpWordCount();
+    syncExamUpOverdue();
+    if (!examUpDialog.open) {
+      if (typeof examUpDialog.showModal === 'function') examUpDialog.showModal();
+      else examUpDialog.setAttribute('open', '');
+    }
+  }
+
+  if (examUpDialog && examUpForm) {
+    const fileInput = $('[data-exam-up-file]');
+    const dropBox = $('[data-exam-up-drop]');
+    $('[data-exam-up-pick]').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => { if (fileInput.files && fileInput.files[0]) handleExamWordPicked(fileInput.files[0]); });
+    ['dragenter', 'dragover'].forEach((evName) => dropBox.addEventListener(evName, (ev) => { ev.preventDefault(); dropBox.classList.add('is-drag'); }));
+    ['dragleave', 'drop'].forEach((evName) => dropBox.addEventListener(evName, (ev) => { ev.preventDefault(); dropBox.classList.remove('is-drag'); }));
+    dropBox.addEventListener('drop', (ev) => {
+      const f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+      if (f) handleExamWordPicked(f);
+    });
+    $('[data-exam-up-strip]').addEventListener('change', applyParsedToEditor);
+    $$('[data-exam-up-tab]', examUpDialog).forEach((btn) => btn.addEventListener('click', () => setExamUpTab(btn.dataset.examUpTab)));
+    $('[data-exam-up-rich]').addEventListener('input', syncExamUpWordCount);
+    $('[data-exam-up-plain]').addEventListener('input', syncExamUpWordCount);
+    $('[data-exam-up-time]').addEventListener('input', syncExamUpOverdue);
+    $('[data-exam-up-now]').addEventListener('click', () => { $('[data-exam-up-time]').value = toLocalInputValue(Date.now()); syncExamUpOverdue(); });
+    $('[data-exam-up-mtime]').addEventListener('click', () => {
+      if (examUpState.fileMtime > 0) { $('[data-exam-up-time]').value = toLocalInputValue(examUpState.fileMtime); syncExamUpOverdue(); }
+    });
+    $('[data-exam-up-cancel]').addEventListener('click', () => examUpDialog.close());
+
+    examUpForm.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const person = exam.order[examUpState.index];
+      if (!person || !exam.room) return;
+      let cleanHtml = '';
+      let cleanText = '';
+      if (examUpState.tab === 'plain') {
+        cleanText = $('[data-exam-up-plain]').value.trim();
+        cleanHtml = plainToExamHtml(cleanText);
+      } else {
+        cleanHtml = sanitizeExamHtml($('[data-exam-up-rich]').innerHTML);
+        cleanText = extractPlainFromHtml(cleanHtml).trim();
+      }
+      if (!cleanText) {
+        $('[data-exam-up-error]').textContent = '请先上传 Word 作业文档，或在预览框中粘贴／输入学生作业正文。';
+        return;
+      }
+      const scoreRaw = String($('[data-exam-up-score]').value || '').trim();
+      const scoreVal = scoreRaw === '' ? null : Number(scoreRaw);
+      if (scoreVal != null && !(scoreVal >= 0 && scoreVal <= 100 && Number.isInteger(scoreVal * 2))) {
+        $('[data-exam-up-error]').textContent = '同步登记的得分应为 0—100（可到 0.5 分）。';
+        return;
+      }
+      const commentVal = String($('[data-exam-up-comment]').value || '').trim();
+      const lateIso = parseLocalInputToIso($('[data-exam-up-time]').value);
+      const overdueInfo = computeOverdueInfo(lateIso);
+      const entryPayload = {
+        v: cleanText,
+        html: cleanHtml,
+        at: lateIso,
+        late: true,
+        late_at: lateIso,
+        by_teacher: true,
+        file_name: examUpState.fileName || '',
+        late_way: $('[data-exam-up-way]').value || '课后发送 Word 电子版补交',
+        late_note: $('[data-exam-up-note]').value.trim(),
+        overdue_text: overdueInfo.text,
+      };
+      const subBtn = $('[data-exam-up-submit]');
+      subBtn.disabled = true;
+      $('[data-exam-up-error]').textContent = '正在上传转换后的网页内容并保存补交记录……';
+      try {
+        const roomId = Number(exam.room.id) || exam.room.id;
+        await backend.rpc('ck_teacher_upload_exam', {
+          p_classroom: roomId,
+          p_sid: person.sid,
+          p_name: person.name,
+          p_class_name: person.class_name || '',
+          p_entry: entryPayload,
+        });
+        const existingScore = examScore(person.mark);
+        const existingComment = (person.mark && person.mark.comment) || '';
+        if (scoreVal != null || commentVal !== existingComment) {
+          if (scoreVal != null || commentVal || existingScore != null) {
+            await backend.rpc('ck_save_exam_score', {
+              p_classroom: roomId,
+              p_sid: person.sid,
+              p_name: person.name,
+              p_score: scoreVal,
+              p_comment: commentVal,
+            });
+          }
+        }
+        examUpDialog.close();
+        await loadExam();
+      } catch (err) {
+        console.error(err);
+        const msg = String((err && err.message) || err || '');
+        $('[data-exam-up-error]').textContent = /ck_teacher_upload_exam|PGRST202|42883/.test(msg)
+          ? '后台数据库尚未执行阶段 423 补传作业脚本（ck_teacher_upload_exam），请先执行 SQL 后再试。'
+          : `补传保存失败：${msg}`;
+      } finally {
+        subBtn.disabled = false;
+      }
+    });
+  }
+
   $('[data-exam-rows]').addEventListener('click', (event) => {
-    const button = event.target.closest('[data-exam-open]');
-    if (button) showExam(Number(button.dataset.examOpen));
+    const openBtn = event.target.closest('[data-exam-open]');
+    if (openBtn) { showExam(Number(openBtn.dataset.examOpen)); return; }
+    const upBtn = event.target.closest('[data-exam-upload]');
+    if (upBtn) { openExamUpload(Number(upBtn.dataset.examUpload)); return; }
+    const dirBtn = event.target.closest('[data-exam-direct]');
+    if (dirBtn) { showExam(Number(dirBtn.dataset.examDirect), { allowEmpty: true }); }
   });
   $('[data-exam-room]').addEventListener('change', loadExam);
   $('[data-exam-refresh]').addEventListener('click', loadExam);
@@ -2285,10 +2997,25 @@
   $('[data-exam-xlsx]').addEventListener('click', () => {
     if (!exam.room) return;
     const O = window.ClassLive.office;
-    const rows = [['序号（点名册）', '学号', '姓名', '班级', '递交状态', '递交时间', '字数', '得分（满分 100）', '评语']]
-      .concat(exam.order.map((person) => [person.no || '点名册外', String(person.sid), person.name, person.class_name, person.sub ? '已递交' : '未递交',
-        person.sub ? examAt(person.sub.at) : '', person.sub ? examWords(person.sub.text) : '', examScore(person.mark) == null ? '' : examScore(person.mark), (person.mark && person.mark.comment) || '']));
-    O.save(O.xlsx('期中考查成绩', rows, [12, 16, 10, 16, 10, 18, 8, 16, 40]), `${examFileStem()}_成绩.xlsx`);
+    const rows = [['序号（点名册）', '学号', '姓名', '班级', '递交状态', '递交／补交时间', '补交方式与情况记录', '字数', '得分（满分 100）', '评语']]
+      .concat(exam.order.map((person) => {
+        const sc = examScore(person.mark);
+        const isLate = Boolean(person.sub && (person.sub.late || person.sub.by_teacher));
+        const stTxt = person.sub ? (isLate ? '已补交' : '已递交') : (sc != null ? '未递交（直接登分）' : '未递交');
+        const lateDetail = isLate
+          ? [person.sub.overdue_text, person.sub.late_way, person.sub.late_note, person.sub.file_name ? `文件:${person.sub.file_name}` : ''].filter(Boolean).join('；')
+          : '';
+        return [
+          person.no || '点名册外', String(person.sid), person.name, person.class_name,
+          stTxt,
+          person.sub ? examAt(person.sub.late_at || person.sub.at) : '',
+          lateDetail,
+          person.sub ? examWords(person.sub.text) : '',
+          sc == null ? '' : sc,
+          (person.mark && person.mark.comment) || '',
+        ];
+      }));
+    O.save(O.xlsx('期中考查成绩', rows, [12, 16, 10, 16, 16, 18, 36, 8, 16, 40]), `${examFileStem()}_成绩.xlsx`);
   });
   // 每位同学一份（2026-10-29 按用户截图改版）：学生信息栏（已填班级、学号、姓名）、“作答说明”框（含作答要求）、作答题目、作答，最后是批阅
   function examPaper(person, pageBreak) {
@@ -2299,11 +3026,16 @@
     const score = examScore(person.mark);
     const notes = O.examNotes({ ...ex, deadline: exam.room && exam.room.deadline ? deadlineText(exam.room.deadline) : '' });
     const label = (text) => ({ text, bold: true, east: '黑体' });
+    const isLate = Boolean(person.sub && (person.sub.late || person.sub.by_teacher));
+    const lateNoteLine = isLate
+      ? O.para(`补交记录：${[person.sub.overdue_text, person.sub.late_way, person.sub.late_note, person.sub.file_name ? `原文件：${person.sub.file_name}` : ''].filter(Boolean).join(' · ')}`, 'note')
+      : '';
     return O.para(`${course.title} · 期中考查作业`, 'title', { pageBreak })
       + O.para(`${ex.title || info.title || ''}（${ex.type || info.type || ''}题 · 总分 100 分）`, 'subtitle')
       + O.examHead({ klass: person.class_name, sid: person.sid, name: person.name }, notes)
       + O.para('一、作答题目', 'h') + O.para([{ text: ex.question || info.title || '', bold: true }], 'body')
-      + O.para('二、作答', 'h') + O.para(`递交时间：${examAt(person.sub.at)}　　字数：${examWords(person.sub.text)} 字`, 'note')
+      + O.para('二、作答', 'h') + O.para(`${isLate ? '补交时间' : '递交时间'}：${examAt(person.sub.late_at || person.sub.at)}　　字数：${examWords(person.sub.text)} 字`, 'note')
+      + lateNoteLine
       + person.sub.text.split(/\n+/).map((line) => line.trim()).filter(Boolean).map((line) => O.para(line, 'body')).join('')
       + O.para('三、批阅', 'h')
       + O.para([label('得分（满分 100）：'), score == null ? '__________' : String(score)], 'plain')
@@ -2315,14 +3047,14 @@
     const O = window.ClassLive.office;
     const info = examInfo();
     const done = exam.order.filter((person) => person.sub);
-    const scored = done.filter((person) => examScore(person.mark) != null);
+    const scored = exam.order.filter((person) => examScore(person.mark) != null);
     let body = O.para(`${course.title} · 期中考查作业`, 'title')
       + O.para(`${state.klass.name} · ${exam.room.name}（课堂码 ${exam.room.code}）`, 'subtitle')
       + O.table([['题目', `${info.title || ''}（${info.case || ''}）`], ['题型 / 总分', `${info.type || ''}题 / 100 分`], ['统计', `${rosterOf().length ? `点名册 ${rosterOf().length} 人，` : ''}已递交 ${done.length} 人${rosterOf().length ? `，未递交 ${examTally(exam.order).missing} 人` : ''}，已打分 ${scored.length} 人`],
         ['导出时间', `${window.ClassLive.today()} ${clock(Date.now()).slice(0, 5)}`]], [1800, 7226], { head: false })
       + O.para('成绩一览（按点名册顺序）', 'h')
       + O.table([['序号', '学号', '姓名', '班级', '递交', '得分']].concat(exam.order.map((person) => [String(person.no || '外'), String(person.sid), person.name, person.class_name,
-        person.sub ? '已递交' : '未递交', examScore(person.mark) == null ? '' : String(examScore(person.mark))])), [900, 1900, 1500, 2300, 1300, 1126]);
+        person.sub ? ((person.sub.late || person.sub.by_teacher) ? '已补交' : '已递交') : '未递交', examScore(person.mark) == null ? '' : String(examScore(person.mark))])), [900, 1900, 1500, 2300, 1300, 1126]);
     body += done.map((person) => examPaper(person, true)).join('');
     O.save(O.docx(body), `${examFileStem()}_全部作业.docx`);
   });

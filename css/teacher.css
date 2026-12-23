@@ -2391,3 +2391,336 @@ details.tw-up-sec > ul > li { min-width: 0; }
   .tw-ga-fhead { padding: 8px 10px; }
   .tw-ga-ghost, .tw-ga-ta { padding: 10px 11px; font-size: 13.5px; }
 }
+
+/* ============ 阶段 423：政经期中考查补传 Word 作业、网页排版转换、补交档案记录与直接登分 ============ */
+.tw-exam-row-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tw-exam-row-acts button {
+  padding: 5px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.tw-btn-makeup {
+  border-color: rgba(31, 107, 106, .38) !important;
+  color: #175c54 !important;
+  background: #f2faf7 !important;
+  font-weight: 700 !important;
+}
+.tw-btn-makeup:hover {
+  background: #e3f4ee !important;
+  border-color: var(--teal) !important;
+}
+.tw-btn-ghost {
+  color: var(--muted) !important;
+  border-color: rgba(70, 51, 34, .15) !important;
+}
+.tw-exam-late-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #96561b;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tw-exam-upload-dialog {
+  width: min(900px, calc(100% - 28px));
+}
+.tw-exam-up-drop {
+  margin: 10px 0 8px;
+  padding: 12px 14px;
+  border: 1.5px dashed rgba(31, 107, 106, .42);
+  border-radius: 11px;
+  background: linear-gradient(135deg, #f4fbf8 0%, #fbf9f2 100%);
+  transition: border-color .16s, background .16s, box-shadow .16s;
+}
+.tw-exam-up-drop.is-drag {
+  border-color: var(--teal);
+  background: #eaf7f2;
+  box-shadow: 0 0 0 3px rgba(31, 107, 106, .14);
+}
+.tw-exam-up-drop-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.tw-exam-up-ico {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(31, 107, 106, .12);
+  color: var(--teal);
+}
+.tw-exam-up-drop-txt {
+  flex: 1;
+  min-width: 210px;
+}
+.tw-exam-up-drop-txt strong {
+  display: block;
+  font-size: 14.5px;
+  color: #1f2a27;
+}
+.tw-exam-up-drop-txt span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.tw-btn-sm { padding: 7px 14px !important; font-size: 13.5px !important; white-space: nowrap; }
+.tw-btn-xs { padding: 4px 9px !important; font-size: 12px !important; white-space: nowrap; }
+.tw-dialog label.tw-exam-up-tpl {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: #eef8f4;
+  border: 1px solid #c7e4d8;
+  font-size: 12.6px;
+  font-weight: 600;
+  color: #19584d;
+  cursor: pointer;
+}
+.tw-dialog label.tw-exam-up-tpl[hidden] {
+  display: none;
+}
+.tw-dialog label.tw-exam-up-tpl input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.tw-exam-up-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 6px 0 5px;
+}
+.tw-exam-up-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #efeadd;
+}
+.tw-exam-up-tab {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #5c5144;
+  font: 700 12.5px/1.2 var(--sans);
+  cursor: pointer;
+}
+.tw-exam-up-tab.is-on {
+  background: #fff;
+  color: var(--teal);
+  box-shadow: 0 1px 4px rgba(38, 30, 20, .09);
+}
+.tw-exam-up-wc {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--teal);
+}
+.tw-exam-up-preview {
+  min-height: 138px;
+  max-height: 21vh;
+  padding: 10px 14px;
+  outline: none;
+}
+.tw-exam-up-preview:focus {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px rgba(31, 107, 106, .12);
+}
+.tw-exam-up-preview:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  font-size: 14px;
+}
+.tw-exam-up-plain {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 170px;
+  max-height: 30vh;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fffdf8;
+  font: 400 14.5px/1.75 var(--sans);
+  resize: vertical;
+}
+.tw-exam-up-record {
+  margin: 8px 0 8px;
+  padding: 9px 13px 10px;
+  border-radius: 10px;
+  background: #faf6ec;
+  border: 1px solid #e4dac5;
+}
+.tw-exam-up-rec-title {
+  font-size: 12.8px;
+  font-weight: 800;
+  color: #5b4527;
+  margin-bottom: 6px;
+}
+.tw-exam-up-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 8px 12px;
+  align-items: start;
+}
+.tw-exam-up-grid label {
+  display: block;
+  font-size: 12.8px;
+  font-weight: 700;
+  color: #3d3328;
+}
+.tw-exam-up-grid label.is-full {
+  grid-column: 1 / -1;
+}
+.tw-exam-up-grid input,
+.tw-exam-up-grid select,
+.tw-exam-up-grade input[type="text"] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 4px;
+  padding: 7px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  font: 500 13.5px/1.4 var(--sans);
+}
+.tw-exam-up-time-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.tw-exam-up-time-row input {
+  margin-top: 0;
+  flex: 1;
+  min-width: 0;
+}
+.tw-exam-up-overdue {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9a5319;
+}
+.tw-exam-up-overdue.is-ontime { color: #1d7455; }
+.tw-exam-grade.tw-exam-up-grade {
+  grid-template-columns: 205px 1fr;
+  align-items: end;
+  margin-top: 6px;
+}
+.tw-exam-upload-dialog {
+  padding: 18px 22px;
+}
+.tw-exam-upload-dialog h2 {
+  margin: 2px 0 4px;
+  font-size: 20px;
+}
+.tw-exam-upload-dialog .tw-hint {
+  margin: 0 0 8px;
+}
+.tw-exam-upload-dialog .tw-exam-up-drop {
+  padding: 9px 12px;
+  margin-bottom: 7px;
+}
+.tw-exam-upload-dialog .tw-actions {
+  margin-top: 10px;
+}
+/* 转换后的 Word 网页内容排版（批阅弹窗与预览框共用） */
+.tw-exam-text h3,
+.tw-exam-text h4 {
+  margin: 12px 0 6px;
+  text-indent: 0;
+  color: #1f2e2b;
+  line-height: 1.45;
+}
+.tw-exam-text h3 { font-size: 17.5px; font-weight: 800; }
+.tw-exam-text h4 { font-size: 16px; font-weight: 800; }
+.tw-exam-text p.is-center { text-indent: 0; text-align: center; font-weight: 700; }
+.tw-exam-text ul.tw-doc-list,
+.tw-exam-text ol.tw-doc-list {
+  margin: 6px 0 10px 1.6em;
+  padding: 0;
+  font-size: 15.5px;
+  line-height: 1.8;
+}
+.tw-exam-text blockquote {
+  margin: 8px 0 10px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--teal);
+  background: rgba(31, 107, 106, .06);
+  border-radius: 0 7px 7px 0;
+  font-size: 15px;
+}
+.tw-exam-text table.tw-doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 12px;
+  font-size: 14px;
+  background: #fff;
+}
+.tw-exam-text table.tw-doc-table th,
+.tw-exam-text table.tw-doc-table td {
+  border: 1px solid #d7cebd;
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.55;
+}
+.tw-exam-text table.tw-doc-table tr:first-child td,
+.tw-exam-text table.tw-doc-table th {
+  background: #f6f1e5;
+  font-weight: 700;
+}
+.tw-exam-makeup-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: #fdf6e7;
+  border: 1px solid #e6cb94;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #5b4018;
+}
+.tw-exam-makeup-card b { color: #8c4812; }
+.tw-exam-empty-direct {
+  padding: 20px 16px;
+  text-align: center;
+  border-radius: 9px;
+  background: #faf6ed;
+  border: 1px dashed #d8ccb5;
+}
+.tw-exam-empty-direct p {
+  text-indent: 0 !important;
+  margin: 0 0 10px !important;
+  font-size: 14.5px !important;
+  color: #5e5243;
+}
+@media (max-width: 680px) {
+  .tw-exam-up-grid { grid-template-columns: 1fr; }
+}

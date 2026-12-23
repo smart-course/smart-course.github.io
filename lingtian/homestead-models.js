@@ -1061,6 +1061,21 @@
       },
       setEnvironment(snapshot){environment=snapshot||environment;for(const object of layer.children)object.userData.homesteadRuntime?.setEnvironment(environment);},
       getFramingModel(){return layer.children[0]||null;},
+      pickHit(raycaster){
+        const object=selected&&layer.children[0];if(!object||!layer.visible)return null;
+        layer.updateMatrixWorld(true);
+        const hits=raycaster.intersectObjects(layer.children,true);
+        if(hits.length)return {id:selected,distance:hits[0].distance,object,isResidence:true};
+        const hitPt=new T.Vector3(),box=new T.Box3().setFromObject(object);
+        if(!box.isEmpty()&&raycaster.ray.intersectBox(box,hitPt))return {id:selected,distance:raycaster.ray.origin.distanceTo(hitPt)+.22,object,isResidence:true,near:true};
+        return null;
+      },
+      inspect(){
+        const object=selected&&layer.children[0];if(!object||!layer.visible)return null;
+        object.updateMatrixWorld(true);
+        const box=new T.Box3().setFromObject(object);
+        return box.isEmpty()?null:{id:selected,object,box,isResidence:true};
+      },
       getLampAnchors(){return layer.children.flatMap(object=>object.userData.homesteadRuntime?.getLampAnchors()||[]);},
       dispose(){const geometries=new Set(),materials=new Set();for(const object of cache.values())release(object,geometries,materials);geometries.forEach(geometry=>geometry.dispose());materials.forEach(mat=>mat.dispose());cache.clear();layer.clear();parent.remove(layer);}
     };

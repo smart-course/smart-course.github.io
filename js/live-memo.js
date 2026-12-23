@@ -49,6 +49,8 @@
     if (opts.memo) q.set('note', opts.memo);
     if (opts.block) q.set('block', opts.block);
     if (opts.day) q.set('day', opts.day);
+    if (opts.todos) q.set('todos', typeof opts.todos === 'string' ? opts.todos : '1');
+    if (opts.tag) q.set('tag', opts.tag);
     return `${location.pathname}?${q.toString()}`;
   };
   // 笔记在另一个标签页里改了：那边存上云端以后喊一声，这边（工作台标签页卡片上的数字、“日程”里的笔记条目）隔 1 秒多跟着读一次
@@ -237,6 +239,8 @@
       notes: svg('<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4"/><path d="M9 11.5h7M9 15h7M9 18.5h4"/>'),
       trash: svg('<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5.5M14 11v5.5"/>'),
       pin: svg('<path d="M9.5 3.5h5l-.8 5.6 3.3 3.4H7l3.3-3.4z"/><path d="M12 12.5v8"/>'),
+      pinFill: svg('<path d="M9.5 3.5h5l-.8 5.6 3.3 3.4H7l3.3-3.4z" fill="currentColor"/><path d="M12 12.5v8"/>'),
+      flag: svg('<path d="M5.5 3.5v17"/><path d="M5.5 4.5h12l-2.6 3.8 2.6 3.7h-12"/>'),
       back: svg('<path d="m14.5 5-7 7 7 7"/>'),
       copy: svg('<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>'),
       copied: svg('<path d="m5 12.5 4.2 4.2L19 7"/>'),
@@ -257,6 +261,11 @@
       unlock: svg('<rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.2 10.5V7.6a3.8 3.8 0 0 1 7.3-1.5"/>'),
       prompt: svg('<circle cx="6" cy="7" r="2.6"/><path d="m4.9 7 .9.9 1.5-1.7" stroke-width="1.3"/><circle cx="6" cy="17" r="2.6"/><path d="M12 7h8.5M12 17h8.5"/>'),
       lesson: svg('<rect x="3.5" y="4.5" width="17" height="11.5" rx="1.8"/><path d="M8 20l2.4-4M16 20l-2.4-4"/><path d="M7.5 8.5h6M7.5 12h9"/>'),
+      tag: svg('<path d="M12.3 3.5H6.2a2.7 2.7 0 0 0-2.7 2.7v6.1a2.2 2.2 0 0 0 .64 1.56l6.9 6.9a2.2 2.2 0 0 0 3.12 0l6.2-6.2a2.2 2.2 0 0 0 0-3.12l-6.9-6.9a2.2 2.2 0 0 0-1.56-.64z"/><circle cx="7.8" cy="7.8" r="1.4" fill="currentColor"/>'),
+      tasks: svg('<rect x="4.5" y="3.5" width="15" height="17" rx="2.4"/><path d="m8 9.4 1.6 1.6 3-3.2"/><path d="M14.6 9.5h2.4M8 14.8h8.8"/>'),
+      star: svg('<path d="m12 3.6 2.55 5.18 5.72.83-4.14 4.03.98 5.7L12 16.65l-5.11 2.69.98-5.7L3.73 9.61l5.72-.83z"/>'),
+      starFill: svg('<path d="m12 3.6 2.55 5.18 5.72.83-4.14 4.03.98 5.7L12 16.65l-5.11 2.69.98-5.7L3.73 9.61l5.72-.83z" fill="currentColor"/>'),
+      jump: svg('<path d="M7 17 17 7M9 7h8v8"/>', ' width="13" height="13"'),
     };
   })();
 
@@ -405,6 +414,23 @@
   // ---------------- 段落（block）：{ id, t 种类, h 文字, c 已完成, d 完成时刻, f 已完成一组收起, date 日期标题, k 班级标题, w 班级标题指定第几周, wm 那一周的第一天 } ----------------
   const TYPES = ['p', 'h1', 'h2', 'h3', 'todo', 'ul', 'ol', 'hr'];
   const TYPE_NAMES = { p: '正文', h1: '一级标题', h2: '二级标题', h3: '三级标题', todo: '核对清单', ul: '项目符号', ol: '编号', hr: '分隔线' };
+  // 核对清单重要性颜色（阶段 422）：4 档语义色彩 ＋ 默认无色；记在 todo 段落的 pr 字段（置顶记在 pin: 1）
+  const TODO_PRIOS = {
+    red: { key: 'red', label: '紧急', desc: '最高重要 · 朱砂红', color: '#c83e31', wordHex: 'C83E31', rank: 4 },
+    amber: { key: 'amber', label: '重要', desc: '重点跟进 · 琥珀橙', color: '#cf8518', wordHex: 'CF8518', rank: 3 },
+    blue: { key: 'blue', label: '关注', desc: '阶段事项 · 霁蓝', color: '#2b6cb0', wordHex: '2B6CB0', rank: 2 },
+    green: { key: 'green', label: '常规', desc: '日常备忘 · 松石绿', color: '#237a57', wordHex: '237A57', rank: 1 },
+  };
+  const TODO_PRIO_KEYS = ['red', 'amber', 'blue', 'green'];
+  const cleanPrio = (p) => (Object.prototype.hasOwnProperty.call(TODO_PRIOS, String(p || '')) ? String(p) : '');
+  const prioRank = (p) => (TODO_PRIOS[p] ? TODO_PRIOS[p].rank : 0);
+  const todoBadgePrefix = (b) => {
+    if (!b || b.t !== 'todo') return '';
+    const parts = [];
+    if (b.pin) parts.push('[置顶]');
+    if (b.pr && TODO_PRIOS[b.pr]) parts.push(`[${TODO_PRIOS[b.pr].label}]`);
+    return parts.length ? `${parts.join('')} ` : '';
+  };
   const isList = (t) => t === 'todo' || t === 'ul' || t === 'ol';
   const isHead = (t) => t === 'h1' || t === 'h2' || t === 'h3';
   const levelOf = (t) => (t === 'h1' ? 1 : t === 'h2' ? 2 : t === 'h3' ? 3 : 9);
@@ -416,15 +442,102 @@
     if (seen) { while (seen.has(id)) id = bid(); seen.add(id); }
     const out = { id, t, h: t === 'hr' ? '' : htmlOf(runsOf(String((b && b.h) || ''))) };
     if (t === 'todo' && b.c) { out.c = 1; out.d = Number(b.d) || Date.now(); if (b.f) out.f = 1; }
+    if (t === 'todo' && cleanPrio(b && b.pr)) out.pr = cleanPrio(b.pr);
+    if (t === 'todo' && b && b.pin) out.pin = 1;
     if (isHead(t) && /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) out.date = b.date;
     if (isHead(t) && b.k != null && String(b.k) && String(b.k).length <= 40) out.k = String(b.k);
     if (out.k && Number(b.w) >= 1 && Number(b.w) <= 40 && /^\d{4}-\d{2}-\d{2}$/.test(String(b.wm || ''))) { out.w = Math.floor(Number(b.w)); out.wm = String(b.wm); }
     return out;
   }
   const cleanBlocks = (list) => { const seen = new Set(); const out = (Array.isArray(list) ? list : []).slice(0, 5000).map((b) => cleanBlock(b, seen)); return out.length ? out : [newBlock('h1')]; };
-  // 比两份正文是不是一样（键的先后不同也算一样）；m.base 存的就是这个。2026-12-17 加的“第几周”只在有的时候才排进来，笔记的类型（kind）接在最后：旧笔记算出来和以前一模一样
-  const canon = (blocks, kind) => JSON.stringify((blocks || []).map((b) => [b.id, b.t, b.h || '', b.c ? 1 : 0, b.c ? Number(b.d) || 0 : 0, b.f ? 1 : 0, b.date || '', b.k == null ? '' : String(b.k)].concat(b.w ? [b.w, b.wm] : []))) + (kind ? `|${kind}` : '');
-  const canonOf = (m) => canon(m.blocks, m.kind);
+  // ---- 标签与待办事项清洗工具（2026-12-23 阶段 422） ----
+  const cleanTag = (raw) => String(raw == null ? '' : raw).replace(/[\u0000-\u001f]/g, '').trim().replace(/^[#＃]+/, '').replace(/[,，;；]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+  function cleanTags(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+      const t = cleanTag(item);
+      if (!t) continue;
+      const low = t.toLowerCase();
+      if (seen.has(low)) continue;
+      seen.add(low);
+      out.push(t);
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
+  const newTodoId = () => `td${Date.now().toString(36)}${rand(5)}`;
+  function cleanTodoItem(it) {
+    if (!it || typeof it !== 'object') return null;
+    const text = String(it.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 400);
+    if (!text) return null;
+    const id = /^[A-Za-z0-9_-]{3,36}$/.test(String(it.id || '')) ? String(it.id) : newTodoId();
+    const done = Boolean(it.done);
+    const created = Number(it.created) || Date.now();
+    const edited = Number(it.edited) || created;
+    return {
+      id,
+      text,
+      note: String(it.note || '').replace(/\r\n?/g, '\n').trim().slice(0, 1000),
+      done,
+      doneAt: done ? (Number(it.doneAt) || edited) : 0,
+      due: /^\d{4}-\d{2}-\d{2}$/.test(String(it.due || '')) ? String(it.due) : '',
+      star: Boolean(it.star),
+      tag: cleanTag(it.tag || ''),
+      memoId: /^[A-Za-z0-9_-]{4,40}$/.test(String(it.memoId || '')) ? String(it.memoId) : '',
+      blockId: /^[A-Za-z0-9_-]{2,24}$/.test(String(it.blockId || '')) ? String(it.blockId) : '',
+      created,
+      edited,
+    };
+  }
+  function cleanTodoTomb(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    const cutoff = Date.now() - 60 * 86400000;
+    Object.entries(raw).forEach(([k, v]) => {
+      const ts = Number(v) || 0;
+      if (/^[A-Za-z0-9_-]{3,36}$/.test(k) && ts > cutoff) out[k] = ts;
+    });
+    return Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1]).slice(0, 500));
+  }
+  function mergeTodosData(a, b) {
+    const tomb = cleanTodoTomb({ ...((a && a.tomb) || {}), ...((b && b.tomb) || {}) });
+    if (a && a.tomb && b && b.tomb) {
+      Object.keys(tomb).forEach((k) => { tomb[k] = Math.max(Number(a.tomb[k]) || 0, Number(b.tomb[k]) || 0); });
+    }
+    const map = new Map();
+    const put = (raw) => {
+      const it = cleanTodoItem(raw);
+      if (!it) return;
+      const prev = map.get(it.id);
+      if (!prev || it.edited >= prev.edited) map.set(it.id, it);
+    };
+    ((a && a.items) || []).forEach(put);
+    ((b && b.items) || []).forEach(put);
+    const items = [];
+    map.forEach((it) => {
+      const delAt = Number(tomb[it.id]) || 0;
+      if (delAt >= it.edited) return;
+      if (delAt) delete tomb[it.id];
+      items.push(it);
+    });
+    items.sort((x, y) => (y.created - x.created) || (x.id < y.id ? -1 : 1));
+    return { items: items.slice(0, 2000), tomb };
+  }
+  const todosCanon = (td) => JSON.stringify({
+    i: ((td && td.items) || []).slice().sort((a, b) => (a.id < b.id ? -1 : 1)),
+    t: Object.entries((td && td.tomb) || {}).sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+  });
+
+  // 比两份正文是不是一样（键的先后不同也算一样）；m.base 存的就是这个。2026-12-17 加的“第几周”只在有的时候才排进来，笔记的类型（kind）、标签（tags）与核对清单重要性/置顶（pr/pin，阶段 422）只在有的时候接在后面：旧笔记算出来和以前一模一样
+  const canon = (blocks, kind, tags) => {
+    const t = cleanTags(tags);
+    return JSON.stringify((blocks || []).map((b) => [b.id, b.t, b.h || '', b.c ? 1 : 0, b.c ? Number(b.d) || 0 : 0, b.f ? 1 : 0, b.date || '', b.k == null ? '' : String(b.k)].concat(b.w ? [b.w, b.wm] : []).concat(b.pr || b.pin ? ['p', cleanPrio(b.pr), b.pin ? 1 : 0] : [])))
+      + (kind ? `|${kind}` : '')
+      + (t.length ? `#${t.join('\u001f')}` : '');
+  };
+  const canonOf = (m) => canon(m.blocks, m.kind, m.tags);
   // ---- 笔记的类型（2026-12-17 阶段 401）：记在正文 JSON 的 kind 里；以前的笔记没有，样子和行为照旧 ----
   // 老师：“创建新笔记的时候分几种类型，一种是记录prompt的，里面都是标记内容，点击前面的标记自动归入已完成并隐藏。一种是记录上课班级要讲的内容。
   //   还有一种就是目前没有的正常的笔记功能（就是什么都没有，跟mac的笔记一样，第一行是大号标题，下面是正文，中间有分割线。）”
@@ -506,18 +619,32 @@
   const doneTail = (blocks, s, e) => { let k = e; while (k >= s && blocks[k].c) k -= 1; return k + 1; };
   function sortGroup(blocks, s, e) {
     const items = blocks.slice(s, e + 1);
-    const open = items.filter((b) => !b.c);
+    const pinnedOpen = items.filter((b) => !b.c && b.pin);
+    const normalOpen = items.filter((b) => !b.c && !b.pin);
     const done = items.map((b, k) => ({ b, k })).filter((x) => x.b.c).sort((x, y) => (Number(y.b.d) || 0) - (Number(x.b.d) || 0) || x.k - y.k).map((x) => x.b);
-    return blocks.slice(0, s).concat(open, done, blocks.slice(e + 1));
+    return blocks.slice(0, s).concat(pinnedOpen, normalOpen, done, blocks.slice(e + 1));
   }
-  // from 到 to 这几段所在的各组清单：有未完成的排在已完成后面的就重排（本来就对的原样返回）
-  function tidyGroups(blocks, from = 0, to = blocks.length - 1) {
+  // from 到 to 这几段所在的各组清单：未完成置顶项始终排在最前、普通未完成居中、已完成排在末尾（本来就对的原样返回）
+  function tidyGroups(blocks, from = 0, to = blocks.length - 1, pinOnly = false) {
     let out = blocks;
     for (let i = Math.max(0, from); i <= Math.min(to, out.length - 1); i += 1) {
       const g = groupRange(out, i);
       if (!g) continue;
-      let done = false;
-      if (out.slice(g[0], g[1] + 1).some((b) => { if (b.c) done = true; return done && !b.c; })) out = sortGroup(out, g[0], g[1]);
+      const slice = out.slice(g[0], g[1] + 1);
+      let seenUnpinned = false;
+      let seenDone = false;
+      let needSort = false;
+      for (const b of slice) {
+        if (b.c) {
+          seenDone = true;
+        } else if (b.pin) {
+          if (seenUnpinned || seenDone) { needSort = true; break; }
+        } else {
+          seenUnpinned = true;
+          if (!pinOnly && seenDone) { needSort = true; break; }
+        }
+      }
+      if (needSort) out = sortGroup(out, g[0], g[1]);
       i = g[1];
     }
     return out;
@@ -536,11 +663,12 @@
     backend: null, courses: [], uid: '', key: '', device: '',
     store: null, memos: new Map(),
     folders: { names: [], ver: 0, dirty: false, removed: [] },
+    todos: { items: [], tomb: {}, ver: 0, dirty: false },
     loaded: false, loading: null, since: null,
     cloud: 'wait', cloudNote: '',
     pushing: false, pushTimer: 0, retry: 0, pulling: false, lastPull: 0,
     unwritten: new Set(), writeTimer: 0,
-    ui: { folder: '*all', q: '', memo: '', toc: null },
+    ui: { folder: '*all', q: '', memo: '', toc: null, tags: [], tdFilter: 'all', tdTag: '', tdQ: '', tdSort: 'due', tdDoneOpen: false, tdIncPrompt: false },
     plannerDay: null,
     deferred: new Map(),   // 输入法拼写时到的云端新版本，拼完再合
     switching: new Map(),  // 后台说另一台设备的改动更新（superseded）、等这一下输入结束再换成后台那一份的笔记
@@ -637,7 +765,7 @@
   const fixMemo = (m) => {
     const lock = lockInfo(m.lock);
     return {
-      id: String(m.id), folder: String(m.folder || ''), pinned: Boolean(m.pinned), blocks: lock ? [] : cleanBlocks(m.blocks), kind: lock ? '' : cleanKind(m.kind),
+      id: String(m.id), folder: String(m.folder || ''), pinned: Boolean(m.pinned), blocks: lock ? [] : cleanBlocks(m.blocks), kind: lock ? '' : cleanKind(m.kind), tags: lock ? [] : cleanTags(m.tags),
       title: String(m.title || ''), created: Number(m.created) || Date.now(), edited: Number(m.edited) || Date.now(), changed: Number(m.changed) || Number(m.edited) || 0,
       ver: Number(m.ver) || 0, base: lock || m.base == null ? null : String(m.base), baseMeta: m.baseMeta || null,
       dirty: Boolean(m.dirty), trashed: m.trashed ? Number(m.trashed) : null, op: m.op || '', gone: Boolean(m.gone), tag: String(m.tag || ''), err: '', snap: Boolean(m.snap),
@@ -698,7 +826,7 @@
     learn(m, m);
     const row = { ...m };
     delete row.closing;
-    if (m.lock) { delete row.blocks; delete row.base; delete row.kind; }
+    if (m.lock) { delete row.blocks; delete row.base; delete row.kind; delete row.tags; }
     return JSON.parse(JSON.stringify(row));
   }
   // force＝刚取消了上锁（本机那一条还写着有锁，照样换成明文）
@@ -762,9 +890,9 @@
     try {
       if (ed.memo && ed.root) syncDom('type');
       const list = Array.from(S.memos.values()).filter((m) => m.dirty || m.op || m.md || S.unwritten.has(m.id)).map(storable);   // 上了锁的写进来的是密文
-      if (!list.length && !S.folders.dirty) { localStorage.removeItem(backupKey()); return; }
-      let json = JSON.stringify({ at: Date.now(), memos: list, folders: S.folders.dirty ? S.folders : null });
-      if (json.length > 4500000 && ed.memo) json = JSON.stringify({ at: Date.now(), memos: list.filter((m) => m.id === ed.memo.id), folders: null });
+      if (!list.length && !S.folders.dirty && !S.todos.dirty) { localStorage.removeItem(backupKey()); return; }
+      let json = JSON.stringify({ at: Date.now(), memos: list, folders: S.folders.dirty ? S.folders : null, todos: S.todos.dirty ? S.todos : null });
+      if (json.length > 4500000 && ed.memo) json = JSON.stringify({ at: Date.now(), memos: list.filter((m) => m.id === ed.memo.id), folders: null, todos: S.todos.dirty ? S.todos : null });
       localStorage.setItem(backupKey(), json);
     } catch (error) { console.warn('[云间笔记] 关页面前没能备份', error); }
   }
@@ -784,6 +912,11 @@
           if (!m.lock) left.push(raw); else if (m.seal && m.seal.dirty) { local.stale = addStale(local.stale, m.seal); await persist(local); }
         }
         if (data.folders && data.folders.dirty) { S.folders = { ...S.folders, ...data.folders }; await S.store.setMeta('folders', S.folders); }
+        if (data.todos && data.todos.dirty) {
+          const merged = mergeTodosData(S.todos, data.todos);
+          S.todos = { items: merged.items, tomb: merged.tomb, ver: Math.max(Number(S.todos.ver) || 0, Number(data.todos.ver) || 0), dirty: true };
+          await S.store.setMeta('todos', S.todos);
+        }
       }
       if (left.length) S.aside = true;
       try { if (left.length) localStorage.setItem(key, JSON.stringify({ at: data.at, aside: 1, memos: left, folders: null })); else localStorage.removeItem(key); } catch (error) { /* 忽略 */ }
@@ -853,15 +986,31 @@
       S.device = override ? `test-${override}` : deviceId();
       S.store = await openStore(`cloud-memo-${S.key}`);
       const rows = await S.store.all().catch(() => []);
-      (rows || []).forEach((raw) => { if (raw && raw.id) S.memos.set(String(raw.id), fixMemo(raw)); });
+      (rows || []).forEach((raw) => { if (raw && raw.id && raw.id !== '_todos' && raw.id !== '_folders') S.memos.set(String(raw.id), fixMemo(raw)); });
       // 旧脚本写的（没有 kind 这一项）：这一次整个重读，读好以后都改写一遍，下次打开就不用再整读了
       const oldRows = (rows || []).filter((raw) => raw && raw.id && !('kind' in raw) && !raw.lock).map((raw) => String(raw.id));
       S.rewrite = oldRows;
       const f = await S.store.getMeta('folders').catch(() => null);
       if (f && Array.isArray(f.names)) S.folders = { names: f.names.slice(0, 60), ver: Number(f.ver) || 0, dirty: Boolean(f.dirty), removed: f.removed || [] };
+      const td = await S.store.getMeta('todos').catch(() => null);
+      if (td && typeof td === 'object') {
+        const cleaned = mergeTodosData(null, td);
+        S.todos = { items: cleaned.items, tomb: cleaned.tomb, ver: Number(td.ver) || 0, dirty: Boolean(td.dirty) };
+      }
       S.since = oldRows.length ? null : (await S.store.getMeta('since').catch(() => null)) || null;
       const ui = await S.store.getMeta('ui').catch(() => null);
-      if (ui && typeof ui === 'object') S.ui = { ...S.ui, folder: ui.folder || '*all', memo: ui.memo || '', toc: ui.toc == null ? null : Boolean(ui.toc) };
+      if (ui && typeof ui === 'object') {
+        S.ui = {
+          ...S.ui,
+          folder: ui.folder || '*all',
+          memo: ui.memo || '',
+          toc: ui.toc == null ? null : Boolean(ui.toc),
+          tags: cleanTags(ui.tags),
+          tdFilter: ['all', 'today', 'upcoming', 'star', 'notes', 'done'].includes(ui.tdFilter) ? ui.tdFilter : 'all',
+          tdSort: ['due', 'star', 'new'].includes(ui.tdSort) ? ui.tdSort : 'due',
+          tdIncPrompt: Boolean(ui.tdIncPrompt),
+        };
+      }
       await restoreBackup();
       S.loaded = true;
       if (!S.backend) setCloud('local');
@@ -871,7 +1020,14 @@
     })().catch((error) => { console.error('[云间笔记] 读本机笔记没有完成', error); S.loaded = true; refreshAll(); });
     return S.loading;
   }
-  const saveUi = () => { if (S.store) S.store.setMeta('ui', { folder: S.ui.folder, memo: S.ui.memo, toc: S.ui.toc }).catch(() => {}); };
+  const saveUi = () => {
+    if (S.store) {
+      S.store.setMeta('ui', {
+        folder: S.ui.folder, memo: S.ui.memo, toc: S.ui.toc, tags: S.ui.tags,
+        tdFilter: S.ui.tdFilter, tdSort: S.ui.tdSort, tdIncPrompt: S.ui.tdIncPrompt,
+      }).catch(() => {});
+    }
+  };
 
   // ---------------- 同步 ----------------
   function setCloud(state, note = '') {
@@ -891,7 +1047,7 @@
   const exclusive = (fn) => { const run = chain.then(fn, fn); chain = run.catch(() => {}); return run; };
   // 现在就能往云端存的：锁着的没有正文也没有密码，等下次打开再传；后台说要等一会儿的（别人连着输错了密码）到时候再试
   const pushable = (m) => m.dirty && !m.gone && !m.err && !shut(m) && !(m.hold > Date.now());
-  const anyPending = () => Array.from(S.memos.values()).some((m) => (pushable(m) && (m.ver || m.blocks.some((b) => b.t === 'hr' || textOf(b).trim()))) || m.op || (m.md && !m.err)) || S.folders.dirty || S.aside;
+  const anyPending = () => Array.from(S.memos.values()).some((m) => (pushable(m) && (m.ver || (m.tags && m.tags.length) || m.blocks.some((b) => b.t === 'hr' || textOf(b).trim()))) || m.op || (m.md && !m.err)) || S.folders.dirty || S.todos.dirty || S.aside;
   async function pull() {
     if (!S.backend || !S.loaded || S.pulling) return;
     S.pulling = true;
@@ -928,6 +1084,7 @@
     const sel = keepCaret(had, old);
     if (sel) setSel(sel, { scroll: false });
     paintWhen();
+    paintTagBar();
     paintNotice();
     paintUndo();
   }
@@ -945,13 +1102,14 @@
     return caretAt(point(b.id, Math.min(p.off, runsLen(runsOf(b.h)))));
   }
   const kindOf = (r) => cleanKind(r && r.body && r.body.kind);
+  const tagsOf = (r) => cleanTags(r && r.body && r.body.tags);
   // 旧脚本把 <u>、<s> 当文字读进来的样子
   const asOld = (h) => htmlOf(runsOf(String(h || '').replace(/<(\/?)(u|s)>/g, '&lt;$1$2&gt;')));
   // 这台电脑上的一条是旧脚本写的、和云端是同一版、内容却不一样：没有没存的改动就整个换成云端的；有的话只把走了样的段落改回来，刚写的字不动
   async function healOld(local, r, blocks) {
     if (!S.rewrite.includes(local.id) || Number(r.version) !== (local.ver || 0) || local.lock) return false;
     if (ed.memo === local) { if (ed.composing) return false; syncDom('type'); }
-    const rJson = canon(blocks, kindOf(r));
+    const rJson = canon(blocks, kindOf(r), tagsOf(r));
     if (canonOf(local) === rJson) return false;
     if (!local.dirty) takeRemote(local, r, blocks);
     else {
@@ -964,6 +1122,7 @@
         return same || week ? { ...b, ...(same ? { h: t.h } : {}), ...(week ? { w: t.w, wm: t.wm } : {}) } : b;
       });
       if (!local.kind) local.kind = kindOf(r);
+      if (!local.tags || !local.tags.length) local.tags = tagsOf(r);
       local.base = rJson;
     }
     if (ed.memo === local) reloadOpenMemo();   // 先刷新编辑器、再存：存的当口打的字才接在新内容上
@@ -978,6 +1137,7 @@
     for (const row of res.memos || []) {
       let r = row;
       if (r.id === '_folders') { if (mergeFolders(r)) changed = true; continue; }
+      if (r.id === '_todos') { if (mergeRemoteTodos(r)) changed = true; continue; }
       const local = S.memos.get(r.id);
       seenIds.add(r.id);
       if (r.locked && !r.body) {   // 上了锁的：没有正文。正开着、别处又改过的，凭密码去取带正文的那一行，照平常的规矩合
@@ -991,7 +1151,7 @@
       const blocks = cleanBlocks(r.body && r.body.blocks);
       const remoteTrash = r.trashed_at == null ? null : Number(r.trashed_at);
       if (!local) {
-        const m = fixMemo({ id: r.id, folder: r.folder, pinned: r.pinned, blocks, kind: kindOf(r), title: r.title, created: r.created_at, edited: r.edited_at, ver: r.version, dirty: false, trashed: remoteTrash, tag: (r.body && r.body.tag) || '' });
+        const m = fixMemo({ id: r.id, folder: r.folder, pinned: r.pinned, blocks, kind: kindOf(r), tags: tagsOf(r), title: r.title, created: r.created_at, edited: r.edited_at, ver: r.version, dirty: false, trashed: remoteTrash, tag: (r.body && r.body.tag) || '' });
         m.base = canonOf(m);
         m.baseMeta = { folder: m.folder, pinned: m.pinned };
         if (!m.title) m.title = titleOf(m);
@@ -1049,6 +1209,20 @@
     S.store.setMeta('folders', S.folders).catch(() => {});
     return true;
   }
+  function mergeRemoteTodos(r) {
+    if (Number(r.version) <= S.todos.ver && !S.todos.dirty) return false;
+    const rBody = (r && r.body) || {};
+    const before = todosCanon(S.todos);
+    const merged = S.todos.dirty ? mergeTodosData(S.todos, rBody) : mergeTodosData(null, rBody);
+    const rCanon = todosCanon(mergeTodosData(null, rBody));
+    const mCanon = todosCanon(merged);
+    S.todos.items = merged.items;
+    S.todos.tomb = merged.tomb;
+    S.todos.ver = Math.max(Number(S.todos.ver) || 0, Number(r.version) || 0);
+    S.todos.dirty = S.todos.dirty && mCanon !== rCanon;
+    if (S.store) S.store.setMeta('todos', S.todos).catch(() => {});
+    return mCanon !== before;
+  }
   async function push() {
     if (!S.backend || S.pushQueued || !S.loaded) return;
     S.pushQueued = true;
@@ -1081,6 +1255,7 @@
         }
       }
       if (S.folders.dirty) await pushFolders();
+      if (S.todos.dirty) await pushTodos();
       if (S.aside) await settleAside();
       S.retry = 0;
       if (S.cloud !== 'ok') setCloud('ok');
@@ -1095,8 +1270,8 @@
     }
     if (S.cloud === 'ok' && anyPending() && Array.from(S.memos.values()).some((m) => pushable(m) && !S.switching.has(m.id))) schedulePush(600);   // 存的时候又改了几个字
   }
-  const hasText = (m) => m.blocks.some((b) => b.t === 'hr' || textOf(b).trim());
-  const bodyOf = (m) => ({ v: 1, ...(m.kind ? { kind: m.kind } : {}), blocks: m.blocks, ...(m.tag ? { tag: m.tag } : {}) });
+  const hasText = (m) => (m.tags && m.tags.length > 0) || m.blocks.some((b) => b.t === 'hr' || textOf(b).trim());
+  const bodyOf = (m) => ({ v: 1, ...(m.kind ? { kind: m.kind } : {}), ...(m.tags && m.tags.length ? { tags: m.tags } : {}), blocks: m.blocks, ...(m.tag ? { tag: m.tag } : {}) });
   // 上了锁、正开着的：密码放在正文里带上（后台核对以后去掉再存）
   const savePayload = (m, edited) => ({ p_id: m.id, p_base: m.ver || 0, p_folder: m.folder || '', p_title: (m.lock ? headTitle(m.blocks) : m.title || '').slice(0, 200), p_pinned: Boolean(m.pinned),
     p_body: vault.has(m.id) ? { ...bodyOf(m), lock: vault.get(m.id).code } : bodyOf(m), p_edited: edited, p_device: S.device, p_snap: Boolean(m.snap) });
@@ -1155,6 +1330,47 @@
     await S.store.setMeta('folders', S.folders).catch(() => {});
     paintFolders();
   }
+  async function pushTodos() {
+    const send = async (at) => one(await S.backend.rpc('ck_memo_save', {
+      p_id: '_todos', p_base: S.todos.ver || 0, p_folder: '', p_title: '', p_pinned: false,
+      p_body: { v: 1, items: S.todos.items, tomb: S.todos.tomb }, p_edited: at, p_device: S.device, p_snap: false,
+    }));
+    const sentCanon = todosCanon(S.todos);
+    let res = await send(Date.now());
+    if ((res.status === 'superseded' || res.status === 'conflict') && res.memo) {
+      const rBody = res.memo.body || {};
+      const merged = mergeTodosData(S.todos, rBody);
+      S.todos.items = merged.items;
+      S.todos.tomb = merged.tomb;
+      S.todos.ver = Number(res.memo.version) || 0;
+      if (todosCanon(merged) !== todosCanon(mergeTodosData(null, rBody))) {
+        res = await send(Math.max(Date.now(), (Number(res.memo.edited_at) || 0) + 1));
+      } else {
+        S.todos.dirty = false;
+        await S.store.setMeta('todos', S.todos).catch(() => {});
+        paintFolders();
+        if (S.ui.folder === '*todos') { paintList(); paintTodoBoard(); }
+        summarySoon();
+        return;
+      }
+    }
+    if (res.status === 'ok' && res.replaced && res.replaced.body) {
+      const merged = mergeTodosData(S.todos, res.replaced.body);
+      if (todosCanon(merged) !== todosCanon(S.todos)) {
+        S.todos.items = merged.items;
+        S.todos.tomb = merged.tomb;
+        S.todos.ver = Number(res.memo && res.memo.version) || (S.todos.ver + 1);
+        res = await send(Date.now() + 1);
+      }
+    }
+    if (res.status !== 'ok') throw new Error('待办事项没有存上');
+    S.todos.ver = Number(res.memo && res.memo.version) || (S.todos.ver + 1);
+    if (todosCanon(S.todos) === sentCanon || !(res.replaced && res.replaced.body)) S.todos.dirty = false;
+    await S.store.setMeta('todos', S.todos).catch(() => {});
+    paintFolders();
+    if (S.ui.folder === '*todos') { paintList(); paintTodoBoard(); }
+    summarySoon();
+  }
   // ---- 两台设备同时改同一篇：以最新改动的版本为准（后台比改动时刻）；只改了置顶、文件夹的一边和另一边合在一起 ----
   // 两项里这台设备改了的用这台的，没改的用另一边的
   function mergedMeta(mine, base, other) {
@@ -1163,12 +1379,12 @@
     return out;
   }
   function takeRemote(local, r, blocks) {
-    Object.assign(local, { folder: r.folder || '', pinned: Boolean(r.pinned), blocks, kind: kindOf(r), title: r.title || titleOf(local, blocks), edited: Number(r.edited_at) || local.edited,
-      ver: Number(r.version), base: canon(blocks, kindOf(r)), baseMeta: { folder: r.folder || '', pinned: Boolean(r.pinned) }, tag: (r.body && r.body.tag) || '' });
+    Object.assign(local, { folder: r.folder || '', pinned: Boolean(r.pinned), blocks, kind: kindOf(r), tags: tagsOf(r), title: r.title || titleOf(local, blocks), edited: Number(r.edited_at) || local.edited,
+      ver: Number(r.version), base: canon(blocks, kindOf(r), tagsOf(r)), baseMeta: { folder: r.folder || '', pinned: Boolean(r.pinned) }, tag: (r.body && r.body.tag) || '' });
   }
   // 读到后台有新版本、这台设备又有没存上去的改动：一边只改了置顶、文件夹的合在一起；两边正文都改了的不动，照常推上去，由后台比改动时刻
   async function mergeDirty(local, r, blocks) {
-    const rJson = canon(blocks, kindOf(r));
+    const rJson = canon(blocks, kindOf(r), tagsOf(r));
     const lJson = canonOf(local);
     const rMeta = { folder: r.folder || '', pinned: Boolean(r.pinned) };
     const mine = { folder: local.folder, pinned: local.pinned };
@@ -1192,7 +1408,7 @@
   // 这一份比后台那一份新、盖掉了它（它已进“旧版本”）：另一边只改了置顶、文件夹的，合进来再存一次；正文真被盖掉的，轻提示一句
   function replacedOther(now, sent, rep) {
     const rBlocks = cleanBlocks(rep.body && rep.body.blocks);
-    const rJson = canon(rBlocks, kindOf(rep));
+    const rJson = canon(rBlocks, kindOf(rep), tagsOf(rep));
     const rMeta = { folder: rep.folder || '', pinned: Boolean(rep.pinned) };
     if (sent.base != null && rJson === sent.base) {
       const want = mergedMeta({ folder: sent.folder, pinned: sent.pinned }, sent.baseMeta, rMeta);
@@ -1229,14 +1445,14 @@
     if (here()) syncDom('type');
     const { sent } = job;
     let { remote } = job;
-    const theirs = () => canon(cleanBlocks(remote.body && remote.body.blocks), kindOf(remote));
+    const theirs = () => canon(cleanBlocks(remote.body && remote.body.blocks), kindOf(remote), tagsOf(remote));
     let lJson = canonOf(local);
     // 等着的时候又打的字先放进“旧版本”。等回应的那一会儿里可能又打了几个字：换以前再看一眼，又打了就再放一次（job.kept＝已经放好的那一份），第二次起先不让再打，免得没完没了
     for (let i = 0; lJson !== sent.json && lJson !== job.kept && lJson !== theirs(); i += 1) {
       if (i >= 6) { switchLater(id, 950); return false; }
       const sent2 = { ...sentOf(local), ver: sent.ver };
       const when = Math.min(local.edited, Number(remote.edited_at) || local.edited);
-      const mine = { blocks: local.blocks, kind: local.kind };   // 交出去的就是这一份
+      const mine = { blocks: local.blocks, kind: local.kind, tags: local.tags };   // 交出去的就是这一份
       const hold = i > 0 && here() && !ed.readonly;
       if (hold) ed.readonly = true;
       let res = null;
@@ -1265,7 +1481,7 @@
     }
     S.switching.delete(id);
     const blocks = cleanBlocks(remote.body && remote.body.blocks);
-    const rJson = canon(blocks, kindOf(remote));
+    const rJson = canon(blocks, kindOf(remote), tagsOf(remote));
     const rMeta = { folder: remote.folder || '', pinned: Boolean(remote.pinned) };
     const metaOnly = sent.base != null && sent.json === sent.base && lJson === sent.json;
     const want = metaOnly ? mergedMeta({ folder: local.folder, pinned: local.pinned }, sent.baseMeta, rMeta) : rMeta;
@@ -1361,14 +1577,16 @@
     const v = vault.get(m.id);
     if (!v || !m.lock) return;
     const s = m.seal;
-    if (s && v.last && v.last.blocks === m.blocks && v.last.base === m.base && v.last.kind === m.kind && s.s === v.salt && s.ver === (m.ver || 0) && s.edited === m.edited && s.dirty === Boolean(m.dirty) && s.at === m.lock.at) return;
+    const tagsKey = (m.tags || []).join('\u001f');
+    if (s && v.last && v.last.blocks === m.blocks && v.last.base === m.base && v.last.kind === m.kind && v.last.tagsKey === tagsKey && s.s === v.salt && s.ver === (m.ver || 0) && s.edited === m.edited && s.dirty === Boolean(m.dirty) && s.at === m.lock.at) return;
     m.seal = sealUp(v, m, { ver: m.ver || 0, edited: m.edited, dirty: Boolean(m.dirty), at: m.lock.at });
-    v.last = { blocks: m.blocks, base: m.base, kind: m.kind };
+    v.last = { blocks: m.blocks, base: m.base, kind: m.kind, tagsKey };
   }
   // 用钥匙 v 封一份：o＝正文这些，marks＝写在外面的记号（第几版、改动时刻、有没有没传的、哪一把锁）
   function sealUp(v, o, marks) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const text = JSON.stringify({ blocks: o.blocks, base: o.base, kind: o.kind || '' });
+    const tags = cleanTags(o.tags);
+    const text = JSON.stringify({ blocks: o.blocks, base: o.base, kind: o.kind || '', ...(tags.length ? { tags } : {}) });
     return { v: 1, s: v.salt, n: v.n, iv: b64(iv), ct: b64(AES.seal(v.k, iv, new TextEncoder().encode(text))), ...marks, t: Date.now() };
   }
   // 凭密码解开本机的密文；解不开（密码不对）返回 null
@@ -1377,7 +1595,7 @@
       const raw = await deriveRaw(code, unb64(seal.s), Number(seal.n));
       const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
       const o = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(seal.iv) }, k, unb64(seal.ct))));
-      return { raw, seal, blocks: cleanBlocks(o.blocks), base: o.base == null ? null : String(o.base), kind: cleanKind(o.kind) };
+      return { raw, seal, blocks: cleanBlocks(o.blocks), base: o.base == null ? null : String(o.base), kind: cleanKind(o.kind), tags: cleanTags(o.tags) };
     } catch (error) { return null; }
   }
   // 把一篇的正文、撤销历史、钥匙从内存和画面上去掉
@@ -1391,6 +1609,7 @@
     m.blocks = [];
     m.base = null;
     m.kind = '';
+    m.tags = [];
     runsCache.clear();
     const box = $('.mm-print');
     if (box) box.innerHTML = '';
@@ -1676,10 +1895,10 @@
     m.tries = null;
     const orphan = !remote && !m.ver;   // 云端没有的一篇（别处已经彻底删除、这台电脑上还有没传的改动）：打开以后就是没上锁的一篇新笔记
     const want = m.md ? { folder: m.folder, pinned: m.pinned } : null;
-    if (got) Object.assign(m, { blocks: got.blocks, kind: got.kind, ver: Number(got.seal.ver) || 0, edited: Number(got.seal.edited) || m.edited, dirty: Boolean(got.seal.dirty), base: got.seal.dirty ? got.base : canon(got.blocks, got.kind) });
+    if (got) Object.assign(m, { blocks: got.blocks, kind: got.kind, tags: cleanTags(got.tags), ver: Number(got.seal.ver) || 0, edited: Number(got.seal.edited) || m.edited, dirty: Boolean(got.seal.dirty), base: got.seal.dirty ? got.base : canon(got.blocks, got.kind, got.tags) });
     if (remote) {
       const blocks = cleanBlocks(remote.body && remote.body.blocks);
-      if (got && m.dirty) { m.title = titleOf(m); if (Number(remote.version) > m.ver) await mergeDirty(m, remote, blocks); else if (m.base == null) m.base = canon(blocks, kindOf(remote)); } else {
+      if (got && m.dirty) { m.title = titleOf(m); if (Number(remote.version) > m.ver) await mergeDirty(m, remote, blocks); else if (m.base == null) m.base = canon(blocks, kindOf(remote), tagsOf(remote)); } else {
         if (!got && m.seal && m.seal.dirty) m.stale = addStale(m.stale, m.seal);   // 没传上去的那一份是用换密码以前的密码锁着的
         takeRemote(m, remote, blocks);
         m.dirty = false;
@@ -1806,18 +2025,19 @@
   // 放在一边的一份密文（解开以后是 got）合进来：按改动时刻的老规矩，更新的换上、更旧的进“旧版本”。返回 'current'｜'version'。在 exclusive 里调用
   async function takeBack(m, seal, got) {
     if (pushable(m)) await pushMemo(m);
+    const gotTags = cleanTags(got.tags);
     const payload = { p_id: m.id, p_base: Number(seal.ver) || 0, p_folder: m.folder || '', p_title: titleOf(m, got.blocks).slice(0, 200), p_pinned: Boolean(m.pinned),
-      p_body: { v: 1, ...(got.kind ? { kind: got.kind } : {}), blocks: got.blocks, ...(vault.has(m.id) ? { lock: vault.get(m.id).code } : {}) }, p_edited: Number(seal.edited) || Date.now(), p_device: S.device, p_snap: true };
+      p_body: { v: 1, ...(got.kind ? { kind: got.kind } : {}), ...(gotTags.length ? { tags: gotTags } : {}), blocks: got.blocks, ...(vault.has(m.id) ? { lock: vault.get(m.id).code } : {}) }, p_edited: Number(seal.edited) || Date.now(), p_device: S.device, p_snap: true };
     const res = m.lock && !vault.has(m.id) ? { status: 'locked' } : one(await S.backend.rpc('ck_memo_save', payload));
     let st = res.status;
     if (st === 'locked' && res.why !== 'wait') st = await handOver({ id: m.id, baseMeta: { folder: payload.p_folder, pinned: payload.p_pinned } }, payload);   // 正好又锁上了：不带密码交过去
-    if (st === 'gone') await saveAsNew({ ...m, blocks: got.blocks, kind: got.kind, title: memoTitle(got.blocks), edited: Number(seal.edited) || Date.now() });
+    if (st === 'gone') await saveAsNew({ ...m, blocks: got.blocks, kind: got.kind, tags: gotTags, title: memoTitle(got.blocks), edited: Number(seal.edited) || Date.now() });
     else if (!['ok', 'superseded', 'current', 'version'].includes(st)) throw new Error(st === 'locked' ? '刚才连着输错太多次密码，过一会儿再来取。' : `没有取回（${st || '没有回应'}）`);
     const here = ed.memo === m;
     if (here && !ed.composing) syncDom('type');
     // 换上了：这边没有又改过（也没有正在拼写）就跟着换；又改过的不动，下一次存的时候版本号对不上，后台照时刻比，两份都留得住
     if (st === 'ok' && !m.dirty && !shut(m) && !(here && ed.composing)) {
-      Object.assign(m, { blocks: got.blocks, kind: got.kind, title: titleOf(m, got.blocks), edited: Number(seal.edited) || m.edited, ver: Number(res.memo && res.memo.version) || m.ver });
+      Object.assign(m, { blocks: got.blocks, kind: got.kind, tags: gotTags, title: titleOf(m, got.blocks), edited: Number(seal.edited) || m.edited, ver: Number(res.memo && res.memo.version) || m.ver });
       m.base = canonOf(m);
       if (here) reloadOpenMemo();
     }
@@ -2280,11 +2500,13 @@
   function blockHtml(b, o) {
     const cls = ['mm-b', `mm-${b.t}`];
     if (b.c) cls.push('is-done');
+    if (b.t === 'todo' && b.pin) cls.push('is-pinned');
     if (ed.hidden.has(b.id)) cls.push('is-hidden');
     if (b.date) cls.push('has-date');
     if (b.k) cls.push('has-class');
     if (ed.long.has(b.id) && !ed.expanded.has(b.id)) cls.push('is-clamp');
-    const data = ` data-id="${b.id}" data-type="${b.t}"${o.n ? ` data-n="${o.n}"` : ''}`;
+    const pr = b.t === 'todo' ? cleanPrio(b.pr) : '';
+    const data = ` data-id="${b.id}" data-type="${b.t}"${o.n ? ` data-n="${o.n}"` : ''}${pr ? ` data-pr="${pr}"` : ''}`;
     if (b.t === 'hr') return `<div class="${cls.join(' ')}"${data} contenteditable="false"><hr></div>`;
     return `<div class="${cls.join(' ')}"${data}>${innerOf(b)}</div>`;
   }
@@ -2434,24 +2656,53 @@
     geo.forEach(({ b, top, h, left, width, lh, pt, clamped }) => {
       const right = left + width;
       if (b.t !== 'todo') return;
+      const pr = cleanPrio(b.pr);
+      const pInfo = pr ? TODO_PRIOS[pr] : null;
+      const pinned = Boolean(b.pin);
       const ck = control(`${b.id}:ck`, () => mkBtn('mm-ck', I.copied), used);
       ck.dataset.ck = b.id;
+      if (pr) ck.dataset.pr = pr; else delete ck.dataset.pr;
       ck.style.top = `${top + pt + (lh - 22) / 2}px`;
-      ck.style.left = `${left + 2}px`;
+      ck.style.left = `${left + 7}px`;
       ck.setAttribute('aria-pressed', String(Boolean(b.c)));
       ck.setAttribute('aria-label', b.c ? '标为未完成' : '标为已完成');
-      ck.title = b.c ? `已完成${b.d ? `（${md(new Date(b.d))} ${hm(b.d)}）` : ''}，点一下改回未完成` : '标为已完成';
+      ck.title = b.c ? `已完成${b.d ? `（${md(new Date(b.d))} ${hm(b.d)}）` : ''}，点一下改回未完成` : `${pInfo ? `【${pInfo.label}】` : ''}${pinned ? '【已置顶】' : ''}标为已完成（右键可设颜色与置顶）`;
       const cp = control(`${b.id}:cp`, () => mkBtn('mm-cp', I.copy, '复制这一项'), used);
       cp.dataset.cp = b.id;
       cp.title = '复制这一项的文字';
-      cp.style.top = `${top + pt + (lh - 26) / 2}px`;
-      cp.style.left = `${right - 30}px`;
+      cp.style.top = `${top + pt + (lh - 24) / 2}px`;
+      cp.style.left = `${right - 28}px`;
+      if (!ed.readonly || pinned) {
+        const pinBtn = control(`${b.id}:pin`, () => mkBtn('mm-pinbtn', ''), used);
+        pinBtn.dataset.todoPin = b.id;
+        pinBtn.setAttribute('aria-pressed', String(pinned));
+        const pinHtml = pinned ? I.pinFill : I.pin;
+        if (pinBtn.innerHTML !== pinHtml) pinBtn.innerHTML = pinHtml;
+        const pinTip = pinned ? '已置顶核对清单（点击取消置顶）' : '置顶这条核对清单';
+        pinBtn.title = pinTip;
+        pinBtn.setAttribute('aria-label', pinTip);
+        pinBtn.style.top = `${top + pt + (lh - 24) / 2}px`;
+        pinBtn.style.left = `${right - 54}px`;
+      }
+      if (!ed.readonly || pInfo) {
+        const prioBtn = control(`${b.id}:prio`, () => mkBtn('mm-priobtn', ''), used);
+        prioBtn.dataset.todoPrio = b.id;
+        if (pr) prioBtn.dataset.pr = pr; else delete prioBtn.dataset.pr;
+        const prHtml = pInfo ? `<i class="mm-pdot"></i><span>${esc(pInfo.label)}</span>` : I.flag;
+        if (prioBtn.innerHTML !== prHtml) prioBtn.innerHTML = prHtml;
+        const prTip = pInfo ? `重要性：${pInfo.label}（点击切换颜色或置顶）` : '设置重要性颜色与置顶';
+        prioBtn.title = prTip;
+        prioBtn.setAttribute('aria-label', prTip);
+        prioBtn.style.top = `${top + pt + (lh - 24) / 2}px`;
+        const pW = pInfo && !narrow ? 46 : 24;
+        prioBtn.style.left = `${right - ((!ed.readonly || pinned) ? 56 : 30) - pW}px`;
+      }
       if (!b.c && !ed.search && !ed.readonly) {
         const gr = control(`${b.id}:gr`, () => mkBtn('mm-grip', I.grip, '拖动调整顺序'), used);
         gr.dataset.grip = b.id;
         gr.title = '按住拖动，调整顺序（也可以按 ⌥⇧↑／↓）';
         gr.style.top = `${top + pt + (lh - 24) / 2}px`;
-        gr.style.left = `${left - (narrow ? 20 : 26)}px`;
+        gr.style.left = `${left - (narrow ? 20 : 25)}px`;
       }
       if (ed.long.has(b.id)) {
         const mo = control(`${b.id}:more`, () => mkBtn('mm-more', ''), used);
@@ -2554,7 +2805,7 @@
     }
     if (ed.structDirty) ({ next, messy } = parseAll());
     const kept = fitKind(next, ed.memo.kind);
-    const fit = sinks(ed.memo.kind) ? tidyGroups(kept) : kept;
+    const fit = tidyGroups(kept, 0, kept.length - 1, !sinks(ed.memo.kind));
     if (fit !== next) { next = fit; messy = true; }
     ed.dirtyIds.clear();
     ed.structDirty = false;
@@ -2609,7 +2860,7 @@
     const merge = h.undo.length > 0 && (ed.joinNext || (kind === 'type' && h.kind === 'type' && h.block === blockId && now - h.at < 1500 && now - h.start < 5000));
     ed.joinNext = false;
     if (!merge) {
-      h.undo.push({ blocks: prevBlocks, sel: prevSel || null, mk: ed.memo ? ed.memo.kind : '' });
+      h.undo.push({ blocks: prevBlocks, sel: prevSel || null, mk: ed.memo ? ed.memo.kind : '', mt: ed.memo ? cleanTags(ed.memo.tags) : [] });
       if (h.undo.length > HISTORY_MAX) h.undo.shift();
       h.start = now;
     }
@@ -2625,11 +2876,13 @@
     const h = hist();
     const e = h.undo.pop();
     if (!e) { toast('没有可以撤销的了'); return; }
-    h.redo.push({ blocks: ed.blocks, sel: getSel() || ed.sel, mk: ed.memo.kind });
+    h.redo.push({ blocks: ed.blocks, sel: getSel() || ed.sel, mk: ed.memo.kind, mt: cleanTags(ed.memo.tags) });
     h.kind = '';
     ed.blocks = e.blocks;
     ed.memo.kind = e.mk || '';
+    if (e.mt) ed.memo.tags = cleanTags(e.mt);
     renderDoc();
+    paintTagBar();
     if (e.sel) setSel(e.sel);
     afterChange();
     paintUndo();
@@ -2641,11 +2894,13 @@
     const h = hist();
     const e = h.redo.pop();
     if (!e) { toast('没有可以恢复的了'); return; }
-    h.undo.push({ blocks: ed.blocks, sel: getSel() || ed.sel, mk: ed.memo.kind });
+    h.undo.push({ blocks: ed.blocks, sel: getSel() || ed.sel, mk: ed.memo.kind, mt: cleanTags(ed.memo.tags) });
     h.kind = '';
     ed.blocks = e.blocks;
     ed.memo.kind = e.mk || '';
+    if (e.mt) ed.memo.tags = cleanTags(e.mt);
     renderDoc();
+    paintTagBar();
     if (e.sel) setSel(e.sel);
     afterChange();
     paintUndo();
@@ -2678,8 +2933,9 @@
     const prev = ed.blocks;
     record(kind, (sel && sel.focus && sel.focus.id) || '', prev, opts.prevSel || ed.selBefore || ed.sel);
     if (opts.mk !== undefined) ed.memo.kind = opts.mk;   // 换笔记的类型：和正文的改动是同一步，一起撤销
+    if (opts.mt !== undefined) { ed.memo.tags = cleanTags(opts.mt); paintTagBar(); }
     const fit = fitKind(next, ed.memo.kind);
-    ed.blocks = sinks(ed.memo.kind) ? tidyGroups(fit) : fit;
+    ed.blocks = tidyGroups(fit, 0, fit.length - 1, !sinks(ed.memo.kind));
     renderDoc();
     if (sel) setSel(sel, { focus: opts.focus !== false });
     ed.selBefore = getSel() || sel;
@@ -2746,13 +3002,14 @@
       const from = k === i ? a.off : 0;
       const to = k === j ? b.off : total;
       const runs = sliceRuns(all, from, to);
-      items.push({ t: x.t, runs, text: plain(runs), whole: j > i || (from === 0 && to >= total) });
+      const whole = j > i || (from === 0 && to >= total);
+      items.push({ t: x.t, runs, text: plain(runs), whole, ...(x.t === 'todo' && whole && x.pr ? { pr: cleanPrio(x.pr) } : {}), ...(x.t === 'todo' && whole && x.pin ? { pin: 1 } : {}) });
     }
     return { text: items.map((it) => it.text).join('\n'), items };
   }
   function saveClip(slice, event) {
     const norm = normClipText(slice.text);
-    const items = (slice.items || []).map((it) => ({ t: it.t, runs: cloneRuns(it.runs), text: String(it.text || ''), whole: Boolean(it.whole) }));
+    const items = (slice.items || []).map((it) => ({ t: it.t, runs: cloneRuns(it.runs), text: String(it.text || ''), whole: Boolean(it.whole), ...(it.pr ? { pr: cleanPrio(it.pr) } : {}), ...(it.pin ? { pin: 1 } : {}) }));
     memoClip = { text: norm, items, at: Date.now(), memoId: ed.memo ? ed.memo.id : '' };
     if (event && event.clipboardData) {
       event.clipboardData.setData('text/plain', slice.text);
@@ -2964,12 +3221,15 @@
         t: CLIP_TYPES.has(it.t) ? it.t : 'p',
         runs: Array.isArray(it.runs) && it.runs.length ? cloneRuns(it.runs) : (it.text ? [{ t: String(it.text) }] : []),
         whole: Boolean(it.whole),
+        pr: it.t === 'todo' ? cleanPrio(it.pr) : '',
+        pin: it.t === 'todo' && it.pin ? 1 : 0,
       }))
       : null;
     if (items && items.length) {
+      const todoExtra = (it) => (it.t === 'todo' ? { ...(it.pr ? { pr: it.pr } : {}), ...(it.pin ? { pin: 1 } : {}) } : {});
       const buildBlock = (it, extraRight = []) => (it.t === 'hr'
         ? newBlock('hr')
-        : newBlock(it.t, htmlOf(extraRight.length ? concatRuns(it.runs, extraRight) : it.runs)));
+        : newBlock(it.t, htmlOf(extraRight.length ? concatRuns(it.runs, extraRight) : it.runs), todoExtra(it)));
       const appendList = (headBlocks, listItems, tailRuns) => {
         const out = headBlocks.slice();
         listItems.forEach((it, idxItem) => {
@@ -3021,15 +3281,15 @@
           next = replaceAt(blocks, i, len === 0 ? [{ id: b.id, t: 'hr', h: '' }] : [{ ...b, h: htmlOf(left) }, hr, ...(right.length ? [newBlock('p', htmlOf(right))] : [])]);
           caret = point(len === 0 ? b.id : hr.id, 0);
         } else {
-          // 目标没有核对清单圆形按钮：转换成 todo 把圆形按钮一并带过来
-          next = replaceAt(blocks, i, [{ id: b.id, t: 'todo', h: htmlOf(insertRuns(runs, off, items[0].runs)) }]);
+          // 目标没有核对清单圆形按钮：转换成 todo 把圆形按钮、重要性颜色和置顶属性一并带过来
+          next = replaceAt(blocks, i, [{ id: b.id, t: 'todo', h: htmlOf(insertRuns(runs, off, items[0].runs)), ...todoExtra(items[0]) }]);
           caret = point(b.id, off + runsLen(items[0].runs));
         }
       } else if (len === 0 || left.length === 0) {
         const first = items[0];
         const firstBlock = first.t === 'hr'
           ? [{ id: b.id, t: 'hr', h: '' }]
-          : [{ id: b.id, t: first.t, h: htmlOf(first.runs) }];
+          : [{ id: b.id, t: first.t, h: htmlOf(first.runs), ...todoExtra(first) }];
         const res = appendList(firstBlock, items.slice(1), right);
         next = replaceAt(blocks, i, res.list);
         caret = res.caret;
@@ -3077,9 +3337,9 @@
     let away = false;   // 勾上以后这一条就收起来看不见了
     let next;
     if (b.c) {
-      const nb = { id: b.id, t: 'todo', h: b.h };
+      const nb = { id: b.id, t: 'todo', h: b.h, ...(b.pr ? { pr: cleanPrio(b.pr) } : {}), ...(b.pin ? { pin: 1 } : {}) };
       const rest = blocks.slice(s, e + 1).filter((x) => x.id !== id);
-      next = blocks.slice(0, s).concat(rest.filter((x) => !x.c), [nb], rest.filter((x) => x.c), blocks.slice(e + 1));
+      next = sortGroup(blocks.slice(0, s).concat(rest.filter((x) => !x.c), [nb], rest.filter((x) => x.c), blocks.slice(e + 1)), s, e);
     } else {
       const folded = inPrompt || (() => { const t = doneTail(blocks, s, e); return t <= e && blocks.slice(t, e + 1).every((x) => x.f); })();
       const nb = { ...b, c: 1, d: Date.now() };
@@ -3233,6 +3493,115 @@
     if (blocks.every((x, n) => x === ed.blocks[n])) return;
     const sel = getSel() || ed.sel;
     flip(() => commit('move', blocks, sel, { focus: false }));
+  }
+  // 阶段 422：核对清单置顶与重要性颜色（红=紧急、橙=重要、蓝=关注、绿=常规、默认无色），支持单项点按或跨多行批量设置，全过程可 ⌘Z 撤销
+  function toggleTodoBlockPin(id) {
+    if (!ed.memo || shut(ed.memo)) return false;
+    if (ed.readonly) { toast('这篇在“最近删除”里，先恢复才能改。'); return false; }
+    endIme();
+    syncDom('type');
+    const blocks = ed.blocks;
+    const i = idx(id);
+    const b = blocks[i];
+    if (!b || b.t !== 'todo') return false;
+    const [s, e] = groupRange(blocks, i);
+    const nextPin = !b.pin;
+    const nb = { ...b };
+    if (nextPin) nb.pin = 1; else delete nb.pin;
+    let next;
+    if (nb.c) {
+      next = replaceAt(blocks, i, [nb]);
+    } else {
+      const rest = blocks.slice(s, e + 1).filter((x) => x.id !== id);
+      const pOpen = rest.filter((x) => !x.c && x.pin);
+      const nOpen = rest.filter((x) => !x.c && !x.pin);
+      const done = rest.filter((x) => x.c);
+      next = blocks.slice(0, s).concat(nextPin ? [nb, ...pOpen] : pOpen, nextPin ? nOpen : [nb, ...nOpen], done, blocks.slice(e + 1));
+    }
+    flip(() => commit('todopin', next, getSel() || ed.sel, { focus: false }));
+    toast(nextPin ? '已置顶这条核对清单' : '已取消置顶', { label: '撤销', run: undoThis() });
+    return true;
+  }
+  function resolveTodoTargets(blockId) {
+    if (blockId) {
+      const i = idx(blockId);
+      return i >= 0 && ed.blocks[i].t === 'todo' ? [i] : [];
+    }
+    const r = selRange();
+    if (!r || r.i < 0) return [];
+    const titled = ed.memo && (ed.memo.kind === 'prompt' || ed.memo.kind === 'note');
+    const idxs = [];
+    for (let k = r.i; k <= r.j; k += 1) {
+      const x = ed.blocks[k];
+      if (!x || x.t === 'hr' || ed.hidden.has(x.id) || (titled && k === 0) || isHead(x.t)) continue;
+      if (x.t === 'todo' || x.t === 'p' || x.t === 'ul' || x.t === 'ol') idxs.push(k);
+    }
+    return idxs;
+  }
+  function setTodoBlockPrio(targetIdxs, rawPr) {
+    if (!ed.memo || shut(ed.memo)) return false;
+    if (ed.readonly) { toast('这篇在“最近删除”里，先恢复才能改。'); return false; }
+    endIme();
+    syncDom('type');
+    if (!targetIdxs || !targetIdxs.length) { hint('请先把光标放在一条核对清单里。'); return false; }
+    const pr = cleanPrio(rawPr);
+    const set = new Set(targetIdxs);
+    const next = ed.blocks.map((x, n) => {
+      if (!set.has(n)) return x;
+      const base = x.t === 'todo' ? { ...x } : { id: x.id, t: 'todo', h: x.h };
+      if (pr) base.pr = pr; else delete base.pr;
+      return base;
+    });
+    commit('todoprio', next, getSel() || ed.sel, { focus: false });
+    const info = pr ? TODO_PRIOS[pr] : null;
+    toast(info ? `已标为“${info.label}”重要性` : '已清除重要性颜色', { label: '撤销', run: undoThis() });
+    return true;
+  }
+  function toggleTodoTargetsPin(targetIdxs) {
+    if (!ed.memo || shut(ed.memo)) return false;
+    if (ed.readonly) { toast('这篇在“最近删除”里，先恢复才能改。'); return false; }
+    if (!targetIdxs || !targetIdxs.length) { hint('请先把光标放在一条核对清单里。'); return false; }
+    if (targetIdxs.length === 1 && ed.blocks[targetIdxs[0]] && ed.blocks[targetIdxs[0]].t === 'todo') {
+      return toggleTodoBlockPin(ed.blocks[targetIdxs[0]].id);
+    }
+    endIme();
+    syncDom('type');
+    const allPinned = targetIdxs.every((n) => ed.blocks[n] && ed.blocks[n].t === 'todo' && ed.blocks[n].pin);
+    const set = new Set(targetIdxs);
+    let next = ed.blocks.map((x, n) => {
+      if (!set.has(n)) return x;
+      const base = x.t === 'todo' ? { ...x } : { id: x.id, t: 'todo', h: x.h };
+      if (!allPinned) base.pin = 1; else delete base.pin;
+      return base;
+    });
+    next = tidyGroups(next, 0, next.length - 1, !sinks(ed.memo.kind));
+    flip(() => commit('todopin', next, getSel() || ed.sel, { focus: false }));
+    toast(!allPinned ? `已置顶 ${targetIdxs.length} 条核对清单` : '已取消置顶', { label: '撤销', run: undoThis() });
+    return true;
+  }
+  function openTodoPrioMenu(button, blockId = null) {
+    if (!ed.memo || shut(ed.memo)) { if (shutState.pin) shutState.pin.focus(); toast('先输密码打开这一篇。'); return; }
+    if (ed.readonly) { toast('这篇在“最近删除”里，先恢复才能改。'); return; }
+    endIme();
+    syncDom('type');
+    const idxs = resolveTodoTargets(blockId);
+    if (!idxs.length) { hint('请把光标放在核对清单或正文行内，再设置重要性颜色与置顶。'); return; }
+    const targets = idxs.map((n) => ed.blocks[n]);
+    const allPinned = targets.every((x) => x.t === 'todo' && x.pin);
+    const firstPr = cleanPrio(targets[0].pr);
+    const samePr = targets.every((x) => cleanPrio(x.pr) === firstPr) ? firstPr : null;
+    const head = `<p class="mm-pop-h">核对清单${targets.length > 1 ? `（已选 ${targets.length} 项）` : ' · 重要性与置顶'}</p>`;
+    const pinRow = `<button type="button" role="menuitem" data-pop="pin" class="${allPinned ? 'is-on' : ''}">${allPinned ? I.pinFill : I.pin}<span>${allPinned ? '取消置顶核对清单' : '置顶核对清单（排在最前）'}</span><kbd>${allPinned ? '✓' : ''}</kbd></button><hr><p class="mm-pop-h">重要性颜色</p>`;
+    const colorRows = TODO_PRIO_KEYS.map((k) => {
+      const p = TODO_PRIOS[k];
+      const on = samePr === k;
+      return `<button type="button" role="menuitemradio" aria-checked="${on}" data-pop="pr:${k}" class="${on ? 'is-on' : ''}"><span class="mm-pop-dot is-${k}"></span><span><b>${esc(p.label)}</b><small style="margin-left:6px;color:var(--mm-muted);font-size:12px">${esc(p.desc.split(' · ')[0])}</small></span><kbd>${on ? '✓' : ''}</kbd></button>`;
+    }).join('') + `<button type="button" role="menuitemradio" aria-checked="${samePr === ''}" data-pop="pr:" class="${samePr === '' ? 'is-on' : ''}"><span class="mm-pop-dot is-none"></span><span>默认（无重要性颜色）</span><kbd>${samePr === '' ? '✓' : ''}</kbd></button>`;
+    openMenu(button, 'custom', (act) => {
+      const curIdxs = blockId ? resolveTodoTargets(blockId) : idxs;
+      if (act === 'pin') toggleTodoTargetsPin(curIdxs);
+      else if (act.startsWith('pr:')) setTodoBlockPrio(curIdxs, act.slice(3));
+    }, head + pinRow + colorRows);
   }
   function insertBlocks(list, opts = {}) {
     if (ed.readonly) return;
@@ -3520,6 +3889,10 @@
     ed.ov.addEventListener('click', (event) => {
       const ck = event.target.closest('[data-ck]');
       if (ck) { toggleCheck(ck.dataset.ck); return; }
+      const pinBtn = event.target.closest('[data-todo-pin]');
+      if (pinBtn) { toggleTodoBlockPin(pinBtn.dataset.todoPin); return; }
+      const prioBtn = event.target.closest('[data-todo-prio]');
+      if (prioBtn) { openTodoPrioMenu(prioBtn, prioBtn.dataset.todoPrio); return; }
       const cp = event.target.closest('[data-cp]');
       if (cp) { copyItem(cp.dataset.cp, cp); return; }
       const more = event.target.closest('[data-more]');
@@ -3537,6 +3910,10 @@
       const chipClass = event.target.closest('[data-chip-class]');
       if (chipClass) askClassWeek(chipClass.dataset.chipBlock);
     });
+    ed.ov.addEventListener('contextmenu', (event) => {
+      const ck = event.target.closest('[data-ck]');
+      if (ck) { event.preventDefault(); openTodoPrioMenu(ck, ck.dataset.ck); }
+    });
     ed.ov.addEventListener('pointerdown', (event) => {
       const grip = event.target.closest('[data-grip]');
       if (!grip || ed.readonly) return;
@@ -3548,7 +3925,7 @@
     const b = blockOf(id);
     if (!b) return;
     const text = textOf(b);
-    saveClip({ text, items: [{ t: b.t, runs: runsOf(b.h), text, whole: true }] });
+    saveClip({ text, items: [{ t: b.t, runs: runsOf(b.h), text, whole: true, ...(b.t === 'todo' && b.pr ? { pr: cleanPrio(b.pr) } : {}), ...(b.t === 'todo' && b.pin ? { pin: 1 } : {}) }] });
     const done = () => {
       button.innerHTML = I.copied;
       button.classList.add('is-copied');
@@ -3890,8 +4267,16 @@
   .mm-ul, .mm-ol { padding-left: 28px; }
   .mm-ul::before { content: "•"; position: absolute; left: 10px; top: 2px; color: var(--mm-gold); font-weight: 800; }
   .mm-ol::before { content: attr(data-n) "."; position: absolute; left: 0; width: 22px; top: 2px; text-align: right; color: var(--mm-muted); font-variant-numeric: tabular-nums; }
-  .mm-todo { padding-left: 32px; padding-right: 34px; }
+  .mm-todo { padding-left: 36px; padding-right: 86px; border-radius: 9px; transition: background-color .14s, box-shadow .14s; }
+  .mm-todo[data-pr] { padding-right: 108px; }
+  .mm-todo[data-pr="red"] { --pr-c: #c83e31; --pr-bg: rgba(200, 62, 49, .07); }
+  .mm-todo[data-pr="amber"] { --pr-c: #cf8518; --pr-bg: rgba(207, 133, 24, .08); }
+  .mm-todo[data-pr="blue"] { --pr-c: #2b6cb0; --pr-bg: rgba(43, 108, 176, .065); }
+  .mm-todo[data-pr="green"] { --pr-c: #237a57; --pr-bg: rgba(35, 122, 87, .065); }
+  .mm-todo[data-pr]:not(.is-done) { background: var(--pr-bg); box-shadow: inset 3.5px 0 0 var(--pr-c); }
+  .mm-todo.is-pinned:not([data-pr]):not(.is-done) { background: rgba(168, 122, 42, .065); box-shadow: inset 3.5px 0 0 #c58f29; }
   .mm-todo.is-done { color: #8a7f74; }
+  .mm-todo.is-done[data-pr] { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--pr-c) 45%, transparent); }
   .mm-todo.is-clamp { max-height: calc(1.7em * 3 + 4px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
   .mm-hr { padding: 10px 0; min-height: 0; cursor: default; user-select: none; }
   .mm-hr hr { margin: 0; border: 0; border-top: 1.5px solid rgba(70, 51, 34, .18); }
@@ -3917,20 +4302,52 @@
   /* 正文上面一层的按钮 */
   .mm-ov { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; }
   .mm-ov > * { position: absolute; pointer-events: auto; }
-  .mm-ck { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1.6px solid #b9afa4; border-radius: 50%; background: #fffdf8; color: transparent; cursor: pointer;
+  .mm-ck { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1.8px solid #b9afa4; border-radius: 50%; background: #fffdf8; color: transparent; cursor: pointer;
     transition: background-color .15s, border-color .15s, transform .1s; }
   .mm-ck svg { width: 14px; height: 14px; stroke-width: 2.6; }
   .mm-ck:hover { border-color: var(--mm-teal); color: rgba(35, 101, 95, .35); }
   .mm-ck:active { transform: scale(.9); }
   .mm-ck[aria-pressed="true"] { border-color: var(--mm-teal); background: var(--mm-teal); color: #fff; }
-  .mm-cp { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #b3a89c; cursor: pointer; opacity: .55; }
+  .mm-ck[data-pr="red"], .mm-td-ck[data-pr="red"] { --ck-c: #c83e31; --ck-bg: rgba(200, 62, 49, .12); }
+  .mm-ck[data-pr="amber"], .mm-td-ck[data-pr="amber"] { --ck-c: #cf8518; --ck-bg: rgba(207, 133, 24, .14); }
+  .mm-ck[data-pr="blue"], .mm-td-ck[data-pr="blue"] { --ck-c: #2b6cb0; --ck-bg: rgba(43, 108, 176, .12); }
+  .mm-ck[data-pr="green"], .mm-td-ck[data-pr="green"] { --ck-c: #237a57; --ck-bg: rgba(35, 122, 87, .12); }
+  .mm-ck[data-pr]:not([aria-pressed="true"]), .mm-td-ck[data-pr]:not([aria-pressed="true"]) { border-color: var(--ck-c); border-width: 2px; background: var(--ck-bg); }
+  .mm-ck[data-pr]:not([aria-pressed="true"]):hover, .mm-td-ck[data-pr]:not([aria-pressed="true"]):hover { color: color-mix(in srgb, var(--ck-c) 45%, transparent); }
+  .mm-ck[data-pr][aria-pressed="true"], .mm-td-ck[data-pr][aria-pressed="true"] { border-color: var(--ck-c); background: var(--ck-c); color: #fff; opacity: .82; }
+  .mm-cp { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #b3a89c; cursor: pointer; opacity: .52; }
   .mm-cp:hover, .mm-cp.is-copied { opacity: 1; color: var(--mm-teal); background: rgba(35, 101, 95, .08); }
-  .mm-cp svg { width: 15px; height: 15px; }
+  .mm-cp svg { width: 14.5px; height: 14.5px; }
+  .mm-pinbtn { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #b3a89c; cursor: pointer; opacity: 0; transition: opacity .14s, background .14s, color .14s; }
+  .mm-paper:hover .mm-pinbtn, .mm-pinbtn:focus-visible { opacity: .68; }
+  .mm-pinbtn:hover { opacity: 1 !important; color: #a87219; background: rgba(168, 122, 42, .12); }
+  .mm-pinbtn[aria-pressed="true"] { opacity: 1 !important; color: #a87219; background: #faefd6; }
+  .mm-pinbtn svg { width: 14.5px; height: 14.5px; }
+  .mm-priobtn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; min-width: 24px; padding: 0 5px; border: 0; border-radius: 999px; background: transparent; color: #b3a89c; font-size: 11.5px !important; font-weight: 800; cursor: pointer; opacity: 0; transition: opacity .14s, background .14s; }
+  .mm-paper:hover .mm-priobtn, .mm-priobtn:focus-visible { opacity: .68; }
+  .mm-priobtn:hover { opacity: 1 !important; color: var(--mm-ink); background: rgba(70, 51, 34, .08); }
+  .mm-priobtn svg { width: 14px; height: 14px; }
+  .mm-priobtn[data-pr] { opacity: 1 !important; padding: 0 7px; border: 1px solid color-mix(in srgb, var(--p-c) 28%, transparent); background: var(--p-bg); color: var(--p-c); }
+  .mm-priobtn[data-pr="red"], .mm-td-prio.is-red { --p-c: #b93529; --p-bg: #fcebe9; }
+  .mm-priobtn[data-pr="amber"], .mm-td-prio.is-amber { --p-c: #a8680d; --p-bg: #fcf1dc; }
+  .mm-priobtn[data-pr="blue"], .mm-td-prio.is-blue { --p-c: #235c99; --p-bg: #e9f2fc; }
+  .mm-priobtn[data-pr="green"], .mm-td-prio.is-green { --p-c: #1d6b4c; --p-bg: #e6f5ee; }
+  .mm-pdot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+  .mm-pop-dot { width: 13px; height: 13px; border-radius: 50%; box-sizing: border-box; justify-self: center; }
+  .mm-pop-dot.is-red { background: #c83e31; box-shadow: 0 0 0 3px rgba(200, 62, 49, .16); }
+  .mm-pop-dot.is-amber { background: #cf8518; box-shadow: 0 0 0 3px rgba(207, 133, 24, .18); }
+  .mm-pop-dot.is-blue { background: #2b6cb0; box-shadow: 0 0 0 3px rgba(43, 108, 176, .16); }
+  .mm-pop-dot.is-green { background: #237a57; box-shadow: 0 0 0 3px rgba(35, 122, 87, .16); }
+  .mm-pop-dot.is-none { border: 1.8px solid #b9afa4; background: #fffdf8; }
+  .mm-td-prio { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--p-c) 26%, transparent); background: var(--p-bg); color: var(--p-c); font-size: 11.5px; font-weight: 800; }
+  .mm-td-pinpill { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; background: #faefd6; color: #9c6811; font-size: 11.5px; font-weight: 800; }
+  .mm-td-pinpill svg { width: 12px; height: 12px; }
   .mm-grip { display: grid; place-items: center; width: 20px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #c4b9ad; cursor: grab; touch-action: none; opacity: 0; transition: opacity .15s; }
   .mm-paper:hover .mm-grip, .mm-grip:focus-visible { opacity: 1; }
   .mm-grip:hover { color: var(--mm-ink); background: var(--mm-hover); }
   .mm-grip:active { cursor: grabbing; }
-  @media (hover: none) { .mm-grip { opacity: .8; } .mm-cp { opacity: .8; } }
+  @media (hover: none) { .mm-grip { opacity: .8; } .mm-cp { opacity: .8; } .mm-pinbtn { opacity: .68; } .mm-priobtn { opacity: .68; } }
+  @media (max-width: 560px) { .mm-priobtn[data-pr] span { display: none; } .mm-priobtn[data-pr] { padding: 0 6px; } .mm-todo[data-pr] { padding-right: 84px; } }
   .mm-more { height: 22px; padding: 0 9px; border: 1px solid rgba(35, 101, 95, .3); border-radius: 999px; background: #fffdf8; color: var(--mm-teal); font-size: 12px !important; font-weight: 700; cursor: pointer; }
   .mm-more:hover { background: #eef5f2; }
   .mm-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 300px; height: 24px; padding: 0 10px; border: 1px solid rgba(132, 96, 31, .22); border-radius: 999px;
@@ -4201,6 +4618,140 @@
   @media (prefers-reduced-motion: reduce) { .mm-pin.is-wrong, .mm-pop.is-new { animation: none; } }
   @media (min-width: 761px) { .mm-edit .mm-back { display: none; } }
   @media (prefers-reduced-motion: reduce) { .mm-ck, .mm-grip, .mm-donebar::before { transition: none; } .mm-b.is-flash { animation: none; } }
+  /* ---- 2026-12-23 阶段 422：笔记自定义标签与标签查找 ＋ 待办事项工作区 ---- */
+  .mm-fold.is-todos svg { color: var(--mm-teal); }
+  .mm-fold.is-todos .mm-td-badge { padding: 1px 7px; border-radius: 999px; background: rgba(35, 101, 95, .14); color: var(--mm-teal); font-weight: 800; font-size: 12px; }
+  .mm-fold.is-todos .mm-td-badge.is-due { background: #f5e3dc; color: #a4492d; }
+  .mm-fold.is-todos[aria-current="true"] .mm-td-badge { background: rgba(79, 59, 15, .15); color: var(--mm-sel-ink); }
+  .mm-side-tags-head { display: flex; align-items: center; justify-content: space-between; margin: 10px 10px 4px; color: var(--mm-muted); font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+  .mm-side-tags-clear { padding: 1px 7px; border: 0; border-radius: 999px; background: rgba(164, 73, 45, .12); color: #a4492d; font-size: 11.5px; font-weight: 700; cursor: pointer; letter-spacing: 0; }
+  .mm-side-tags { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 8px 6px; }
+  .mm-stag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 9px; border: 1px solid rgba(70, 51, 34, .13); border-radius: 999px; background: rgba(255, 255, 255, .72); color: #3d352e; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
+  .mm-stag:hover { background: #fffdf8; border-color: rgba(35, 101, 95, .45); color: var(--mm-teal); }
+  .mm-stag[aria-pressed="true"] { background: var(--mm-teal); border-color: var(--mm-teal); color: #fff; font-weight: 700; }
+  .mm-stag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mm-stag small { opacity: .72; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .mm-side-tag-empty { margin: 0; padding: 2px 10px 6px; color: var(--mm-muted); font-size: 12px; line-height: 1.5; }
+  /* 中栏标签筛选条与列表项标签 */
+  .mm-tagfilter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 6px 8px; padding: 8px 10px; border-radius: 10px; background: #eef5f2; border: 1px solid rgba(35, 101, 95, .2); font-size: 12.5px; }
+  .mm-tagfilter-lbl { color: #1f5a50; font-weight: 700; }
+  .mm-tf-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 0; border-radius: 999px; background: var(--mm-teal); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .mm-tf-pill.is-add { background: #fffdf8; border: 1px dashed rgba(35, 101, 95, .38); color: var(--mm-teal); font-weight: 600; }
+  .mm-tf-clear { margin-left: auto; padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: #7a6f65; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .mm-tf-clear:hover { color: #a4492d; background: rgba(164, 73, 45, .08); }
+  .mm-qf-tags { display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none; padding: 4px 6px 6px; }
+  .mm-qf-tags::-webkit-scrollbar { display: none; }
+  .mm-qtag { flex: 0 0 auto; padding: 3px 9px; border: 1px solid var(--mm-line); border-radius: 999px; background: #faf6ee; color: #5b5047; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .mm-qtag:hover { border-color: var(--mm-teal); color: var(--mm-teal); background: #eef5f2; }
+  .mm-item-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  .mm-itag { display: inline-block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 7px; border-radius: 999px; background: rgba(35, 101, 95, .1); color: var(--mm-teal); font-size: 11.5px; font-weight: 700; }
+  .mm-item[aria-current="true"] .mm-itag { background: rgba(255, 253, 248, .78); color: #1f5a50; }
+  /* 笔记编辑区顶部标签栏 */
+  .mm-tagbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: -2px 0 14px; }
+  .mm-tagbar[hidden] { display: none; }
+  .mm-tagchip { display: inline-flex; align-items: center; border-radius: 999px; background: #eef5f2; border: 1px solid rgba(35, 101, 95, .24); color: #1e5950; font-size: 12.5px; font-weight: 700; overflow: hidden; }
+  .mm-tagchip-go { padding: 2px 8px 2px 10px; border: 0; background: transparent; color: inherit; cursor: pointer; }
+  .mm-tagchip-go:hover { background: rgba(35, 101, 95, .1); text-decoration: underline; }
+  .mm-tagchip-x { padding: 2px 8px 2px 3px; border: 0; background: transparent; color: rgba(30, 89, 80, .65); font-size: 14px; line-height: 1; cursor: pointer; }
+  .mm-tagchip-x:hover { color: #a4492d; background: rgba(164, 73, 45, .1); }
+  .mm-tagadd { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border: 1px dashed rgba(122, 111, 101, .42); border-radius: 999px; background: transparent; color: var(--mm-muted); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .mm-tagadd:hover { border-color: var(--mm-teal); color: var(--mm-teal); background: rgba(35, 101, 95, .06); }
+  .mm-tagadd svg { width: 13px; height: 13px; }
+  .mm-tagin-wrap { position: relative; display: inline-flex; align-items: center; gap: 4px; }
+  .mm-tagin { width: 152px; height: 26px; padding: 0 10px; border: 1.5px solid var(--mm-teal); border-radius: 999px; background: #fff; color: var(--mm-ink); font-size: 12.5px; outline: none; box-shadow: 0 0 0 3px rgba(35, 101, 95, .12); }
+  .mm-tag-suggest { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 6px); z-index: 25; min-width: 220px; max-width: min(300px, 86vw); max-height: 210px; overflow: auto; padding: 7px 8px; border: 1px solid var(--mm-line); border-radius: 11px; background: #fffdf8; box-shadow: 0 12px 28px rgba(53, 38, 24, .16); display: flex; flex-wrap: wrap; gap: 5px; }
+  .mm-tagbar:has(.mm-tagchip) .mm-tag-suggest { left: auto; right: 0; transform: none; }
+  .mm-tag-suggest[hidden] { display: none; }
+  .mm-tag-sug-h { flex: 1 1 100%; margin: 0 2px 2px; color: var(--mm-muted); font-size: 11.5px; font-weight: 700; }
+  .mm-tag-sug { padding: 3px 9px; border: 1px solid var(--mm-line); border-radius: 999px; background: #faf6ee; color: #201c18; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .mm-tag-sug:hover { border-color: var(--mm-teal); background: #eef5f2; color: var(--mm-teal); }
+  /* ---- 待办事项工作区（中栏分类卡片 ＋ 右栏主面板） ---- */
+  .mm.is-todos .mm-tb, .mm.is-todos .mm-sbar, .mm.is-todos .mm-notice, .mm.is-todos .mm-size, .mm.is-todos .mm-body { display: none !important; }
+  .mm-tboard { display: none; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: #fbf8f2; }
+  .mm.is-todos .mm-tboard { display: flex; }
+  .mm-td-cats { display: grid; gap: 6px; padding: 6px 4px 12px; }
+  .mm-td-cat { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid rgba(70, 51, 34, .1); border-radius: 12px; background: #fffdf8; text-align: left; cursor: pointer; transition: border-color .14s, background .14s, transform .1s; }
+  .mm-td-cat:hover { border-color: rgba(35, 101, 95, .36); background: #fdfaf2; }
+  .mm-td-cat[aria-current="true"] { background: var(--mm-sel); border-color: rgba(168, 122, 42, .42); }
+  .mm-td-cat-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #e6f0ed; color: var(--mm-teal); }
+  .mm-td-cat-ico.is-today { background: #f6e7df; color: #a4492d; }
+  .mm-td-cat-ico.is-star { background: #f6ecd6; color: #a87a2a; }
+  .mm-td-cat-ico.is-notes { background: #e9eef5; color: #3a5779; }
+  .mm-td-cat-ico.is-done { background: #ece7df; color: #6d6259; }
+  .mm-td-cat-txt b { display: block; font-size: 14.5px; }
+  .mm-td-cat-txt small { display: block; color: var(--mm-muted); font-size: 12px; margin-top: 1px; }
+  .mm-td-cat-num { font-size: 16px; font-weight: 800; color: var(--mm-ink); font-variant-numeric: tabular-nums; }
+  .mm-td-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 22px; border-bottom: 1px solid var(--mm-line); background: rgba(255, 253, 248, .96); }
+  .mm-td-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .mm-td-head h2 { margin: 0; font-size: 20px; font-weight: 800; white-space: nowrap; }
+  .mm-td-weekpill { padding: 3px 10px; border-radius: 999px; background: #f6ecd6; color: #84601f; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .mm-td-ctrls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mm-td-search { height: 32px; width: 170px; padding: 0 10px; border: 1px solid var(--mm-line); border-radius: 9px; background: #fff; font: inherit; font-size: 13.5px; }
+  .mm-td-search:focus { outline: none; border-color: var(--mm-teal); box-shadow: 0 0 0 3px rgba(35, 101, 95, .12); }
+  .mm-td-sort { height: 32px; padding: 0 9px; border: 1px solid var(--mm-line); border-radius: 9px; background: #fff; font: inherit; font-size: 13px; color: var(--mm-ink); }
+  .mm-td-clearbtn { height: 32px; padding: 0 11px; border: 1px solid rgba(164, 73, 45, .3); border-radius: 9px; background: #fffdf8; color: #a4492d; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+  .mm-td-clearbtn:hover { background: #f9ebe6; }
+  .mm-td-scroll { flex: 1; min-height: 0; overflow: auto; padding: 18px 24px 100px; }
+  .mm-td-inner { max-width: 780px; margin: 0 auto; }
+  .mm-td-composer { margin-bottom: 18px; padding: 14px 16px; border-radius: 16px; background: #fffdf8; border: 1.5px solid rgba(35, 101, 95, .24); box-shadow: 0 8px 22px rgba(53, 38, 24, .06); }
+  .mm-td-addrow { display: flex; align-items: center; gap: 10px; }
+  .mm-td-addrow > input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid rgba(70, 51, 34, .16); border-radius: 10px; background: #fff; font: inherit; font-size: 15px; }
+  .mm-td-addrow > input:focus { outline: none; border-color: var(--mm-teal); box-shadow: 0 0 0 3px rgba(35, 101, 95, .12); }
+  .mm-td-addbtn { height: 38px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--mm-teal); color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; white-space: nowrap; }
+  .mm-td-addbtn:hover { filter: brightness(1.06); }
+  .mm-td-quickrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 12.5px; }
+  .mm-td-qpill { padding: 4px 10px; border: 1px solid rgba(70, 51, 34, .15); border-radius: 999px; background: #faf6ee; color: #544a41; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .mm-td-qpill:hover { border-color: var(--mm-teal); color: var(--mm-teal); }
+  .mm-td-qpill[aria-pressed="true"] { background: #e4efeb; border-color: var(--mm-teal); color: var(--mm-teal); }
+  .mm-td-qpill.is-star[aria-pressed="true"] { background: #f8edd4; border-color: #c28e2c; color: #8c5f0d; }
+  .mm-td-datein, .mm-td-miniin { height: 28px; padding: 0 9px; border: 1px solid rgba(70, 51, 34, .16); border-radius: 8px; background: #fff; font: inherit; font-size: 12px; color: var(--mm-ink); }
+  .mm-td-miniin { width: 118px; }
+  .mm-td-miniin.is-note { flex: 1; min-width: 140px; }
+  .mm-td-group { margin-bottom: 16px; }
+  .mm-td-gh { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 8px; color: var(--mm-muted); font-size: 12.5px; font-weight: 800; letter-spacing: .05em; }
+  .mm-td-gh.is-overdue { color: #a4492d; }
+  .mm-td-gh.is-today { color: var(--mm-teal); }
+  .mm-td-list { display: grid; gap: 8px; }
+  .mm-td-card { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 13px; background: #fffdf8; border: 1px solid rgba(70, 51, 34, .12); box-shadow: 0 2px 6px rgba(53, 38, 24, .03); transition: border-color .14s, background .14s; }
+  .mm-td-card:hover { border-color: rgba(35, 101, 95, .34); }
+  .mm-td-card.is-star { border-left: 3.5px solid #cf962a; }
+  .mm-td-card.is-done { opacity: .72; background: #f8f4ec; }
+  .mm-td-ck { display: grid; place-items: center; width: 22px; height: 22px; margin-top: 1px; padding: 0; border: 1.8px solid #b5aaa0; border-radius: 50%; background: #fff; color: transparent; cursor: pointer; transition: background .14s, border-color .14s; }
+  .mm-td-ck svg { width: 13px; height: 13px; stroke-width: 2.6; }
+  .mm-td-ck:hover { border-color: var(--mm-teal); color: rgba(35, 101, 95, .35); }
+  .mm-td-ck[aria-pressed="true"] { background: var(--mm-teal); border-color: var(--mm-teal); color: #fff; }
+  .mm-td-title { font-size: 15px; font-weight: 650; line-height: 1.48; color: var(--mm-ink); word-break: break-word; }
+  .mm-td-card.is-done .mm-td-title { text-decoration: line-through; color: #857a6f; }
+  .mm-td-sub { margin: 3px 0 0; color: var(--mm-muted); font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
+  .mm-td-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+  .mm-td-due { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: #f4efe5; color: #5f5348; font-size: 11.5px; font-weight: 700; border: 0; cursor: pointer; }
+  .mm-td-due.is-overdue { background: #fbe8e4; color: #a43b2b; }
+  .mm-td-due.is-today { background: #e4f2ed; color: #1c6258; }
+  .mm-td-tag { padding: 2px 8px; border: 0; border-radius: 999px; background: rgba(35, 101, 95, .1); color: var(--mm-teal); font-size: 11.5px; font-weight: 700; cursor: pointer; }
+  .mm-td-tag:hover { background: rgba(35, 101, 95, .18); }
+  .mm-td-link { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border: 1px solid rgba(168, 122, 42, .32); border-radius: 999px; background: #fbf5e6; color: #7b5714; font-size: 11.5px; font-weight: 700; cursor: pointer; max-width: 240px; }
+  .mm-td-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mm-td-link:hover { border-color: #a87a2a; background: #f7ebd0; }
+  .mm-td-acts { display: inline-flex; align-items: center; gap: 2px; }
+  .mm-td-actbtn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #a69b90; cursor: pointer; }
+  .mm-td-actbtn:hover { background: var(--mm-hover); color: var(--mm-ink); }
+  .mm-td-actbtn.is-starred { color: #cf9222; }
+  .mm-td-actbtn.is-del:hover { color: #a4492d; background: rgba(164, 73, 45, .1); }
+  .mm-td-actbtn svg { width: 15px; height: 15px; }
+  .mm-td-editbox { display: grid; gap: 8px; grid-column: 2 / -1; padding-top: 2px; }
+  .mm-td-editbox input[type="text"], .mm-td-editbox textarea { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid rgba(35, 101, 95, .35); border-radius: 8px; background: #fff; font: inherit; font-size: 14px; }
+  .mm-td-editrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .mm-td-foldDone { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--mm-line); border-radius: 999px; background: #f1ebe2; color: #6b6056; font-size: 12.5px; font-weight: 700; cursor: pointer; margin-bottom: 8px; }
+  .mm-td-empty { padding: 36px 20px; text-align: center; color: var(--mm-muted); border: 1.5px dashed rgba(70, 51, 34, .14); border-radius: 16px; background: rgba(255, 253, 248, .65); }
+  .mm-td-empty b { display: block; margin-bottom: 4px; color: var(--mm-ink); font-size: 15.5px; }
+  .mm-td-notebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; padding: 10px 14px; border-radius: 12px; background: #eef3f8; border: 1px solid rgba(58, 87, 121, .2); color: #2b4462; font-size: 13px; }
+  @media (max-width: 760px) {
+    .mm-td-top { padding: 10px 12px; }
+    .mm-td-scroll { padding: 12px 12px 90px; }
+    .mm-td-search { width: 128px; }
+    .mm-td-addrow { flex-wrap: wrap; }
+    .mm-td-addbtn { width: 100%; }
+  }
   `;
   function addStyle() {
     if (document.querySelector('style[data-memo-style]')) return;
@@ -4221,11 +4772,12 @@
     view.hidden = true;
     view.setAttribute('aria-label', '云间笔记');
     view.innerHTML = `
-      <aside class="mm-side" aria-label="文件夹">
+      <aside class="mm-side" aria-label="文件夹与标签">
         <div class="mm-side-head"><button type="button" class="mm-iconbtn mm-exit" data-mm-exit title="${TAB ? '关闭云间笔记（回到工作台的标签页）' : '回到工作台'}" aria-label="${TAB ? '关闭云间笔记' : '回到工作台'}">${I.back}</button><b>云间笔记</b></div>
-        <label class="mm-search">${I.search}<input type="search" data-mm-q placeholder="搜索全部笔记" aria-label="搜索全部笔记" autocomplete="off"></label>
-        <nav class="mm-folders" data-mm-folders aria-label="文件夹"></nav>
+        <label class="mm-search">${I.search}<input type="search" data-mm-q placeholder="搜索笔记或 #标签" aria-label="搜索全部笔记或标签" autocomplete="off"></label>
+        <nav class="mm-folders" data-mm-folders aria-label="导航与文件夹"></nav>
         <button type="button" class="mm-newfolder" data-mm-newfolder>${I.plus}<span>新建文件夹</span></button>
+        <div data-mm-side-tags></div>
         <p class="mm-sync" data-mm-sync role="status"></p>
       </aside>
       <section class="mm-list" aria-label="笔记列表">
@@ -4245,6 +4797,7 @@
             <span class="mm-sep" aria-hidden="true"></span>
             <button type="button" class="mm-iconbtn mm-txt" data-mm-menu="style" title="文字样式" aria-haspopup="true"><span data-mm-style-name>Aa</span>${I.down}</button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="todo" title="核对清单（${SHIFT_MOD}L）" aria-label="核对清单">${I.check}</button>
+            <button type="button" class="mm-iconbtn" data-mm-menu="todoprio" title="核对清单重要性颜色与置顶" aria-label="核对清单重要性与置顶" aria-haspopup="true">${I.flag}</button>
             <button type="button" class="mm-iconbtn mm-txt" data-mm-cmd="bold" title="加粗（${MOD}B）" aria-label="加粗"><b>B</b></button>
             <button type="button" class="mm-iconbtn mm-txt" data-mm-cmd="italic" title="斜体（${MOD}I）" aria-label="斜体"><i style="font-family:Georgia,serif">I</i></button>
             <button type="button" class="mm-iconbtn mm-txt" data-mm-cmd="underline" title="下划线（${MOD}U）" aria-label="下划线"><span class="mm-tu">U</span></button>
@@ -4253,9 +4806,11 @@
             <button type="button" class="mm-iconbtn" data-mm-cmd="link" title="链接（${MOD}K）" aria-label="链接">${I.link}</button>
             <span class="mm-sep" aria-hidden="true"></span>
             <button type="button" class="mm-iconbtn mm-txt" data-mm-menu="insert" title="插入日期标题、班级标题、分隔线，按课表生成备课" aria-haspopup="true">${I.plus}<span>插入</span></button>
+            <button type="button" class="mm-iconbtn" data-mm-cmd="tag" title="为本篇笔记添加标签" aria-label="添加标签">${I.tag}</button>
+            <button type="button" class="mm-iconbtn" data-mm-cmd="addtodo" title="加入待办事项" aria-label="加入待办事项">${I.tasks}</button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="toc" title="目录（一级标题下搜索）" aria-label="目录" aria-pressed="false">${I.toc}</button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="find" title="在本篇里搜索（${MOD}F）" aria-label="在本篇里搜索">${I.search}</button>
-            <button type="button" class="mm-iconbtn" data-mm-menu="more" title="置顶、移到文件夹、笔记类型、旧版本、导出、打印、删除" aria-label="更多" aria-haspopup="true">${I.more}</button>
+            <button type="button" class="mm-iconbtn" data-mm-menu="more" title="置顶、标签、加入待办、移到文件夹、笔记类型、旧版本、导出、打印、删除" aria-label="更多" aria-haspopup="true">${I.more}</button>
           </div>
           <button type="button" class="mm-iconbtn mm-morehint" data-mm-moretools hidden title="还有更多工具（插入、目录、搜索、更多）：向右滑，或点这里" aria-label="还有更多工具，往右滑">${I.next}</button>
           <span class="mm-status" data-mm-status role="status"></span>
@@ -4276,6 +4831,7 @@
           <div class="mm-scroll" data-mm-scroll>
             <div class="mm-paper" data-mm-paper>
               <p class="mm-when" data-mm-when hidden><span data-mm-when-text></span><span aria-hidden="true"> · </span><button type="button" class="mm-wcbtn" data-mm-wc aria-haspopup="dialog" aria-expanded="false" title="点开看字数统计"></button></p>
+              <div class="mm-tagbar" data-mm-tagbar hidden></div>
               <div class="mm-doc" data-mm-doc contenteditable="true" spellcheck="false" autocapitalize="off" role="textbox" aria-multiline="true" aria-label="笔记正文"></div>
               <div class="mm-ov" data-mm-ov></div>
             </div>
@@ -4283,6 +4839,7 @@
             <div class="mm-shut" data-mm-shut hidden></div>
           </div>
         </div>
+        <div class="mm-tboard" data-mm-tboard hidden></div>
         <div class="mm-toast" data-mm-toast hidden role="status"></div>
       </section>`;
     main.appendChild(view);
@@ -4318,10 +4875,56 @@
     wireUi();
   }
 
-  // ---------------- 列表、文件夹、状态 ----------------
+  // ---------------- 列表、文件夹、标签筛选与待办事项 ----------------
   let listTimer = 0;
   function listSoon() { clearTimeout(listTimer); listTimer = setTimeout(() => { paintList(); paintFolders(); }, 250); }
-  const folderLabel = (f) => (f === '*all' ? '全部笔记' : f === '*trash' ? '最近删除' : f === '' ? '笔记' : f);
+  const folderLabel = (f) => (f === '*all' ? '全部笔记' : f === '*todos' ? '待办事项' : f === '*trash' ? '最近删除' : f === '' ? '笔记' : f);
+
+  // 汇总全部未上锁正常笔记中的标签及篇数（按篇数降序、名称排序）
+  function allNoteTags(pool = null) {
+    const counts = new Map();
+    const display = new Map();
+    (pool || liveMemos()).forEach((m) => {
+      if (m.lock) return;
+      (m.tags || []).forEach((t) => {
+        const low = t.toLowerCase();
+        if (!display.has(low)) display.set(low, t);
+        counts.set(low, (counts.get(low) || 0) + 1);
+      });
+    });
+    return Array.from(counts.entries())
+      .map(([low, count]) => ({ low, tag: display.get(low), count }))
+      .sort((a, b) => (b.count - a.count) || a.tag.localeCompare(b.tag, 'zh-CN'));
+  }
+  const hasTagCI = (tags, target) => {
+    const low = String(target || '').toLowerCase();
+    return Boolean(low && Array.isArray(tags) && tags.some((t) => t.toLowerCase() === low));
+  };
+  // 解析搜索框：支持 "#标签1 #标签2 关键词" 组合检索
+  function parseSearchQuery(raw) {
+    const tags = [];
+    const words = [];
+    String(raw || '').trim().split(/\s+/).filter(Boolean).forEach((tok) => {
+      if (/^[#＃].+/.test(tok)) {
+        const tg = cleanTag(tok);
+        if (tg) tags.push(tg.toLowerCase());
+      } else words.push(tok.toLowerCase());
+    });
+    return { tags, text: words.join(' ') };
+  }
+
+  function todoCounts() {
+    const key = ymd(today());
+    const open = S.todos.items.filter((x) => !x.done);
+    const done = S.todos.items.filter((x) => x.done);
+    const overdue = open.filter((x) => x.due && x.due < key).length;
+    const dueToday = open.filter((x) => x.due === key).length;
+    const upcoming = open.filter((x) => x.due && x.due > key).length;
+    const star = open.filter((x) => x.star).length;
+    const notesOpen = noteChecklistItems(S.ui.tdIncPrompt).reduce((s, g) => s + g.items.length, 0);
+    return { open: open.length, done: done.length, todayAndOverdue: overdue + dueToday, overdue, dueToday, upcoming, star, notesOpen };
+  }
+
   function paintFolders() {
     if (!ed.view) return;
     const host = $('[data-mm-folders]', ed.view);
@@ -4329,12 +4932,29 @@
     const count = (f) => live.filter((m) => m.folder === f).length;
     const names = S.folders.names.filter((n) => n);
     live.forEach((m) => { if (m.folder && !names.includes(m.folder)) names.push(m.folder); });
-    const row = (key, icon, label, n, extra = '') => `<div class="mm-fold-row"><button type="button" class="mm-fold" data-folder="${esc(key)}" aria-current="${S.ui.folder === key}">${icon}<span>${esc(label)}</span><small>${n}</small></button>${extra}</div>`;
+    const tc = todoCounts();
+    const row = (key, icon, label, n, extra = '', cls = '') => `<div class="mm-fold-row"><button type="button" class="mm-fold${cls ? ` ${cls}` : ''}" data-folder="${esc(key)}" aria-current="${S.ui.folder === key && (!S.ui.tags.length || key === '*todos')}">${icon}<span>${esc(label)}</span><small>${n}</small></button>${extra}</div>`;
+    const tdBadge = `<small class="mm-td-badge${tc.overdue ? ' is-due' : ''}">${tc.open}</small>`;
     host.innerHTML = row('*all', I.notes, '全部笔记', live.length)
+      + `<div class="mm-fold-row"><button type="button" class="mm-fold is-todos" data-folder="*todos" aria-current="${S.ui.folder === '*todos'}">${I.tasks}<span>待办事项</span>${tdBadge}</button></div>`
       + '<p class="mm-fold-sep">文件夹</p>'
       + row('', I.folder, '笔记', count(''))
       + names.map((n) => row(n, I.folder, n, count(n), `<button type="button" class="mm-iconbtn mm-fold-more" data-folder-menu="${esc(n)}" title="重命名、删除文件夹" aria-label="文件夹“${esc(n)}”的操作">${I.more}</button>`)).join('')
       + `<hr class="mm-fold-hr">${row('*trash', I.trash, '最近删除', trashMemos().length)}`;
+
+    // 左栏底部「标签」导航云（支持一键按标签筛查笔记）
+    const tagBox = $('[data-mm-side-tags]', ed.view);
+    if (tagBox) {
+      const tags = allNoteTags(live);
+      const activeTags = S.ui.tags || [];
+      tagBox.innerHTML = `<div class="mm-side-tags-head"><span>标签${tags.length ? `（${tags.length}）` : ''}</span>${activeTags.length ? '<button type="button" class="mm-side-tags-clear" data-mm-tag-clear>清除筛选</button>' : ''}</div>`
+        + (tags.length
+          ? `<div class="mm-side-tags" role="group" aria-label="按标签查找笔记">${tags.map(({ tag, count: c }) => {
+            const on = S.ui.folder !== '*todos' && hasTagCI(activeTags, tag);
+            return `<button type="button" class="mm-stag" data-mm-side-tag="${esc(tag)}" aria-pressed="${on}" title="查找带标签 #${esc(tag)} 的笔记（按住 Shift 可叠加多标签）"><span>#${esc(tag)}</span><small>${c}</small></button>`;
+          }).join('')}</div>`
+          : '<p class="mm-side-tag-empty">在笔记标题上方点“＋添加标签”，即可在此按标签快速归类查找。</p>');
+    }
   }
   function groupOf(m) {
     if (m.pinned) return '置顶';
@@ -4358,47 +4978,94 @@
     return `${esc(text.slice(0, k))}<mark>${esc(text.slice(k, k + q.length))}</mark>${esc(text.slice(k + q.length))}`;
   }
   function searchSnippet(m, q) {
+    if (!q) return memoSnippet(m.blocks);
     const low = q.toLowerCase();
     for (const b of m.blocks) {
       const t = textOf(b);
       const k = t.toLowerCase().indexOf(low);
       if (k >= 0) { const s = Math.max(0, k - 12); return (s ? '…' : '') + t.slice(s, k + q.length + 40).replace(/\n/g, ' '); }
     }
-    return '';
+    return memoSnippet(m.blocks);
   }
   function listedMemos() {
     const q = S.ui.q.trim();
+    const activeTags = (S.ui.tags || []).map((t) => t.toLowerCase());
+    const matchTags = (m, reqLows) => !reqLows.length || (!m.lock && reqLows.every((low) => (m.tags || []).some((t) => t.toLowerCase().includes(low))));
     if (q) {
-      const low = q.toLowerCase();
-      return liveMemos().filter((m) => m.title.toLowerCase().includes(low) || (!m.lock && m.blocks.some((b) => textOf(b).toLowerCase().includes(low))) || (m.folder || '').toLowerCase().includes(low))   // 上了锁的只按标题找
-        .sort((a, b) => b.edited - a.edited);
+      const parsed = parseSearchQuery(q);
+      const allReqTags = Array.from(new Set(activeTags.concat(parsed.tags)));
+      const low = parsed.text;
+      return liveMemos().filter((m) => {
+        if (!matchTags(m, allReqTags)) return false;
+        if (!low) return true;
+        return m.title.toLowerCase().includes(low)
+          || (!m.lock && m.blocks.some((b) => textOf(b).toLowerCase().includes(low)))
+          || (!m.lock && (m.tags || []).some((t) => t.toLowerCase().includes(low)))
+          || (m.folder || '').toLowerCase().includes(low);
+      }).sort((a, b) => b.edited - a.edited);
     }
     if (S.ui.folder === '*trash') return trashMemos().sort((a, b) => b.trashed - a.trashed);
-    return liveMemos().filter((m) => S.ui.folder === '*all' || m.folder === S.ui.folder).sort((a, b) => (b.pinned - a.pinned) || (b.edited - a.edited));
+    const base = liveMemos().filter((m) => S.ui.folder === '*all' || S.ui.folder === '*todos' || m.folder === S.ui.folder);
+    return base.filter((m) => matchTags(m, activeTags)).sort((a, b) => (b.pinned - a.pinned) || (b.edited - a.edited));
   }
   function paintList() {
     if (!ed.view) return;
-    const host = $('[data-mm-items]', ed.view);
-    const q = S.ui.q.trim();
-    const list = listedMemos();
-    $('[data-mm-list-title]', ed.view).textContent = q ? '搜索结果' : folderLabel(S.ui.folder);
-    $('[data-mm-list-count]', ed.view).textContent = !S.loaded ? '正在读取……' : `${list.length}篇${S.ui.folder === '*trash' && !q ? '，30天后不再显示' : ''}`;
-    $('[data-mm-new]', ed.view).hidden = S.ui.folder === '*trash' && !q;
-    if (!S.loaded) { host.innerHTML = '<p class="mm-list-empty">正在读取……</p>'; return; }
-    if (!list.length) {
-      host.innerHTML = `<p class="mm-list-empty">${q ? `没有找到含“${esc(q)}”的笔记。` : S.ui.folder === '*trash' ? '“最近删除”是空的。删掉的笔记在这里放30天，可以恢复。' : '这里还没有笔记。<br>点右上角的笔形按钮新建一篇。'}</p>`;
+    const isTodoMode = S.ui.folder === '*todos' && !S.ui.q.trim();
+    ed.view.classList.toggle('is-todos', isTodoMode);
+    const tboard = $('[data-mm-tboard]', ed.view);
+    if (tboard) tboard.hidden = !isTodoMode;
+    if (isTodoMode) {
+      paintTodoCats();
+      paintTodoBoard();
       return;
     }
-    let html = '';
+    const host = $('[data-mm-items]', ed.view);
+    const q = S.ui.q.trim();
+    const parsedQ = q ? parseSearchQuery(q) : { tags: [], text: '' };
+    const activeTags = S.ui.tags || [];
+    const list = listedMemos();
+    const newBtn = $('[data-mm-new]', ed.view);
+    newBtn.hidden = S.ui.folder === '*trash' && !q;
+    newBtn.title = '新建笔记';
+    newBtn.setAttribute('aria-label', '新建笔记');
+    $('[data-mm-list-title]', ed.view).textContent = q ? '搜索结果' : activeTags.length ? activeTags.map((t) => `#${t}`).join(' + ') : folderLabel(S.ui.folder);
+    $('[data-mm-list-count]', ed.view).textContent = !S.loaded ? '正在读取……' : `${list.length}篇${activeTags.length && S.ui.folder !== '*all' ? `（${folderLabel(S.ui.folder)}）` : ''}${S.ui.folder === '*trash' && !q ? '，30天后不再显示' : ''}`;
+    if (!S.loaded) { host.innerHTML = '<p class="mm-list-empty">正在读取……</p>'; return; }
+
+    // 顶部激活标签筛选条（支持叠加关联标签做交集查找）或本目录快捷标签条
+    let topBarHtml = '';
+    if (activeTags.length) {
+      const coTags = allNoteTags(list).filter((x) => !hasTagCI(activeTags, x.tag)).slice(0, 6);
+      topBarHtml = `<div class="mm-tagfilter" data-mm-tagfilter><span class="mm-tagfilter-lbl">${I.tag.replace('width="18" height="18"', 'width="13" height="13"')} 标签筛选：</span>`
+        + activeTags.map((t) => `<button type="button" class="mm-tf-pill" data-mm-tf-rm="${esc(t)}" title="点击取消 #${esc(t)}">#${esc(t)} ×</button>`).join('')
+        + coTags.map((x) => `<button type="button" class="mm-tf-pill is-add" data-mm-tf-add="${esc(x.tag)}" title="叠加筛选 #${esc(x.tag)}">＋ #${esc(x.tag)} (${x.count})</button>`).join('')
+        + `<button type="button" class="mm-tf-clear" data-mm-tag-clear>全部清除</button></div>`;
+    } else if (!q && S.ui.folder !== '*trash') {
+      const folderPool = liveMemos().filter((m) => S.ui.folder === '*all' || m.folder === S.ui.folder);
+      const quickTags = allNoteTags(folderPool).slice(0, 8);
+      if (quickTags.length) {
+        topBarHtml = `<div class="mm-qf-tags" aria-label="快捷标签筛选">${quickTags.map((x) => `<button type="button" class="mm-qtag" data-mm-side-tag="${esc(x.tag)}">#${esc(x.tag)} (${x.count})</button>`).join('')}</div>`;
+      }
+    }
+
+    if (!list.length) {
+      host.innerHTML = topBarHtml + `<p class="mm-list-empty">${q ? `没有找到含“${esc(q)}”的笔记。` : activeTags.length ? `没有找到同时带有 ${activeTags.map((t) => `“#${esc(t)}”`).join('、')} 标签的笔记。` : S.ui.folder === '*trash' ? '“最近删除”是空的。删掉的笔记在这里放30天，可以恢复。' : '这里还没有笔记。<br>点右上角的笔形按钮新建一篇。'}</p>`;
+      return;
+    }
+    let html = topBarHtml;
     let group = '';
+    const hitText = parsedQ.text || (!parsedQ.tags.length ? q : '');
     list.forEach((m) => {
-      const g = q ? `搜索结果（${list.length}篇）` : S.ui.folder === '*trash' ? '最近删除' : groupOf(m);
+      const g = q ? `搜索结果（${list.length}篇）` : activeTags.length ? `匹配的笔记（${list.length}篇）` : S.ui.folder === '*trash' ? '最近删除' : groupOf(m);
       if (g !== group) { html += `<h3 class="mm-gh">${esc(g)}</h3>`; group = g; }
       const left = m.trashed ? Math.max(0, TRASH_DAYS - Math.floor((Date.now() - m.trashed) / 86400000)) : 0;
-      const snippet = m.lock ? '' : q ? searchSnippet(m, q) : memoSnippet(m.blocks);
+      const snippet = m.lock ? '' : q ? searchSnippet(m, hitText) : memoSnippet(m.blocks);
+      const tagsHtml = !m.lock && m.tags && m.tags.length
+        ? `<span class="mm-item-tags">${m.tags.slice(0, 4).map((tg) => `<i class="mm-itag" style="font-style:normal">#${markHit(tg, hitText)}</i>`).join('')}${m.tags.length > 4 ? `<i class="mm-itag" style="font-style:normal">+${m.tags.length - 4}</i>` : ''}</span>`
+        : '';
       html += `<button type="button" class="mm-item" data-memo="${esc(m.id)}" aria-current="${ed.memo && ed.memo.id === m.id}">
-        <b>${m.lock ? (shut(m) ? I.lock : I.unlock).replace('<svg ', '<svg class="mm-lk" ') : ''}${m.pinned && !m.trashed ? I.pin : ''}<span>${markHit(nameOf(m), q)}</span></b>
-        <span><time>${m.trashed ? `还剩${left}天` : whenText(m.edited)}</time><span class="mm-wc">${m.lock ? (shut(m) ? '已上锁' : '锁开着') : `${memoStats(m.blocks).words}字`}</span>${(S.ui.folder === '*all' || q) && m.folder ? `<span class="mm-in">${esc(m.folder)}</span>` : ''}<em>${m.lock ? '' : markHit(snippet || '没有更多文字', q)}</em></span></button>`;
+        <b>${m.lock ? (shut(m) ? I.lock : I.unlock).replace('<svg ', '<svg class="mm-lk" ') : ''}${m.pinned && !m.trashed ? I.pin : ''}<span>${markHit(nameOf(m), hitText)}</span></b>
+        <span><time>${m.trashed ? `还剩${left}天` : whenText(m.edited)}</time><span class="mm-wc">${m.lock ? (shut(m) ? '已上锁' : '锁开着') : `${memoStats(m.blocks).words}字`}</span>${(S.ui.folder === '*all' || q || activeTags.length) && m.folder ? `<span class="mm-in">${esc(m.folder)}</span>` : ''}<em>${m.lock ? '' : markHit(snippet || '没有更多文字', hitText)}</em></span>${tagsHtml}</button>`;
     });
     host.innerHTML = html;
   }
@@ -4412,9 +5079,9 @@
     const all = statusText(null);
     const sync = $('[data-mm-sync]', ed.view);
     const late = Array.from(S.memos.values()).filter((m) => (m.dirty && (m.ver || m.lock || m.tag || hasText(m))) || m.op || m.md);   // 还是空白的新笔记不算
-    const pend = late.length;
-    const held = S.cloud === 'ok' && pend > 0 && late.every((m) => shut(m) && !m.op && !m.md);   // 剩下的都锁着：没有密码传不上去，打开的时候自动补传
-    sync.textContent = S.cloud === 'ok' && !pend ? `已同步到云端${S.lastPull ? `（${hm(S.lastPull)}）` : ''}` : held ? `有${pend}篇锁着，里面的改动还没同步，打开的时候自动补传` : pend ? `${all.cls === 'is-ok' ? '' : `${all.text.replace(/…$/, '')}：`}${pend}篇还没同步` : all.tip;
+    const pend = late.length + (S.todos.dirty ? 1 : 0);
+    const held = S.cloud === 'ok' && late.length > 0 && !S.todos.dirty && late.every((m) => shut(m) && !m.op && !m.md);   // 剩下的都锁着：没有密码传不上去，打开的时候自动补传
+    sync.textContent = S.cloud === 'ok' && !pend ? `已同步到云端${S.lastPull ? `（${hm(S.lastPull)}）` : ''}` : held ? `有${late.length}篇锁着，里面的改动还没同步，打开的时候自动补传` : pend ? `${all.cls === 'is-ok' ? '' : `${all.text.replace(/…$/, '')}：`}${pend}项还没同步` : all.tip;
     sync.className = `mm-sync ${held ? 'is-warn' : all.cls}`;
   }
   function paintStyleName() {
@@ -4475,13 +5142,554 @@
     const el = $('[data-mm-when]', ed.view);
     const m = ed.memo;
     if (!el) return;
-    if (!m || shut(m)) { el.hidden = true; closeWc(); return; }
+    if (!m || shut(m)) { el.hidden = true; paintTagBar(); closeWc(); return; }
     el.hidden = false;
     const d = new Date(m.edited);
     const when = `${d.getFullYear()}年${md(d)}${hm(m.edited)}${m.folder ? ` · ${m.folder}` : ''}`;
     const t = $('[data-mm-when-text]', el);
     if (t.textContent !== when) t.textContent = when;
     paintWc();
+  }
+
+  // ---------------- 笔记标签栏（阶段 422：添加/删除标签、已有标签快选、点标签一键查找） ----------------
+  function paintTagBar(openInput = false) {
+    const bar = ed.view && $('[data-mm-tagbar]', ed.view);
+    if (!bar) return;
+    const m = ed.memo;
+    if (!m || shut(m)) { bar.hidden = true; bar.innerHTML = ''; ed.tagAdding = false; layoutSoon(); return; }
+    if (openInput) ed.tagAdding = true;
+    const tags = m.tags || [];
+    const ro = Boolean(ed.readonly || m.trashed);
+    if (ro && !tags.length) { bar.hidden = true; bar.innerHTML = ''; layoutSoon(); return; }
+    bar.hidden = false;
+    const chips = tags.map((tg) => `<span class="mm-tagchip"><button type="button" class="mm-tagchip-go" data-mm-tag-pick="${esc(tg)}" title="按标签 #${esc(tg)} 查找全部相关笔记">#${esc(tg)}</button>${!ro ? `<button type="button" class="mm-tagchip-x" data-mm-tag-del="${esc(tg)}" title="移除标签 #${esc(tg)}" aria-label="移除标签 ${esc(tg)}">×</button>` : ''}</span>`).join('');
+    let adder = '';
+    if (!ro) {
+      if (ed.tagAdding) {
+        adder = `<span class="mm-tagin-wrap"><input type="text" class="mm-tagin" data-mm-tag-in maxlength="24" placeholder="输入标签回车…" aria-label="输入标签名回车添加" autocomplete="off"><div class="mm-tag-suggest" data-mm-tag-sug hidden></div></span>`;
+      } else {
+        adder = `<button type="button" class="mm-tagadd" data-mm-tag-open>${I.tag}<span>${tags.length ? '＋ 添加标签' : '＋ 给本篇添加标签'}</span></button>`;
+      }
+    }
+    bar.innerHTML = chips + adder;
+    if (ed.tagAdding && !ro) {
+      const inp = $('[data-mm-tag-in]', bar);
+      const sug = $('[data-mm-tag-sug]', bar);
+      const paintSug = () => {
+        const kw = cleanTag(inp.value).toLowerCase();
+        const cands = allNoteTags().filter((x) => !hasTagCI(m.tags, x.tag) && (!kw || x.tag.toLowerCase().includes(kw))).slice(0, 12);
+        if (!cands.length) { sug.hidden = true; sug.innerHTML = ''; return; }
+        sug.hidden = false;
+        sug.innerHTML = `<p class="mm-tag-sug-h">点选已有标签（或直接回车新建）</p>${cands.map((x) => `<button type="button" class="mm-tag-sug" data-mm-tag-choose="${esc(x.tag)}">#${esc(x.tag)} (${x.count})</button>`).join('')}`;
+      };
+      if (inp) {
+        paintSug();
+        inp.addEventListener('input', paintSug);
+        inp.addEventListener('keydown', (ev) => {
+          if (ev.isComposing) return;
+          if (ev.key === 'Enter' || ev.key === ',' || ev.key === '，') {
+            ev.preventDefault();
+            const val = cleanTag(inp.value);
+            if (val) { addTagToMemo(val, true); } else { ed.tagAdding = false; paintTagBar(); }
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            ed.tagAdding = false;
+            paintTagBar();
+          } else if (ev.key === 'Backspace' && !inp.value && (m.tags || []).length) {
+            removeTagFromMemo(m.tags[m.tags.length - 1], true);
+          }
+        });
+        inp.addEventListener('blur', () => {
+          setTimeout(() => {
+            if (!bar.isConnected || bar.contains(document.activeElement)) return;
+            const val = cleanTag(inp.value);
+            ed.tagAdding = false;
+            if (val) addTagToMemo(val, false); else paintTagBar();
+          }, 140);
+        });
+        requestAnimationFrame(() => { try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); } });
+      }
+    }
+    layoutSoon();
+  }
+
+  function addTagToMemo(rawTag, keepInputOpen = false) {
+    const m = ed.memo;
+    if (!m || shut(m) || ed.readonly || m.trashed) return false;
+    endIme();
+    syncDom('type');
+    const parts = String(rawTag || '').split(/[,，;；]+/).map(cleanTag).filter(Boolean);
+    if (!parts.length) return false;
+    const before = cleanTags(m.tags);
+    const next = cleanTags(before.concat(parts));
+    ed.tagAdding = keepInputOpen;
+    if (next.length === before.length) { paintTagBar(keepInputOpen); return false; }
+    commit('tags', ed.blocks, getSel() || ed.sel, { mt: next, focus: !keepInputOpen });
+    paintFolders();
+    paintList();
+    return true;
+  }
+
+  function removeTagFromMemo(rawTag, keepInputOpen = false) {
+    const m = ed.memo;
+    if (!m || shut(m) || ed.readonly || m.trashed) return false;
+    endIme();
+    syncDom('type');
+    const low = cleanTag(rawTag).toLowerCase();
+    const before = cleanTags(m.tags);
+    const next = before.filter((t) => t.toLowerCase() !== low);
+    if (next.length === before.length) return false;
+    ed.tagAdding = keepInputOpen;
+    commit('tags', ed.blocks, getSel() || ed.sel, { mt: next, focus: !keepInputOpen });
+    if (hasTagCI(S.ui.tags, rawTag) && !allNoteTags().some((x) => x.low === low)) {
+      S.ui.tags = S.ui.tags.filter((t) => t.toLowerCase() !== low);
+      saveUi();
+    }
+    paintFolders();
+    paintList();
+    return true;
+  }
+
+  function filterByTag(rawTag, additive = false) {
+    const tg = cleanTag(rawTag);
+    if (!tg) return;
+    if (S.ui.folder === '*todos' || S.ui.folder === '*trash') S.ui.folder = '*all';
+    if (S.ui.q) { S.ui.q = ''; const qIn = ed.view && $('[data-mm-q]', ed.view); if (qIn) qIn.value = ''; }
+    if (additive) {
+      if (hasTagCI(S.ui.tags, tg)) S.ui.tags = S.ui.tags.filter((x) => x.toLowerCase() !== tg.toLowerCase());
+      else S.ui.tags = cleanTags((S.ui.tags || []).concat(tg));
+    } else if (S.ui.tags.length === 1 && hasTagCI(S.ui.tags, tg)) {
+      S.ui.tags = [];
+    } else {
+      S.ui.tags = [tg];
+    }
+    saveUi();
+    paintFolders();
+    paintList();
+    if (window.matchMedia('(max-width: 760px)').matches) setView('list');
+  }
+
+  function clearTagFilter() {
+    if (!S.ui.tags.length) return;
+    S.ui.tags = [];
+    saveUi();
+    paintFolders();
+    paintList();
+  }
+
+  // ---------------- 待办事项工作区引擎（阶段 422：独立同步待办 ＋ 笔记内核对清单汇总 ＋ 日程联动） ----------------
+  let tdDraft = { due: '', star: false, tag: '', note: '', showExtra: false };
+  function saveTodos() {
+    S.todos.dirty = true;
+    if (S.store) S.store.setMeta('todos', S.todos).catch(() => {});
+    paintFolders();
+    if (S.ui.folder === '*todos') { paintTodoCats(); paintTodoBoard(); }
+    paintStatus();
+    summarySoon();
+    schedulePush(400);
+  }
+  function addTodoItem(fields) {
+    const it = cleanTodoItem({ id: newTodoId(), created: Date.now(), edited: Date.now(), ...fields });
+    if (!it) return null;
+    delete S.todos.tomb[it.id];
+    S.todos.items = [it].concat(S.todos.items.filter((x) => x.id !== it.id)).slice(0, 2000);
+    saveTodos();
+    return it;
+  }
+  function toggleTodoItem(id) {
+    const i = S.todos.items.findIndex((x) => x.id === id);
+    if (i < 0) return null;
+    const prev = S.todos.items[i];
+    const done = !prev.done;
+    const next = { ...prev, done, doneAt: done ? Date.now() : 0, edited: Date.now() };
+    S.todos.items = S.todos.items.slice();
+    S.todos.items[i] = next;
+    saveTodos();
+    return next;
+  }
+  function starTodoItem(id) {
+    const i = S.todos.items.findIndex((x) => x.id === id);
+    if (i < 0) return null;
+    const prev = S.todos.items[i];
+    const next = { ...prev, star: !prev.star, edited: Date.now() };
+    S.todos.items = S.todos.items.slice();
+    S.todos.items[i] = next;
+    saveTodos();
+    return next;
+  }
+  function updateTodoItem(id, patch) {
+    const i = S.todos.items.findIndex((x) => x.id === id);
+    if (i < 0) return null;
+    const prev = S.todos.items[i];
+    const next = cleanTodoItem({ ...prev, ...patch, id: prev.id, created: prev.created, edited: Date.now() });
+    if (!next) return null;
+    S.todos.items = S.todos.items.slice();
+    S.todos.items[i] = next;
+    saveTodos();
+    return next;
+  }
+  function deleteTodoItem(id) {
+    const prev = S.todos.items.find((x) => x.id === id);
+    if (!prev) return null;
+    S.todos.items = S.todos.items.filter((x) => x.id !== id);
+    S.todos.tomb[id] = Date.now();
+    saveTodos();
+    return prev;
+  }
+  function restoreDeletedTodo(item) {
+    if (!item) return;
+    delete S.todos.tomb[item.id];
+    S.todos.items = [cleanTodoItem({ ...item, edited: Date.now() })].concat(S.todos.items.filter((x) => x.id !== item.id));
+    saveTodos();
+  }
+  function clearCompletedTodos() {
+    const removed = S.todos.items.filter((x) => x.done);
+    if (!removed.length) return [];
+    const now = Date.now();
+    removed.forEach((x) => { S.todos.tomb[x.id] = now; });
+    S.todos.items = S.todos.items.filter((x) => !x.done);
+    saveTodos();
+    return removed;
+  }
+  // 汇总各篇未上锁笔记内的未完成核对清单（默认不含 prompt 库的条目，可一键开启；置顶与高重要性优先展示）
+  function noteChecklistItems(includePrompt = false) {
+    const groups = [];
+    liveMemos().filter((m) => !m.lock && (includePrompt || m.kind !== 'prompt')).sort((a, b) => b.edited - a.edited).forEach((m) => {
+      const items = [];
+      let secTitle = '';
+      m.blocks.forEach((b, idxInMemo) => {
+        if (isHead(b.t)) { const ht = textOf(b).split('\n')[0].trim(); if (ht && ht !== m.title) secTitle = ht; return; }
+        if (b.t === 'todo' && !b.c) {
+          const txt = textOf(b).replace(/\n+/g, ' ').trim();
+          if (txt) items.push({ id: b.id, text: txt.slice(0, 220), sec: secTitle, pr: cleanPrio(b.pr), pin: Boolean(b.pin), ord: idxInMemo });
+        }
+      });
+      if (items.length) {
+        items.sort((a, b) => (Number(b.pin) - Number(a.pin)) || (prioRank(b.pr) - prioRank(a.pr)) || (a.ord - b.ord));
+        groups.push({ memo: m, items });
+      }
+    });
+    return groups;
+  }
+  function toggleNoteChecklistFromBoard(memoId, blockId) {
+    const m = S.memos.get(memoId);
+    if (!m || m.lock || m.trashed) return false;
+    const bi = m.blocks.findIndex((x) => x.id === blockId && x.t === 'todo');
+    if (bi < 0) return false;
+    const prevBlocks = m.blocks.slice();
+    const b = m.blocks[bi];
+    const nextDone = !b.c;
+    let next = m.blocks.slice();
+    next[bi] = nextDone ? { ...b, c: 1, d: Date.now() } : { id: b.id, t: 'todo', h: b.h, ...(b.pr ? { pr: cleanPrio(b.pr) } : {}), ...(b.pin ? { pin: 1 } : {}) };
+    const g = groupRange(next, bi);
+    if (g) next = sortGroup(next, g[0], g[1]);
+    m.blocks = next;
+    if (ed.memo && ed.memo.id === m.id) ed.blocks = next;
+    touch(m);
+    if (S.ui.folder === '*todos') { paintTodoCats(); paintTodoBoard(); }
+    toast(nextDone ? `已在《${nameOf(m)}》中勾为已完成` : '已改回未完成', {
+      label: '撤销',
+      run: () => { m.blocks = prevBlocks; if (ed.memo && ed.memo.id === m.id) ed.blocks = prevBlocks; touch(m); if (S.ui.folder === '*todos') { paintTodoCats(); paintTodoBoard(); } },
+    });
+    return true;
+  }
+
+  function dueLabelInfo(due) {
+    if (!due) return null;
+    const d = parseDay(due);
+    if (!d) return null;
+    const diff = dayDiff(d, today());
+    const p = PL();
+    const info = p ? p.day(due) : null;
+    const wk = info && info.week ? ` · 第${info.week}周` : '';
+    if (diff < 0) return { text: `已逾期 ${-diff} 天（${md(d)}）`, cls: 'is-overdue' };
+    if (diff === 0) return { text: `今天 · ${weekName(d)}${wk}`, cls: 'is-today' };
+    if (diff === 1) return { text: `明天 · ${weekName(d)}${wk}`, cls: '' };
+    return { text: `${md(d)} · ${weekName(d)}${wk}`, cls: '' };
+  }
+
+  const TD_VIEWS = [
+    ['all', 'tasks', '', '全部待办', '个人待办清单与排期汇总'],
+    ['today', 'calendar', 'is-today', '今天与逾期', '今日到期与需优先补办事项'],
+    ['upcoming', 'week', '', '近期计划', '已设未来截止日期的事项'],
+    ['star', 'star', 'is-star', '星标重要', '标为重点跟进的核心事项'],
+    ['notes', 'notes', 'is-notes', '笔记内清单', '自动汇总各篇笔记里的未勾清单'],
+    ['done', 'check', 'is-done', '已完成归档', '已勾完归档的历史待办'],
+  ];
+
+  function paintTodoCats() {
+    if (!ed.view || S.ui.folder !== '*todos') return;
+    const host = $('[data-mm-items]', ed.view);
+    const tc = todoCounts();
+    $('[data-mm-list-title]', ed.view).textContent = '待办事项';
+    $('[data-mm-list-count]', ed.view).textContent = `未完成 ${tc.open} 项 · 已完成 ${tc.done} 项`;
+    const newBtn = $('[data-mm-new]', ed.view);
+    newBtn.hidden = false;
+    newBtn.title = '添加新待办事项';
+    newBtn.setAttribute('aria-label', '添加新待办事项');
+    const numMap = { all: tc.open, today: tc.todayAndOverdue, upcoming: tc.upcoming, star: tc.star, notes: tc.notesOpen, done: tc.done };
+    const taskTags = new Map();
+    S.todos.items.filter((x) => !x.done && x.tag).forEach((x) => { taskTags.set(x.tag, (taskTags.get(x.tag) || 0) + 1); });
+    const tagRow = taskTags.size
+      ? `<h3 class="mm-gh">按待办标签筛选</h3><div class="mm-side-tags" style="padding:2px 6px 10px">${Array.from(taskTags.entries()).map(([tg, n]) => `<button type="button" class="mm-stag" data-td-tagpick="${esc(tg)}" aria-pressed="${S.ui.tdTag.toLowerCase() === tg.toLowerCase()}"><span>#${esc(tg)}</span><small>${n}</small></button>`).join('')}</div>`
+      : '';
+    host.innerHTML = `<div class="mm-td-cats" role="navigation" aria-label="待办事项分类">${TD_VIEWS.map(([k, ic, cls, name, sub]) => `<button type="button" class="mm-td-cat" data-td-view="${k}" aria-current="${S.ui.tdFilter === k}"><span class="mm-td-cat-ico ${cls}">${I[ic]}</span><span class="mm-td-cat-txt"><b>${esc(name)}</b><small>${esc(sub)}</small></span><span class="mm-td-cat-num">${numMap[k] || 0}</span></button>`).join('')}</div>${tagRow}`;
+  }
+
+  function paintTodoBoard(opts = {}) {
+    const board = ed.view && $('[data-mm-tboard]', ed.view);
+    if (!board || S.ui.folder !== '*todos') return;
+    const prevAddIn = $('[data-td-in]', board);
+    const draftText = opts.clearDraftText ? '' : (prevAddIn ? prevAddIn.value : '');
+    const prevSearch = document.activeElement && document.activeElement.matches('[data-td-q]') ? document.activeElement : null;
+    const searchSel = prevSearch ? [prevSearch.selectionStart, prevSearch.selectionEnd] : null;
+    const f = S.ui.tdFilter || 'all';
+    const viewMeta = TD_VIEWS.find((x) => x[0] === f) || TD_VIEWS[0];
+    const keyToday = ymd(today());
+    const keyTomorrow = ymd(addDays(today(), 1));
+    const nextMon = ymd(addDays(mondayOf(today()), 7));
+    const p = PL();
+    const todayInfo = p ? p.day(keyToday) : null;
+    const weekStr = `${md(today())} ${weekName(today())}${todayInfo && todayInfo.week ? ` · 第${todayInfo.week}周` : ''}`;
+    const tc = todoCounts();
+
+    let bodyHtml = '';
+    if (f === 'notes') {
+      const groups = noteChecklistItems(S.ui.tdIncPrompt);
+      bodyHtml = `<div class="mm-td-notebar"><span>自动汇总各篇未上锁笔记中的未完成核对清单（勾选直接同步回原笔记，点击条目跳回原笔记位置）</span>`
+        + `<button type="button" class="mm-td-qpill" data-td-inc-prompt aria-pressed="${S.ui.tdIncPrompt}">${S.ui.tdIncPrompt ? '✓ 已含 prompt 清单' : '不含 prompt 清单'}</button></div>`
+        + (groups.length
+          ? groups.map(({ memo, items }) => `<section class="mm-td-group"><div class="mm-td-gh"><span>《${esc(nameOf(memo))}》${memo.folder ? ` · ${esc(memo.folder)}` : ''}${memo.tags && memo.tags.length ? ` · ${memo.tags.map((t) => `#${esc(t)}`).join(' ')}` : ''}</span><span>${items.length} 项未完成</span></div>`
+            + `<div class="mm-td-list">${items.map((it) => {
+              const pInfo = it.pr ? TODO_PRIOS[it.pr] : null;
+              return `<div class="mm-td-card${it.pin || it.pr === 'red' || it.pr === 'amber' ? ' is-star' : ''}"${pInfo ? ` style="border-left-color:${pInfo.color}"` : ''}><button type="button" class="mm-td-ck"${it.pr ? ` data-pr="${esc(it.pr)}"` : ''} data-td-note-ck="${esc(memo.id)}|${esc(it.id)}" aria-pressed="false" title="勾为已完成（同步回原笔记）">${I.copied}</button>`
+                + `<div class="mm-td-main"><div class="mm-td-title">${esc(it.text)}</div><div class="mm-td-meta">${it.pin ? `<span class="mm-td-pinpill">${I.pinFill}<span>已置顶</span></span>` : ''}${pInfo ? `<span class="mm-td-prio is-${esc(it.pr)}"><i class="mm-pdot"></i><span>${esc(pInfo.label)}</span></span>` : ''}${it.sec ? `<span class="mm-td-due" style="cursor:default">${esc(it.sec)}</span>` : ''}<button type="button" class="mm-td-link" data-td-open-memo="${esc(memo.id)}|${esc(it.id)}"><span>打开原笔记段落</span>${I.jump}</button></div></div><div></div></div>`;
+            }).join('')}</div></section>`).join('')
+          : '<div class="mm-td-empty"><b>各篇笔记里的核对清单都已完成</b><span>在“上课内容”或“普通笔记”里插入核对清单，未勾完的条目会自动汇总到这里。</span></div>');
+    } else {
+      const kw = (S.ui.tdQ || '').trim().toLowerCase();
+      const tagLow = (S.ui.tdTag || '').trim().toLowerCase();
+      const match = (it) => {
+        if (tagLow && (it.tag || '').toLowerCase() !== tagLow) return false;
+        if (kw && !`${it.text} ${it.note || ''} ${it.tag || ''}`.toLowerCase().includes(kw)) return false;
+        if (f === 'today') return !it.done && Boolean(it.due && it.due <= keyToday);
+        if (f === 'upcoming') return !it.done && Boolean(it.due && it.due > keyToday);
+        if (f === 'star') return !it.done && Boolean(it.star);
+        if (f === 'done') return Boolean(it.done);
+        return true;
+      };
+      const allMatched = S.todos.items.filter(match);
+      const openList = allMatched.filter((x) => !x.done);
+      const doneList = allMatched.filter((x) => x.done).sort((a, b) => (b.doneAt - a.doneAt) || (b.edited - a.edited));
+
+      const sortFn = (a, b) => {
+        if (S.ui.tdSort === 'star' && a.star !== b.star) return b.star - a.star;
+        if (S.ui.tdSort === 'new') return (b.created - a.created);
+        const da = a.due || '9999-99-99';
+        const db = b.due || '9999-99-99';
+        if (da !== db) return da < db ? -1 : 1;
+        if (a.star !== b.star) return b.star - a.star;
+        return b.created - a.created;
+      };
+      openList.sort(sortFn);
+
+      const renderCard = (it) => {
+        const dueInfo = dueLabelInfo(it.due);
+        const linked = it.memoId && S.memos.has(it.memoId) && !S.memos.get(it.memoId).gone ? S.memos.get(it.memoId) : null;
+        const editing = ed.tdEdit === it.id;
+        if (editing) {
+          return `<div class="mm-td-card${it.star ? ' is-star' : ''}" data-td-id="${esc(it.id)}">
+            <button type="button" class="mm-td-ck" data-td-ck="${esc(it.id)}" aria-pressed="${it.done}">${I.copied}</button>
+            <form class="mm-td-editbox" data-td-edit-form="${esc(it.id)}">
+              <input type="text" name="text" maxlength="400" required value="${esc(it.text)}" placeholder="待办事项内容">
+              <input type="text" name="note" maxlength="1000" value="${esc(it.note || '')}" placeholder="补充备注说明（选填）">
+              <div class="mm-td-editrow">
+                <label style="font-size:12px;color:var(--mm-muted)">截止：<input type="date" class="mm-td-datein" name="due" value="${esc(it.due || '')}"></label>
+                <input type="text" class="mm-td-miniin" name="tag" maxlength="24" value="${esc(it.tag || '')}" placeholder="#标签（选填）">
+                <div style="margin-left:auto;display:flex;gap:6px">
+                  <button type="button" class="mm-td-qpill" data-td-edit-cancel>取消</button>
+                  <button type="submit" class="mm-td-addbtn" style="height:30px;padding:0 14px;font-size:13px">保存</button>
+                </div>
+              </div>
+            </form>
+          </div>`;
+        }
+        return `<div class="mm-td-card${it.star ? ' is-star' : ''}${it.done ? ' is-done' : ''}" data-td-id="${esc(it.id)}">
+          <button type="button" class="mm-td-ck" data-td-ck="${esc(it.id)}" aria-pressed="${it.done}" aria-label="${it.done ? '标为未完成' : '完成待办'}">${I.copied}</button>
+          <div class="mm-td-main">
+            <div class="mm-td-title" data-td-dbl="${esc(it.id)}">${esc(it.text)}</div>
+            ${it.note ? `<p class="mm-td-sub">${esc(it.note)}</p>` : ''}
+            ${(dueInfo || it.tag || linked) ? `<div class="mm-td-meta">
+              ${dueInfo ? `<button type="button" class="mm-td-due ${dueInfo.cls}" data-td-edit="${esc(it.id)}" title="点击修改截止日期">${I.calendar}<span>${esc(dueInfo.text)}</span></button>` : ''}
+              ${it.tag ? `<button type="button" class="mm-td-tag" data-td-tagpick="${esc(it.tag)}">#${esc(it.tag)}</button>` : ''}
+              ${linked ? `<button type="button" class="mm-td-link" data-td-open-memo="${esc(linked.id)}|${esc(it.blockId || '')}" title="打开关联笔记《${esc(nameOf(linked))}》"><span>《${esc(nameOf(linked))}》</span>${I.jump}</button>` : ''}
+            </div>` : ''}
+          </div>
+          <div class="mm-td-acts">
+            <button type="button" class="mm-td-actbtn${it.star ? ' is-starred' : ''}" data-td-star="${esc(it.id)}" title="${it.star ? '取消重要星标' : '标为重要'}" aria-label="重要星标">${it.star ? I.starFill : I.star}</button>
+            <button type="button" class="mm-td-actbtn" data-td-edit="${esc(it.id)}" title="编辑待办" aria-label="编辑">${I.compose}</button>
+            <button type="button" class="mm-td-actbtn is-del" data-td-del="${esc(it.id)}" title="删除待办" aria-label="删除">${I.x}</button>
+          </div>
+        </div>`;
+      };
+
+      const composerHtml = f !== 'done' ? `<form class="mm-td-composer" data-td-add-form>
+        <div class="mm-td-addrow">
+          <input type="text" data-td-in maxlength="400" value="${esc(draftText)}" placeholder="添加待办事项（如：上传习经第八章课件、核对期中平时分），回车立即添加…" aria-label="新建待办事项" autocomplete="off">
+          <button type="submit" class="mm-td-addbtn">＋ 添加待办</button>
+        </div>
+        <div class="mm-td-quickrow">
+          <button type="button" class="mm-td-qpill" data-td-qdue="${keyToday}" aria-pressed="${tdDraft.due === keyToday}">今天</button>
+          <button type="button" class="mm-td-qpill" data-td-qdue="${keyTomorrow}" aria-pressed="${tdDraft.due === keyTomorrow}">明天</button>
+          <button type="button" class="mm-td-qpill" data-td-qdue="${nextMon}" aria-pressed="${tdDraft.due === nextMon}">下周一</button>
+          <input type="date" class="mm-td-datein" data-td-due-in value="${esc(tdDraft.due)}" aria-label="截止日期">
+          ${tdDraft.due ? `<button type="button" class="mm-td-qpill" data-td-qdue="">清除日期</button>` : ''}
+          <button type="button" class="mm-td-qpill is-star" data-td-qstar aria-pressed="${tdDraft.star}">★ 重要</button>
+          <input type="text" class="mm-td-miniin" data-td-tag-in maxlength="24" value="${esc(tdDraft.tag || S.ui.tdTag)}" placeholder="#标签（选填）" aria-label="待办标签">
+          <input type="text" class="mm-td-miniin is-note" data-td-note-in maxlength="400" value="${esc(tdDraft.note)}" placeholder="备注说明（选填）" aria-label="待办备注">
+        </div>
+      </form>` : '';
+
+      let groupsHtml = '';
+      if (f === 'done') {
+        groupsHtml = doneList.length
+          ? `<section class="mm-td-group"><div class="mm-td-gh"><span>已完成归档（${doneList.length} 项）</span></div><div class="mm-td-list">${doneList.map(renderCard).join('')}</div></section>`
+          : '<div class="mm-td-empty"><b>还没有已完成的待办事项</b><span>勾选完成的事项会自动归档到这里。</span></div>';
+      } else {
+        if (S.ui.tdSort === 'due' && f === 'all') {
+          const buckets = [
+            ['已逾期', 'is-overdue', openList.filter((x) => x.due && x.due < keyToday)],
+            ['今天到期', 'is-today', openList.filter((x) => x.due === keyToday)],
+            ['近期计划', '', openList.filter((x) => x.due && x.due > keyToday)],
+            ['未设截止日期', '', openList.filter((x) => !x.due)],
+          ].filter((b) => b[2].length > 0);
+          groupsHtml = buckets.map(([lbl, cls, arr]) => `<section class="mm-td-group"><div class="mm-td-gh ${cls}"><span>${esc(lbl)}</span><span>${arr.length} 项</span></div><div class="mm-td-list">${arr.map(renderCard).join('')}</div></section>`).join('');
+        } else if (openList.length) {
+          groupsHtml = `<section class="mm-td-group"><div class="mm-td-gh"><span>待完成事项</span><span>${openList.length} 项</span></div><div class="mm-td-list">${openList.map(renderCard).join('')}</div></section>`;
+        }
+        if (!openList.length) {
+          groupsHtml = `<div class="mm-td-empty"><b>${kw || tagLow ? '没有匹配的待办事项' : f === 'today' ? '今天没有待办或逾期事项，轻松一下' : '当前列表暂无未完成待办'}</b><span>在上方输入框打字并按回车，即可随时记下一条待办。</span></div>`;
+        }
+        if (f === 'all' && doneList.length) {
+          groupsHtml += `<div style="margin-top:16px"><button type="button" class="mm-td-foldDone" data-td-done-fold>${S.ui.tdDoneOpen ? '▾ 收起已完成' : '▸ 展开已完成'}（${doneList.length} 项）</button>`
+            + (S.ui.tdDoneOpen ? `<div class="mm-td-list">${doneList.map(renderCard).join('')}</div>` : '') + '</div>';
+        }
+      }
+
+      const tagFilterBanner = S.ui.tdTag
+        ? `<div class="mm-tagfilter" style="margin:0 0 12px"><span class="mm-tagfilter-lbl">正在按待办标签筛选：</span><span class="mm-tf-pill">#${esc(S.ui.tdTag)}</span><button type="button" class="mm-tf-clear" data-td-tagclear>清除标签筛选</button></div>`
+        : '';
+      bodyHtml = composerHtml + tagFilterBanner + groupsHtml;
+    }
+
+    board.innerHTML = `
+      <header class="mm-td-top">
+        <div class="mm-td-head">
+          <button type="button" class="mm-iconbtn mm-back" data-mm-go="list" aria-label="返回待办分类">${I.back}<span>分类</span></button>
+          <h2>${esc(viewMeta[3])}</h2>
+          <span class="mm-td-weekpill">${esc(weekStr)}</span>
+        </div>
+        <div class="mm-td-ctrls">
+          ${f !== 'notes' ? `<input type="search" class="mm-td-search" data-td-q value="${esc(S.ui.tdQ)}" placeholder="搜索待办…" aria-label="搜索待办事项">
+          <select class="mm-td-sort" data-td-sort aria-label="待办排序">
+            <option value="due"${S.ui.tdSort === 'due' ? ' selected' : ''}>按截止日期排序</option>
+            <option value="star"${S.ui.tdSort === 'star' ? ' selected' : ''}>重要星标优先</option>
+            <option value="new"${S.ui.tdSort === 'new' ? ' selected' : ''}>按最新创建排序</option>
+          </select>` : ''}
+          ${tc.done > 0 && (f === 'done' || f === 'all') ? `<button type="button" class="mm-td-clearbtn" data-td-clear-done>清理已完成 (${tc.done})</button>` : ''}
+        </div>
+      </header>
+      <div class="mm-td-scroll"><div class="mm-td-inner">${bodyHtml}</div></div>`;
+
+    if (opts.keepSearchFocus || searchSel) {
+      const qIn = $('[data-td-q]', board);
+      if (qIn) {
+        try {
+          qIn.focus({ preventScroll: true });
+          if (searchSel && searchSel[0] != null) qIn.setSelectionRange(searchSel[0], searchSel[1]);
+        } catch (e) { /* ignore */ }
+      }
+    } else if (opts.focusAdd) {
+      const inp = $('[data-td-in]', board);
+      if (inp) requestAnimationFrame(() => {
+        try {
+          inp.focus({ preventScroll: true });
+          const len = inp.value.length;
+          inp.setSelectionRange(len, len);
+        } catch (e) { inp.focus(); }
+      });
+    }
+  }
+
+  // 从当前打开的笔记（或选中文字/当前段落）一键加入待办事项并自动绑定回跳链接
+  function askAddTodoFromMemo() {
+    const m = ed.memo;
+    if (!m || shut(m)) { toast('请先打开一篇笔记。'); return; }
+    endIme();
+    syncDom('type');
+    let preText = '';
+    let linkBlock = '';
+    const sel = getSel() || ed.sel;
+    if (sel && !sel.collapsed) {
+      const [a, b] = ordered(sel);
+      const blk = blockOf(a.id);
+      if (blk) {
+        linkBlock = blk.id;
+        preText = a.id === b.id ? plain(sliceRuns(runsOf(blk.h), a.off, b.off)).trim() : textOf(blk).trim();
+      }
+    } else if (sel && sel.focus) {
+      const blk = blockOf(sel.focus.id);
+      if (blk && blk !== ed.blocks[0] && textOf(blk).trim()) {
+        linkBlock = blk.id;
+        preText = textOf(blk).split('\n')[0].trim();
+      }
+    }
+    if (!preText) preText = nameOf(m);
+    const keyToday = ymd(today());
+    const keyTomorrow = ymd(addDays(today(), 1));
+    const nextMon = ymd(addDays(mondayOf(today()), 7));
+    const defTag = (m.tags && m.tags[0]) || '';
+    const refBlk = linkBlock ? blockOf(linkBlock) : null;
+    const defStar = Boolean(refBlk && (refBlk.pin || refBlk.pr === 'red' || refBlk.pr === 'amber'));
+    dlg(`<form method="dialog" data-f novalidate><h2>加入待办事项</h2><p class="tw-hint">将自动关联到当前笔记《${esc(nameOf(m))}》，后续在“待办事项”中点一下即可跳回这篇笔记。</p>
+      <label>待办内容<input type="text" maxlength="400" required value="${esc(preText.slice(0, 200))}" data-td-dlg-text></label>
+      <label>截止日期（选填）<input type="date" value="${esc(keyToday)}" data-td-dlg-due></label>
+      <div class="mm-quick">
+        <button type="button" data-q="${keyToday}" aria-pressed="true">今天</button>
+        <button type="button" data-q="${keyTomorrow}">明天</button>
+        <button type="button" data-q="${nextMon}">下周一</button>
+        <button type="button" data-q="">不设日期</button>
+      </div>
+      <label>标签（选填）<input type="text" maxlength="24" value="${esc(defTag)}" placeholder="如：备课、命题" data-td-dlg-tag></label>
+      <label class="mm-check" style="margin-top:12px;--c:#cf9222"><input type="checkbox" data-td-dlg-star${defStar ? ' checked' : ''}><i></i><span><b>★ 标为重要待办</b><small>在“星标重要”与列表前排优先醒目展示</small></span></label>
+      <p class="tw-error" data-err></p>
+      <div class="tw-actions"><button type="submit" class="tw-primary">加入待办事项</button><button type="button" class="tw-secondary" data-dlg-close>取消</button></div></form>`, (d) => {
+      const tIn = $('[data-td-dlg-text]', d);
+      const dueIn = $('[data-td-dlg-due]', d);
+      tIn.focus();
+      tIn.select();
+      const syncQuick = () => $$('[data-q]', d).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.q === dueIn.value)));
+      dueIn.addEventListener('input', syncQuick);
+      $$('[data-q]', d).forEach((b) => b.addEventListener('click', () => { dueIn.value = b.dataset.q; syncQuick(); }));
+      $('[data-f]', d).addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const text = tIn.value.trim();
+        if (!text) { $('[data-err]', d).textContent = '请填写待办内容。'; return; }
+        addTodoItem({
+          text,
+          due: dueIn.value,
+          tag: cleanTag($('[data-td-dlg-tag]', d).value),
+          star: $('[data-td-dlg-star]', d).checked,
+          memoId: m.id,
+          blockId: linkBlock,
+        });
+        d.close();
+        toast('已加入“待办事项”', {
+          label: '去查看',
+          run: () => { S.ui.folder = '*todos'; S.ui.tdFilter = 'all'; saveUi(); paintFolders(); paintList(); setView('editor'); },
+        });
+      });
+    });
   }
   // ---------------- 字数（时间后面“共N字”，选中时“已选N字／共M字”；点开是“字数统计”小面板） ----------------
   let wcTimer = 0;
@@ -4597,6 +5805,13 @@
     const m = S.memos.get(id);
     if (!m) return;
     checkIdle();
+    if (S.ui.folder === '*todos') {
+      S.ui.folder = m.trashed ? '*trash' : '*all';
+      ed.view.classList.remove('is-todos');
+      const tb = $('[data-mm-tboard]', ed.view);
+      if (tb) tb.hidden = true;
+    }
+    ed.tagAdding = false;
     if (!ed.memo || ed.memo.id !== id) $('[data-mm-toast]', ed.view).hidden = true;   // 上一篇的提示（上面可能有“撤销”）不带到这一篇来
     if (ed.memo && ed.memo.id !== id) { endIme(); syncDom('type'); if (!dropIfBlank(ed.memo) && S.unwritten.size) flushWrite(); }
     if (ed.search) { ed.search = null; ed.filtered = new Set(); $('[data-mm-sbar]', ed.view).hidden = true; }
@@ -4628,6 +5843,7 @@
     if (S.ui.toc && window.innerWidth > 1100 && $('[data-mm-toc]', ed.view).hidden) toggleToc(true);
     paintNotice();
     paintWhen();
+    paintTagBar();
     paintStatus();
     paintUndo();
     paintLock();
@@ -4659,12 +5875,13 @@
     afterChange();
   }
   function newMemo(opts = {}) {
-    const m = fixMemo({ id: newMemoId(), folder: opts.folder != null ? opts.folder : (S.ui.folder.startsWith('*') ? '' : S.ui.folder), pinned: false, blocks: opts.blocks || [newBlock('h1')], kind: opts.kind || '', created: Date.now(), edited: Date.now(), ver: 0, dirty: true });
+    const inheritTags = opts.tags != null ? cleanTags(opts.tags) : (S.ui.tags && S.ui.tags.length && S.ui.folder !== '*todos' && S.ui.folder !== '*trash' ? cleanTags(S.ui.tags) : []);
+    const m = fixMemo({ id: newMemoId(), folder: opts.folder != null ? opts.folder : (S.ui.folder.startsWith('*') ? '' : S.ui.folder), pinned: false, blocks: opts.blocks || [newBlock('h1')], kind: opts.kind || '', tags: inheritTags, created: Date.now(), edited: Date.now(), ver: 0, dirty: true });
     m.title = memoTitle(m.blocks);
     S.memos.set(m.id, m);
     S.unwritten.add(m.id);
     if (S.ui.q) { S.ui.q = ''; const q = $('[data-mm-q]', ed.view); if (q) q.value = ''; }
-    if (S.ui.folder === '*trash') S.ui.folder = '*all';
+    if (S.ui.folder === '*trash' || S.ui.folder === '*todos') S.ui.folder = '*all';
     paintFolders();
     paintList();
     selectMemo(m.id, opts.caret ? { caret: opts.caret } : { focusEnd: true });
@@ -4778,6 +5995,7 @@
     if (h.textContent !== title) h.textContent = title;
     paintNotice();
     paintWhen();
+    paintTagBar();
     paintStatus();
     paintUndo();
     paintLock();
@@ -5064,8 +6282,8 @@
   function wireUi() {
     const view = ed.view;
     view.addEventListener('mousedown', (event) => {
-      // 工具栏、目录、提示里的按钮不抢正文的光标
-      if (event.target.closest('.mm-tools button, .mm-toc button, [data-mm-status], [data-mm-wc], [data-mm-moretools], [data-mm-lock]')) event.preventDefault();
+      // 工具栏、目录、提示、标签建议里的按钮不抢输入框或正文的光标
+      if (event.target.closest('.mm-tools button, .mm-toc button, [data-mm-status], [data-mm-wc], [data-mm-moretools], [data-mm-lock], .mm-tag-sug, .mm-tagchip-x')) event.preventDefault();
     });
     view.addEventListener('click', (event) => {
       const t = event.target;
@@ -5073,7 +6291,18 @@
       if (go) { setView(go.dataset.mmGo); return; }
       if (t.closest('[data-mm-exit]')) { if (TAB) exitTab(); else close(); return; }
       const fresh = t.closest('[data-mm-new]');
-      if (fresh) { openMenu(fresh, 'new'); return; }
+      if (fresh) {
+        if (S.ui.folder === '*todos' && !S.ui.q.trim()) {
+          if (S.ui.tdFilter === 'notes' || S.ui.tdFilter === 'done') S.ui.tdFilter = 'all';
+          saveUi();
+          paintTodoCats();
+          setView('editor');
+          paintTodoBoard({ focusAdd: true });
+          return;
+        }
+        openMenu(fresh, 'new');
+        return;
+      }
       const lockBtn = t.closest('[data-mm-lock]');
       if (lockBtn) { lockClick(lockBtn); return; }
       if (t.closest('[data-shut-forgot]')) { askForgot(); return; }
@@ -5085,13 +6314,88 @@
       if (folder) {
         S.ui.folder = folder.dataset.folder;
         S.ui.q = '';
+        S.ui.tags = [];
         $('[data-mm-q]', view).value = '';
         saveUi();
         paintFolders();
         paintList();
-        setView('list');
+        setView(S.ui.folder === '*todos' && !window.matchMedia('(max-width: 760px)').matches ? 'editor' : 'list');
         return;
       }
+      // 笔记标签栏与左/中栏标签筛选交互（阶段 422）
+      if (t.closest('[data-mm-tag-open]')) { paintTagBar(true); return; }
+      const tagDel = t.closest('[data-mm-tag-del]');
+      if (tagDel) { removeTagFromMemo(tagDel.dataset.mmTagDel, Boolean(ed.tagAdding)); return; }
+      const tagChoose = t.closest('[data-mm-tag-choose]');
+      if (tagChoose) { addTagToMemo(tagChoose.dataset.mmTagChoose, true); return; }
+      const tagPick = t.closest('[data-mm-tag-pick]');
+      if (tagPick) { filterByTag(tagPick.dataset.mmTagPick, event.shiftKey); return; }
+      const sideTag = t.closest('[data-mm-side-tag]');
+      if (sideTag) { filterByTag(sideTag.dataset.mmSideTag, event.shiftKey); return; }
+      const tfRm = t.closest('[data-mm-tf-rm]');
+      if (tfRm) { filterByTag(tfRm.dataset.mmTfRm, true); return; }
+      const tfAdd = t.closest('[data-mm-tf-add]');
+      if (tfAdd) { filterByTag(tfAdd.dataset.mmTfAdd, true); return; }
+      if (t.closest('[data-mm-tag-clear]')) { clearTagFilter(); return; }
+
+      // 待办事项工作区交互（阶段 422）
+      const tdView = t.closest('[data-td-view]');
+      if (tdView) { S.ui.tdFilter = tdView.dataset.tdView; ed.tdEdit = ''; saveUi(); paintTodoCats(); paintTodoBoard(); setView('editor'); return; }
+      const tdTagPick = t.closest('[data-td-tagpick]');
+      if (tdTagPick) {
+        const tg = tdTagPick.dataset.tdTagpick;
+        S.ui.tdTag = (S.ui.tdTag || '').toLowerCase() === tg.toLowerCase() ? '' : tg;
+        saveUi();
+        paintTodoCats();
+        paintTodoBoard();
+        setView('editor');
+        return;
+      }
+      if (t.closest('[data-td-tagclear]')) { S.ui.tdTag = ''; saveUi(); paintTodoCats(); paintTodoBoard(); return; }
+      const tdQdue = t.closest('[data-td-qdue]');
+      if (tdQdue) { tdDraft.due = tdQdue.dataset.tdQdue; paintTodoBoard({ focusAdd: true }); return; }
+      if (t.closest('[data-td-qstar]')) { tdDraft.star = !tdDraft.star; paintTodoBoard({ focusAdd: true }); return; }
+      if (t.closest('[data-td-inc-prompt]')) { S.ui.tdIncPrompt = !S.ui.tdIncPrompt; saveUi(); paintFolders(); paintTodoCats(); paintTodoBoard(); return; }
+      if (t.closest('[data-td-done-fold]')) { S.ui.tdDoneOpen = !S.ui.tdDoneOpen; saveUi(); paintTodoBoard(); return; }
+      const tdCk = t.closest('[data-td-ck]');
+      if (tdCk) {
+        const next = toggleTodoItem(tdCk.dataset.tdCk);
+        if (next) toast(next.done ? '已完成一项待办' : '已改回未完成', { label: '撤销', run: () => toggleTodoItem(next.id) });
+        return;
+      }
+      const tdStar = t.closest('[data-td-star]');
+      if (tdStar) { starTodoItem(tdStar.dataset.tdStar); return; }
+      const tdEdit = t.closest('[data-td-edit]');
+      if (tdEdit) { ed.tdEdit = tdEdit.dataset.tdEdit; paintTodoBoard(); return; }
+      if (t.closest('[data-td-edit-cancel]')) { ed.tdEdit = ''; paintTodoBoard(); return; }
+      const tdDel = t.closest('[data-td-del]');
+      if (tdDel) {
+        const old = deleteTodoItem(tdDel.dataset.tdDel);
+        if (old) toast('已删除一条待办', { label: '撤销', run: () => restoreDeletedTodo(old) });
+        return;
+      }
+      if (t.closest('[data-td-clear-done]')) {
+        const removed = clearCompletedTodos();
+        if (removed.length) toast(`已清理 ${removed.length} 项已完成待办`, { label: '撤销', run: () => removed.forEach(restoreDeletedTodo) });
+        return;
+      }
+      const tdNoteCk = t.closest('[data-td-note-ck]');
+      if (tdNoteCk) {
+        const [mid, bid2] = tdNoteCk.dataset.tdNoteCk.split('|');
+        toggleNoteChecklistFromBoard(mid, bid2);
+        return;
+      }
+      const tdOpenMemo = t.closest('[data-td-open-memo]');
+      if (tdOpenMemo) {
+        const [mid, bid2] = tdOpenMemo.dataset.tdOpenMemo.split('|');
+        S.ui.folder = '*all';
+        saveUi();
+        paintFolders();
+        paintList();
+        selectMemo(mid, bid2 ? { block: bid2 } : {});
+        return;
+      }
+
       const item = t.closest('.mm-item[data-memo]');
       if (item) { selectMemo(item.dataset.memo); return; }
       const cmd = t.closest('[data-mm-cmd]');
@@ -5111,6 +6415,66 @@
       if (step) { stepHit(Number(step.dataset.sbStep)); return; }
       if (t.closest('[data-sb-close]')) { closeSearch(); }
     });
+    view.addEventListener('dblclick', (event) => {
+      const dbl = event.target.closest('[data-td-dbl]');
+      if (dbl) { ed.tdEdit = dbl.dataset.tdDbl; paintTodoBoard(); }
+    });
+    view.addEventListener('submit', (event) => {
+      const addForm = event.target.closest('[data-td-add-form]');
+      if (addForm) {
+        event.preventDefault();
+        const textIn = $('[data-td-in]', addForm);
+        const dueIn = $('[data-td-due-in]', addForm);
+        const tagIn = $('[data-td-tag-in]', addForm);
+        const noteIn = $('[data-td-note-in]', addForm);
+        const text = ((textIn && textIn.value) || '').trim();
+        if (!text) { if (textIn) textIn.focus(); return; }
+        const due = dueIn ? dueIn.value : tdDraft.due;
+        const tag = cleanTag(tagIn ? tagIn.value : tdDraft.tag);
+        const note = ((noteIn && noteIn.value) || '').trim();
+        tdDraft.due = due;
+        tdDraft.tag = tag;
+        tdDraft.note = '';
+        if (textIn) textIn.value = '';
+        if (noteIn) noteIn.value = '';
+        addTodoItem({ text, due, star: tdDraft.star, tag, note });
+        paintTodoBoard({ focusAdd: true, clearDraftText: true });
+        return;
+      }
+      const editForm = event.target.closest('[data-td-edit-form]');
+      if (editForm) {
+        event.preventDefault();
+        const id = editForm.dataset.tdEditForm;
+        const fd = new FormData(editForm);
+        const text = String(fd.get('text') || '').trim();
+        if (!text) return;
+        ed.tdEdit = '';
+        updateTodoItem(id, {
+          text,
+          note: String(fd.get('note') || '').trim(),
+          due: String(fd.get('due') || '').trim(),
+          tag: cleanTag(fd.get('tag')),
+        });
+      }
+    });
+    const onTdSearch = (event) => {
+      if (!event.target.matches('[data-td-q]')) return;
+      if (event.type === 'input' && event.isComposing) return;
+      S.ui.tdQ = event.target.value;
+      paintTodoBoard({ keepSearchFocus: true });
+    };
+    view.addEventListener('input', (event) => {
+      const target = event.target;
+      if (target.matches('[data-td-tag-in]')) { tdDraft.tag = target.value; return; }
+      if (target.matches('[data-td-note-in]')) { tdDraft.note = target.value; return; }
+      if (target.matches('[data-td-q]')) onTdSearch(event);
+    });
+    view.addEventListener('compositionend', onTdSearch);
+    view.addEventListener('change', (event) => {
+      const target = event.target;
+      if (target.matches('[data-td-due-in]')) { tdDraft.due = target.value; paintTodoBoard(); return; }
+      if (target.matches('[data-td-sort]')) { S.ui.tdSort = target.value; saveUi(); paintTodoBoard(); }
+    });
     $('[data-mm-q]', view).addEventListener('input', (event) => {
       S.ui.q = event.target.value;
       paintList();
@@ -5127,7 +6491,7 @@
       const mod = IS_MAC ? event.metaKey : event.ctrlKey;
       if (mod && !event.shiftKey && !event.altKey && (event.key || '').toLowerCase() === 'f' && ed.memo && !ed.dialog.open) { event.preventDefault(); openSearch(null); }
     });
-    document.addEventListener('mousedown', (event) => { if (!ed.pop.hidden && !ed.pop.contains(event.target) && !event.target.closest('[data-mm-menu], [data-folder-menu], [data-mm-new], [data-mm-lock], .mm-scrim')) closeMenu(); });
+    document.addEventListener('mousedown', (event) => { if (!ed.pop.hidden && !ed.pop.contains(event.target) && !event.target.closest('[data-mm-menu], [data-folder-menu], [data-mm-new], [data-mm-lock], [data-todo-prio], .mm-scrim')) closeMenu(); });
     document.addEventListener('mousedown', (event) => { if (!ed.wcPop.hidden && !ed.wcPop.contains(event.target) && !event.target.closest('[data-mm-wc]')) closeWc(); });
     document.addEventListener('touchstart', (event) => { if (!ed.wcPop.hidden && !ed.wcPop.contains(event.target) && !event.target.closest('[data-mm-wc]')) closeWc(); }, { passive: true });
     ed.wcPop.addEventListener('click', (event) => { const go = event.target.closest('[data-wc-go]'); if (go) { closeWc(); goBlock(go.dataset.wcGo); } });
@@ -5175,7 +6539,9 @@
     else if (cmd === 'redo') redo();
     else if (shut(ed.memo)) { if (shutState.pin) shutState.pin.focus(); toast('先输密码打开这一篇。'); }
     else if (cmd === 'find') { if (ed.search && !ed.search.scope) closeSearch(); else openSearch(null); }
+    else if (cmd === 'addtodo') askAddTodoFromMemo();
     else if (ed.readonly) toast('这篇在“最近删除”里，先恢复才能改。');
+    else if (cmd === 'tag') { if (ed.scroll) ed.scroll.scrollTop = 0; paintTagBar(true); }
     else if (cmd === 'todo') toggleChecklist();
     else if (cmd === 'bold') toggleMark('b');
     else if (cmd === 'italic') toggleMark('i');
@@ -5187,9 +6553,12 @@
   function openMenu(button, kind, run, words) {
     endIme();
     syncDom('type');
+    if (kind === 'todoprio') { openTodoPrioMenu(button, null); return; }
     if ((kind === 'style' || kind === 'insert') && shut(ed.memo)) { if (shutState.pin) shutState.pin.focus(); toast('先输密码打开这一篇。'); return; }
     let html = '';
-    if (kind === 'new') {
+    if (kind === 'custom') {
+      html = String(words || '');
+    } else if (kind === 'new') {
       html = `<p class="mm-pop-h">新建笔记</p>${NEW_ITEMS.map(([k, icon, name, line]) => `<button type="button" role="menuitem" data-pop="${k}">${I[icon]}<span><b>${name}</b><small>${line}</small></span></button>`).join('')}`;
       run = (t) => newOfKind(t);
     } else if (kind === 'lock') {
@@ -5228,6 +6597,8 @@
       const held = !m || shut(m) ? ' disabled' : '';   // 锁着的：要看到正文的几项先不能点
       html = `<button type="button" role="menuitem" data-pop="pin"${dis || (m.trashed ? ' disabled' : '')}>${I.pin}<span>${m && m.pinned ? '取消置顶' : '置顶'}</span><kbd></kbd></button>`
         + `<button type="button" role="menuitem" data-pop="move"${dis || (m.trashed ? ' disabled' : '')}>${I.folder}<span>移到文件夹…</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="tags"${held || (m && m.trashed ? ' disabled' : '')}>${I.tag}<span>标签…</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="addtodo"${held || (m && m.trashed ? ' disabled' : '')}>${I.tasks}<span>加入待办事项…</span><kbd></kbd></button>`
         + `<button type="button" role="menuitem" data-pop="versions"${held}>${I.history}<span>旧版本…</span><kbd></kbd></button><hr>`
         + `<p class="mm-pop-h">笔记类型</p>${NEW_ITEMS.map(([k, icon, name]) => `<button type="button" role="menuitemradio" aria-checked="${Boolean(m && !shut(m) && m.kind === k)}" data-pop="kind:${k}" class="${m && !shut(m) && m.kind === k ? 'is-on' : ''}"${held || (m.trashed ? ' disabled' : '')}>${I[icon]}<span>${name}</span><kbd>${m && !shut(m) && m.kind === k ? '✓' : ''}</kbd></button>`).join('')}<hr>`
         + `<button type="button" role="menuitem" data-pop="md"${held}>${I.download}<span>导出 Markdown</span><kbd></kbd></button>`
@@ -5296,9 +6667,11 @@
       paintNotice();
       return;
     }
-    if (shut(m) && ['untag', 'versions', 'md', 'docx', 'print'].includes(act)) { if (shutState.pin) shutState.pin.focus(); toast('先输密码打开这一篇。'); return; }
+    if (shut(m) && ['untag', 'tags', 'addtodo', 'versions', 'md', 'docx', 'print'].includes(act)) { if (shutState.pin) shutState.pin.focus(); toast('先输密码打开这一篇。'); return; }
     if (act === 'pin') { m.pinned = !m.pinned; touchMeta(m); paintList(); toast(m.pinned ? '已置顶' : '已取消置顶'); return; }
     if (act === 'move') { askMove(); return; }
+    if (act === 'tags') { if (m.trashed) { toast('这篇在“最近删除”里，先恢复才能改。'); return; } if (ed.scroll) ed.scroll.scrollTop = 0; paintTagBar(true); return; }
+    if (act === 'addtodo') { askAddTodoFromMemo(); return; }
     if (act === 'versions') { showVersions(); return; }
     if (act === 'md') { exportMarkdown(m); return; }
     if (act === 'docx') { exportWord(m); return; }
@@ -5747,7 +7120,9 @@
           if (!alive() || shut(m)) return;
           if (one1.status !== 'ok') throw new Error('这一版已经不在了');
           picked = one1.version;
-          $('[data-view]', d).innerHTML = versionHtml(cleanBlocks(picked.body && picked.body.blocks));
+          const vTags = cleanTags(picked.body && picked.body.tags);
+          const vTagLine = vTags.length ? `<div style="margin-bottom:8px;font-size:12px;color:var(--mm-accent)">标签：${vTags.map((t) => `#${esc(t)}`).join(' ')}</div>` : '';
+          $('[data-view]', d).innerHTML = vTagLine + versionHtml(cleanBlocks(picked.body && picked.body.blocks));
           $('[data-restore]', d).disabled = false;
         } catch (error) { $('[data-view]', d).textContent = `读不到：${(error && error.message) || error}`; }
       }));
@@ -5761,7 +7136,9 @@
       d.onclose = null;
       d.close();
       m.snap = true;
-      commit('restore', blocks, null, { focus: false, mk: cleanKind(picked.body && picked.body.kind) });
+      commit('restore', blocks, null, { focus: false, mk: cleanKind(picked.body && picked.body.kind), mt: cleanTags(picked.body && picked.body.tags) });
+      paintFolders();
+      paintList();
       toast(`已恢复到${md(new Date(Number(picked.saved_at)))}${hm(Number(picked.saved_at))}的一版（${MOD}Z 可以撤销）`);
     });
   }
@@ -5778,7 +7155,7 @@
       if (b.t === 'hr') return '<hr>';
       const text = esc(textOf(b));
       if (isHead(b.t)) return `<div class="mm-v-${b.t}">${text}</div>`;
-      if (b.t === 'todo') return `<div class="${b.c ? 'mm-v-done' : ''}">${b.c ? '☑' : '☐'} ${text}</div>`;
+      if (b.t === 'todo') return `<div class="${b.c ? 'mm-v-done' : ''}">${b.c ? '☑' : '☐'} ${esc(todoBadgePrefix(b))}${text}</div>`;
       if (b.t === 'ul') return `<div>• ${text}</div>`;
       if (b.t === 'ol') return `<div>· ${text}</div>`;
       return `<div>${text || '&nbsp;'}</div>`;
@@ -5801,18 +7178,26 @@
   }
   function toMarkdown(m) {
     const lines = [];
+    const tagLine = m.tags && m.tags.length ? `> 标签：${m.tags.map((t) => `#${t}`).join(' ')}` : '';
+    let tagInserted = false;
     let n = 0;
     m.blocks.forEach((b, i) => {
       n = b.t === 'ol' ? (i > 0 && m.blocks[i - 1].t === 'ol' ? n + 1 : 1) : 0;
+      if (i === 0 && !isHead(b.t) && tagLine) { lines.push(tagLine, ''); tagInserted = true; }
       if (b.t === 'hr') { lines.push('', '---', ''); return; }
       const parts = mdInline(runsOf(b.h)).split('\n');
       const cont = (indent) => parts.slice(1).map((l) => `${indent}${l}`);
-      if (isHead(b.t)) { lines.push('', `${'#'.repeat(levelOf(b.t))} ${parts.join(' ')}`, ''); return; }
-      if (b.t === 'todo') { lines.push(`- [${b.c ? 'x' : ' '}] ${parts[0]}`, ...cont('  ')); return; }
+      if (isHead(b.t)) {
+        lines.push('', `${'#'.repeat(levelOf(b.t))} ${parts.join(' ')}`, '');
+        if (i === 0 && tagLine && !tagInserted) { lines.push(tagLine, ''); tagInserted = true; }
+        return;
+      }
+      if (b.t === 'todo') { lines.push(`- [${b.c ? 'x' : ' '}] ${todoBadgePrefix(b)}${parts[0]}`, ...cont('  ')); return; }
       if (b.t === 'ul') { lines.push(`- ${parts[0]}`, ...cont('  ')); return; }
       if (b.t === 'ol') { lines.push(`${n}. ${parts[0]}`, ...cont('   ')); return; }
       lines.push(parts.join('  \n'), '');
     });
+    if (tagLine && !tagInserted) lines.unshift(tagLine, '');
     return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
   }
   function exportMarkdown(m) {
@@ -5847,8 +7232,9 @@
   }
   function toWordXml(m) {
     const O = window.ClassLive.office;
+    const tagPart = m.tags && m.tags.length ? ` · 标签：${m.tags.map((t) => `#${t}`).join(' ')}` : '';
     let body = O.para(m.title || '云间笔记', 'title');
-    body += O.para(`云间笔记${m.folder ? ` · ${m.folder}` : ''} · 导出时间：${stamp()}`, 'subtitle');
+    body += O.para(`云间笔记${m.folder ? ` · ${m.folder}` : ''}${tagPart} · 导出时间：${stamp()}`, 'subtitle');
     let n = 0;
     m.blocks.forEach((b, i) => {
       n = b.t === 'ol' ? (i > 0 && m.blocks[i - 1].t === 'ol' ? n + 1 : 1) : 0;
@@ -5859,7 +7245,14 @@
       if (b.t === 'h2') { body += wordPara(wordRuns(O, runs, { bold: true, size: 28, east: '黑体' }), { jc: 'left', before: 180, after: 80, keep: true }); return; }
       if (b.t === 'h3') { body += wordPara(wordRuns(O, runs, { bold: true, size: 24, east: '黑体' }), { jc: 'left', before: 120, after: 60, keep: true }); return; }
       const hang = '<w:ind w:left="480" w:hanging="480"/>';
-      if (b.t === 'todo') { body += wordPara(wordRuns(O, [{ t: b.c ? '☑ ' : '☐ ' }].concat(runs), { color: b.c ? '6D6259' : '' }), { indent: hang }); return; }
+      if (b.t === 'todo') {
+        const pInfo = b.pr ? TODO_PRIOS[b.pr] : null;
+        const badge = todoBadgePrefix(b);
+        const leadColor = b.c ? '6D6259' : pInfo ? pInfo.wordHex : b.pin ? 'A87A2A' : '';
+        const leadXml = wordRuns(O, [{ t: `${b.c ? '☑ ' : '☐ '}${badge}` }], { color: leadColor, bold: Boolean(!b.c && (pInfo || b.pin)) });
+        body += wordPara(leadXml + wordRuns(O, runs, { color: b.c ? '6D6259' : '' }), { indent: hang });
+        return;
+      }
       if (b.t === 'ul') { body += wordPara(wordRuns(O, [{ t: '• ' }].concat(runs)), { indent: hang }); return; }
       if (b.t === 'ol') { body += wordPara(wordRuns(O, [{ t: `${n}. ` }].concat(runs)), { indent: hang }); return; }
       body += wordPara(wordRuns(O, runs), { indent: plain(runs).trim() ? '<w:ind w:firstLine="480"/>' : '' });
@@ -5878,14 +7271,19 @@
     let box = $('.mm-print');
     if (!box) { box = document.createElement('div'); box.className = 'mm-print'; document.body.appendChild(box); }
     let n = 0;
-    box.innerHTML = `<h1>${esc(m.title || '云间笔记')}</h1><p class="mm-p-meta">云间笔记${m.folder ? ` · ${esc(m.folder)}` : ''} · 打印时间：${stamp()}</p>`
+    const tagPart = m.tags && m.tags.length ? ` · 标签：${m.tags.map((t) => `#${esc(t)}`).join(' ')}` : '';
+    box.innerHTML = `<h1>${esc(m.title || '云间笔记')}</h1><p class="mm-p-meta">云间笔记${m.folder ? ` · ${esc(m.folder)}` : ''}${tagPart} · 打印时间：${stamp()}</p>`
       + m.blocks.map((b, i) => {
         n = b.t === 'ol' ? (i > 0 && m.blocks[i - 1].t === 'ol' ? n + 1 : 1) : 0;
         if (b.t === 'hr') return '<hr>';
         const inner = htmlOf(runsOf(b.h));
         if (i === 0 && isHead(b.t) && textOf(b).trim() === (m.title || '').trim()) return '';
         if (isHead(b.t)) return `<p class="mm-p-${b.t}">${inner}</p>`;
-        if (b.t === 'todo') return `<p class="mm-p-item${b.c ? ' mm-p-done' : ''}">${b.c ? '☑' : '☐'} ${inner}</p>`;
+        if (b.t === 'todo') {
+          const pInfo = b.pr ? TODO_PRIOS[b.pr] : null;
+          const badge = b.pin || pInfo ? `<strong style="color:${pInfo ? pInfo.color : '#a87a2a'}">${esc(todoBadgePrefix(b))}</strong>` : '';
+          return `<p class="mm-p-item${b.c ? ' mm-p-done' : ''}">${b.c ? '☑' : '☐'} ${badge}${inner}</p>`;
+        }
         if (b.t === 'ul') return `<p class="mm-p-item">• ${inner}</p>`;
         if (b.t === 'ol') return `<p class="mm-p-item">${n}. ${inner}</p>`;
         return `<p>${inner || '&nbsp;'}</p>`;
@@ -5903,7 +7301,7 @@
       m.blocks.forEach((b, i) => {
         if (!isHead(b.t) || b.date !== key) return;
         const end = sectionEnd(m.blocks, i);
-        const items = m.blocks.slice(i + 1, end).filter((x) => x.t !== 'hr' && textOf(x).trim()).map((x) => ({ id: x.id, t: x.t, c: Boolean(x.c), text: textOf(x).replace(/\n+/g, ' ').slice(0, 160) }));
+        const items = m.blocks.slice(i + 1, end).filter((x) => x.t !== 'hr' && textOf(x).trim()).map((x) => ({ id: x.id, t: x.t, c: Boolean(x.c), text: `${todoBadgePrefix(x)}${textOf(x).replace(/\n+/g, ' ')}`.slice(0, 160) }));
         out.push({ memo: m.id, title: m.title || '新笔记', head: b.id, headText: textOf(b).split('\n')[0], items, edited: m.edited });
       });
     });
@@ -5920,6 +7318,10 @@
       const form = day && day.querySelector('[data-pl-ev-form]');
       if (form) day.insertBefore(box, form); else if (day && day.nextSibling) side.insertBefore(box, day.nextSibling); else side.appendChild(box);
       box.addEventListener('click', (event) => {
+        const tdCk = event.target.closest('[data-memo-tdck]');
+        if (tdCk) { toggleTodoItem(tdCk.dataset.memoTdck); renderPlannerDay(side, box.dataset.day || key); return; }
+        const tdGo = event.target.closest('[data-memo-todos]');
+        if (tdGo) { openEntry({ todos: tdGo.dataset.memoTodos || 'all' }); return; }
         const go = event.target.closest('[data-memo-goto]');
         if (go) { const [memo, block] = go.dataset.memoGoto.split('|'); openEntry({ memo, block }); return; }
         const add = event.target.closest('[data-memo-newday]');
@@ -5929,11 +7331,16 @@
     box.dataset.day = key;
     if (!S.loaded) { box.innerHTML = `<h3>${I.notes}云间笔记<small>正在读取……</small></h3>`; return; }
     const list = dayItems(key);
+    const dueTodos = S.todos.items.filter((x) => x.due === key).sort((a, b) => (a.done - b.done) || (b.star - a.star) || (b.created - a.created));
     const MAX = 10;
-    box.innerHTML = `<h3>${I.notes}云间笔记<small>${list.length ? '这一天标题下的条目，点了回到笔记' : '这一天'}</small></h3>`
+    const todoSec = dueTodos.length
+      ? `<div class="pl-memo-note"><button type="button" class="pl-memo-head" data-memo-todos="all">待办事项（当天到期 ${dueTodos.length} 项）</button><ul>${dueTodos.slice(0, MAX).map((it) => `<li class="is-todo${it.done ? ' is-done' : ''}"><button type="button" data-memo-tdck="${esc(it.id)}" title="点击切换完成状态"><i aria-hidden="true"></i><span>${it.star ? '★ ' : ''}${esc(it.text)}${it.tag ? ` #${esc(it.tag)}` : ''}</span></button></li>`).join('')}</ul></div>`
+      : '';
+    box.innerHTML = `<h3>${I.notes}云间笔记<small>${list.length || dueTodos.length ? '当天待办与日期标题条目' : '这一天'}</small></h3>`
+      + todoSec
       + (list.length ? list.map((g) => `<div class="pl-memo-note"><button type="button" class="pl-memo-head" data-memo-goto="${esc(g.memo)}|${esc(g.head)}">《${esc(g.title)}》${esc(g.headText)}</button>
           ${g.items.length ? `<ul>${g.items.slice(0, MAX).map((it) => `<li class="${it.t === 'todo' ? `is-todo${it.c ? ' is-done' : ''}` : isHead(it.t) ? 'is-h' : ''}"><button type="button" data-memo-goto="${esc(g.memo)}|${esc(it.id)}">${it.t === 'todo' ? '<i aria-hidden="true"></i>' : ''}<span>${esc(it.text)}</span></button></li>`).join('')}</ul>${g.items.length > MAX ? `<p class="pl-memo-more">还有${g.items.length - MAX}条</p>` : ''}` : '<p class="pl-memo-more">标题下面还没有写东西。</p>'}</div>`).join('')
-        : `<p class="pl-quiet">云间笔记里还没有这一天的标题。</p><button type="button" class="pl-memo-new" data-memo-newday="${esc(key)}">在云间笔记里记这一天</button>`);
+        : `${dueTodos.length ? '' : '<p class="pl-quiet">云间笔记里还没有这一天的标题。</p>'}<button type="button" class="pl-memo-new" data-memo-newday="${esc(key)}">在云间笔记里记这一天</button>`);
   }
   function replanDay() {
     const d = S.plannerDay;
@@ -5969,7 +7376,7 @@
   let sumTimer = 0;
   function summarySoon() { clearTimeout(sumTimer); sumTimer = setTimeout(paintSummary, 300); }
   function summary() {
-    if (!S.loaded) return { notes: 0, today: 0, loaded: false };
+    if (!S.loaded) return { notes: 0, today: 0, todosOpen: 0, loaded: false };
     const key = ymd(today());
     const notes = liveMemos().length;
     let open = 0;
@@ -5978,11 +7385,16 @@
       const end = sectionEnd(m.blocks, i);
       open += m.blocks.slice(i + 1, end).filter((x) => x.t === 'todo' && !x.c && textOf(x).trim()).length;
     }));
-    return { notes, today: open, loaded: true };
+    const tc = todoCounts();
+    return { notes, today: open + tc.todayAndOverdue, todosOpen: tc.open, loaded: true };
   }
   function paintSummary() {
     const s = summary();
-    const text = !s.loaded ? '记 prompt、备忘和备课笔记' : s.notes ? `共${s.notes}篇${s.today ? `；今天还有${s.today}项没勾` : ''}` : '还没有笔记，点开新建一篇';
+    const parts = [];
+    if (s.notes) parts.push(`共${s.notes}篇`);
+    if (s.todosOpen) parts.push(`待办${s.todosOpen}项`);
+    if (s.today) parts.push(`今日待勾${s.today}项`);
+    const text = !s.loaded ? '记 prompt、待办事项、标签与备课笔记' : parts.length ? parts.join(' · ') : '还没有笔记，点开新建一篇';
     $$('[data-memo-summary]').forEach((el) => { el.textContent = text; });
     replanDay();
   }
@@ -6003,7 +7415,9 @@
       if (q.get('note')) opts.memo = q.get('note');
       if (q.get('block')) opts.block = q.get('block');
       if (parseDay(q.get('day') || '')) opts.day = q.get('day');
-      if (opts.memo || opts.block || opts.day) history.replaceState(history.state, '', `${location.pathname}?memo=1${location.hash}`);
+      if (q.get('todos')) opts.todos = q.get('todos');
+      if (q.get('tag')) opts.tag = q.get('tag');
+      if (opts.memo || opts.block || opts.day || opts.todos || opts.tag) history.replaceState(history.state, '', `${location.pathname}?memo=1${location.hash}`);
     } catch (error) { /* 忽略 */ }
     try { window.name = TAB_NAME; } catch (error) { /* 忽略 */ }   // 手动输地址、右键“在新标签页打开”来的：也认作那个笔记标签页
     open(opts);
@@ -6031,6 +7445,24 @@
       if (S.ui.toc == null) S.ui.toc = window.innerWidth >= 1280;
       toggleToc(Boolean(S.ui.toc) && window.innerWidth > 1100);
       if (opts.day) { addDay(opts.day); return; }
+      if (opts.todos) {
+        S.ui.folder = '*todos';
+        S.ui.q = '';
+        $('[data-mm-q]', ed.view).value = '';
+        if (typeof opts.todos === 'string' && TD_VIEWS.some((v) => v[0] === opts.todos)) S.ui.tdFilter = opts.todos;
+        saveUi();
+        paintFolders();
+        paintList();
+        setView('editor');
+        return;
+      }
+      if (opts.tag) filterByTag(opts.tag, false);
+      if (!opts.memo && S.ui.folder === '*todos') {
+        paintFolders();
+        paintList();
+        setView(window.matchMedia('(max-width: 760px)').matches ? 'list' : 'editor');
+        return;
+      }
       const target = opts.memo && S.memos.has(opts.memo) ? opts.memo : (ed.memo && S.memos.has(ed.memo.id) ? ed.memo.id : S.ui.memo && S.memos.has(S.ui.memo) && !S.memos.get(S.ui.memo).gone ? S.ui.memo : '');
       if (opts.memo) {
         const m = S.memos.get(opts.memo);
@@ -6135,6 +7567,9 @@
       toMarkdown, toWordXml, weekPlanRange: (a, b) => weekPlanRange(parseDay(a), parseDay(b)), dateTitle, dateChip, classChip,
       undo, redo, toggleCheck, toggleFold, moveTo, setType, toggleMark, openSearch, closeSearch, newMemo, selectMemo, getSel, setSel,
       canonOf, fitKind, sticky, newOfKind, changeKind, termWeeks, classWeek, setClassWeek, finishComp, storable, cleanBlocks,
+      cleanTag, cleanTags, allNoteTags, addTagToMemo, removeTagFromMemo, filterByTag, clearTagFilter,
+      TODO_PRIOS, cleanPrio, toggleTodoBlockPin, setTodoBlockPrio, toggleTodoTargetsPin, openTodoPrioMenu,
+      addTodoItem, toggleTodoItem, starTodoItem, updateTodoItem, deleteTodoItem, clearCompletedTodos, noteChecklistItems, mergeTodosData,
       lock: { opened: () => Array.from(vault.keys()), shut: (id) => shut(S.memos.get(id)), idle: (ms) => { lockIdle = ms; }, hurry: (ms) => { lockWait = ms; }, check: checkIdle, relock, relockAll, unlock: (id, code) => unlockMemo(S.memos.get(id), code),
         set: (id, code) => setLock(S.memos.get(id), code), change: (id, code, next) => changeLock(S.memos.get(id), code, next), remove: (id, code) => removeLock(S.memos.get(id), code),
         reset: (id, next) => resetLock(S.memos.get(id), next), recover: (id, code) => recoverStale(S.memos.get(id), code), rounds: pbRounds, gcm: AES, b64, unb64 },
