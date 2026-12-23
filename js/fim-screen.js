@@ -117,14 +117,16 @@
   // 课堂控制条（live-room.js 的 .rm-bar）会展开成一两行、收起成小签，有的页面（自己在左下角有按钮的）还会往上挪：
   // 这一条跟着它，始终在它上面留8px；没有课堂控制条时回到左下角
   const seat = () => {
-    const rm = document.querySelector('.rm-bar');
-    const r = rm ? rm.getBoundingClientRect() : null;
-    bar.style.bottom = r && r.width > 1 && r.height > 1 ? `${Math.max(14, Math.round(window.innerHeight - r.top + 8))}px` : '';
+    const bars = [document.querySelector('.rm-bar'), document.querySelector('.dm-bar')].filter(Boolean);
+    const rects = bars.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
+    const top = rects.length ? Math.min(...rects.map((r) => r.top)) : null;
+    bar.style.bottom = top != null ? `${Math.max(14, Math.round(window.innerHeight - top + 8))}px` : '';
   };
   const watcher = typeof ResizeObserver === 'function' ? new ResizeObserver(seat) : null;
   const hook = () => {
-    const rm = document.querySelector('.rm-bar');
-    if (rm && !rm.dataset.fimSeat) { rm.dataset.fimSeat = '1'; if (watcher) watcher.observe(rm); }
+    [document.querySelector('.rm-bar'), document.querySelector('.dm-bar')].filter(Boolean).forEach((el) => {
+      if (!el.dataset.fimSeat) { el.dataset.fimSeat = '1'; if (watcher) watcher.observe(el); }
+    });
     seat();
   };
   new MutationObserver(hook).observe(document.body, { childList: true });

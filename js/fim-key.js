@@ -48,15 +48,22 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') claim(); });
   ['focus', 'pageshow', 'beforeunload', 'pagehide'].forEach((type) => window.addEventListener(type, claim));
 
-  const SAME = new RegExp(`^(${unit}(?:-[a-z0-9]+)?\\.html)(?:\\?[^#]*)?(?:#(.*))?$`);
-  /* 同一单元的页面地址 → 带上钥匙（和测试页的参数）的地址；别的地址原样返回。 */
+  const SAME = new RegExp(`^(${unit}(?:-[a-z0-9]+)?\\.html)(\\?[^#]*)?(?:#(.*))?$`);
+  /* 同一单元的页面地址 → 带上钥匙（和测试页的参数）的地址；别的地址原样返回。保留原有查询串（如 ?task=… / ?view=tasks）。 */
   function href(url) {
     const m = String(url == null ? '' : url).match(SAME);
     if (!m || /staticrypt_pwd=/.test(url)) return url;      // 别的页面、已经带上钥匙的：不动
-    const anchor = m[2] && /^[A-Za-z0-9_-]+$/.test(m[2]) ? m[2] : '';
-    if (preview) return `${m[1]}?preview=${encodeURIComponent(preview)}${key ? `&staticrypt_pwd=${key}` : ''}${anchor ? `#${anchor}` : ''}`;
-    if (!key) return m[1] + (anchor ? `#${anchor}` : '');
-    return `${m[1]}#staticrypt_pwd=${key}&remember_me${anchor ? `&at=${anchor}` : ''}`;
+    const qs = new URLSearchParams((m[2] || '').replace(/^\?/, ''));
+    const anchor = m[3] && /^[A-Za-z0-9_-]+$/.test(m[3]) ? m[3] : '';
+    if (preview) {
+      qs.set('preview', preview);
+      if (key) qs.set('staticrypt_pwd', key);
+      const s = qs.toString();
+      return `${m[1]}${s ? `?${s}` : ''}${anchor ? `#${anchor}` : ''}`;
+    }
+    const s = qs.toString();
+    if (!key) return `${m[1]}${s ? `?${s}` : ''}${anchor ? `#${anchor}` : ''}`;
+    return `${m[1]}${s ? `?${s}` : ''}#staticrypt_pwd=${key}&remember_me${anchor ? `&at=${anchor}` : ''}`;
   }
   function wire(root) {
     if (!key && !preview) return;

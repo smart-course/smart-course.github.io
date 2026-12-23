@@ -78,9 +78,45 @@
       async state(room, sid) { const row = all().saves[rowKey(room, sid)]; return row ? { status: 'ok', state: row.state, summary: row.summary } : { status: 'none' }; },
       async allowRestart(room, sid, n) { const db = all(); const row = db.saves[rowKey(room, sid)]; if (!row) return { status: 'none' }; row.restarts_allowed = row.restarts + Math.max(0, Number(n) || 0);
         db.log.push({ classroom: Number(room), sid: row.sid, at: new Date().toISOString(), kind: 'allow', detail: '老师允许重开' }); put(db); return { status: 'ok' }; },
-      async reset(room, sid) { const db = all(); delete db.saves[rowKey(room, sid)]; db.log.push({ classroom: Number(room), sid: String(sid).toUpperCase(), at: new Date().toISOString(), kind: 'reset', detail: '老师重置' }); put(db); return { status: 'ok' }; },
-      async reopen(room, sid) { const db = all(); const row = db.saves[rowKey(room, sid)]; if (!row) return { status: 'none' }; row.submitted_at = null;
-        db.log.push({ classroom: Number(room), sid: row.sid, at: new Date().toISOString(), kind: 'reopen', detail: '老师撤回递交' }); put(db); return { status: 'ok' }; },
+      async reset(room, sid) {
+        const db = all(); const up = String(sid).toUpperCase(); delete db.saves[rowKey(room, sid)];
+        try {
+          const fbKey = `fim-mock:fb27:${room}`;
+          const fb = load(fbKey, null);
+          if (fb && typeof fb === 'object') {
+            Object.keys(fb).forEach((k) => { if (fb[k] && String(fb[k].sid || '').toUpperCase() === up) delete fb[k]; });
+            storage.setItem(fbKey, JSON.stringify(fb));
+          }
+        } catch (e) { /* 忽略 */ }
+        db.log.push({ classroom: Number(room), sid: up, at: new Date().toISOString(), kind: 'reset', detail: '老师重置' });
+        put(db); return { status: 'ok' };
+      },
+      async reopen(room, sid) {
+        const db = all(); const row = db.saves[rowKey(room, sid)]; if (!row) return { status: 'none' }; row.submitted_at = null;
+        if (row.game === 'bank') {
+          try {
+            const fbKey = `fim-mock:fb27:${room}`;
+            const fb = load(fbKey, null);
+            const up = String(sid).toUpperCase();
+            if (fb && typeof fb === 'object') {
+              Object.values(fb).forEach((rec) => {
+                if (rec && rec.kind === 'run' && String(rec.sid || '').toUpperCase() === up && rec.state && rec.state.final) {
+                  rec.rev = (rec.rev || 0) + 1;
+                  rec.state.final = null;
+                  rec.state.revision = rec.rev;
+                  if (rec.summary) {
+                    rec.summary.status = rec.state.game && rec.state.game.ended ? 'ready' : 'playing';
+                    rec.summary.revision = rec.rev;
+                    rec.summary.history = Array.isArray(rec.state.previous) ? rec.state.previous : [];
+                  }
+                }
+              });
+              storage.setItem(fbKey, JSON.stringify(fb));
+            }
+          } catch (e) { /* 忽略 */ }
+        }
+        db.log.push({ classroom: Number(room), sid: row.sid, at: new Date().toISOString(), kind: 'reopen', detail: '老师撤回递交' }); put(db); return { status: 'ok' };
+      },
     };
   }
   function makeCloudApi(call) {
@@ -156,26 +192,57 @@
         button.hidden = Boolean(chosen) || !joined;
         const openLink = $(`[data-game-open="${k}"]`);
         if (openLink) openLink.hidden = chosen !== k;
+        const slidesLink = $(`[data-game-slides="${k}"]`);
+        if (slidesLink) slidesLink.hidden = Boolean(chosen && chosen !== k);
         const stateLine = $(`[data-game-state="${k}"]`);
         if (stateLine) stateLine.textContent = chosen === k ? '你选的是这一款。' : chosen ? '你选了另一款，这一款不能再选。' : joined ? '' : '登录以后才能选。';
         const card = $(`[data-game-card="${k}"]`);
         if (card) card.style.opacity = chosen && chosen !== k ? '.55' : '';
       });
       if (!mine) return;
-      if (!joined) { mine.hidden = false; mine.innerHTML = `<h2>先登录</h2><div class="fim-card"><p>请回<a href="/">首页</a>，用老师公布的“期中经营模拟”课堂码登录，再回到这里选游戏。</p></div>`; return; }
+      if (!joined) { mine.hidden = false; mine.innerHTML = `<h2>先登录</h2><div class="fim-card"><p>请回<a href="/">首页</a>，用姓名、学号和个人密码登录，从“我的课堂 → 期中经营模拟”进入，再回到这里选游戏。</p></div>`; return; }
       if (!chosen) { mine.hidden = true; return; }
       const g = GAMES[chosen] || { name: chosen };
+      const isBank27 = g.kind === 'bank-website-2.7';
       const s = info.summary || {};
       const lines = [];
-      lines.push(`<p><b>进度：</b>已结算 ${info.done || 0}/${SETTINGS.months} 个月${info.ended ? '，任期已结束' : ''}${info.updated_at ? `；最近一次保存 ${esc(stamp(info.updated_at))}` : '；还没有开始'}</p>`);
-      if (info.done) lines.push(`<p><b>目前总评：</b>${esc(String(s.score == null ? '—' : s.score))} 分${s.cap && s.cap < 100 ? `（因职业操守问题，总评最高 ${esc(String(s.cap))} 分）` : ''}。结业时的总评才是期中成绩。</p>`);
-      if (info.submitted_at) lines.push(`<p class="fq-state is-ok">已递交期中成绩（${esc(stamp(info.submitted_at))}）。</p>`);
-      else if (info.ended) lines.push('<p class="fq-state is-bad">任期已经结束，还没有递交：进入游戏，点右上角的“递交期中成绩”。</p>');
+      if (isBank27) {
+        const prog = s.progress || null;
+        const stageText = prog && prog.stage ? `（当前环节：${esc([prog.stage, prog.step, prog.detail].filter(Boolean).join(' · '))}）` : '';
+        lines.push(`<p><b>进度：</b>已结算 ${info.done || 0}/${s.months || SETTINGS.months} 个月${s.stationCount ? ` · 已办结 ${esc(String(s.stationCount))} 笔轮岗业务` : ''}${s.appointed ? ' · 已接任支行行长' : ''}${info.ended ? ' · 任期已结算' : ''}${stageText}${info.updated_at ? `；最近同步 ${esc(stamp(info.updated_at))}` : '；尚未开局'}</p>`);
+        if (s.score != null) {
+          const detail = s.skills != null && s.branch != null ? `（岗位实操 ${esc(String(s.skills))} × 60% ＋ 支行经营 ${esc(String(s.branch))} × 40%）` : '';
+          lines.push(`<p><b>${info.submitted_at ? '计分总评' : '当前预估'}：</b>${esc(String(s.score))} 分${detail}${s.cap && s.cap < 100 ? `（职业操守上限 ${esc(String(s.cap))} 分）` : ''}。</p>`);
+        }
+        if (s.mark && s.mark.feedback) {
+          lines.push(`<p class="fq-state is-ok"><b>教师评阅反馈：</b>${esc(s.mark.feedback)}${s.mark.original != null && Number(s.mark.original) !== Number(s.score) ? `（系统原分 ${esc(String(s.mark.original))} 分）` : ''}</p>`);
+        }
+        if (info.submitted_at) lines.push(`<p class="fq-state is-ok">成绩已入册（${esc(stamp(info.submitted_at))}${s.collected ? ' · 教师代收' : ''}）。</p>`);
+        else if (info.ended) lines.push('<p class="fq-state is-bad">12 个月已结算，尚未交卷：请进入游戏，在答卷中点“交卷前核对 → 确认提交最终成绩”，直到看到“成绩已入册”。</p>');
+      } else {
+        lines.push(`<p><b>进度：</b>已结算 ${info.done || 0}/${SETTINGS.months} 个月${info.ended ? '，任期已结束' : ''}${info.updated_at ? `；最近一次保存 ${esc(stamp(info.updated_at))}` : '；还没有开始'}</p>`);
+        if (info.done) lines.push(`<p><b>目前总评：</b>${esc(String(s.score == null ? '—' : s.score))} 分${s.cap && s.cap < 100 ? `（因职业操守问题，总评最高 ${esc(String(s.cap))} 分）` : ''}。结业时的总评才是期中成绩。</p>`);
+        if (info.submitted_at) lines.push(`<p class="fq-state is-ok">已递交期中成绩（${esc(stamp(info.submitted_at))}）。</p>`);
+        else if (info.ended) lines.push('<p class="fq-state is-bad">任期已经结束，还没有递交：进入游戏，点右上角的“递交期中成绩”。</p>');
+      }
+      if (info.restarts_left > 0 && !info.submitted_at) {
+        lines.push(`<p class="fim-note">老师已批准你重开 ${esc(String(info.restarts_left))} 次：进入游戏后可按提示使用重开机会。</p>`);
+      }
       if (info.deadline) lines.push(`<p><b>截止时间：</b>${esc(stamp(info.deadline))}${Date.now() > Date.parse(info.deadline) ? '（已过）' : ''}</p>`);
       mine.hidden = false;
+      const openHref = window.FimKey ? window.FimKey.href(`${unit}-${g.page}.html`) : `${unit}-${g.page}.html`;
+      const slidesHref = g.slides_page ? (window.FimKey ? window.FimKey.href(`${unit}-${g.slides_page}.html`) : `${unit}-${g.slides_page}.html`) : '';
+      const tasksHref = isBank27 ? (window.FimKey ? window.FimKey.href(`${unit}-${g.page}.html?view=tasks`) : `${unit}-${g.page}.html?view=tasks`) : '';
       mine.innerHTML = `<h2>我的经营模拟<small>${esc(me.name)} · ${esc(g.name)}</small></h2><div class="fim-card">${lines.join('')}
-        <p style="margin-top:12px"><a class="fim-btn is-clay" href="${unit}-${esc(g.page)}.html">进入经营 →</a></p>
-        <p class="fim-note" style="margin:10px 0 0">正式任期：${SETTINGS.months}个月、${SETTINGS.difficulty === 'standard' ? '标准情境' : '压力情境'}、场景码 ${esc(SETTINGS.seed)}。开局时不要改这三项。</p></div>`;
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px">
+          <a class="fim-btn is-clay" href="${esc(openHref)}">${isBank27 ? (info.submitted_at ? '查看答卷与回执 →' : '进入经营实训 →') : '进入经营 →'}</a>
+          ${slidesHref ? `<a class="fim-btn is-ghost" href="${esc(slidesHref)}">24 页实训课件</a>` : ''}
+          ${tasksHref ? `<a class="fim-btn is-ghost" href="${esc(tasksHref)}">实训任务与评语</a>` : ''}
+        </div>
+        <p class="fim-note" style="margin:10px 0 0">${isBank27
+          ? `正式任期：四岗带教 · ${SETTINGS.months}个月 · ${SETTINGS.difficulty === 'standard' ? '标准情境' : '压力情境'} · 场景码 ${esc(SETTINGS.seed)}。若老师在工作台另发了随堂实训任务，可在“实训任务与评语”中切换。`
+          : `正式任期：${SETTINGS.months}个月、${SETTINGS.difficulty === 'standard' ? '标准情境' : '压力情境'}、场景码 ${esc(SETTINGS.seed)}。开局时不要改这三项。`}</p></div>`;
+      if (window.FimKey) window.FimKey.wire(mine);
     };
     const refresh = async () => {
       if (!joined) { paintHub(null); return; }

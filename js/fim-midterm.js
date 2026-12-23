@@ -20,19 +20,49 @@
   const state = { klass: null, rooms: [], room: null, rows: [], log: [], checked: new Map(), problem: '正在连接课堂后台……', note: '', search: '' };
   const ENGINES = { bank: window.BankGame, broker: window.BrokerGame };
 
-  // 用引擎重算：存档读不进引擎就标“存档无效”
+  // 用引擎重算：银行 2.7 优先按初始种子＋动作日志（actionLog）权威重放，并识别教师复核分；存档读不进引擎就标“存档无效”
   function recheck(row, wrapper) {
-    const out = { ok: false, total: null, cap: null, parts: null, flags: [] };
+    const out = { ok: false, total: null, cap: null, parts: null, skills: null, branch: null, note: '', flags: [] };
     const Engine = ENGINES[row.game];
-    const s = wrapper && wrapper.game;
-    if (!s) { out.flags.push('后台没有存档'); return out; }
+    const b27 = row.game === 'bank' && wrapper && wrapper.bank27 && typeof wrapper.bank27 === 'object' ? wrapper.bank27 : null;
+    const rt = window.__FIM_BANK_RUNTIME__ || null;
+    let s = wrapper && wrapper.game;
+    if (!s && !b27) { out.flags.push('后台没有存档'); return out; }
     try {
+      if (b27 && rt && b27.course && Array.isArray(b27.actionLog)) {
+        let cur = { game: rt.fresh(b27.course), answers: {} };
+        for (let i = 0; i < b27.actionLog.length; i += 32) {
+          cur = rt.replay(cur, b27.actionLog.slice(i, i + 32));
+        }
+        s = cur.game;
+      }
       const game = new Engine({}, JSON.parse(JSON.stringify(s)));
       const score = game.score();
-      out.ok = true; out.total = score.total; out.cap = score.cap; out.parts = score.parts || { operating: score.operating, customer: score.customer, risk: score.risk, compliance: score.compliance, learning: score.learning };
+      let finalTotal = score.total;
+      const mark = (b27 && b27.counted && b27.counted.mark) || (row.summary && row.summary.mark) || null;
+      const collected = Boolean((b27 && b27.counted && b27.counted.collected) || (row.summary && row.summary.collected));
+      if (mark && typeof mark === 'object' && typeof mark.feedback === 'string') {
+        const rep = Number(row.summary && row.summary.score);
+        if (Number.isFinite(rep) && Math.abs(rep - score.total) > 0.011 && rep >= 0 && rep <= score.cap) {
+          finalTotal = Math.round(rep * 100) / 100;
+          out.note = `已复核（原${score.total}）`;
+        } else {
+          out.note = '已评阅';
+        }
+      } else if (collected) {
+        out.note = '教师代收';
+      }
+      out.ok = true;
+      out.total = finalTotal;
+      out.cap = score.cap;
+      out.skills = score.skills != null ? score.skills : null;
+      out.branch = score.branchScore != null ? score.branchScore : null;
+      out.parts = score.parts || { operating: score.operating, customer: score.customer, risk: score.risk, compliance: score.compliance, learning: score.learning };
       if (!settingsOk(s)) out.flags.push('任期设置不对');
       if (doneOf(s) !== Number(row.done)) out.flags.push('月数与后台记录不一致');
-      if (row.summary && row.summary.score != null && Math.abs(Number(row.summary.score) - score.total) > 0.011) out.flags.push(`学生端报的是 ${row.summary.score} 分`);
+      if (!mark && row.summary && row.summary.score != null && Math.abs(Number(row.summary.score) - score.total) > 0.011) {
+        out.flags.push(`记录分是 ${row.summary.score} 分`);
+      }
     } catch (error) { out.flags.push(`存档无效：${String(error.message || error).slice(0, 40)}`); }
     return out;
   }
@@ -53,9 +83,14 @@
     const finals = rows.filter((r) => r.submitted_at).map((r) => (state.checked.get(sidKey(r.sid)) || {}).total).filter((v) => v != null);
     const avg = finals.length ? (finals.reduce((t, v) => t + v, 0) / finals.length).toFixed(1) : '—';
     const deadlineLocal = room.deadline ? new Date(Date.parse(room.deadline) - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+    const bankQuery = `?class=${encodeURIComponent(state.klass.id)}&room=${encodeURIComponent(state.room.id)}`;
     host.innerHTML = `
       <div class="fim-card"><h3>${esc(room.name)}<small>　课堂码 ${esc(room.code)} · ${room.is_current ? (room.submissions_open ? '开放中' : '已结束提交') : '已停止'}</small></h3>
-        <p>正式任期：${SETTINGS.months}个月、${SETTINGS.difficulty === 'standard' ? '标准情境' : '压力情境'}、场景码 ${esc(SETTINGS.seed)}。期中成绩＝结业总评（本页用游戏引擎从后台存档重算）。</p>
+        <p>正式任期：${SETTINGS.months}个月、${SETTINGS.difficulty === 'standard' ? '标准情境' : '压力情境'}、场景码 ${esc(SETTINGS.seed)}。期中成绩＝结业总评（本页用游戏引擎从后台存档权威重算；“行长的一年”已升级至四岗带教与支行经营版）。</p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 12px">
+          <a class="fim-btn is-clay" href="bank-grades.html${esc(bankQuery)}">打开“行长的一年”实训工作台与班级复盘 →</a>
+          <a class="fim-btn is-ghost" href="bank-lesson.html" target="_blank" rel="noopener">打开“行长的一年”24页教师投屏课件 ↗</a>
+        </div>
         <p class="mid-deadline"><label>递交截止时间 <input type="datetime-local" data-deadline value="${esc(deadlineLocal)}"></label>
           <button type="button" class="fim-btn is-ghost" data-deadline-save>保存</button> <button type="button" class="fim-btn is-ghost" data-deadline-clear>不设截止</button>
           <span class="fim-note">${room.deadline ? `现在的截止时间：${esc(stamp(room.deadline))}${Date.now() > Date.parse(room.deadline) ? '（已过，后台不再保存）' : ''}` : '现在没有设截止时间'}</span></p>
@@ -75,19 +110,23 @@
         const r = p.row;
         if (!r) return `<tr class="is-none"><td>${esc(p.sid)}</td><td>${esc(p.name)}</td><td colspan="8">还没有选游戏</td></tr>`;
         const c = state.checked.get(sidKey(r.sid));
-        const parts = c && c.parts ? Object.entries({ operating: '经营', customer: '客户', risk: '风险', compliance: '合规', learning: '学习' }).map(([k, label]) => `${label}${c.parts[k] == null ? '—' : c.parts[k]}`).join(' ') : '';
+        const subParts = c && c.parts ? Object.entries({ operating: '经营', customer: '客户', risk: '风险', compliance: '合规', learning: '学习' }).map(([k, label]) => `${label}${c.parts[k] == null ? '—' : c.parts[k]}`).join(' ') : '';
+        const prefixParts = c && c.skills != null && c.branch != null ? `实操${c.skills} · 经营原分${c.branch} ｜ ` : '';
+        const parts = prefixParts + subParts;
         const flags = c ? c.flags.map((f) => `<em class="mid-flag">${esc(f)}</em>`).join('') : '';
+        const noteTag = c && c.note ? `<small style="display:block;color:#1d5d58">${esc(c.note)}</small>` : '';
+        const stCount = r.game === 'bank' && r.summary && r.summary.stationCount ? `<small style="display:block;color:#6b7770">轮岗${esc(String(r.summary.stationCount))}笔${r.summary.appointed ? '·已接任' : ''}</small>` : '';
         return `<tr><td>${esc(r.sid)}</td><td>${esc(r.name || p.name || '')}${p.outside ? '<em class="mid-flag">不在点名册</em>' : ''}</td><td>${esc((GAMES[r.game] || {}).name || r.game)}</td>
-          <td>${r.done}/${SETTINGS.months}${r.ended ? ' 已结束' : ''}</td>
-          <td>${c ? (c.total == null ? '—' : `<b>${c.total}</b>${c.cap != null && c.cap < 100 ? `<small>（封顶${c.cap}）</small>` : ''}`) : r.done ? '<small>正在重算……</small>' : '—'}${flags}</td>
+          <td>${r.done}/${SETTINGS.months}${r.ended ? ' 已结束' : ''}${stCount}</td>
+          <td>${c ? (c.total == null ? '—' : `<b>${c.total}</b>${c.cap != null && c.cap < 100 ? `<small>（封顶${c.cap}）</small>` : ''}${noteTag}`) : (r.done || (r.summary && r.summary.stationCount)) ? '<small>正在重算……</small>' : '—'}${flags}</td>
           <td><small>${esc(parts)}</small></td><td>${esc(stamp(r.updated_at))}</td><td>${r.restarts}/${r.restarts_allowed}</td>
           <td>${r.submitted_at ? `<span class="mid-ok">${esc(stamp(r.submitted_at))}</span>` : r.ended ? '<span class="mid-warn">未递交</span>' : ''}</td>
           <td class="mid-acts"><button type="button" data-act="allow" data-sid="${esc(r.sid)}" title="允许这位同学重开一次（正式任期从头再来）">允许重开</button>
-            <button type="button" data-act="json" data-sid="${esc(r.sid)}" title="下载这位同学的存档，可在游戏“课堂与存档”里导入查看">存档</button>
+            <button type="button" data-act="json" data-sid="${esc(r.sid)}" title="下载这位同学的存档记录">存档</button>
             ${r.submitted_at ? `<button type="button" data-act="reopen" data-sid="${esc(r.sid)}" title="撤回递交，这位同学可以继续经营、重新递交">撤回递交</button>` : ''}
             <button type="button" class="is-warn" data-act="reset" data-sid="${esc(r.sid)}" title="清掉这位同学的选择和存档，让他重新选游戏">重置</button></td></tr>`;
       }).join('') || '<tr><td colspan="10">本班还没有点名册，也没有同学选游戏。</td></tr>'}</tbody></table></div>
-      <p class="fim-note">“重开”一栏是 已用次数/允许次数。学生端不能自己重开或换成别的存档；要重开，先点“允许重开”。</p></div>`;
+      <p class="fim-note">“重开”一栏是 已用次数/允许次数。选了“行长的一年”的同学还可在上方“实训工作台”里查看四岗逐步明细、代收答卷、撰写评阅反馈并打开匿名班级复盘投屏。</p></div>`;
   }
 
   async function checkAll() {

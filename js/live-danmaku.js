@@ -33,6 +33,7 @@
   if (!config || config.provider === 'off' || !window.ClassLive) return;
   let backend;
   try { backend = window.ClassLive.create(config); } catch (error) { return; }
+  const PLAIN = config.kind === 'session-html' || Boolean(config.plain);   // 研究生课程：无修为境界、宗门、法宝
   // 有弹幕的投屏页才显示机制图的“弹幕接龙”说明和节点弹幕区（本地或离线打开时不显示）
   document.documentElement.classList.add('has-danmaku');
 
@@ -513,7 +514,7 @@
   bar.className = 'dm-bar';
   bar.setAttribute('data-ix', '');
   bar.innerHTML = '<label>弹幕<select data-dm-mode disabled aria-label="弹幕模式"><option value="off">关闭</option><option value="direct">直接上屏</option><option value="review">审核后上屏</option></select></label>'
-    + '<span data-dm-state>连接中</span><span data-dm-likes title="鼠标停在弹幕上可点赞；被赞的同学额外加修为"></span>'
+    + `<span data-dm-state>连接中</span><span data-dm-likes title="${PLAIN ? '鼠标停在弹幕上可点赞' : '鼠标停在弹幕上可点赞；被赞的同学额外加修为'}"></span>`
     + '<span class="dm-sep" aria-hidden="true"></span>'
     + '<div class="dm-right">'
     + '<button type="button" class="dm-quick" data-dm-pause>暂停</button>'
@@ -524,7 +525,7 @@
     + '<button type="button" data-dm-anon aria-pressed="false" disabled title="开启后投屏不显示学生姓名；工作台和导出里仍记录是谁发的">匿名：关</button>'
     + '<button type="button" data-dm-loop aria-pressed="true">循环：开</button>'
     + '</div></div>'
-    + '<button type="button" data-dm-demo aria-expanded="false" title="悬停或点击展开试用特效面板；移开鼠标或再点一下立即缩回">试用特效</button></div><button type="button" data-dm-toggle>收起</button>';
+    + `<button type="button" data-dm-demo aria-expanded="false" title="${PLAIN ? '悬停或点击展开试用弹幕面板；移开鼠标或再点一下立即缩回' : '悬停或点击展开试用特效面板；移开鼠标或再点一下立即缩回'}">${PLAIN ? '试用弹幕' : '试用特效'}</button></div><button type="button" data-dm-toggle>收起</button>`;
   ['click', 'keydown'].forEach((type) => bar.addEventListener(type, (event) => event.stopPropagation()));
   const giftLayer = document.createElement('div');
   giftLayer.className = 'dm-gifts';
@@ -752,8 +753,8 @@
   const sidKey = (sid) => String(sid == null ? '' : sid).replace(/\s+/g, '').toUpperCase();
   const isoDayOf = (value) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date(Date.parse(String(value).replace(/(\.\d{3})\d+/, '$1')) || 0));
   let realmMap = new Map();
-  // 学生版测试页的“王不凡”（学号 WBF0001，不在点名册上；10-22 以前叫“韩天尊”HTZ0001）按化神显示
-  const realmFor = (doc) => (doc.demo ? { realm: doc.demoRealm, stage: 1 } : ['WBF0001', 'HTZ0001'].includes(sidKey(doc.sid)) ? { realm: 4, stage: 2 } : realmMap.get(sidKey(doc.sid)) || null);
+  // 学生版测试页的“王不凡”（学号 WBF0001，不在点名册上；10-22 以前叫“韩天尊”HTZ0001）按化神显示；研究生课不显示境界
+  const realmFor = (doc) => (PLAIN ? null : doc.demo ? { realm: doc.demoRealm, stage: 1 } : ['WBF0001', 'HTZ0001'].includes(sidKey(doc.sid)) ? { realm: 4, stage: 2 } : realmMap.get(sidKey(doc.sid)) || null);
   const realmName = (level) => (REALMS[level] ? REALMS[level].name : '');
   // 宗门（2026-11-18）：本班同学拜入的宗门读 ck_sect_members（老师账号可读，每分钟一次）；宗主与后台 ck_sect_leaders() 同一规则——
   //   本课程每个宗门一位：在读班级（班级还在、近 200 天开过课堂）的弟子里，元婴以上（realm ≥ 3）修为最高者，同分先拜入者、再按学号。
@@ -782,7 +783,7 @@
   //   后台还没更新到有这个函数时，照原来的规则在本页算（本宗在读弟子里元婴以上、修为最高）
   let lordRows = null, lordAt = 0, lordLegacy = false;
   async function loadSects() {
-    if (!room || !SECTS.size) return;
+    if (PLAIN || !room || !SECTS.size) return;
     try {
       const classId = Number(room.class_id) || 0, now = Date.now();
       if (!lordAt || now - lordAt > 600000) {
@@ -817,6 +818,7 @@
   }
   const previewSect = () => { try { return localStorage.getItem(`lingtian-preview-sect:${config.course}`) || ''; } catch (error) { return ''; } };
   const sectFor = (doc) => {
+    if (PLAIN) return null;
     if (doc.demo) return doc.demoSect && SECTS.has(doc.demoSect) ? { sect: SECTS.get(doc.demoSect), lord: Boolean(doc.demoLord) } : null;
     const sid = sidKey(doc.sid);
     const key = ['WBF0001', 'HTZ0001'].includes(sid) ? previewSect() : sectMap.get(sid);
@@ -846,7 +848,7 @@
   // 境界每 20 秒读一次；课上老师结算后，有人境界提升就在页面最上方正中恭喜（见 congratulate）
   let realmClass = null;   // 上一次读到的境界属于哪个班（换了班级不算提升）
   async function loadRealms() {
-    if (!room) return;
+    if (PLAIN || !room) return;
     try {
       const rows = await backend.fetchAll('realms', { course: config.course });
       const classId = Number(room.class_id) || 0;
@@ -929,12 +931,25 @@
   demo.hidden = true;
   demo.setAttribute('data-ix', '');
   demo.setAttribute('role', 'dialog');
-  demo.setAttribute('aria-label', '试用境界、宗门特效与法宝');
+  demo.setAttribute('aria-label', PLAIN ? '试用弹幕与表情' : '试用境界、宗门特效与法宝');
   ['click', 'keydown', 'keyup', 'pointerdown', 'mousedown', 'wheel'].forEach((type) => demo.addEventListener(type, (event) => event.stopPropagation()));
-  const demoState = { level: 3, color: {}, sect: '' };
+  const demoState = { level: PLAIN ? 0 : 3, color: {}, sect: '' };
   let demoSeq = 0;
   const DEMO_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
-  demo.innerHTML = `<header class="dm-demo-head"><div class="dm-demo-title"><h4>试用特效</h4><span class="dm-demo-badge" title="只在这台电脑的投屏上播放，不写入记录、不计修为，学生看不到">仅本机演示</span></div>
+  demo.innerHTML = PLAIN
+    ? `<header class="dm-demo-head"><div class="dm-demo-title"><h4>试用弹幕</h4><span class="dm-demo-badge" title="只在这台电脑的投屏上播放，不写入记录，学生看不到">仅本机演示</span></div>
+      <nav class="dm-demo-tabs" role="tablist" aria-label="试用分类">
+        <button type="button" class="dm-demo-tab" role="tab" data-demo-tab="barrage" aria-selected="true">弹幕</button>
+        ${Stickers ? '<button type="button" class="dm-demo-tab" role="tab" data-demo-tab="stickers" aria-selected="false">表情</button>' : ''}
+      </nav>
+      <button type="button" class="dm-demo-x" data-demo-close aria-label="关闭" title="关闭">${DEMO_X}</button></header>
+    <section class="dm-demo-group is-tab-on" data-demo-pane="barrage" role="tabpanel" aria-label="弹幕">
+      <div class="dm-demo-row dm-demo-send"><b>内容</b><span class="dm-demo-field" data-demo-field><input type="text" maxlength="40" value="风险与收益相匹配，信息披露要充分" data-demo-text aria-label="试用弹幕内容"></span>
+        <button type="button" class="dm-demo-btn is-main" data-demo-send>发送</button>
+        <label class="dm-demo-check"><input type="checkbox" data-demo-liked><span>师赞</span></label></div>
+    </section>
+    ${Stickers ? `<section class="dm-demo-group" data-demo-pane="stickers" role="tabpanel" aria-label="表情"><div class="dm-demo-row"><b>表情</b><button type="button" class="dm-demo-btn" data-demo-stickers="6">试发 6 个表情</button><p class="dm-demo-hint">学生在“发弹幕”旁边的“表情”里发。</p></div></section>` : ''}`
+    : `<header class="dm-demo-head"><div class="dm-demo-title"><h4>试用特效</h4><span class="dm-demo-badge" title="只在这台电脑的投屏上播放，不写入记录、不计修为，学生看不到">仅本机演示</span></div>
       <nav class="dm-demo-tabs" role="tablist" aria-label="特效分类">
         <button type="button" class="dm-demo-tab" role="tab" data-demo-tab="barrage" aria-selected="true">弹幕特效</button>
         <button type="button" class="dm-demo-tab" role="tab" data-demo-tab="stage" aria-selected="false">突破 · 法宝 · 灵宠</button>
@@ -959,6 +974,7 @@
   document.body.appendChild(demo);
   const demoText = demo.querySelector('[data-demo-text]');
   function paintDemo() {
+    if (PLAIN) return;
     demo.querySelectorAll('[data-demo-level]').forEach((button) => button.setAttribute('aria-pressed', String(Number(button.dataset.demoLevel) === demoState.level)));
     demo.querySelectorAll('[data-demo-sect]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.demoSect === demoState.sect)));
     const lordBox = demo.querySelector('[data-demo-lord]');
@@ -992,7 +1008,7 @@
       box.appendChild(button);
     });
   }
-  const sendDemo = (level, text, colorId, likedSeal, sect = demoState.sect, lord = Boolean(demoState.sect) && demo.querySelector('[data-demo-lord]').checked) => {
+  const sendDemo = (level, text, colorId, likedSeal, sect = demoState.sect, lord = Boolean(demoState.sect) && Boolean(demo.querySelector('[data-demo-lord]') && demo.querySelector('[data-demo-lord]').checked)) => {
     demoSeq += 1;
     launch({ id: `demo-${demoSeq}`, demo: true, demoRealm: level, demoLiked: likedSeal, demoSect: sect || '', demoLord: Boolean(sect && lord), name: '示例同学', sid: 'DEMO', text, color: colorId || null }, true);
   };
@@ -1305,7 +1321,7 @@
   function paintLike(button, on) {
     button.classList.toggle('is-on', on);
     button.innerHTML = on ? '<i>赞</i>已赞' : '<i>赞</i>点赞';
-    button.title = on ? '取消点赞' : `给这条弹幕点赞：发送的同学额外加修为（每堂课最多 ${LIKE.limit} 个赞）`;
+    button.title = on ? '取消点赞' : PLAIN ? `给这条弹幕点赞（每堂课最多 ${LIKE.limit} 个赞）` : `给这条弹幕点赞：发送的同学额外加修为（每堂课最多 ${LIKE.limit} 个赞）`;
   }
   // 点赞那一下：这条弹幕上的「师赞」朱印盖下去
   function burst(host) {
@@ -1422,7 +1438,7 @@
     renderWalls(wallRows);
     refreshState();
     const points = Number(result && result.points) || 0;
-    setState(points > 0 ? `已删除 1 条弹幕，撤回 ${points} 修为` : '已删除 1 条弹幕');
+    setState(!PLAIN && points > 0 ? `已删除 1 条弹幕，撤回 ${points} 修为` : '已删除 1 条弹幕');
     noteUntil = Date.now() + 6000;
   }
   const WALL_MAX = 3;
@@ -1540,7 +1556,7 @@
   });
 
   const unit = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})\.html$/) || [])[1];
-  const HERE = config.kind === 'concept-html' ? '本案例' : '本章';
+  const HERE = config.kind === 'session-html' ? '本次课' : config.kind === 'concept-html' ? '本案例' : '本章';
   // 不再显示原来课堂的弹幕（当前课堂换到了别的案例／章节）：撤下流动的弹幕，清空循环和弹幕墙
   function dropRoom() {
     pool.length = 0;

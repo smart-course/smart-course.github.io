@@ -151,14 +151,13 @@
     $('[data-export="room"]').textContent = '导出本课堂（加入、作业汇总与明细、弹幕）';
   }
   if (PLAIN) {
-    // 这门课的学生页不发弹幕；界面上提到修为的几句话换成中性的说法
-    $$('[data-tab="danmaku"]').forEach((tab) => { tab.hidden = true; });
+    // 研究生课程：保留弹幕、表情、建议箱、笔记等正常课堂功能，不显示修仙内容；界面上提到修为的几句话换成中性的说法
     $$('[data-stat-lingtian], [data-stat-focus]').forEach((el) => { const box = el.closest('.tw-stat'); if (box) box.hidden = true; });   // 这门课没有云间灵田（也就没有静修）
     $$('[data-scope-note]').forEach((el) => { el.textContent = '默认全部；只上部分单元的，在这里选'; });   // 2026-11-22：原来改的是整个折叠标题，连“上课时间与教室”也被改成了“上课范围”
     $$('[data-leave-status]').forEach((el) => { el.textContent = '学生在首页点“请假”提交，不需要审批。'; });
-    $$('.tw-enter').forEach((el) => { el.title = '打开：学生可以用这个课堂码进入、递交作答；关掉：成为历史课堂，学生用课堂码只能进来查看。'; });
-    $('[data-room-classroom]').title = '上课投屏用（教师投屏页）：含参考答案与依据，学生的递交人数和分布在这里显示';
-    $('[data-panel="pages"] .tw-note').textContent = '教师投屏页（含参考答案与依据）只在教师端提供，学生拿到的页面不含答案。上课投屏打开对应的次课：每道题下面显示递交人数，点“显示分布”才展开。';
+    $$('.tw-enter').forEach((el) => { el.title = '打开：学生可以用这个课堂码进入、递交作答、发送弹幕；关掉：成为历史课堂，学生用课堂码只能进来查看。'; });
+    $('[data-room-classroom]').title = '上课投屏用（教师投屏页）：含参考答案与依据，弹幕及学生的递交人数和分布在这里显示';
+    $('[data-panel="pages"] .tw-note').textContent = '教师投屏页（含参考答案与依据）只在教师端提供，学生拿到的页面不含答案。上课投屏打开对应的次课：弹幕开启时在页面上滚动显示；每道题下面显示递交人数，点“显示分布”才展开。';
   }
 
   let backend = null;
@@ -185,6 +184,8 @@
     $('[data-app]').hidden = true;
     $('[data-course-picker]').hidden = true;
     $('[data-when-login]').hidden = true;
+    const brand = $('[data-brand-home]') || $('.tw-brand');
+    if (brand) { delete brand.dataset.brandReady; brand.removeAttribute('role'); brand.removeAttribute('tabindex'); }
     const hint = $('[data-provider-hint]');
     if (!backend) {
       hint.textContent = backendError || '课堂后台尚未配置：请在网站的 live.config.json 中填写云开发环境后重新发布。';
@@ -262,8 +263,20 @@
     if (window.ClassLivePlanner) window.ClassLivePlanner.ready(backend, DATA.courses);
     // 云间笔记（2026-12-09 阶段 376）：登录后先把这台电脑上的笔记读进来、和云端对一次（live-memo.js）；顶栏“笔记”和“我的课堂”的卡片打开
     if (window.ClassLiveMemo) window.ClassLiveMemo.ready(backend, { courses: DATA.courses });
+    const brand = $('[data-brand-home]') || $('.tw-brand');
+    if (brand) { brand.dataset.brandReady = '1'; brand.setAttribute('role', 'button'); brand.tabIndex = 0; }
     syncRefKeys();   // 知识图谱、理论知识点总结各章的钥匙（2026-12-17 阶段 396）：几门课一起同步，不等它
-    if (mustPick) { showPicker(); return; }
+    let wantCoursePick = false;
+    try {
+      const qs = new URLSearchParams(location.search);
+      if (qs.get('pick') === 'course') {
+        wantCoursePick = true;
+        qs.delete('pick');
+        const tail = qs.toString();
+        history.replaceState(null, '', location.pathname + (tail ? '?' + tail : '') + location.hash);
+      }
+    } catch (error) { /* 忽略 */ }
+    if (mustPick || wantCoursePick) { showPicker(); return; }
     await enterClass();
   }
 
@@ -385,6 +398,8 @@
     $('[data-app]').hidden = true;
     $('[data-class-picker]').hidden = true;
     $('[data-course-picker]').hidden = false;
+    $('[data-course-title]').textContent = '请选择课程';
+    document.title = '教师工作台';
     updateNav('course');
     if (!state.started) setLive('请选择课程');
     const list = $('[data-course-list]');
@@ -441,7 +456,33 @@
     try { sessionStorage.setItem('teacher:pick-class', '1'); } catch (error) { /* 忽略 */ }
     location.reload();
   });
-  $('[data-switch-course]').addEventListener('click', () => { stopWatching(); showPicker(); });
+  function goCoursePicker() {
+    if (!$('[data-login]').hidden) return;
+    if (window.ClassLivePlanner && typeof window.ClassLivePlanner.close === 'function') window.ClassLivePlanner.close();
+    if (window.ClassLiveMemo && typeof window.ClassLiveMemo.close === 'function') window.ClassLiveMemo.close();
+    try {
+      const qs = new URLSearchParams(location.search);
+      if (qs.has('memo') || qs.has('pick')) {
+        ['memo', 'note', 'block', 'day', 'todos', 'tag', 'pick'].forEach((k) => qs.delete(k));
+        const tail = qs.toString();
+        history.replaceState(null, '', location.pathname + (tail ? '?' + tail : '') + location.hash);
+      }
+    } catch (error) { /* 忽略 */ }
+    stopWatching();
+    showPicker();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  $('[data-switch-course]').addEventListener('click', goCoursePicker);
+  const brandHome = $('[data-brand-home]') || $('.tw-brand');
+  if (brandHome) {
+    brandHome.addEventListener('click', goCoursePicker);
+    brandHome.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        goCoursePicker();
+      }
+    });
+  }
 
   // 读取失败的原因：登录过期（后台把请求当成未登录）、网络中断，或其他错误
   const failReason = (error) => {
@@ -647,9 +688,8 @@
   $('[data-nav-links]').addEventListener('click', (event) => {
     const button = event.target.closest('[data-nav-switch]');
     if (!button) return;
-    stopWatching();
-    if (button.dataset.navSwitch === 'class') showClassPicker();
-    else showPicker();
+    if (button.dataset.navSwitch === 'class') { stopWatching(); showClassPicker(); }
+    else goCoursePicker();
   });
 
   // 页面上与班级有关的文字
@@ -6428,7 +6468,9 @@
           icon: 'trash',
           quote: preview,
           items: [
-            { kind: 'warn', head: '无法恢复并撤回相应修为', body: '弹幕记录与导出中将不再保留它，投屏立即撤下；如已结算修为会撤回相应修为，并在学生端弹窗提醒。' },
+            PLAIN
+              ? { kind: 'warn', head: '彻底删除且无法恢复', body: '弹幕记录与导出中将不再保留它，投屏立即撤下；如已结算会在学生端弹窗提醒。' }
+              : { kind: 'warn', head: '无法恢复并撤回相应修为', body: '弹幕记录与导出中将不再保留它，投屏立即撤下；如已结算修为会撤回相应修为，并在学生端弹窗提醒。' },
           ],
           hint: '小提示：如果只是不想上屏且不提醒学生，请点“隐藏”（下次结算时也不计入）。',
           cancelText: '先不删除',
@@ -6456,7 +6498,9 @@
         const who = (doc && doc.name) || '这位同学';
         const points = Number(result && result.points) || 0;
         if (points > 0) realmResult = null;   // “修为境界”标签下次打开时重新计算
-        note.textContent = !result ? '已删除。后台还没有更新，没有撤回修为、也不会提醒学生：请先在云开发 SQL 编辑器执行 tools/cloudbase-pg-20261106-删弹幕撤修为.sql。'
+        note.textContent = PLAIN
+          ? (result && result.status === 'gone' ? '这条弹幕已经不在了。' : `已删除${who}的这条弹幕。`)
+          : !result ? '已删除。后台还没有更新，没有撤回修为、也不会提醒学生：请先在云开发 SQL 编辑器执行 tools/cloudbase-pg-20261106-删弹幕撤修为.sql。'
           : result.status === 'gone' ? '这条弹幕已经不在了。'
           : !result.notified ? '已删除。'
           : points > 0 ? `已删除${who}的这条弹幕，撤回 ${points} 修为（境界、修为榜、宗门分同步更新），学生页面会弹窗提醒。`
