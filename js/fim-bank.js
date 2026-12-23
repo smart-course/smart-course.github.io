@@ -276,11 +276,22 @@
       }
     };
 
+    const getFgRow = (fg, rm, s, g) => {
+      const kNew = `${rm}|${s}|${g}`;
+      if (fg.saves[kNew]) return fg.saves[kNew];
+      const kOld = `${rm}|${s}`;
+      if (fg.saves[kOld] && fg.saves[kOld].game === g) {
+        fg.saves[kNew] = fg.saves[kOld];
+        delete fg.saves[kOld];
+        return fg.saves[kNew];
+      }
+      return null;
+    };
+
     const syncToFg = (sid, alias, rowState, rowSummary, actorKind) => {
       if (previewMode) return;
       const fg = readFg();
-      const k = `${room}|${sid}`;
-      let entry = fg.saves[k];
+      let entry = getFgRow(fg, room, sid, 'bank');
       if (!entry) {
         entry = {
           classroom: Number(room), sid, name: alias || sid, game: 'bank',
@@ -288,9 +299,7 @@
           restarts: 0, restarts_allowed: 0, chosen_at: new Date().toISOString(),
           updated_at: null, submitted_at: null,
         };
-        fg.saves[k] = entry;
-      } else if (entry.game !== 'bank') {
-        return;
+        fg.saves[`${room}|${sid}|bank`] = entry;
       }
       const g = rowState.game || {};
       const done = Array.isArray(g.history) ? g.history.length : 0;
@@ -306,12 +315,12 @@
       const score = counted ? Number(counted.total) : (rowSummary && rowSummary.measure && rowSummary.measure.current ? rowSummary.measure.current.score : null);
       const cap = counted && counted.cap != null ? Number(counted.cap) : 100;
       if (done > (entry.done || 0)) {
-        fg.log.push({ classroom: Number(room), sid, at: new Date().toISOString(), kind: 'month', done, score: Number(score) || 0 });
+        fg.log.push({ classroom: Number(room), sid, game: 'bank', at: new Date().toISOString(), kind: 'month', done, score: Number(score) || 0 });
       }
       if (counted && counted.submittedAt && !entry.submitted_at) {
-        fg.log.push({ classroom: Number(room), sid, at: counted.submittedAt, kind: 'submit', done, score: Number(score) || 0, detail: actorKind === 'teacher' ? '教师代收' : '学生交卷' });
+        fg.log.push({ classroom: Number(room), sid, game: 'bank', at: counted.submittedAt, kind: 'submit', done, score: Number(score) || 0, detail: actorKind === 'teacher' ? '教师代收' : '学生交卷' });
       } else if (actorKind === 'teacher' && counted && counted.mark && JSON.stringify(entry.summary && entry.summary.mark) !== JSON.stringify(counted.mark)) {
-        fg.log.push({ classroom: Number(room), sid, at: new Date().toISOString(), kind: 'review', done, score: Number(score) || 0, detail: '教师评阅' });
+        fg.log.push({ classroom: Number(room), sid, game: 'bank', at: new Date().toISOString(), kind: 'review', done, score: Number(score) || 0, detail: '教师评阅' });
       }
       entry.done = done;
       entry.ended = ended;
@@ -359,8 +368,9 @@
       rosterArr.forEach((p) => {
         const id = sidKey(p.sid);
         if (!id) return;
-        const sv = fg.saves[`${room}|${id}`];
-        if (sv && sv.game === 'broker') return;
+        const hasBroker = Boolean(getFgRow(fg, room, id, 'broker'));
+        const hasBank = Boolean(getFgRow(fg, room, id, 'bank'));
+        if (hasBroker && !hasBank) return;
         map.set(id, { id, alias: String(p.name || id).trim() });
       });
       Object.values(fg.saves).forEach((sv) => {
@@ -427,9 +437,19 @@
     const me = studentIdentity();
     if (!me.joined || !roomRow) return { status: 'login' };
     const fg = readFg();
-    const fgRow = previewMode ? { game: 'bank', restarts: 0, restarts_allowed: 0 } : fg.saves[`${room}|${me.sid}`];
-    if (!fgRow) return { status: 'no_choice' };
-    if (fgRow.game !== 'bank') return { status: 'other_game', game: fgRow.game };
+    let fgRow = previewMode ? { game: 'bank', restarts: 0, restarts_allowed: 0 } : getFgRow(fg, room, me.sid, 'bank');
+    if (!fgRow) {
+      if (roomOpen !== 'ok') return { status: 'closed' };
+      fgRow = {
+        classroom: Number(room), sid: me.sid, name: me.name || me.sid, game: 'bank',
+        state: null, summary: {}, done: 0, ended: false, revision: 0,
+        restarts: 0, restarts_allowed: 0, chosen_at: new Date().toISOString(),
+        updated_at: null, submitted_at: null,
+      };
+      fg.saves[`${room}|${me.sid}|bank`] = fgRow;
+      fg.log.push({ classroom: Number(room), sid: me.sid, game: 'bank', at: new Date().toISOString(), kind: 'choose', done: 0, detail: 'bank' });
+      writeFg(fg);
+    }
     ensureCatalog();
     const restartsLeft = Math.max(0, Number(fgRow.restarts_allowed || 0) - Number(fgRow.restarts || 0));
     const baseSlot = digest([courseId, assignmentId, me.sid]);
@@ -472,7 +492,8 @@
             const summary = rt.indexRow(nextRow);
             db[row.id] = { rev: nextRow.revision, cohort: nextRow.group, kind, sid: me.sid, state: nextRow, summary: structuredClone(summary) };
             writeFb(db);
-            if (kind === 'run' && (nextRow.id === baseSlot || !(fg.saves[`${room}|${me.sid}`] && fg.saves[`${room}|${me.sid}`].state))) {
+            const curBank = getFgRow(readFg(), room, me.sid, 'bank');
+            if (kind === 'run' && (nextRow.id === baseSlot || !(curBank && curBank.state))) {
               syncToFg(me.sid, me.name, nextRow, summary, 'student');
             }
             return true;
@@ -718,9 +739,9 @@
         setTimeout(() => { root.location.replace(keyed(`${unit}.html`)); }, 80);
         return jsonResponse(403, { ok: false, code: 'NO_CHOICE', message: '正在前往期中经营模拟主页选择模拟项目……' });
       }
-      if (st === 'other_game') {
-        setTimeout(() => paintBootFallback('你选定的是“掌舵营业部”', '期中经营模拟二选一选定后不能自行更换。如需更换，请联系老师在工作台重置。', keyed(`${unit}-broker.html`), '前往“掌舵营业部” →'), 60);
-        return jsonResponse(403, { ok: false, code: 'OTHER_GAME', message: '你已选定“掌舵营业部”作为期中经营模拟，不能进入另一款。' });
+      if (st === 'closed' && role === 'student') {
+        setTimeout(() => paintBootFallback('期中经营模拟已截止', '本课堂已停止提交或已过截止时间，不能再开启新的经营模拟任期。', keyed(`${unit}.html`), '回期中页 →'), 60);
+        return jsonResponse(403, { ok: false, code: 'CLOSED', message: '本课堂已停止提交或已过截止时间。' });
       }
       if (st === 'teacher_error') {
         return jsonResponse(403, { ok: false, code: 'TEACHER_SETUP', message: envCtx.message || '请先在教师工作台登录并发布期中经营模拟课堂。' });
@@ -832,7 +853,7 @@
           if (config.provider === 'mock') {
             const fg = loadJSON(localStorage, 'fim-mock:fg', { saves: {}, rooms: {}, log: [] });
             const me = studentIdentity();
-            const row = fg.saves[`${lastStudentRoom}|${me.sid}`];
+            const row = fg.saves[`${lastStudentRoom}|${me.sid}|bank`] || (fg.saves[`${lastStudentRoom}|${me.sid}`] && fg.saves[`${lastStudentRoom}|${me.sid}`].game === 'bank' ? fg.saves[`${lastStudentRoom}|${me.sid}`] : null);
             if (row && row.restarts < row.restarts_allowed) {
               row.restarts += 1; row.state = null; row.summary = {}; row.done = 0; row.ended = false;
               saveJSON(localStorage, 'fim-mock:fg', fg);

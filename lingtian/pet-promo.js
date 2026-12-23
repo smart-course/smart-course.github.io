@@ -32,6 +32,7 @@
     if (doc.querySelector('.game-sheet:not([hidden])')) return false;                         // 今日修行、五境修行等面板开着
     if (!cardsReady && tries < 16) return false;                                              // 道藏卡还没备好：每日道藏可能马上要弹；等 20 秒还没好就不等了
     if (gift && gift.pending && !(global.SpiritWinterGift && global.SpiritWinterGift.shown)) return false;   // 冬日礼物先弹
+    if (latest.ext.chestGift && latest.ext.chestGift.pending && !(global.SpiritChestGift && global.SpiritChestGift.shown && !global.SpiritChestGift.isOpen)) return false;   // 12月24日20点三箱藏灵契礼盒先弹
     if (global.SpiritStarTreeGift && global.SpiritStarTreeGift.pending && !global.SpiritStarTreeGift.shown) return false;   // 12月25日星夜礼盒先弹
     if (bridge && 'profile' in bridge) { const profile = bridge.profile; if (profile ? profile.needsAlias : tries < 16) return false; }   // 先起道号；资料一直读不到的等 20 秒
     return true;

@@ -3920,7 +3920,7 @@
               can_join: Boolean(realm && Number(realm.realm) >= SECT_MIN_REALM), changes: old ? Number(old.changes) || 0 : 0,
               can_change: Boolean(realm && Number(realm.realm) >= SECT_MIN_REALM && old && old.sect !== 'sanxiu' && !(Number(old.changes) >= 1)) } };
         }
-        // 灵根八相（规则同 cloudbase-pg.sql 的 ck_my_lingen：本班全学期、不含期中考查作业；本人八项＋全班平均＋刻度上限；教师调用时 me 为空）
+        // 灵根八相（规则同 cloudbase-pg.sql 的 ck_my_lingen：本班全学期、不含期中考查作业；本人八项＋全班平均＋刻度上限＋每日修为增加值序列；教师调用时 me 为空）
         if (name === 'ck_my_lingen') {
           const room = read('classrooms').find((row) => String(row.id) === String(params.p_classroom));
           if (!room) return { status: 'login' };
@@ -3929,13 +3929,26 @@
           if (!me && !teacher) return { status: 'login' };
           const mySid = me ? sidKey(me.sid) : null;
           const classId = Number(room.class_id) || 0;
-          const rooms = new Set(read('classrooms').filter((r) => r.course === room.course && (Number(r.class_id) || 0) === classId && !/^exam/.test(String(r.chapter || ''))).map((r) => String(r.id)));
+          const roomList = read('classrooms').filter((r) => r.course === room.course && (Number(r.class_id) || 0) === classId && !/^exam/.test(String(r.chapter || '')));
+          const rooms = new Set(roomList.map((r) => String(r.id)));
+          const roomById = new Map(roomList.map((r) => [String(r.id), r]));
           const inRooms = (row) => rooms.has(String(row.classroom));
           const klass = read('classes').find((row) => Number(row.id) === classId);
+          const unitScope = klass && Array.isArray(klass.units) && klass.units.length ? new Set(klass.units) : null;
+          const inQRooms = (row) => {
+            const r = roomById.get(String(row.classroom));
+            return Boolean(r && (!unitScope || unitScope.has(r.chapter)));
+          };
+          const freezeMs = klass && klass.realm_frozen_at && Date.parse(klass.realm_frozen_at) <= Date.now() ? Date.parse(klass.realm_frozen_at) : 0;
+          const beforeFreeze = (at) => {
+            if (!freezeMs) return true;
+            const ms = typeof at === 'number' ? at : Date.parse(at || '');
+            return !ms || Number.isNaN(ms) || ms <= freezeMs;
+          };
           const people = new Set(((klass && klass.roster) || []).filter((p) => p && p.sid && !p.extra).map((p) => sidKey(p.sid)));
           if (mySid) people.add(mySid);
           const checks = read('checkins').filter((row) => inRooms(row) && row.verified && !row.auditor);
-          const ts = (row) => row.created_at || row.started_at || row.at || '';
+          const ts = (row) => row.created_at || row.started_at || row.at || (row.ts ? new Date(Number(row.ts)).toISOString() : '');
           const acts = [
             ...checks, ...read('choices').filter(inRooms), ...read('answers').filter(inRooms), ...read('homework').filter(inRooms),
             ...read('danmaku').filter((row) => inRooms(row) && !row.withdrawn_at),
@@ -3943,11 +3956,16 @@
             ...read('visits').filter((row) => row.course === room.course && (Number(row.class_id) || 0) === classId && !row.auditor),
             ...read('puzzleguesses').filter(inRooms), ...read('debateposts').filter(inRooms),
           ];
-          const dayOf = (at) => (at ? new Date(new Date(at).getTime() + 8 * 3600000).toISOString().slice(0, 10) : '');
+          const dayOf = (at) => {
+            if (!at) return '';
+            const ms = typeof at === 'number' ? at : Date.parse(at);
+            return Number.isNaN(ms) ? '' : new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
+          };
           const realms = read('realms').filter((row) => row.course === room.course && (Number(row.class_id) || 0) === classId);
+          const realmMap = new Map(realms.map((r) => [sidKey(r.sid), r]));
           const per = Array.from(people).map((sid) => {
             const mineActs = acts.filter((row) => sidKey(row.sid) === sid);
-            const realm = realms.find((row) => row.sid === sid);
+            const realm = realmMap.get(sid);
             const d = (realm && realm.detail) || {};
             return {
               sid,
@@ -3957,7 +3975,6 @@
               rate: Number(d.attend) > 0 ? Math.min(100, Math.round(100 * (Number(d.right || 0) / 35) / (Number(d.attend) / 20))) : 0,
               danmaku: read('danmaku').filter((row) => inRooms(row) && sidKey(row.sid) === sid && !row.gift && !row.withdrawn_at && row.status !== 'hidden').length,
               practice: read('practice').filter((row) => row.course === room.course && (Number(row.class_id) || 0) === classId && sidKey(row.sid) === sid).length,
-              // 定力（2026-11-27 阶段 343）：有效在线——每段最多算 2 小时、每天（这一段开始的日子）最多算 3 小时
               online: Math.round(Array.from(read('visits').filter((row) => row.course === room.course && (Number(row.class_id) || 0) === classId && !row.auditor && sidKey(row.sid) === sid)
                 .reduce((byDay, row) => byDay.set(dayOf(row.started_at), (byDay.get(dayOf(row.started_at)) || 0) + Math.min(7200, Number(row.seconds) || 0)), new Map()).values())
                 .reduce((t, s) => t + Math.min(10800, s), 0) / 60),
@@ -3965,17 +3982,178 @@
             };
           });
           const held = new Set(checks.map((row) => String(row.classroom))).size;
-          const first = checks.map((row) => dayOf(row.created_at)).filter(Boolean).sort()[0];
-          const today = dayOf(new Date().toISOString());
-          const span = Math.max(1, first ? Math.round((Date.parse(today) - Date.parse(first)) / 86400000) + 1 : 1);
+          const first = checks.map((row) => dayOf(ts(row))).filter(Boolean).sort()[0];
+          const todayRaw = dayOf(new Date().toISOString());
+          const today = freezeMs ? [todayRaw, dayOf(freezeMs)].sort()[0] : todayRaw;
+          const span = Math.max(1, first ? Math.round((Date.parse(todayRaw) - Date.parse(first)) / 86400000) + 1 : 1);
+
+          // 逐日修为增加值归集（与 SQL 版 ck_my_lingen 一致：cls / dm / prac / game / lt 五大来源）
+          const byDay = new Map();
+          const addDayPts = (sid, day, kind, pts) => {
+            if (!day || day > today || !(pts > 0) || !people.has(sid)) return;
+            const rec = byDay.get(day) || { classSum: 0, meSum: 0, cls: 0, dm: 0, prac: 0, game: 0, lt: 0 };
+            rec.classSum += pts;
+            if (mySid && sid === mySid) {
+              rec.meSum += pts;
+              rec[kind] = (rec[kind] || 0) + pts;
+            }
+            byDay.set(day, rec);
+          };
+          const needN = people.size >= 10 ? Math.max(3, Math.ceil(people.size * 0.3)) : 1;
+          const qChecks = checks.filter((c) => inQRooms(c) && !c.makeup && beforeFreeze(ts(c)));
+          const chDaySids = new Map();
+          qChecks.forEach((c) => {
+            const ch = (roomById.get(String(c.classroom)) || {}).chapter || '';
+            const d = c.session || dayOf(ts(c));
+            if (!ch || !d) return;
+            const k = `${ch}|${d}`;
+            if (!chDaySids.has(k)) chDaySids.set(k, new Set());
+            chDaySids.get(k).add(sidKey(c.sid));
+          });
+          const clsDaysByCh = new Map();
+          chDaySids.forEach((sids, k) => {
+            if (sids.size < needN) return;
+            const [ch, d] = k.split('|');
+            if (!clsDaysByCh.has(ch)) clsDaysByCh.set(ch, []);
+            clsDaysByCh.get(ch).push(d);
+          });
+          clsDaysByCh.forEach((arr) => arr.sort());
+          const leaves = read('leaves').filter((lv) => (Number(lv.class_id) || 0) === classId);
+          const meaningfulDm = (t) => String(t || '').replace(/^(【[^】]{1,12}】\s*)+/, '').replace(/[\s\p{P}\p{S}＿_]/gu, '');
+
+          people.forEach((sid) => {
+            const rl = realmMap.get(sid);
+            const det = (rl && rl.detail) || {};
+            const upMs = rl && rl.updated_at ? Date.parse(rl.updated_at) : 0;
+            const upDay = upMs ? dayOf(upMs) : '';
+            const validCh = new Set();
+            const attDays = [];
+            const lvDays = [];
+            clsDaysByCh.forEach((daysArr, ch) => {
+              const hit = daysArr.find((d) => qChecks.some((c) => sidKey(c.sid) === sid && (roomById.get(String(c.classroom)) || {}).chapter === ch && (c.session || dayOf(ts(c))) === d));
+              if (hit) { validCh.add(ch); attDays.push(hit); return; }
+              const exc = daysArr.find((d) => leaves.some((lv) => sidKey(lv.sid) === sid && lv.start_day <= d && d <= lv.end_day));
+              if (exc) { validCh.add(ch); lvDays.push(exc); }
+            });
+            const sAtt = attDays.filter((d) => upDay && d <= upDay);
+            const uAtt = attDays.filter((d) => !upDay || d > upDay);
+            sAtt.forEach((d) => addDayPts(sid, d, 'cls', (Number(det.attend) || 0) / sAtt.length));
+            uAtt.forEach((d) => addDayPts(sid, d, 'cls', 20));
+            const sLv = lvDays.filter((d) => upDay && d <= upDay);
+            const uLv = lvDays.filter((d) => !upDay || d > upDay);
+            sLv.forEach((d) => addDayPts(sid, d, 'cls', (Number(det.leave) || 0) / sLv.length));
+            uLv.forEach((d) => addDayPts(sid, d, 'cls', 20));
+
+            const subMap = new Map();
+            const noteSub = (ch, ikey, atVal) => {
+              if (!ch || !beforeFreeze(atVal)) return;
+              if (clsDaysByCh.has(ch) && !validCh.has(ch)) return;
+              const ms = typeof atVal === 'number' ? atVal : Date.parse(atVal || '');
+              if (!ms || Number.isNaN(ms)) return;
+              const full = `${ch}|${ikey}`;
+              if (!subMap.has(full) || ms < subMap.get(full).ms) subMap.set(full, { ch, ms });
+            };
+            read('choices').filter((x) => sidKey(x.sid) === sid && inQRooms(x) && !/^exit/.test(String(x.item || ''))).forEach((x) => {
+              noteSub((roomById.get(String(x.classroom)) || {}).chapter, `${x.case || x.case_no || ''}:c:${x.item}`, ts(x));
+            });
+            read('answers').filter((x) => sidKey(x.sid) === sid && inQRooms(x) && String(x.text || '').trim().length >= 10).forEach((x) => {
+              noteSub((roomById.get(String(x.classroom)) || {}).chapter, `${x.case || x.case_no || ''}:a:${x.item}`, ts(x));
+            });
+            read('homework').filter((h) => sidKey(h.sid) === sid && inQRooms(h)).forEach((h) => {
+              const ch = (roomById.get(String(h.classroom)) || {}).chapter;
+              Object.entries(h.payload || {}).forEach(([k, v]) => {
+                if (/^(exit\.|essay$)/.test(k) || !v || typeof v !== 'object') return;
+                noteSub(ch, `h:${k.replace(/\.[^.]+$/, '')}`, v.at || ts(h));
+              });
+            });
+            const subs = Array.from(subMap.values()).sort((a, b) => a.ms - b.ms);
+            const sSubs = subs.filter((x) => upMs && x.ms <= upMs);
+            const uSubs = subs.filter((x) => !upMs || x.ms > upMs);
+            const totAns = (Number(det.done) || 0) + (Number(det.right) || 0);
+            sSubs.forEach((x) => addDayPts(sid, dayOf(x.ms), 'cls', totAns / sSubs.length));
+            const chCnt = new Map();
+            uSubs.forEach((x) => {
+              const n = (chCnt.get(x.ch) || 0) + 1;
+              chCnt.set(x.ch, n);
+              if (n <= 20) addDayPts(sid, dayOf(x.ms), 'cls', 3.5);
+            });
+
+            const dmSeen = new Map();
+            const likeEvs = [];
+            read('danmaku').filter((d) => sidKey(d.sid) === sid && inQRooms(d) && !d.gift && !d.withdrawn_at && d.status !== 'hidden').forEach((d) => {
+              const r = roomById.get(String(d.classroom)) || {};
+              if (d.liked_at && beforeFreeze(d.liked_at)) likeEvs.push({ ch: r.chapter, ms: Date.parse(d.liked_at) });
+              if (r.danmaku === 'review' && d.status !== 'shown') return;
+              if (!beforeFreeze(ts(d))) return;
+              const said = meaningfulDm(d.text);
+              if (said.length < 4) return;
+              const ms = Date.parse(ts(d));
+              const k = `${r.chapter}|${said}`;
+              if (ms && (!dmSeen.has(k) || ms < dmSeen.get(k).ms)) dmSeen.set(k, { ch: r.chapter, ms });
+            });
+            const dmByCh = new Map();
+            const dmKept = [];
+            Array.from(dmSeen.values()).sort((a, b) => a.ms - b.ms).forEach((x) => {
+              const n = (dmByCh.get(x.ch) || 0) + 1;
+              dmByCh.set(x.ch, n);
+              if (n <= 10) dmKept.push({ ...x, rn: n });
+            });
+            const sDm = dmKept.filter((x) => upMs && x.ms <= upMs);
+            const uDm = dmKept.filter((x) => (!upMs || x.ms > upMs) && x.rn <= 5);
+            sDm.forEach((x) => addDayPts(sid, dayOf(x.ms), 'dm', (Number(det.danmaku) || 0) / sDm.length));
+            uDm.forEach((x) => addDayPts(sid, dayOf(x.ms), 'dm', 2));
+
+            const lkByCh = new Map();
+            const lkKept = [];
+            likeEvs.filter((x) => x.ms).sort((a, b) => a.ms - b.ms).forEach((x) => {
+              const n = (lkByCh.get(x.ch) || 0) + 1;
+              lkByCh.set(x.ch, n);
+              if (n <= 4) lkKept.push({ ...x, rn: n });
+            });
+            const sLk = lkKept.filter((x) => upMs && x.ms <= upMs);
+            const uLk = lkKept.filter((x) => (!upMs || x.ms > upMs) && x.rn <= 2);
+            sLk.forEach((x) => addDayPts(sid, dayOf(x.ms), 'dm', (Number(det.like) || 0) / sLk.length));
+            uLk.forEach((x) => addDayPts(sid, dayOf(x.ms), 'dm', 5));
+          });
+
+          read('practice').filter((l) => l.course === room.course && (Number(l.class_id) || 0) === classId && Number(l.points) > 0 && beforeFreeze(ts(l))).forEach((l) => {
+            addDayPts(sidKey(l.sid), l.day || dayOf(ts(l)), 'prac', Number(l.points) || 0);
+          });
+          read('bonus').filter((b) => inQRooms(b) && Number(b.points) > 0 && beforeFreeze(ts(b))).forEach((b) => {
+            addDayPts(sidKey(b.sid), b.day || dayOf(ts(b)), 'game', Number(b.points) || 0);
+          });
+          read('lt_awards').filter((q) => q.course === room.course && (Number(q.class_id) || 0) === classId && Number(q.points) > 0 && beforeFreeze(ts(q))).forEach((q) => {
+            addDayPts(sidKey(q.sid), q.day || dayOf(ts(q)), 'lt', Number(q.points) || 0);
+          });
+
+          const round1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
+          const denom = Math.max(1, per.length);
+          const daily = Array.from(byDay.keys()).sort().map((day) => {
+            const rec = byDay.get(day);
+            if (teacher) return { day, avg: round1(rec.classSum / denom) };
+            return {
+              day,
+              me: round1(rec.meSum),
+              avg: round1(rec.classSum / denom),
+              cls: round1(rec.cls),
+              dm: round1(rec.dm),
+              prac: round1(rec.prac),
+              game: round1(rec.game),
+              lt: round1(rec.lt),
+            };
+          });
+          const dailyStart = [first, daily[0] && daily[0].day, today].filter(Boolean).sort()[0] || today;
+
           const mineRow = mySid ? per.find((row) => row.sid === mySid) : null;
           const avg = (key) => (per.length ? Math.round((per.reduce((t, row) => t + row[key], 0) / per.length) * 10) / 10 : 0);
           const top = (key) => Math.max(0, ...per.map((row) => row[key]));
           const maxOf = { attend: held, days: span, rate: 100 };
-          // 定力的外圈：全班第 90 百分位（同 percentile_cont(0.9)），最少 60 分钟
           const p90 = (key) => { const v = per.map((row) => row[key]).sort((a, b) => a - b); if (!v.length) return 0; const pos = 0.9 * (v.length - 1); const lo = Math.floor(pos); return v[lo] + ((v[Math.ceil(pos)] - v[lo]) * (pos - lo)); };
           return { status: 'ok', teacher, people: per.length, held, span,
             updated_at: realms.reduce((at, row) => (row.updated_at > at ? row.updated_at : at), '') || null,
+            daily_start: dailyStart,
+            daily_end: today,
+            daily,
             rows: ['attend', 'days', 'acts', 'rate', 'danmaku', 'practice', 'online', 'points'].map((key) => ({ key, me: mineRow ? mineRow[key] : null, avg: avg(key), max: key in maxOf ? maxOf[key] : top(key),
               ...(key === 'online' ? { top: Math.max(60, Math.round(p90('online'))) } : {}) })) };
         }
@@ -4212,16 +4390,16 @@
           const pick = params.p_pick == null || params.p_pick === '' ? null : String(params.p_pick);
           const marks = params.p_marks && typeof params.p_marks === 'object' && !Array.isArray(params.p_marks) ? params.p_marks : {};
           const text = String(params.p_text == null ? '' : params.p_text).trim();
-          if (pick !== null && !/^[a-z]{1,2}\d{1,2}$/.test(pick)) throw new Error('印象最深的条目不正确');
-          if (Object.keys(marks).length > 12 || Object.entries(marks).some(([k, v]) => !/^[a-z]{1,2}\d{1,2}$/.test(k) || ![0, 1, 2].includes(v))) throw new Error('掌握情况不正确');
+          if (pick === null || !/^[a-z]{1,2}\d{1,2}$/.test(pick)) throw new Error('请先选出印象最深的一项');
+          if (!Object.keys(marks).length || Object.keys(marks).length > 12 || Object.entries(marks).some(([k, v]) => !/^[a-z]{1,2}\d{1,2}$/.test(k) || ![0, 1, 2].includes(v))) throw new Error('请先完成每一项掌握情况的选择');
           if (Array.from(text).length > 1000) throw new Error('心得最多 1000 字');
-          if (pick === null && !Object.keys(marks).length && !text) throw new Error('还没有写心得');
+          const solid = text.replace(/^(【[^】]{1,12}】\s*)+/, '').replace(/[\s!-\/:-@\[-`{-~\u00a1-\u00bf\u2000-\u2bff\u3000-\u303f\ufe10-\ufe6f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\uffe0-\uffee\u{1f000}-\u{1faff}]/gu, '');   // 同 ck_dm_meaningful
+          if (!Array.from(solid).length) throw new Error('请填写心得感悟后再递交');
           const now = new Date().toISOString();
           const row = mine || { id: nextId(rows), course: room.course, class_id: Number(room.class_id) || null, classroom: room.id, unit: room.chapter, case_no: caseNo,
             sid: sidKey(me.sid), name: me.name, created_at: now, bonus: 0 };
           Object.assign(row, { pick, marks, body: text, updated_at: now });
           let add = 0;
-          const solid = text.replace(/^(【[^】]{1,12}】\s*)+/, '').replace(/[\s!-\/:-@\[-`{-~\u00a1-\u00bf\u2000-\u2bff\u3000-\u303f\ufe10-\ufe6f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\uffe0-\uffee\u{1f000}-\u{1faff}]/gu, '');   // 同 ck_dm_meaningful
           if (row.bonus === 0 && !awarded() && !taken() && Array.from(solid).length >= REFLECT.min) {
             add = REFLECT.points;
             row.bonus = add;
@@ -6055,6 +6233,12 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        // 2026-12-23（阶段 430）：课后心得必选齐所有选项并填写心得后才能递交
+        ['课后心得 · 选齐各项并填写心得后递交', '每次课的“课后心得”现在需要把课堂感受（开心／不开心）、① 印象最深的一项、② 每一项的掌握情况（掌握了／基本懂／还没懂）全部选齐，并在 ③ 填写心得感悟后，才能点“保存心得”递交给老师（③ 写满 10 个字照常加 5 修为，每堂课一次）。', '2026-12-23'],
+        // 2026-12-23（阶段 428）：云间灵田万象道藏抽到地品（SSR）、天品（UR）时的瑞光揭晓小特效
+        ['云间灵田 · 道藏抽到地品、天品有瑞光揭晓特效了', '在云间灵田“道藏”启封（或拆开道藏卡牌包）时，若卷中抽到了地品（SSR）或天品（UR）珍藏道藏，破封瞬间会透出鎏金或紫青瑞芒，翻到那张卡揭晓时会展开星轨罗盘、八方星芒与卡面流光特效（地品“地品现世”、天品“天品降临”），本卷汇总页也会一并标出喜报。', '2026-12-23'],
+        // 2026-12-23（阶段 426）：灵根八相新增每日修为增加值图表
+        ['灵根八相 · 新增“日进修为”每日增加值图', '点开面板粉色的“灵根”，八边形雷达图上方的“根基”标出了最近的修为增长，图框下方紧接着新增了“日进修为”每日修为增加值图：粉色柱子直接标出你每一天新增加的修为值（＋多少），青色虚线对比本班同学当天的平均增加值，可切换“近14天／有修为日／近30天／全学期”，鼠标移上去或点一下柱子还能看清那一天在课堂、弹幕、修炼场、互动奖励和云间灵田分别增加了多少修为。', '2026-12-23'],
         // 2026-12-23（阶段 423）：云间灵田双击洞天布景放大（注意：出题／答题攻防战与星夜圣诞树惊喜不写入学生更新说明）
         ['云间灵田 · 双击洞天布景也能放大细看了', '在自己的灵田里，双击（手机上连点两下）已经摆出来的洞天布景——庭院里的亭台莲池、花树、灵宠小屋、浮岛上的小景，还有右上方的山居宅邸，镜头都会像双击灵宠那样拉近放大到画面中央；拖动可以转着圈看细节，滚轮或双指放大缩小，再双击画面（或点底部的“返回全景”）就回到全景。', '2026-12-23'],
         // 2026-12-21（阶段 420）：修为境界封榜结算状态提示

@@ -1007,3 +1007,9 @@ button.pq-chest-btn:hover .pq-chest-glow, button.pq-chest-btn:focus-visible .pq-
   .pq-promo-sample > span:first-child { flex: 0 0 auto; align-self: center; }
 }
 @media (prefers-reduced-motion: no-preference) { .pq-promo[open] { animation: pq-rise .28s ease-out; } }   /* 动整个对话框，不动里面的卡片：里面动的话会闪一下滚动条 */
+
+/* 阶段 427（2026-12-23）：灵契阶梯与四章宝箱页的冬夜免费开箱礼物横幅（防关闭弹窗后找不到入口） */
+.pq-chest-gift-banner { flex-direction: row !important; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; background: linear-gradient(135deg, #fffaf0 0%, #fdedce 100%) !important; border: 1.5px solid #d9a74a !important; box-shadow: 0 4px 18px rgba(185, 141, 47, .16) !important; }
+.pq-chest-gift-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; flex: 1 1 240px; min-width: 0; }
+.pq-chest-gift-copy b { font-family: var(--pq-font-title); font-size: 18px; color: #5b370d; }
+.pq-chest-gift-copy small { font-size: 14px; color: #6c5328; }

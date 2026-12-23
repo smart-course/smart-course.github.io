@@ -266,6 +266,11 @@
       star: svg('<path d="m12 3.6 2.55 5.18 5.72.83-4.14 4.03.98 5.7L12 16.65l-5.11 2.69.98-5.7L3.73 9.61l5.72-.83z"/>'),
       starFill: svg('<path d="m12 3.6 2.55 5.18 5.72.83-4.14 4.03.98 5.7L12 16.65l-5.11 2.69.98-5.7L3.73 9.61l5.72-.83z" fill="currentColor"/>'),
       jump: svg('<path d="M7 17 17 7M9 7h8v8"/>', ' width="13" height="13"'),
+      eye: svg('<path d="M2.2 12s3.5-6.5 9.8-6.5 9.8 6.5 9.8 6.5-3.5 6.5-9.8 6.5S2.2 12 2.2 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+      globe: svg('<circle cx="12" cy="12" r="8.5"/><path d="M3.7 12h16.6M12 3.5c2.4 2.4 3.7 5.4 3.7 8.5s-1.3 6.1-3.7 8.5c-2.4-2.4-3.7-5.4-3.7-8.5s1.3-6.1 3.7-8.5z"/>'),
+      expand: svg('<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>'),
+      shrink: svg('<path d="M4 14h6v6M20 10h-6V4M14 10l6-6M10 14l-6 6"/>'),
+      mail: svg('<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 6.5 8 6 8-6"/>'),
     };
   })();
 
@@ -3190,6 +3195,27 @@
     const next = replaceAt(blocks, i, [{ ...b, h: htmlOf(insertRuns(runsOf(b.h), off, [{ t: text }])) }]);
     commit(kind, next, caretAt(point(b.id, off + text.length)));
   }
+  function plainRunsWithLinks(str) {
+    const s = String(str || '');
+    if (!s) return [];
+    const out = [];
+    const re = /https?:\/\/[^\s<>"'）)】\]}]+/gi;
+    let last = 0;
+    let m;
+    while ((m = re.exec(s))) {
+      let url = m[0];
+      const trail = /[.,;:!?，。；：！？、]+$/.exec(url);
+      if (trail) url = url.slice(0, -trail[0].length);
+      const ok = safeHref(url);
+      if (!ok) continue;
+      if (m.index > last) out.push({ t: s.slice(last, m.index) });
+      out.push({ t: url, a: ok });
+      last = m.index + url.length;
+      re.lastIndex = last;
+    }
+    if (last < s.length) out.push({ t: s.slice(last) });
+    return out.length ? normRuns(out) : [{ t: s }];
+  }
   function pasteText(raw, clipItems = null) {
     const text = normClipText(raw);
     if (!text) return;
@@ -3304,20 +3330,20 @@
     }
     const lines = text.split('\n');
     if (lines.length === 1 || isList(b.t)) {
-      // 一行，或者粘进清单、列表的一项：整段留在这一项里（多行就是一项里的几行）
-      next = replaceAt(blocks, i, [{ ...b, h: htmlOf(insertRuns(runs, off, [{ t: text }])) }]);
+      // 一行，或者粘进清单、列表的一项：整段留在这一项里（多行就是一项里的几行；网址自动转为可点击预览链接）
+      next = replaceAt(blocks, i, [{ ...b, h: htmlOf(insertRuns(runs, off, plainRunsWithLinks(text))) }]);
       caret = point(b.id, off + text.length);
     } else if (isHead(b.t) && sticky()) {
       // 清单为主的笔记里往标题粘多行：第一行接在标题上，其余留在下面带标记的一条里
       const rest = lines.slice(1).join('\n');
-      const item = newBlock('todo', htmlOf(concatRuns([{ t: rest }], right)));
-      next = replaceAt(blocks, i, [{ ...b, h: htmlOf(concatRuns(left, [{ t: lines[0] }])) }, item]);
+      const item = newBlock('todo', htmlOf(concatRuns(plainRunsWithLinks(rest), right)));
+      next = replaceAt(blocks, i, [{ ...b, h: htmlOf(concatRuns(left, plainRunsWithLinks(lines[0]))) }, item]);
       caret = point(item.id, rest.length);
     } else {
-      const first = { ...b, h: htmlOf(concatRuns(left, [{ t: lines[0] }])) };
-      const middle = lines.slice(1, -1).map((line) => newBlock('p', htmlOf([{ t: line }])));
+      const first = { ...b, h: htmlOf(concatRuns(left, plainRunsWithLinks(lines[0]))) };
+      const middle = lines.slice(1, -1).map((line) => newBlock('p', htmlOf(plainRunsWithLinks(line))));
       const tail = lines[lines.length - 1];
-      const last = newBlock('p', htmlOf(concatRuns([{ t: tail }], right)));
+      const last = newBlock('p', htmlOf(concatRuns(plainRunsWithLinks(tail), right)));
       next = replaceAt(blocks, i, [first, ...middle, last]);
       caret = point(last.id, tail.length);
     }
@@ -3834,6 +3860,10 @@
     });
     root.addEventListener('dragstart', (event) => event.preventDefault());
     root.addEventListener('drop', (event) => event.preventDefault());
+    let linkDown = null;
+    root.addEventListener('pointerdown', (event) => {
+      linkDown = event.button === 0 ? { x: event.clientX, y: event.clientY, t: Date.now() } : null;
+    });
     root.addEventListener('click', (event) => {
       const bar = event.target.closest('.mm-donebar');
       if (bar) { toggleFold(bar.dataset.bar); return; }
@@ -3846,7 +3876,19 @@
         if (!after && event.clientY > last.getBoundingClientRect().bottom && (!s || s.isCollapsed)) { addOpen(last.dataset.add); return; }
       }
       const a = event.target.closest('a[href]');
-      if (a && (IS_MAC ? event.metaKey : event.ctrlKey)) { event.preventDefault(); window.open(a.getAttribute('href'), '_blank', 'noopener'); }
+      if (a) {
+        if (IS_MAC ? event.metaKey : event.ctrlKey) {
+          event.preventDefault();
+          window.open(a.getAttribute('href'), '_blank', 'noopener');
+          return;
+        }
+        const dragged = Boolean(linkDown && (Math.hypot(event.clientX - linkDown.x, event.clientY - linkDown.y) > 6 || Date.now() - linkDown.t > 700));
+        linkDown = null;
+        if (!dragged) {
+          event.preventDefault();
+          openLinkPreview(a.getAttribute('href'), { anchorText: a.textContent.trim(), anchorEl: a });
+        }
+      }
     });
     root.addEventListener('mousedown', (event) => { if (event.target.closest('.mm-donebar, .mm-addline')) event.preventDefault(); });
     root.addEventListener('focusout', () => {
@@ -4285,7 +4327,8 @@
   .mm-b.is-dragging { opacity: .45; }
   .mm-doc.is-blank > .mm-b:first-child::after { content: "标题"; position: absolute; left: 0; top: 4px; color: #c1b6aa; pointer-events: none; }
   .mm-doc mark { background: #ffe9a8; color: inherit; border-radius: 3px; padding: 0 1px; }
-  .mm-doc a { color: var(--mm-teal); text-decoration: underline; text-underline-offset: 3px; }
+  .mm-doc a { color: var(--mm-teal); text-decoration: underline; text-decoration-color: rgba(35, 101, 95, .42); text-underline-offset: 3px; border-radius: 4px; padding: 0 1px; cursor: pointer; transition: background .14s, text-decoration-color .14s; }
+  .mm-doc a:hover { background: rgba(35, 101, 95, .1); text-decoration-color: var(--mm-teal); }
   .mm-doc b { font-weight: 750; }
   ::highlight(mm-hit) { background-color: #ffe08a; color: inherit; }
   ::highlight(mm-hit-now) { background-color: #f3b544; color: #201c18; }
@@ -4752,6 +4795,171 @@
     .mm-td-addrow { flex-wrap: wrap; }
     .mm-td-addbtn { width: 100%; }
   }
+  /* ---- 2026-12-23 阶段 429：云间笔记定制日期选择日历浮窗 ＋ 超链接页内弹出预览窗口 ---- */
+  .mm-dp-wrap { display: inline-flex; align-items: stretch; border: 1px solid rgba(70, 51, 34, .16); border-radius: 999px; background: #faf6ee; color: #544a41; transition: border-color .14s, background .14s, box-shadow .14s; vertical-align: middle; }
+  .mm-dp-wrap:hover { border-color: rgba(35, 101, 95, .45); background: #fffdf8; }
+  .mm-dp-wrap.is-open { border-color: var(--mm-teal, #23655f); background: #fffdf8; box-shadow: 0 0 0 3px rgba(35, 101, 95, .14); }
+  .mm-dp-wrap.has-val { border-color: rgba(35, 101, 95, .36); background: #eaf3f0; color: #1b5a53; }
+  .mm-dp-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: inherit; font: 700 12px/1 var(--mm-font, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif); cursor: pointer; white-space: nowrap; }
+  .mm-dp-wrap.has-val:has(.mm-dp-clear:not([hidden])) .mm-dp-btn { padding-right: 5px; border-radius: 999px 0 0 999px; }
+  .mm-dp-ico { display: inline-grid; place-items: center; color: var(--mm-teal, #23655f); opacity: .88; }
+  .mm-dp-ico svg { width: 13.5px; height: 13.5px; }
+  .mm-dp-txt { font-variant-numeric: tabular-nums; }
+  .mm-dp-caret { display: inline-grid; place-items: center; opacity: .56; margin-left: -1px; transition: transform .16s; }
+  .mm-dp-caret svg { width: 12px; height: 12px; }
+  .mm-dp-wrap.is-open .mm-dp-caret { transform: rotate(180deg); opacity: .88; }
+  .mm-dp-clear { display: inline-grid; place-items: center; width: 24px; padding: 0 4px 0 2px; border: 0; border-left: 1px solid rgba(35, 101, 95, .18); border-radius: 0 999px 999px 0; background: transparent; color: rgba(27, 90, 83, .72); cursor: pointer; }
+  .mm-dp-clear[hidden] { display: none; }
+  .mm-dp-clear svg { width: 12px; height: 12px; stroke-width: 2.2; }
+  .mm-dp-clear:hover { background: rgba(164, 73, 45, .12); color: #a4492d; }
+  .mm-dp-wrap.is-edit { border-radius: 9px; background: #fff; height: 30px; align-items: center; }
+  .mm-dp-wrap.is-edit.has-val { background: #eef6f3; }
+  .mm-dp-wrap.is-edit .mm-dp-btn { height: 28px; font-size: 12.5px; border-radius: 9px; }
+  .mm-dp-wrap.is-block { display: flex; width: 100%; margin-top: 5px; border-radius: 10px; border-width: 1.5px; background: #fffdf9; }
+  .mm-dp-wrap.is-block.has-val { background: #f3f9f7; border-color: rgba(35, 101, 95, .36); }
+  .mm-dp-wrap.is-block .mm-dp-btn { flex: 1; min-width: 0; height: 38px; padding: 0 12px; font-size: 14px; font-weight: 700; border-radius: 10px; justify-content: flex-start; }
+  .mm-dp-wrap.is-block .mm-dp-caret { margin-left: auto; }
+  .mm-dp-wrap.is-block .mm-dp-clear { width: 34px; border-radius: 0 9px 9px 0; }
+  .mm-dlg-field { margin: 10px 0 0; }
+  .mm-dlg-lbl { display: block; font-weight: 700; color: #201c18; }
+  .mm-td-edit-due { display: inline-flex; align-items: center; gap: 6px; }
+  .mm-td-edit-lbl { font-size: 12px; color: var(--mm-muted); font-weight: 700; }
+
+  /* 定制日历浮窗 */
+  .mm-cal-pop { position: fixed; z-index: 95; width: 314px; max-width: calc(100vw - 16px); border: 1px solid rgba(70, 51, 34, .16); border-radius: 16px; background: #fffdf9;
+    box-shadow: 0 22px 50px rgba(46, 33, 19, .2), 0 4px 14px rgba(46, 33, 19, .08), inset 0 1px 0 #fff; color: #201c18;
+    font: 13.5px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; user-select: none; -webkit-user-select: none; overflow: hidden;
+    animation: mm-cal-in .15s cubic-bezier(.18, .88, .28, 1); transform-origin: var(--cal-ox, 28px) var(--cal-oy, 0px); }
+  .mm-cal-pop[hidden] { display: none; }
+  @keyframes mm-cal-in { from { opacity: 0; transform: scale(.96) translateY(var(--cal-dy, -4px)); } to { opacity: 1; transform: none; } }
+  .mm-cal-shorts { display: flex; align-items: center; gap: 5px; padding: 9px 10px 8px; background: linear-gradient(180deg, #f8f2e6, #fdfaf3); border-bottom: 1px solid rgba(70, 51, 34, .09); overflow-x: auto; scrollbar-width: none; }
+  .mm-cal-shorts::-webkit-scrollbar { display: none; }
+  .mm-cal-short { flex: 0 0 auto; padding: 4px 9.5px; border: 1px solid rgba(70, 51, 34, .13); border-radius: 999px; background: #fffdf9; color: #54493f; font: 700 11.5px/1.25 inherit; cursor: pointer; transition: all .12s; }
+  .mm-cal-short:hover { border-color: rgba(35, 101, 95, .45); color: #23655f; background: #f2f8f6; }
+  .mm-cal-short.is-on { border-color: #23655f; background: #23655f; color: #fff; box-shadow: 0 2px 6px rgba(35, 101, 95, .24); }
+  .mm-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 11px 6px; }
+  .mm-cal-head-l { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .mm-cal-ym { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; margin-left: -4px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: #201c18; font: 800 15.5px/1.2 inherit; letter-spacing: .01em; cursor: pointer; font-variant-numeric: tabular-nums; transition: background .12s, border-color .12s; }
+  .mm-cal-ym:hover { background: #f5eee2; }
+  .mm-cal-ym.is-open { background: #eaf3f0; border-color: rgba(35, 101, 95, .28); color: #1d5a53; }
+  .mm-cal-ym svg { width: 13px; height: 13px; opacity: .62; transition: transform .16s; }
+  .mm-cal-ym.is-open svg { transform: rotate(180deg); opacity: .95; }
+  .mm-cal-term { padding: 2px 7px; border-radius: 999px; background: #f6ecd6; color: #84601f; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .mm-cal-nav { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+  .mm-cal-navbtn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid rgba(70, 51, 34, .11); border-radius: 8px; background: #fffdf9; color: #5c5147; cursor: pointer; transition: all .12s; }
+  .mm-cal-navbtn:hover { background: #f3ece0; border-color: rgba(70, 51, 34, .24); color: #201c18; }
+  .mm-cal-navbtn svg { width: 14px; height: 14px; }
+  .mm-cal-todayjump { height: 28px; padding: 0 8px; border: 1px solid rgba(35, 101, 95, .25); border-radius: 8px; background: #eef6f3; color: #23655f; font: 700 11.5px/1 inherit; cursor: pointer; }
+  .mm-cal-todayjump:hover { background: #e0f0ea; border-color: #23655f; }
+  .mm-cal-dow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; padding: 2px 11px 4px; text-align: center; font-size: 11.5px; font-weight: 700; color: #8b7f73; }
+  .mm-cal-dow span.is-wknd { color: #a57a34; }
+  .mm-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; padding: 0 11px 10px; }
+  .mm-cal-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 39px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #241f1a; font: inherit; cursor: pointer; transition: background .11s, color .11s, transform .08s; }
+  .mm-cal-day b { font-size: 13.5px; font-weight: 680; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .mm-cal-day small { font-size: 9.5px; line-height: 1; color: #8e8275; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transform: scale(.94); }
+  .mm-cal-day.is-wknd:not(.is-out):not(.is-sel) b { color: #8a6427; }
+  .mm-cal-day.is-off:not(.is-out):not(.is-sel) small { color: #b54c37; font-weight: 700; }
+  .mm-cal-day.is-out { color: #c4bab0; }
+  .mm-cal-day.is-out b { font-weight: 500; }
+  .mm-cal-day.is-out small { color: #cbc2b8; }
+  .mm-cal-day:hover:not(.is-sel) { background: #f3ece0; color: #1b1713; }
+  .mm-cal-day.is-today:not(.is-sel) { background: rgba(35, 101, 95, .08); color: #1d615b; box-shadow: inset 0 0 0 1.5px rgba(35, 101, 95, .42); }
+  .mm-cal-day.is-today:not(.is-sel) b { font-weight: 800; color: #1b5d57; }
+  .mm-cal-day.is-today:not(.is-sel) small { color: #1f6660; font-weight: 700; }
+  .mm-cal-day.is-sel { background: linear-gradient(145deg, #2b7870, #1c5751); color: #fff; box-shadow: 0 4px 11px rgba(35, 101, 95, .3); }
+  .mm-cal-day.is-sel b { font-weight: 800; color: #fff; }
+  .mm-cal-day.is-sel small { color: rgba(255, 255, 255, .86); font-weight: 600; }
+  .mm-cal-day:focus-visible { outline: 2px solid #23655f; outline-offset: 1px; }
+  .mm-cal-cdot { width: 4px; height: 4px; border-radius: 50%; background: #c59132; margin-top: 2px; }
+  .mm-cal-day.is-sel .mm-cal-cdot { background: #ffe4a3; }
+  /* 年月快速跳转面板 */
+  .mm-cal-ympanel { padding: 4px 11px 12px; }
+  .mm-cal-yrbar { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-bottom: 9px; }
+  .mm-cal-yrchip { flex: 1; padding: 4px 6px; border: 1px solid rgba(70, 51, 34, .14); border-radius: 999px; background: #faf5eb; color: #5b5046; font: 700 11.5px/1.25 inherit; white-space: nowrap; text-align: center; cursor: pointer; }
+  .mm-cal-yrchip:hover { border-color: #23655f; color: #23655f; }
+  .mm-cal-yrchip.is-on { background: #e6f1ee; border-color: rgba(35, 101, 95, .4); color: #1d5d56; }
+  .mm-cal-mgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .mm-cal-mbtn { height: 38px; border: 1px solid rgba(70, 51, 34, .11); border-radius: 10px; background: #fdfaf4; color: #2c251f; font: 700 13px/1 inherit; cursor: pointer; transition: all .12s; }
+  .mm-cal-mbtn:hover { background: #f2ebe0; border-color: rgba(35, 101, 95, .38); color: #1f5e57; }
+  .mm-cal-mbtn.is-cur:not(.is-sel) { border-color: rgba(35, 101, 95, .45); color: #1e6059; background: rgba(35, 101, 95, .07); }
+  .mm-cal-mbtn.is-sel { background: linear-gradient(145deg, #2b7870, #1c5751); border-color: transparent; color: #fff; box-shadow: 0 3px 9px rgba(35, 101, 95, .26); }
+  .mm-cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px 9px; border-top: 1px solid rgba(70, 51, 34, .09); background: #faf6ed; }
+  .mm-cal-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; color: #6f6459; font-variant-numeric: tabular-nums; }
+  .mm-cal-facts { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+  .mm-cal-act { padding: 4px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; font: 700 12px/1.2 inherit; cursor: pointer; transition: all .12s; }
+  .mm-cal-act.is-clear { color: #8c523e; }
+  .mm-cal-act.is-clear:hover:not([disabled]) { background: rgba(164, 73, 45, .1); border-color: rgba(164, 73, 45, .22); color: #a44028; }
+  .mm-cal-act.is-clear[disabled] { opacity: .35; cursor: default; }
+  .mm-cal-act.is-today { background: #e6f2ee; border-color: rgba(35, 101, 95, .25); color: #1d5f58; }
+  .mm-cal-act.is-today:hover { background: #23655f; border-color: #23655f; color: #fff; }
+
+  /* 待办行内链接与超链接页内预览弹窗 */
+  .mm-td-inline-link { color: var(--mm-teal, #23655f); text-decoration: underline; text-decoration-color: rgba(35, 101, 95, .42); text-underline-offset: 2px; word-break: break-all; }
+  .mm-td-inline-link:hover { background: rgba(35, 101, 95, .09); border-radius: 3px; text-decoration-color: var(--mm-teal, #23655f); }
+  dialog.mm-lp-dialog { width: min(900px, calc(100vw - 24px)); height: min(650px, calc(100vh - 36px)); max-width: none; max-height: none; margin: auto; padding: 0; border: 1px solid rgba(70, 51, 34, .18); border-radius: 18px; background: #fbf8f2; color: #201c18; box-shadow: 0 28px 70px rgba(32, 23, 14, .32); overflow: hidden; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  dialog.mm-lp-dialog[open] { display: flex; flex-direction: column; animation: mm-lp-in .16s cubic-bezier(.18, .88, .28, 1); }
+  dialog.mm-lp-dialog.is-max { width: calc(100vw - 16px); height: calc(100vh - 16px); border-radius: 14px; }
+  dialog.mm-lp-dialog.is-compact { height: auto; max-height: min(560px, calc(100vh - 36px)); width: min(560px, calc(100vw - 24px)); }
+  dialog.mm-lp-dialog::backdrop { background: rgba(30, 24, 18, .38); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+  @keyframes mm-lp-in { from { opacity: 0; transform: scale(.97) translateY(6px); } to { opacity: 1; transform: none; } }
+  .mm-lp-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid rgba(70, 51, 34, .12); background: linear-gradient(180deg, #fffdf9, #f7f1e5); flex: 0 0 auto; }
+  .mm-lp-id { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .mm-lp-fav { flex: 0 0 auto; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #eaf3f0; border: 1px solid rgba(35, 101, 95, .2); color: #23655f; font-weight: 800; font-size: 14px; overflow: hidden; }
+  .mm-lp-fav img { width: 20px; height: 20px; object-fit: contain; display: block; }
+  .mm-lp-meta { min-width: 0; flex: 1; }
+  .mm-lp-title-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .mm-lp-title-row strong { font-size: 14.5px; font-weight: 800; color: #201c18; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mm-lp-kind { flex: 0 0 auto; padding: 1.5px 7px; border-radius: 999px; background: #f3ead7; color: #805c1c; font-size: 11px; font-weight: 700; }
+  .mm-lp-kind.is-same { background: #e3f1ec; color: #1c5f58; }
+  .mm-lp-url { display: block; color: #7a6f65; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mm-lp-acts { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; }
+  .mm-lp-seg { display: inline-flex; padding: 2.5px; border-radius: 9px; background: #ece5d9; border: 1px solid rgba(70, 51, 34, .1); }
+  .mm-lp-seg button { padding: 4px 10px; border: 0; border-radius: 7px; background: transparent; color: #665b50; font: 700 12px/1.2 inherit; cursor: pointer; white-space: nowrap; }
+  .mm-lp-seg button[aria-pressed="true"] { background: #fffdf9; color: #1e5f58; box-shadow: 0 1px 3px rgba(45, 32, 18, .14); }
+  .mm-lp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; padding: 0 10px; border: 1px solid rgba(70, 51, 34, .15); border-radius: 8px; background: #fffdf9; color: #3a322b; font: 700 12px/1 inherit; text-decoration: none; cursor: pointer; white-space: nowrap; transition: all .12s; }
+  .mm-lp-btn:hover { background: #f3ece0; border-color: rgba(35, 101, 95, .4); color: #1e5e57; }
+  .mm-lp-btn svg { width: 14px; height: 14px; }
+  .mm-lp-btn.is-icon { width: 30px; padding: 0; }
+  .mm-lp-btn.is-primary { background: #23655f; border-color: #23655f; color: #fff; padding: 0 12px; }
+  .mm-lp-btn.is-primary:hover { filter: brightness(1.07); color: #fff; }
+  .mm-lp-strip { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 14px; border-bottom: 1px solid rgba(70, 51, 34, .09); background: #f6efe2; color: #5f4c24; font-size: 12px; flex: 0 0 auto; }
+  .mm-lp-strip[hidden] { display: none; }
+  .mm-lp-strip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mm-lp-strip button { flex: 0 0 auto; padding: 2px 9px; border: 1px solid rgba(132, 96, 31, .32); border-radius: 999px; background: #fffdf8; color: #7b5714; font: 700 11.5px/1.3 inherit; cursor: pointer; }
+  .mm-lp-strip button:hover { border-color: #23655f; color: #23655f; }
+  .mm-lp-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: #fff; overflow: hidden; }
+  .mm-lp-loadbar { position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: 3px; background: linear-gradient(90deg, transparent, #23655f, #c89638, transparent); background-size: 200% 100%; animation: mm-lp-bar 1.2s linear infinite; }
+  .mm-lp-loadbar[hidden] { display: none; }
+  @keyframes mm-lp-bar { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  .mm-lp-frame { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
+  .mm-lp-digest { flex: 1; overflow: auto; padding: 22px 26px 28px; background: #fbf8f2; }
+  .mm-lp-card { max-width: 720px; margin: 0 auto; padding: 22px 24px; border-radius: 16px; background: #fffdf9; border: 1px solid rgba(70, 51, 34, .12); box-shadow: 0 8px 24px rgba(53, 38, 24, .06); }
+  .mm-lp-card-site { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #eef5f2; color: #1e5c55; font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+  .mm-lp-card h3 { margin: 0 0 10px; font-size: 20px; line-height: 1.4; color: #1f1b17; word-break: break-word; }
+  .mm-lp-desc { margin: 0 0 14px; color: #473e36; font-size: 14.5px; line-height: 1.72; }
+  .mm-lp-cover { margin: 0 0 16px; border-radius: 12px; overflow: hidden; border: 1px solid rgba(70, 51, 34, .1); max-height: 240px; background: #f4efe6; display: flex; justify-content: center; }
+  .mm-lp-cover img { max-width: 100%; max-height: 240px; object-fit: cover; display: block; }
+  .mm-lp-sec { margin-top: 14px; padding-top: 13px; border-top: 1px dashed rgba(70, 51, 34, .13); }
+  .mm-lp-sec h4 { margin: 0 0 8px; font-size: 12.5px; font-weight: 800; color: #7a6f65; letter-spacing: .05em; }
+  .mm-lp-outline { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mm-lp-outline span { padding: 3px 10px; border-radius: 8px; background: #f5efe4; color: #4a3f34; font-size: 12.5px; font-weight: 600; }
+  .mm-lp-paras { display: grid; gap: 8px; margin: 0; color: #362f29; font-size: 13.8px; line-height: 1.7; }
+  .mm-lp-paras p { margin: 0; padding: 8px 12px; border-left: 3px solid rgba(35, 101, 95, .36); border-radius: 0 8px 8px 0; background: #f9f6ef; }
+  .mm-lp-ctx { margin-top: 14px; padding: 11px 14px; border-radius: 11px; background: #f5efe2; border: 1px solid rgba(168, 122, 42, .22); font-size: 13px; color: #53411e; line-height: 1.6; }
+  .mm-lp-ctx b { color: #7a5511; }
+  .mm-lp-urlgrid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; font-size: 12.5px; color: #5d5248; word-break: break-all; }
+  .mm-lp-urlgrid dt { color: #8a7f74; font-weight: 700; }
+  .mm-lp-urlgrid dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .mm-lp-imgstage { flex: 1; display: grid; place-items: center; overflow: auto; padding: 20px; background: radial-gradient(circle, #fbf8f2 0%, #efe9dd 100%); }
+  .mm-lp-imgstage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; box-shadow: 0 10px 30px rgba(45, 32, 18, .15); }
+  @media (max-width: 640px) {
+    dialog.mm-lp-dialog { width: calc(100vw - 12px); height: calc(100vh - 20px); border-radius: 14px; }
+    .mm-lp-bar { flex-wrap: wrap; padding: 9px 11px; }
+    .mm-lp-acts { width: 100%; justify-content: flex-end; }
+    .mm-lp-digest { padding: 14px; }
+    .mm-lp-card { padding: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .mm-cal-pop, dialog.mm-lp-dialog[open], .mm-lp-loadbar { animation: none; } }
   `;
   function addStyle() {
     if (document.querySelector('style[data-memo-style]')) return;
@@ -4871,8 +5079,758 @@
     dialog.className = 'tw-dialog mm-dialog';
     document.body.appendChild(dialog);
     ed.dialog = dialog;
+    wireDateAndLinkPreview();
     wireEditor();
     wireUi();
+  }
+
+  // ---------------- 阶段 429：定制日期选择日历浮窗 ＋ 超链接页内弹出预览窗口 ----------------
+  function dpLabel(val, mode = 'pill') {
+    const d = parseDay(val);
+    if (!d) return mode === 'block' ? '点击选择日期' : mode === 'edit' ? '未设日期' : '选择日期';
+    const t0 = today();
+    const diff = dayDiff(d, t0);
+    const rel = diff === 0 ? '今天' : diff === 1 ? '明天' : diff === 2 ? '后天' : diff === -1 ? '昨天' : '';
+    if (mode === 'block') {
+      const p = PL();
+      const info = p ? p.day(val) : null;
+      return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${weekName(d)}${info && info.week ? ` · 第${info.week}周` : ''}${rel ? `（${rel}）` : ''}`;
+    }
+    const yr = d.getFullYear() === t0.getFullYear() ? '' : `${d.getFullYear()}年`;
+    return `${yr}${d.getMonth() + 1}月${d.getDate()}日 周${WEEK[d.getDay()]}${rel ? ` · ${rel}` : ''}`;
+  }
+
+  function renderDateField({ value = '', mode = 'pill', name = '', inputAttr = '', required = false, label = '选择日期' } = {}) {
+    const v = parseDay(value) ? value : '';
+    return `<span class="mm-dp-wrap is-${esc(mode)}${v ? ' has-val' : ''}" data-mm-dp data-dp-req="${required ? '1' : '0'}" data-dp-mode="${esc(mode)}">`
+      + `<input type="hidden"${name ? ` name="${esc(name)}"` : ''}${inputAttr ? ` ${inputAttr}` : ''} value="${esc(v)}">`
+      + `<button type="button" class="mm-dp-btn" data-mm-dp-open aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(label)}">`
+      + `<span class="mm-dp-ico">${I.calendar}</span><span class="mm-dp-txt" data-mm-dp-txt>${esc(dpLabel(v, mode))}</span><span class="mm-dp-caret">${I.down}</span></button>`
+      + `<button type="button" class="mm-dp-clear" data-mm-dp-clear title="清除日期" aria-label="清除日期"${required || !v ? ' hidden' : ''}>${I.x}</button></span>`;
+  }
+
+  function setDateFieldValue(inputOrWrap, nextVal, { fire = false } = {}) {
+    const wrap = inputOrWrap && (inputOrWrap.matches && inputOrWrap.matches('[data-mm-dp]') ? inputOrWrap : inputOrWrap.closest && inputOrWrap.closest('[data-mm-dp]'));
+    if (!wrap) { if (inputOrWrap) inputOrWrap.value = nextVal || ''; return; }
+    const v = parseDay(nextVal) ? nextVal : '';
+    const mode = wrap.dataset.dpMode || 'pill';
+    const req = wrap.dataset.dpReq === '1';
+    const inp = $('input[type="hidden"]', wrap);
+    const txt = $('[data-mm-dp-txt]', wrap);
+    const clr = $('[data-mm-dp-clear]', wrap);
+    if (inp) inp.value = v;
+    wrap.classList.toggle('has-val', Boolean(v));
+    if (txt) txt.textContent = dpLabel(v, mode);
+    if (clr) clr.hidden = req || !v;
+    if (fire && inp) {
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+
+  const calState = { open: false, trigger: null, wrap: null, reanchor: '', value: '', required: false, onPick: null, viewYear: 2026, viewMonth: 11, ymOpen: false, hoverKey: '' };
+
+  function calHintText(key) {
+    const d = parseDay(key);
+    if (!d) return '未设截止日期 · 点选任一天即可设定';
+    const diff = dayDiff(d, today());
+    const rel = diff === 0 ? '今天' : diff === 1 ? '明天' : diff === 2 ? '后天' : diff === -1 ? '昨天' : diff > 0 ? `${diff}天后` : `${-diff}天前`;
+    const p = PL();
+    const info = p ? p.day(key) : null;
+    const wk = info && info.week ? ` · 第${info.week}周` : '';
+    return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 周${WEEK[d.getDay()]} · ${rel}${wk}`;
+  }
+
+  function monthTermSpan(year, month) {
+    const p = PL();
+    if (!p) return '';
+    const weeks = [];
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    for (let day = 1; day <= daysInMonth; day += 3) {
+      const info = p.day(ymd(new Date(year, month, day)));
+      if (info && info.week && !weeks.includes(info.week)) weeks.push(info.week);
+    }
+    const lastInfo = p.day(ymd(new Date(year, month, daysInMonth)));
+    if (lastInfo && lastInfo.week && !weeks.includes(lastInfo.week)) weeks.push(lastInfo.week);
+    if (!weeks.length) return '';
+    const minW = Math.min(...weeks);
+    const maxW = Math.max(...weeks);
+    return minW === maxW ? `第${minW}周` : `第${minW}—${maxW}周`;
+  }
+
+  function dayCellNote(key, d, inMonth, keyToday) {
+    const p = PL();
+    const info = p ? p.day(key) : null;
+    if (info && info.festivals && info.festivals.length) return { sub: String(info.festivals[0]).slice(0, 3), off: Boolean(info.holiday && info.holiday.type === 'off') };
+    if (info && info.holiday) {
+      if (info.holiday.type === 'off') return { sub: (info.holiday.name || '放假').slice(0, 3), off: true };
+      if (info.holiday.type === 'break') {
+        const prevInfo = p ? p.day(ymd(addDays(d, -1))) : null;
+        const isFirstBreakDay = !(prevInfo && prevInfo.holiday && prevInfo.holiday.type === 'break' && prevInfo.holiday.name === info.holiday.name);
+        if (isFirstBreakDay) return { sub: `${(info.holiday.name || '').slice(0, 2)}始`, off: false };
+      }
+    }
+    if (info && info.work) return { sub: '补班', off: false };
+    if (key === keyToday) return { sub: '今天', off: false };
+    if (!inMonth && d.getDate() === 1) return { sub: `${d.getMonth() + 1}月`, off: false };
+    const hasClass = Boolean(info && info.sessions && info.sessions.some((s) => !s.off && !s.away));
+    return { sub: '', off: false, dot: hasClass };
+  }
+
+  function paintCalPop() {
+    const pop = ed.calPop;
+    if (!pop || !calState.open) return;
+    const t0 = today();
+    const keyToday = ymd(t0);
+    const keyTomorrow = ymd(addDays(t0, 1));
+    const thisSun = t0.getDay() === 0 ? addDays(t0, 7) : addDays(mondayOf(t0), 6);
+    const keyWknd = ymd(thisSun);
+    const keyNextMon = ymd(addDays(mondayOf(t0), 7));
+    const keyPlus7 = ymd(addDays(t0, 7));
+    const shorts = [
+      ['今天', keyToday],
+      ['明天', keyTomorrow],
+      [t0.getDay() === 0 ? '下周日' : '本周末', keyWknd],
+      ['下周一', keyNextMon],
+      ['一周后', keyPlus7],
+    ];
+    const vy = calState.viewYear;
+    const vm = calState.viewMonth;
+    const termBadge = monthTermSpan(vy, vm);
+    const selDate = parseDay(calState.value);
+    const isCurMonth = vy === t0.getFullYear() && vm === t0.getMonth();
+
+    let bodyHtml = '';
+    if (calState.ymOpen) {
+      const curY = t0.getFullYear();
+      const yrs = [curY - 1, curY, curY + 1, curY + 2];
+      bodyHtml = `<div class="mm-cal-ympanel">`
+        + `<div class="mm-cal-yrbar">${yrs.map((y) => `<button type="button" class="mm-cal-yrchip${vy === y ? ' is-on' : ''}" data-cal-sety="${y}">${y === curY ? `${y} · 今` : `${y}年`}</button>`).join('')}</div>`
+        + `<div class="mm-cal-mgrid">${Array.from({ length: 12 }, (_, m) => {
+          const isCur = vy === curY && m === t0.getMonth();
+          const isSel = Boolean(selDate && selDate.getFullYear() === vy && selDate.getMonth() === m);
+          return `<button type="button" class="mm-cal-mbtn${isCur ? ' is-cur' : ''}${isSel ? ' is-sel' : ''}" data-cal-setm="${m}">${m + 1}月</button>`;
+        }).join('')}</div></div>`;
+    } else {
+      const firstOfMonth = new Date(vy, vm, 1);
+      const gridStart = mondayOf(firstOfMonth);
+      const cells = [];
+      for (let i = 0; i < 42; i += 1) {
+        const d = addDays(gridStart, i);
+        const k = ymd(d);
+        const inMonth = d.getMonth() === vm;
+        const dow = d.getDay();
+        const wknd = dow === 0 || dow === 6;
+        const note = dayCellNote(k, d, inMonth, keyToday);
+        const cls = [
+          'mm-cal-day',
+          inMonth ? '' : 'is-out',
+          k === keyToday ? 'is-today' : '',
+          k === calState.value ? 'is-sel' : '',
+          wknd ? 'is-wknd' : '',
+          note.off ? 'is-off' : '',
+        ].filter(Boolean).join(' ');
+        cells.push(`<button type="button" class="${cls}" data-cal-pick="${k}" aria-pressed="${k === calState.value}" aria-label="${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${weekName(d)}">`
+          + `<b>${d.getDate()}</b>`
+          + (note.sub ? `<small>${esc(note.sub)}</small>` : note.dot ? '<i class="mm-cal-cdot" aria-hidden="true"></i>' : '')
+          + `</button>`);
+      }
+      bodyHtml = `<div class="mm-cal-dow" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="is-wknd">六</span><span class="is-wknd">日</span></div>`
+        + `<div class="mm-cal-grid">${cells.join('')}</div>`;
+    }
+
+    pop.innerHTML = `<div class="mm-cal-shorts">${shorts.map(([lbl, k]) => `<button type="button" class="mm-cal-short${calState.value === k ? ' is-on' : ''}" data-cal-pick="${k}">${esc(lbl)}</button>`).join('')}</div>`
+      + `<div class="mm-cal-head">`
+      + `<div class="mm-cal-head-l"><button type="button" class="mm-cal-ym${calState.ymOpen ? ' is-open' : ''}" data-cal-ym-toggle aria-expanded="${calState.ymOpen}"><span>${vy}年 ${vm + 1}月</span>${I.down}</button>${termBadge ? `<span class="mm-cal-term">${esc(termBadge)}</span>` : ''}</div>`
+      + `<div class="mm-cal-nav">`
+      + (calState.ymOpen
+        ? `<button type="button" class="mm-cal-navbtn" data-cal-year="-1" title="上一年" aria-label="上一年">${I.back}</button><button type="button" class="mm-cal-navbtn" data-cal-year="1" title="下一年" aria-label="下一年">${I.next}</button>`
+        : `<button type="button" class="mm-cal-navbtn" data-cal-month="-1" title="上一月" aria-label="上一月">${I.back}</button>${!isCurMonth ? '<button type="button" class="mm-cal-todayjump" data-cal-curmonth>本月</button>' : ''}<button type="button" class="mm-cal-navbtn" data-cal-month="1" title="下一月" aria-label="下一月">${I.next}</button>`)
+      + `</div></div>`
+      + bodyHtml
+      + `<div class="mm-cal-foot"><span class="mm-cal-hint" data-cal-hint>${esc(calHintText(calState.hoverKey || calState.value))}</span>`
+      + `<div class="mm-cal-facts">${!calState.required ? `<button type="button" class="mm-cal-act is-clear" data-cal-clear${!calState.value ? ' disabled' : ''}>清除</button>` : ''}<button type="button" class="mm-cal-act is-today" data-cal-pick="${keyToday}">今天</button></div></div>`;
+  }
+
+  function positionCalPop() {
+    const pop = ed.calPop;
+    let trig = calState.trigger;
+    if (calState.open && (!trig || !trig.isConnected) && calState.reanchor) {
+      const fresh = document.querySelector(calState.reanchor);
+      if (fresh) {
+        trig = fresh;
+        calState.trigger = fresh;
+        calState.wrap = fresh.closest('[data-mm-dp]') || null;
+        fresh.setAttribute('aria-expanded', 'true');
+        if (calState.wrap) calState.wrap.classList.add('is-open');
+      }
+    }
+    if (!pop || !calState.open || !trig || !trig.isConnected) { closeDatePicker(); return; }
+    const r = trig.getBoundingClientRect();
+    const w = pop.offsetWidth || 314;
+    const h = pop.offsetHeight || 368;
+    let left = Math.min(r.left, window.innerWidth - w - 8);
+    if (left < 8) left = 8;
+    const spaceBelow = window.innerHeight - r.bottom - 10;
+    const openUp = spaceBelow < h && r.top > spaceBelow;
+    const top = openUp ? Math.max(8, r.top - h - 6) : Math.min(window.innerHeight - h - 8, r.bottom + 6);
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(Math.max(8, top))}px`;
+    pop.style.setProperty('--cal-ox', `${Math.round(Math.max(18, Math.min(w - 18, r.left + r.width / 2 - left)))}px`);
+    pop.style.setProperty('--cal-oy', openUp ? `${h}px` : '0px');
+    pop.style.setProperty('--cal-dy', openUp ? '5px' : '-5px');
+  }
+
+  function closeDatePicker() {
+    if (!calState.open) return;
+    if (calState.trigger) calState.trigger.setAttribute('aria-expanded', 'false');
+    if (calState.wrap) calState.wrap.classList.remove('is-open');
+    calState.open = false;
+    calState.trigger = null;
+    calState.wrap = null;
+    calState.reanchor = '';
+    calState.onPick = null;
+    calState.hoverKey = '';
+    if (ed.calPop) ed.calPop.hidden = true;
+  }
+
+  function openDatePicker(triggerEl, { value = '', required = false, reanchor = '', onPick } = {}) {
+    if (!ed.calPop || !triggerEl) return;
+    if (calState.open && (calState.trigger === triggerEl || (reanchor && calState.reanchor === reanchor))) { closeDatePicker(); return; }
+    closeDatePicker();
+    if (ed.pop && !ed.pop.hidden) closeMenu();
+    if (ed.wcPop && !ed.wcPop.hidden) closeWc();
+    const wrap = triggerEl.closest('[data-mm-dp]') || null;
+    const cleanVal = parseDay(value) ? value : '';
+    const base = parseDay(cleanVal) || today();
+    calState.open = true;
+    calState.trigger = triggerEl;
+    calState.wrap = wrap;
+    calState.reanchor = reanchor || '';
+    calState.value = cleanVal;
+    calState.required = Boolean(required);
+    calState.onPick = onPick;
+    calState.viewYear = base.getFullYear();
+    calState.viewMonth = base.getMonth();
+    calState.ymOpen = false;
+    calState.hoverKey = '';
+    triggerEl.setAttribute('aria-expanded', 'true');
+    if (wrap) wrap.classList.add('is-open');
+
+    const hostParent = triggerEl.closest('dialog[open]') || document.body;
+    if (ed.calPop.parentNode !== hostParent) hostParent.appendChild(ed.calPop);
+    ed.calPop.hidden = false;
+    paintCalPop();
+    positionCalPop();
+  }
+
+  // ---------------- 超链接识别与页内弹出预览窗口 ----------------
+  function linkifyTodoText(raw) {
+    const s = String(raw || '');
+    if (!s) return '';
+    const re = /https?:\/\/[^\s<>"'）)】\]}]+/gi;
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = re.exec(s))) {
+      let url = m[0];
+      const trail = /[.,;:!?，。；：！？、]+$/.exec(url);
+      if (trail) url = url.slice(0, -trail[0].length);
+      const ok = safeHref(url);
+      if (!ok) continue;
+      out += esc(s.slice(last, m.index));
+      out += `<a href="${escAttr(ok)}" class="mm-td-inline-link" data-mm-preview-link="${escAttr(ok)}" title="点击在页内预览链接内容">${esc(url)}</a>`;
+      last = m.index + url.length;
+      re.lastIndex = last;
+    }
+    out += esc(s.slice(last));
+    return out;
+  }
+
+  const NO_FRAME_HOSTS = /(^|\.)(github\.com|gist\.github\.com|mp\.weixin\.qq\.com|weixin\.qq\.com|zhihu\.com|zhuanlan\.zhihu\.com|weibo\.com|feishu\.cn|docs\.qq\.com|notion\.so|x\.com|twitter\.com|xiaohongshu\.com|douban\.com|baidu\.com)$/i;
+  const lpState = { href: '', anchorText: '', anchorEl: null, noteCtx: '', noteTitle: '', tab: 'frame', max: false, token: 0, abort: null, digest: null, loadingDigest: false };
+
+  function isPrivateHost(hostname) {
+    return /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\])$/i.test(hostname) || /\.local$/i.test(hostname);
+  }
+
+  function videoEmbedOf(u) {
+    const bili = /bilibili\.com\/video\/(BV[0-9A-Za-z]+)/i.exec(u.href);
+    if (bili) return `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bili[1])}&high_quality=1&autoplay=0`;
+    const yt = /(?:youtube\.com\/watch\?.*v=|youtu\.be\/)([0-9A-Za-z_-]{11})/.exec(u.href);
+    if (yt) return `https://www.youtube.com/embed/${encodeURIComponent(yt[1])}`;
+    return '';
+  }
+
+  function parseHtmlDigest(htmlText, baseUrl, fallbackSite) {
+    const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+    const meta = (sel) => { const el = doc.querySelector(sel); return el ? (el.getAttribute('content') || '').trim() : ''; };
+    const title = meta('meta[property="og:title"]') || meta('meta[name="twitter:title"]') || (doc.title || '').trim() || ((doc.querySelector('h1') && doc.querySelector('h1').textContent) || '').trim();
+    const siteName = meta('meta[property="og:site_name"]') || fallbackSite;
+    const description = meta('meta[property="og:description"]') || meta('meta[name="description"]') || meta('meta[name="twitter:description"]');
+    let image = meta('meta[property="og:image"]');
+    if (image) { try { image = new URL(image, baseUrl).href; } catch (e) { image = ''; } }
+    doc.querySelectorAll('script, style, noscript, nav, footer, dialog, template, svg').forEach((n) => n.remove());
+    const scope = doc.querySelector('main, article, [role="main"]') || doc.body;
+    const headings = [];
+    const paras = [];
+    if (scope) {
+      scope.querySelectorAll('h1, h2, h3').forEach((h) => {
+        const t = h.textContent.replace(/\s+/g, ' ').trim();
+        if (t && t.length >= 2 && t.length <= 90 && t !== title && !headings.includes(t) && headings.length < 6) headings.push(t);
+      });
+      scope.querySelectorAll('p, blockquote, li').forEach((p) => {
+        const t = p.textContent.replace(/\s+/g, ' ').trim();
+        if (t && t.length >= 20 && !paras.includes(t) && paras.length < 4) paras.push(t.slice(0, 220));
+      });
+    }
+    return { title, siteName, description, image, headings, paras, fetched: true };
+  }
+
+  async function loadLinkDigest(u, sameOrigin, token, signal) {
+    // 1) 同源或允许 CORS 的网页/文本：直接读取并提取标题、提纲与正文摘要
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4000);
+      signal.addEventListener('abort', () => ctrl.abort(), { once: true });
+      const res = await fetch(u.href, { credentials: sameOrigin ? 'same-origin' : 'omit', signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html') || (!ct && sameOrigin)) {
+          const txt = await res.text();
+          if (lpState.token === token) return parseHtmlDigest(txt.slice(0, 260000), u.href, sameOrigin ? '本站课程页面' : u.hostname);
+        } else if (ct.includes('json') || ct.includes('text/plain') || ct.includes('markdown')) {
+          const txt = (await res.text()).trim();
+          if (lpState.token === token) return { title: u.pathname.split('/').filter(Boolean).pop() || u.hostname, siteName: u.hostname, description: '', image: '', headings: [], paras: txt ? [txt.slice(0, 600)] : [], fetched: true };
+        }
+      }
+    } catch (e) { /* 跨域站点未开 CORS 时走公网元数据提取或结构化摘要兜底 */ }
+
+    // 2) 公网外部网页：调用免密钥 CORS 元数据接口读取标题、简介、站点名与配图
+    if (!sameOrigin && !isPrivateHost(u.hostname) && navigator.onLine !== false) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 4200);
+        signal.addEventListener('abort', () => ctrl.abort(), { once: true });
+        const api = `https://api.microlink.io/?url=${encodeURIComponent(u.href)}`;
+        const res = await fetch(api, { credentials: 'omit', signal: ctrl.signal });
+        clearTimeout(timer);
+        if (res.ok) {
+          const json = await res.json();
+          const d = json && json.data;
+          if (d && (d.title || d.description)) {
+            return {
+              title: String(d.title || '').trim(),
+              siteName: String(d.publisher || u.hostname).trim(),
+              description: String(d.description || '').trim(),
+              image: (d.image && safeHref(d.image.url)) || '',
+              headings: d.author ? [`作者／来源：${d.author}`] : [],
+              paras: [],
+              fetched: true,
+            };
+          }
+        }
+      } catch (e) { /* ignore */ }
+    }
+    return { title: '', siteName: sameOrigin ? '本站课程页面' : u.hostname, description: '', image: '', headings: [], paras: [], fetched: false };
+  }
+
+  function paintLinkPreviewBody() {
+    const dlgEl = ed.linkDialog;
+    if (!dlgEl || !dlgEl.open) return;
+    const stage = $('[data-lp-stage]', dlgEl);
+    const strip = $('[data-lp-strip]', dlgEl);
+    const titleNode = $('[data-lp-title]', dlgEl);
+    if (!stage) return;
+
+    const dg = lpState.digest;
+    if (titleNode && dg && dg.title) titleNode.textContent = dg.title;
+    $$('[data-lp-tab]', dlgEl).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lpTab === lpState.tab)));
+
+    if (/^mailto:/i.test(lpState.href)) {
+      const addr = lpState.href.replace(/^mailto:/i, '').split('?')[0];
+      stage.innerHTML = `<div class="mm-lp-digest"><div class="mm-lp-card"><span class="mm-lp-card-site">${I.mail}<span>电子邮件链接</span></span>`
+        + `<h3>${esc(lpState.anchorText || addr)}</h3>`
+        + `<dl class="mm-lp-urlgrid"><dt>收件地址</dt><dd>${esc(addr)}</dd></dl>`
+        + (lpState.noteCtx ? `<div class="mm-lp-ctx"><b>笔记上下文</b>（《${esc(lpState.noteTitle)}》）：<br>${esc(lpState.noteCtx)}</div>` : '')
+        + `</div></div>`;
+      if (strip) strip.hidden = true;
+      return;
+    }
+
+    let u;
+    try { u = new URL(lpState.href, location.href); } catch (e) { return; }
+    const sameOrigin = u.origin === location.origin;
+
+    if (lpState.tab === 'image') {
+      if (strip) strip.hidden = true;
+      stage.innerHTML = `<div class="mm-lp-imgstage"><img src="${escAttr(u.href)}" alt="${escAttr(lpState.anchorText || '图片预览')}"></div>`;
+      return;
+    }
+    if (lpState.tab === 'media') {
+      if (strip) strip.hidden = true;
+      const emb = videoEmbedOf(u);
+      if (emb) {
+        stage.innerHTML = `<iframe class="mm-lp-frame" src="${escAttr(emb)}" allowfullscreen referrerpolicy="no-referrer"></iframe>`;
+      } else if (/\.(mp3|m4a|wav|flac|aac)$/i.test(u.pathname)) {
+        stage.innerHTML = `<div class="mm-lp-imgstage"><audio controls src="${escAttr(u.href)}" style="width:min(480px,90%)"></audio></div>`;
+      } else {
+        stage.innerHTML = `<div class="mm-lp-imgstage"><video controls src="${escAttr(u.href)}" style="max-width:100%;max-height:100%;border-radius:10px"></video></div>`;
+      }
+      return;
+    }
+    if (lpState.tab === 'frame' || lpState.tab === 'pdf') {
+      if (strip) {
+        if (!sameOrigin && lpState.tab === 'frame') {
+          const sumTxt = dg && dg.description ? `摘要：${dg.description}` : '若外部网站限制在页内嵌入画面，可切换至“摘要速览”或点右上角“新标签页打开”';
+          strip.innerHTML = `<span>${esc(sumTxt)}</span><button type="button" data-lp-switch="digest">查看摘要速览</button>`;
+          strip.hidden = false;
+        } else {
+          strip.hidden = true;
+        }
+      }
+      const existingFrame = $('iframe.mm-lp-frame', stage);
+      if (existingFrame && existingFrame.dataset.src === u.href) return;
+      stage.innerHTML = `<div class="mm-lp-loadbar" data-lp-loadbar></div>`
+        + `<iframe class="mm-lp-frame" data-src="${escAttr(u.href)}" src="${escAttr(u.href)}"${lpState.tab === 'pdf' ? '' : ' sandbox="allow-scripts allow-same-origin allow-forms allow-popups"'} referrerpolicy="no-referrer" title="超链接页面预览"></iframe>`;
+      const fr = $('iframe.mm-lp-frame', stage);
+      const bar = $('[data-lp-loadbar]', stage);
+      if (fr && bar) {
+        const done = () => { bar.hidden = true; };
+        fr.addEventListener('load', done, { once: true });
+        setTimeout(done, 3500);
+      }
+      return;
+    }
+
+    // 摘要速览视图（digest）
+    if (strip) strip.hidden = true;
+    const dispTitle = (dg && dg.title) || lpState.anchorText || decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '') || u.hostname;
+    const siteBadge = (dg && dg.siteName) || (sameOrigin ? '本站课程页面' : u.hostname);
+    const pathParts = decodeURIComponent(u.pathname || '/').split('/').filter(Boolean);
+    const queryPairs = Array.from(u.searchParams.entries()).slice(0, 6);
+    stage.innerHTML = `<div class="mm-lp-digest"><article class="mm-lp-card">`
+      + `<span class="mm-lp-card-site">${I.globe}<span>${esc(siteBadge)}</span></span>`
+      + `<h3>${esc(dispTitle)}</h3>`
+      + (lpState.loadingDigest ? '<p class="mm-lp-desc" style="color:#7a6f65">正在读取链接标题与内容概要…</p>' : '')
+      + (dg && dg.description ? `<p class="mm-lp-desc">${esc(dg.description)}</p>` : '')
+      + (dg && dg.image ? `<div class="mm-lp-cover"><img src="${escAttr(dg.image)}" alt="" loading="lazy"></div>` : '')
+      + (dg && dg.headings && dg.headings.length ? `<div class="mm-lp-sec"><h4>页面章节与要点提纲</h4><div class="mm-lp-outline">${dg.headings.map((h) => `<span>${esc(h)}</span>`).join('')}</div></div>` : '')
+      + (dg && dg.paras && dg.paras.length ? `<div class="mm-lp-sec"><h4>正文片段速览</h4><div class="mm-lp-paras">${dg.paras.map((p) => `<p>${esc(p)}</p>`).join('')}</div></div>` : '')
+      + `<div class="mm-lp-sec"><h4>链接地址信息</h4><dl class="mm-lp-urlgrid">`
+      + `<dt>站点域名</dt><dd>${esc(u.host)}</dd>`
+      + (pathParts.length ? `<dt>路径层级</dt><dd>/${esc(pathParts.join(' / '))}</dd>` : '')
+      + (queryPairs.length ? `<dt>链接参数</dt><dd>${esc(queryPairs.map(([k, v]) => `${k}=${v}`).join(' & '))}</dd>` : '')
+      + (u.hash ? `<dt>页内锚点</dt><dd>${esc(decodeURIComponent(u.hash))}</dd>` : '')
+      + `</dl></div>`
+      + (lpState.noteCtx ? `<div class="mm-lp-ctx"><b>所在笔记段落</b>（《${esc(lpState.noteTitle)}》）：<br>${esc(lpState.noteCtx)}</div>` : '')
+      + `</article></div>`;
+  }
+
+  function closeLinkPreview() {
+    if (lpState.abort) { lpState.abort.abort(); lpState.abort = null; }
+    lpState.anchorEl = null;
+    if (ed.linkDialog && ed.linkDialog.open) {
+      ed.linkDialog.innerHTML = '';
+      ed.linkDialog.close();
+    }
+  }
+
+  function openLinkPreview(rawHref, { anchorText = '', anchorEl = null } = {}) {
+    const href = safeHref(rawHref);
+    if (!href || !ed.linkDialog) return;
+    closeDatePicker();
+    if (lpState.abort) lpState.abort.abort();
+    const token = ++lpState.token;
+    const abort = new AbortController();
+    lpState.href = href;
+    lpState.anchorText = anchorText || '';
+    lpState.anchorEl = anchorEl && anchorEl.isConnected ? anchorEl : null;
+    lpState.max = false;
+    lpState.abort = abort;
+    lpState.digest = null;
+
+    let noteCtx = '';
+    let noteTitle = '';
+    if (lpState.anchorEl && ed.memo && !shut(ed.memo)) {
+      noteTitle = nameOf(ed.memo);
+      const blkEl = lpState.anchorEl.closest('.mm-b[data-id]');
+      const blk = blkEl ? blockOf(blkEl.dataset.id) : null;
+      if (blk) noteCtx = textOf(blk).replace(/\s+/g, ' ').trim().slice(0, 200);
+    }
+    lpState.noteCtx = noteCtx;
+    lpState.noteTitle = noteTitle;
+
+    const isMail = /^mailto:/i.test(href);
+    let u = null;
+    let sameOrigin = false;
+    let kindLabel = '外部网页';
+    let favHtml = I.globe;
+    let canSwitchView = false;
+
+    if (isMail) {
+      lpState.tab = 'mail';
+      lpState.loadingDigest = false;
+      kindLabel = '邮件地址';
+      favHtml = I.mail;
+    } else {
+      u = new URL(href, location.href);
+      sameOrigin = u.origin === location.origin;
+      const isImg = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(u.pathname);
+      const isPdf = /\.pdf$/i.test(u.pathname);
+      const isMedia = /\.(mp4|webm|ogg|mov|mp3|m4a|wav|flac|aac)$/i.test(u.pathname) || Boolean(videoEmbedOf(u));
+      if (isImg) { lpState.tab = 'image'; kindLabel = '图片预览'; lpState.loadingDigest = false; }
+      else if (isPdf) { lpState.tab = 'pdf'; kindLabel = 'PDF 文档'; lpState.loadingDigest = false; }
+      else if (isMedia) { lpState.tab = 'media'; kindLabel = '音视频预览'; lpState.loadingDigest = false; }
+      else {
+        canSwitchView = true;
+        kindLabel = sameOrigin ? '本站页面' : '网页预览';
+        lpState.tab = (!sameOrigin && NO_FRAME_HOSTS.test(u.hostname)) ? 'digest' : 'frame';
+        lpState.loadingDigest = true;
+      }
+      const initial = (u.hostname.replace(/^www\./i, '')[0] || 'W').toUpperCase();
+      favHtml = sameOrigin ? '云' : (!isPrivateHost(u.hostname) && navigator.onLine !== false
+        ? `<img src="${escAttr(`${u.origin}/favicon.ico`)}" alt="" onerror="this.replaceWith(document.createTextNode('${escAttr(initial)}'))">`
+        : esc(initial));
+    }
+
+    const dlgEl = ed.linkDialog;
+    dlgEl.classList.remove('is-max');
+    dlgEl.classList.toggle('is-compact', isMail);
+    const canEdit = Boolean(lpState.anchorEl && !ed.readonly && ed.memo && !shut(ed.memo));
+    const initTitle = anchorText && anchorText !== href ? anchorText : (u ? (decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '') || u.hostname) : href);
+
+    dlgEl.innerHTML = `<header class="mm-lp-bar">`
+      + `<div class="mm-lp-id"><span class="mm-lp-fav">${favHtml}</span>`
+      + `<div class="mm-lp-meta"><div class="mm-lp-title-row"><strong data-lp-title>${esc(initTitle)}</strong><span class="mm-lp-kind${sameOrigin ? ' is-same' : ''}">${esc(kindLabel)}</span></div>`
+      + `<small class="mm-lp-url" title="${escAttr(href)}">${esc(href)}</small></div></div>`
+      + `<div class="mm-lp-acts">`
+      + (canSwitchView ? `<div class="mm-lp-seg" role="group" aria-label="预览模式"><button type="button" data-lp-tab="frame" aria-pressed="${lpState.tab === 'frame'}">网页画面</button><button type="button" data-lp-tab="digest" aria-pressed="${lpState.tab === 'digest'}">摘要速览</button></div>` : '')
+      + (canEdit ? `<button type="button" class="mm-lp-btn" data-lp-edit title="修改或移除这条超链接">${I.compose}<span>编辑</span></button>` : '')
+      + `<button type="button" class="mm-lp-btn" data-lp-copy title="复制链接地址">${I.copy}<span data-lp-copy-txt>复制</span></button>`
+      + (!isMail ? `<button type="button" class="mm-lp-btn is-icon" data-lp-max title="放大或还原预览窗口" aria-label="放大或还原预览窗口">${I.expand}</button>` : '')
+      + `<a class="mm-lp-btn is-primary" href="${escAttr(href)}" target="_blank" rel="noopener noreferrer"><span>${isMail ? '写邮件' : '新标签页打开'}</span>${I.jump}</a>`
+      + `<button type="button" class="mm-lp-btn is-icon" data-lp-close title="关闭预览（Esc）" aria-label="关闭预览">${I.x}</button>`
+      + `</div></header>`
+      + `<div class="mm-lp-strip" data-lp-strip hidden></div>`
+      + `<div class="mm-lp-stage" data-lp-stage></div>`;
+
+    if (!dlgEl.open) dlgEl.showModal();
+    paintLinkPreviewBody();
+
+    if (canSwitchView && u) {
+      loadLinkDigest(u, sameOrigin, token, abort.signal).then((dg) => {
+        if (lpState.token !== token || !dlgEl.open) return;
+        lpState.digest = dg;
+        lpState.loadingDigest = false;
+        const titleNode = $('[data-lp-title]', dlgEl);
+        if (titleNode && dg && dg.title) titleNode.textContent = dg.title;
+        if (lpState.tab === 'digest') paintLinkPreviewBody();
+        else if (!sameOrigin && dg && dg.description) {
+          const strip = $('[data-lp-strip]', dlgEl);
+          if (strip && !strip.hidden) {
+            const sp = $('span', strip);
+            if (sp) sp.textContent = `内容提要：${dg.description}`;
+          }
+        }
+      });
+    }
+  }
+
+  function wireDateAndLinkPreview() {
+    if (ed.calPop) return;
+    const calPop = document.createElement('div');
+    calPop.className = 'mm-cal-pop';
+    calPop.hidden = true;
+    calPop.setAttribute('role', 'dialog');
+    calPop.setAttribute('aria-label', '选择日期');
+    document.body.appendChild(calPop);
+    ed.calPop = calPop;
+
+    const linkDialog = document.createElement('dialog');
+    linkDialog.className = 'mm-lp-dialog';
+    linkDialog.setAttribute('aria-label', '超链接内容预览');
+    document.body.appendChild(linkDialog);
+    ed.linkDialog = linkDialog;
+
+    // 日历浮窗内部交互
+    calPop.addEventListener('mousedown', (ev) => ev.stopPropagation());
+    calPop.addEventListener('mouseover', (ev) => {
+      const cell = ev.target.closest('[data-cal-pick]');
+      const key = cell ? cell.dataset.calPick : '';
+      if (key !== calState.hoverKey) {
+        calState.hoverKey = key;
+        const hintEl = $('[data-cal-hint]', calPop);
+        if (hintEl) hintEl.textContent = calHintText(key || calState.value);
+      }
+    });
+    calPop.addEventListener('mouseleave', () => {
+      if (calState.hoverKey) {
+        calState.hoverKey = '';
+        const hintEl = $('[data-cal-hint]', calPop);
+        if (hintEl) hintEl.textContent = calHintText(calState.value);
+      }
+    });
+    calPop.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const ymBtn = ev.target.closest('[data-cal-ym-toggle]');
+      if (ymBtn) { calState.ymOpen = !calState.ymOpen; paintCalPop(); positionCalPop(); return; }
+      const mNav = ev.target.closest('[data-cal-month]');
+      if (mNav) {
+        const d = new Date(calState.viewYear, calState.viewMonth + Number(mNav.dataset.calMonth), 1);
+        calState.viewYear = d.getFullYear();
+        calState.viewMonth = d.getMonth();
+        paintCalPop();
+        return;
+      }
+      const yNav = ev.target.closest('[data-cal-year]');
+      if (yNav) { calState.viewYear += Number(yNav.dataset.calYear); paintCalPop(); return; }
+      if (ev.target.closest('[data-cal-curmonth]')) {
+        const t0 = today();
+        calState.viewYear = t0.getFullYear();
+        calState.viewMonth = t0.getMonth();
+        calState.ymOpen = false;
+        paintCalPop();
+        return;
+      }
+      const setY = ev.target.closest('[data-cal-sety]');
+      if (setY) { calState.viewYear = Number(setY.dataset.calSety); paintCalPop(); return; }
+      const setM = ev.target.closest('[data-cal-setm]');
+      if (setM) { calState.viewMonth = Number(setM.dataset.calSetm); calState.ymOpen = false; paintCalPop(); positionCalPop(); return; }
+      if (ev.target.closest('[data-cal-clear]')) {
+        if (!calState.required) {
+          const cb = calState.onPick;
+          closeDatePicker();
+          if (cb) cb('');
+        }
+        return;
+      }
+      const pick = ev.target.closest('[data-cal-pick]');
+      if (pick) {
+        const nextVal = pick.dataset.calPick;
+        const cb = calState.onPick;
+        closeDatePicker();
+        if (cb) cb(nextVal);
+      }
+    });
+
+    // 全局触发器委托（同时覆盖主面板 ed.view 与顶层模态框 ed.dialog）
+    document.addEventListener('click', (ev) => {
+      const dpClear = ev.target.closest('[data-mm-dp-clear]');
+      if (dpClear) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const wrap = dpClear.closest('[data-mm-dp]');
+        if (calState.open && calState.wrap === wrap) closeDatePicker();
+        setDateFieldValue(wrap, '', { fire: true });
+        return;
+      }
+      const dpOpen = ev.target.closest('[data-mm-dp-open]');
+      if (dpOpen) {
+        ev.preventDefault();
+        const wrap = dpOpen.closest('[data-mm-dp]');
+        if (!wrap) return;
+        const inp = $('input[type="hidden"]', wrap);
+        const req = wrap.dataset.dpReq === '1';
+        const isComposerDue = Boolean(inp && inp.hasAttribute('data-td-due-in'));
+        openDatePicker(dpOpen, {
+          value: inp ? inp.value : '',
+          required: req,
+          reanchor: isComposerDue ? '.mm-td-composer [data-mm-dp-open]' : '',
+          onPick: (nextVal) => {
+            const targetWrap = isComposerDue ? ($('.mm-td-composer [data-mm-dp]') || wrap) : wrap;
+            setDateFieldValue(targetWrap, nextVal, { fire: true });
+          },
+        });
+        return;
+      }
+      const duePick = ev.target.closest('[data-td-due-pick]');
+      if (duePick) {
+        ev.preventDefault();
+        const id = duePick.dataset.tdDuePick;
+        const item = S.todos.items.find((x) => x.id === id);
+        if (!item) return;
+        openDatePicker(duePick, {
+          value: item.due || '',
+          required: false,
+          reanchor: `[data-td-due-pick="${CSS.escape ? CSS.escape(id) : id}"]`,
+          onPick: (nextVal) => updateTodoItem(id, { due: nextVal }),
+        });
+        return;
+      }
+      const prevLink = ev.target.closest('[data-mm-preview-link]');
+      if (prevLink) {
+        if (IS_MAC ? ev.metaKey : ev.ctrlKey) return;
+        ev.preventDefault();
+        openLinkPreview(prevLink.dataset.mmPreviewLink, { anchorText: prevLink.textContent.trim() });
+      }
+    });
+
+    document.addEventListener('mousedown', (ev) => {
+      if (calState.open && !calPop.contains(ev.target) && !(calState.trigger && calState.trigger.contains(ev.target))) closeDatePicker();
+    });
+    window.addEventListener('resize', () => { if (calState.open) positionCalPop(); });
+    document.addEventListener('scroll', (ev) => {
+      if (calState.open && !calPop.contains(ev.target)) positionCalPop();
+    }, true);
+
+    if (ed.dialog) {
+      ed.dialog.addEventListener('cancel', (ev) => {
+        if (calState.open) { ev.preventDefault(); closeDatePicker(); }
+      });
+      ed.dialog.addEventListener('close', () => { if (calState.open) closeDatePicker(); });
+    }
+
+    // 超链接预览弹窗交互
+    linkDialog.addEventListener('close', () => {
+      if (lpState.abort) { lpState.abort.abort(); lpState.abort = null; }
+      lpState.anchorEl = null;
+    });
+    linkDialog.addEventListener('click', (ev) => {
+      if (ev.target === linkDialog || ev.target.closest('[data-lp-close]')) { closeLinkPreview(); return; }
+      const tabBtn = ev.target.closest('[data-lp-tab]');
+      if (tabBtn) { lpState.tab = tabBtn.dataset.lpTab; paintLinkPreviewBody(); return; }
+      const swBtn = ev.target.closest('[data-lp-switch]');
+      if (swBtn) { lpState.tab = swBtn.dataset.lpSwitch; paintLinkPreviewBody(); return; }
+      const maxBtn = ev.target.closest('[data-lp-max]');
+      if (maxBtn) {
+        lpState.max = !lpState.max;
+        linkDialog.classList.toggle('is-max', lpState.max);
+        maxBtn.innerHTML = lpState.max ? I.shrink : I.expand;
+        return;
+      }
+      const copyBtn = ev.target.closest('[data-lp-copy]');
+      if (copyBtn) {
+        const txtSpan = $('[data-lp-copy-txt]', copyBtn);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(lpState.href).catch(() => {});
+        }
+        if (txtSpan) {
+          txtSpan.textContent = '已复制';
+          setTimeout(() => { if (txtSpan.isConnected) txtSpan.textContent = '复制'; }, 1600);
+        }
+        return;
+      }
+      if (ev.target.closest('[data-lp-edit]')) {
+        const aEl = lpState.anchorEl;
+        closeLinkPreview();
+        if (aEl && aEl.isConnected && !ed.readonly) {
+          try {
+            const range = document.createRange();
+            range.selectNodeContents(aEl);
+            const s = window.getSelection();
+            s.removeAllRanges();
+            s.addRange(range);
+            const preset = getSel();
+            if (preset && !preset.collapsed) {
+              ed.sel = preset;
+              askLink(preset);
+            }
+          } catch (e) { /* ignore */ }
+        }
+      }
+    });
   }
 
   // ---------------- 列表、文件夹、标签筛选与待办事项 ----------------
@@ -5504,7 +6462,7 @@
               <input type="text" name="text" maxlength="400" required value="${esc(it.text)}" placeholder="待办事项内容">
               <input type="text" name="note" maxlength="1000" value="${esc(it.note || '')}" placeholder="补充备注说明（选填）">
               <div class="mm-td-editrow">
-                <label style="font-size:12px;color:var(--mm-muted)">截止：<input type="date" class="mm-td-datein" name="due" value="${esc(it.due || '')}"></label>
+                <div class="mm-td-edit-due"><span class="mm-td-edit-lbl">截止</span>${renderDateField({ value: it.due || '', mode: 'edit', name: 'due', label: '修改截止日期' })}</div>
                 <input type="text" class="mm-td-miniin" name="tag" maxlength="24" value="${esc(it.tag || '')}" placeholder="#标签（选填）">
                 <div style="margin-left:auto;display:flex;gap:6px">
                   <button type="button" class="mm-td-qpill" data-td-edit-cancel>取消</button>
@@ -5517,10 +6475,10 @@
         return `<div class="mm-td-card${it.star ? ' is-star' : ''}${it.done ? ' is-done' : ''}" data-td-id="${esc(it.id)}">
           <button type="button" class="mm-td-ck" data-td-ck="${esc(it.id)}" aria-pressed="${it.done}" aria-label="${it.done ? '标为未完成' : '完成待办'}">${I.copied}</button>
           <div class="mm-td-main">
-            <div class="mm-td-title" data-td-dbl="${esc(it.id)}">${esc(it.text)}</div>
-            ${it.note ? `<p class="mm-td-sub">${esc(it.note)}</p>` : ''}
+            <div class="mm-td-title" data-td-dbl="${esc(it.id)}">${linkifyTodoText(it.text)}</div>
+            ${it.note ? `<p class="mm-td-sub">${linkifyTodoText(it.note)}</p>` : ''}
             ${(dueInfo || it.tag || linked) ? `<div class="mm-td-meta">
-              ${dueInfo ? `<button type="button" class="mm-td-due ${dueInfo.cls}" data-td-edit="${esc(it.id)}" title="点击修改截止日期">${I.calendar}<span>${esc(dueInfo.text)}</span></button>` : ''}
+              ${dueInfo ? `<button type="button" class="mm-td-due ${dueInfo.cls}" data-td-due-pick="${esc(it.id)}" title="点击弹出日历修改截止日期">${I.calendar}<span>${esc(dueInfo.text)}</span></button>` : ''}
               ${it.tag ? `<button type="button" class="mm-td-tag" data-td-tagpick="${esc(it.tag)}">#${esc(it.tag)}</button>` : ''}
               ${linked ? `<button type="button" class="mm-td-link" data-td-open-memo="${esc(linked.id)}|${esc(it.blockId || '')}" title="打开关联笔记《${esc(nameOf(linked))}》"><span>《${esc(nameOf(linked))}》</span>${I.jump}</button>` : ''}
             </div>` : ''}
@@ -5542,8 +6500,7 @@
           <button type="button" class="mm-td-qpill" data-td-qdue="${keyToday}" aria-pressed="${tdDraft.due === keyToday}">今天</button>
           <button type="button" class="mm-td-qpill" data-td-qdue="${keyTomorrow}" aria-pressed="${tdDraft.due === keyTomorrow}">明天</button>
           <button type="button" class="mm-td-qpill" data-td-qdue="${nextMon}" aria-pressed="${tdDraft.due === nextMon}">下周一</button>
-          <input type="date" class="mm-td-datein" data-td-due-in value="${esc(tdDraft.due)}" aria-label="截止日期">
-          ${tdDraft.due ? `<button type="button" class="mm-td-qpill" data-td-qdue="">清除日期</button>` : ''}
+          ${renderDateField({ value: tdDraft.due, mode: 'pill', inputAttr: 'data-td-due-in', label: '选择截止日期' })}
           <button type="button" class="mm-td-qpill is-star" data-td-qstar aria-pressed="${tdDraft.star}">★ 重要</button>
           <input type="text" class="mm-td-miniin" data-td-tag-in maxlength="24" value="${esc(tdDraft.tag || S.ui.tdTag)}" placeholder="#标签（选填）" aria-label="待办标签">
           <input type="text" class="mm-td-miniin is-note" data-td-note-in maxlength="400" value="${esc(tdDraft.note)}" placeholder="备注说明（选填）" aria-label="待办备注">
@@ -5653,7 +6610,7 @@
     const defStar = Boolean(refBlk && (refBlk.pin || refBlk.pr === 'red' || refBlk.pr === 'amber'));
     dlg(`<form method="dialog" data-f novalidate><h2>加入待办事项</h2><p class="tw-hint">将自动关联到当前笔记《${esc(nameOf(m))}》，后续在“待办事项”中点一下即可跳回这篇笔记。</p>
       <label>待办内容<input type="text" maxlength="400" required value="${esc(preText.slice(0, 200))}" data-td-dlg-text></label>
-      <label>截止日期（选填）<input type="date" value="${esc(keyToday)}" data-td-dlg-due></label>
+      <div class="mm-dlg-field"><span class="mm-dlg-lbl">截止日期（选填）</span>${renderDateField({ value: keyToday, mode: 'block', inputAttr: 'data-td-dlg-due', label: '选择截止日期' })}</div>
       <div class="mm-quick">
         <button type="button" data-q="${keyToday}" aria-pressed="true">今天</button>
         <button type="button" data-q="${keyTomorrow}">明天</button>
@@ -5670,7 +6627,7 @@
       tIn.select();
       const syncQuick = () => $$('[data-q]', d).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.q === dueIn.value)));
       dueIn.addEventListener('input', syncQuick);
-      $$('[data-q]', d).forEach((b) => b.addEventListener('click', () => { dueIn.value = b.dataset.q; syncQuick(); }));
+      $$('[data-q]', d).forEach((b) => b.addEventListener('click', () => { setDateFieldValue(dueIn, b.dataset.q); syncQuick(); }));
       $('[data-f]', d).addEventListener('submit', (ev) => {
         ev.preventDefault();
         const text = tIn.value.trim();
@@ -6487,7 +7444,7 @@
     });
     document.addEventListener('keydown', (event) => {
       if (!ed.view || ed.view.hidden) return;
-      if (event.key === 'Escape') { if (!ed.wcPop.hidden) { closeWc(); event.preventDefault(); } else if (!ed.pop.hidden) { closeMenu(); event.preventDefault(); } else if (ed.search && !ed.dialog.open) { closeSearch(); event.preventDefault(); } return; }
+      if (event.key === 'Escape') { if (calState.open) { closeDatePicker(); event.preventDefault(); } else if (!ed.wcPop.hidden) { closeWc(); event.preventDefault(); } else if (!ed.pop.hidden) { closeMenu(); event.preventDefault(); } else if (ed.search && !ed.dialog.open) { closeSearch(); event.preventDefault(); } return; }
       const mod = IS_MAC ? event.metaKey : event.ctrlKey;
       if (mod && !event.shiftKey && !event.altKey && (event.key || '').toLowerCase() === 'f' && ed.memo && !ed.dialog.open) { event.preventDefault(); openSearch(null); }
     });
@@ -6821,18 +7778,19 @@
       $('[data-newf]', d).addEventListener('click', () => { d.close(); askFolderName(''); });
     });
   }
-  function askLink() {
+  function askLink(presetSel = null) {
     if (ed.readonly) return;
     syncDom('type');
-    const sel = getSel() || ed.sel;
+    const sel = presetSel || getSel() || ed.sel;
     if (!sel || sel.collapsed) { hint('先选中要加链接的文字。'); return; }
     const saved = sel;
-    const [a] = ordered(sel);
+    const [a, bEnd] = ordered(sel);
     const b = blockOf(a.id);
     const cur = b ? (sliceRuns(runsOf(b.h), a.off, a.off + 1)[0] || {}).a || '' : '';
-    dlg(`<form method="dialog" data-f novalidate><h2>链接</h2><p class="tw-hint">只认 http、https 开头的网址（和 mailto）。在笔记里按住 ${IS_MAC ? '⌘' : 'Ctrl'} 点链接，在新标签页打开。</p>
+    const linkLabel = b && a.id === bEnd.id ? plain(sliceRuns(runsOf(b.h), a.off, bEnd.off)).trim() : '';
+    dlg(`<form method="dialog" data-f novalidate><h2>链接</h2><p class="tw-hint">只认 http、https 开头的网址（和 mailto）。在笔记里直接点击链接即可弹出页内预览窗口（按住 ${IS_MAC ? '⌘' : 'Ctrl'} 点击则直接在新标签页打开）。</p>
       <label>网址<input type="url" placeholder="https://" value="${esc(cur)}" data-url></label><p class="tw-error" data-err></p>
-      <div class="tw-actions"><button type="submit" class="tw-primary">加上链接</button>${cur ? '<button type="button" class="tw-secondary" data-unlink>去掉链接</button>' : ''}<button type="button" class="tw-secondary" data-dlg-close>取消</button></div></form>`, (d) => {
+      <div class="tw-actions"><button type="submit" class="tw-primary">${cur ? '保存链接' : '加上链接'}</button>${cur ? '<button type="button" class="tw-secondary" data-preview-link>预览</button><button type="button" class="tw-secondary" data-unlink>去掉链接</button>' : ''}<button type="button" class="tw-secondary" data-dlg-close>取消</button></div></form>`, (d) => {
       const input = $('[data-url]', d);
       input.focus();
       $('[data-f]', d).addEventListener('submit', (event) => {
@@ -6847,6 +7805,14 @@
         setSel(saved, { scroll: false });
         toggleMark('a', ok);
       });
+      const pv = $('[data-preview-link]', d);
+      if (pv) pv.addEventListener('click', () => {
+        let url = input.value.trim();
+        if (url && !/^[a-z]+:/i.test(url)) url = `https://${url}`;
+        const ok = safeHref(url);
+        if (!ok) { $('[data-err]', d).textContent = '请先填写有效的 http:// 或 https:// 网址。'; return; }
+        openLinkPreview(ok, { anchorText: linkLabel || ok });
+      });
       const un = $('[data-unlink]', d);
       if (un) un.addEventListener('click', () => { d.onclose = null; d.close(); setSel(saved, { scroll: false }); toggleMark('a', ''); });
     });
@@ -6857,14 +7823,14 @@
     if (p) for (let i = 0; i < 60 && !nextClass; i += 1) { const key = ymd(addDays(today(), i)); const info = p.day(key); if (info && info.sessions.some((s) => !s.off && !s.away)) nextClass = key; }
     const quick = [['今天', ymd(today())], ['明天', ymd(addDays(today(), 1))]].concat(nextClass ? [[`下一个上课日（${md(parseDay(nextClass))}）`, nextClass]] : []);
     dlg(`<form method="dialog" data-f><h2>插入日期标题</h2><p class="tw-hint">写成一级标题，如“12月15日 · 星期二 · 第15周”。标题旁边的小牌显示教学周和节假日，点它可以换一周，也可以打开“日程”的这一天；“日程”里这一天也会列出这个标题下面的条目。</p>
-      <label>日期<input type="date" required value="${esc(nextClass || ymd(today()))}" data-date></label>
+      <div class="mm-dlg-field"><span class="mm-dlg-lbl">日期</span>${renderDateField({ value: nextClass || ymd(today()), mode: 'block', inputAttr: 'data-date', required: true, label: '选择日期标题的日期' })}</div>
       <div class="mm-quick">${quick.map(([l, k]) => `<button type="button" data-q="${k}">${esc(l)}</button>`).join('')}</div>
       <p class="mm-preview" data-pre></p>
       <div class="tw-actions"><button type="submit" class="tw-primary">插入</button><button type="button" class="tw-secondary" data-dlg-close>取消</button></div></form>`, (d) => {
       const input = $('[data-date]', d);
       const pre = () => { const k = input.value; const c = parseDay(k) ? dateChip(k) : null; $('[data-pre]', d).innerHTML = parseDay(k) ? `${esc(dateTitle(k))}<small>${esc(c ? c.text : '')}${ed.blocks.some((b) => b.date === k) ? ' · 这篇里已经有这一天的标题' : ''}</small>` : ''; $$('[data-q]', d).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.q === k))); };
       input.addEventListener('input', pre);
-      $$('[data-q]', d).forEach((b) => b.addEventListener('click', () => { input.value = b.dataset.q; pre(); }));
+      $$('[data-q]', d).forEach((b) => b.addEventListener('click', () => { setDateFieldValue(input, b.dataset.q); pre(); }));
       pre();
       $('[data-f]', d).addEventListener('submit', (event) => {
         event.preventDefault();

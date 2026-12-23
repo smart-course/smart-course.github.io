@@ -37,9 +37,11 @@
     if (!data.snapshot) return;
     // 没开放时后台只回 {enabled:false}：补成完整的空快照，界面不用到处判断
     snapshot = data.snapshot.enabled === false ? freeze({ ...emptySnapshot(), enabled: false, observer: !!data.snapshot.observer }) : freeze({ connectionError: '', lockConflict: false, ...data.snapshot });
-    emit(); syncEntry(); watchPromo(data.serverTime);
+    emit(); syncEntry(); watchPromo(data.serverTime); watchChestGift(data.serverTime);
     // 冬日礼物（阶段 380）：后台办好了、还没点“收下”的，进灵田后弹礼物对话框（winter-gift.js 自己挑时候，这一页只弹一次）
     try { global.SpiritWinterGift?.offer?.(snapshot, engine); } catch (_) { /* 礼物弹不出来不影响灵宠 */ }
+    // 冬夜免费赠送一次「三箱藏灵契」开箱礼（阶段 427，北京时间 2026-12-24 20:00 起生效）
+    try { global.SpiritChestGift?.offer?.(snapshot, engine); } catch (_) { /* 礼物弹不出来不影响灵宠 */ }
     // 进灵田的活动弹窗（阶段 402）：每个学习日最多一次，排在别的弹窗后面（pet-promo.js 自己挑时候）
     try { global.SpiritPetPromo?.offer?.(snapshot, accountKey); } catch (_) { /* 弹不出来不影响灵宠 */ }
     // 冬日红绒帽（阶段 380）：现在是不是 12 月、帽子有没有、哪几只摘下了——交给 winter-hat.js（四态图和三维模型上的帽子跟着变）
@@ -47,13 +49,22 @@
     if (data.petSkills) noteSkills(data.petSkills, 'pets');   // 灵宠技能（阶段 384）：这一笔里顺带结算的浇水、偷采
   }
   // 限时活动（阶段 402）：活动结束的那一刻重读一遍，页面上换成原价（错开几秒，免得大家同时来读）；隔很久的先设到 12 小时后再看一次
-  let promoTimer = 0;
+  let promoTimer = 0, chestGiftTimer = 0;
   function watchPromo(serverTime) {
     clearTimeout(promoTimer);
     const p = snapshot?.ext?.promo, now = Number(serverTime) || Number(snapshot?.serverTime) || Date.now();
     if (!p?.active || !(p.endsAt > now)) return;
     const left = p.endsAt - now, far = left > 12 * 3600000;
     promoTimer = setTimeout(() => { if (far) watchPromo(now + 12 * 3600000); else void refreshPets(); }, far ? 12 * 3600000 : left + 500 + Math.random() * 4000);
+  }
+  // 2026-12-24 20:00 之前已经在线的同学：到点自动重读一次灵宠快照，准时弹出三箱藏灵契礼盒（错开几秒避免全班同秒并发）
+  function watchChestGift(serverTime) {
+    clearTimeout(chestGiftTimer);
+    const cg = snapshot?.ext?.chestGift, now = Number(serverTime) || Number(snapshot?.serverTime) || Date.now();
+    const startsAt = Number(cg?.startsAt || snapshot?.ext?.chestGiftFrom) || 0;
+    if (!cg || cg.done || cg.open || !(startsAt > now)) return;
+    const left = startsAt - now, far = left > 12 * 3600000;
+    chestGiftTimer = setTimeout(() => { if (far) watchChestGift(now + 12 * 3600000); else void refreshPets(); }, far ? 12 * 3600000 : left + 800 + Math.random() * 3500);
   }
   async function call(body) {
     const out = await bridge().request('/api/pets', body);
@@ -75,7 +86,7 @@
         try {
           const result = await call({ accountKey, requestId, action, args });
           // 灵石、草药、丹药动过：让灵田那边马上读一次新存档（顶上的灵石、乾坤袋跟着变）
-          if (result.ok && (result.result.pet || action === 'openChest')) { try { void host()?.engine?.refresh?.({ settlePending: false }); } catch (_) { /* 忽略 */ } }
+          if (result.ok && (result.result.pet || action === 'openChest' || action === 'openChestGift')) { try { void host()?.engine?.refresh?.({ settlePending: false }); } catch (_) { /* 忽略 */ } }
           return result;
         } catch (_) { if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 900)); }
       }
@@ -101,7 +112,7 @@
     startQuest: (speciesId, price) => command('startQuest', { speciesId, ...priceArgs(price, true) }), rerollQuestCard: (speciesId, slot) => command('rerollQuestCard', { speciesId, slot }),
     beginQuestStage: (speciesId, stage) => command('beginQuestStage', { speciesId, stage }), advanceQuestStory: (speciesId, stage) => command('advanceQuestStory', { speciesId, stage }),
     answerQuestStage: (speciesId, stage, optionId) => command('answerQuestStage', { speciesId, stage, optionId }), playQuestCard: (speciesId, stage, cardId) => command('playQuestCard', { speciesId, stage, cardId }),
-    summonPet: (speciesId, price) => command('summonPet', { speciesId, ...priceArgs(price, true) }), openChest: (index, price) => command('openChest', { index, ...priceArgs(price, false) }), exchange: (side, jade) => command('exchange', { side, jade }),
+    summonPet: (speciesId, price) => command('summonPet', { speciesId, ...priceArgs(price, true) }), openChest: (index, price) => command('openChest', { index, ...priceArgs(price, false) }), openChestGift: index => command('openChestGift', { index }), exchange: (side, jade) => command('exchange', { side, jade }),
     listJade: (jade, price) => command('listJade', { jade, price }), cancelJadeListing: listingId => command('cancelJadeListing', { listingId }), buyJade: (listingId, jade) => command('buyJade', { listingId, jade }),
     ackDeerGift: () => command('ackDeerGift', {}),   // 冬日礼物对话框里点“收下”（阶段 380）
     buyWinterHat: () => command('buyWinterHat', {}), wearWinterHat: (speciesId, on) => command('wearWinterHat', { speciesId, on: !!on }),   // 冬日红绒帽（阶段 380）
@@ -122,7 +133,7 @@
     const care = value.ext?.care?.pets || {};
     return (value.pets?.collection || []).some(pet => Number(pet.satiety) < 25 || Number(care[pet.id]?.hydration) < 25 || care[pet.id]?.state === 'dormant');
   }
-  function hasNews(value) { return !!value.ext && (value.ext.chest?.eligible || value.ext.ladder.some(item => item.status === 'summonable')); }
+  function hasNews(value) { return !!value.ext && (value.ext.chestGift?.pending || value.ext.chest?.eligible || value.ext.ladder.some(item => item.status === 'summonable')); }
   function syncEntry() {
     const value = getSnapshot();
     if (!entry) entry = doc.getElementById('pet-entry');   // 导航栏里那一颗（点它由 app.js 的命令 pets 打开面板）

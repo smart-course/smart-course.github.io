@@ -35,7 +35,7 @@
   // 网络类失败：给“重试”（后台明确拒绝的不给，重试也一样）
   const NET_CODES = new Set(['network', 'network_error', 'offline', 'timeout', 'fetch_failed', 'connection']);
   // 忙的时候也能点的：只是看、不写后台
-  const SAFE_ACTS = new Set(['close', 'back', 'home', 'nav', 'review', 'ex-tab', 'confirm-no', 'go-pets', 'go-cards', 'go-market', 'go-focus', 'dismiss']);
+  const SAFE_ACTS = new Set(['close', 'back', 'home', 'nav', 'review', 'ex-tab', 'confirm-no', 'go-pets', 'go-cards', 'go-market', 'go-focus', 'dismiss', 'chest-gift']);
 
   // 宿主没给图标时的兜底（线描，跟随文字颜色）
   const svg = (body, cls) => '<svg class="pq-ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
@@ -399,14 +399,21 @@
       const what = p.deferStones ? '开启一章这段时间不收灵石，先去闯一闯；召唤、开宝箱时再缴' + (p.label ? '，灵石和悟玉都' + E(labelOf(p)) : '') + '。草药、丹药照旧要缴，换阵图卡照旧收灵石。' : '召唤、开章的灵石和悟玉都' + E(labelOf(p)) + '。';
       return '<p class="pq-promo-note">' + (promoTag() || '<span class="pq-promo-tag">到 ' + E(p.day) + '</span>') + '<span>' + what + '</span></p>';
     }
+    function chestGiftBanner() {
+      const cg = ext() && ext().chestGift;
+      if (!cg || !cg.pending) return '';
+      return '<section class="pq-card pq-chest-gift-banner"><div class="pq-chest-gift-copy"><span class="pq-chip pq-chip-summonable">' + icon('chest') + '冬日礼物 · 免费开箱</span>' +
+        '<b>免费赠送一次「三箱藏灵契」开箱结缘机会</b><small>不限境界、免集四章印记、不耗灵石与悟玉，也不占原有两轮宝箱次数</small></div>' +
+        btn('chest-gift', '拆开礼物 · 免费开箱', { cls: 'pq-btn-gold pq-glow' }) + '</section>';
+    }
     function renderLadder() {
-      const list = ladder(), low = list.filter(i => !i.chest), top = list.filter(i => i.chest), chest = ext().chest || {};
+      const list = ladder(), low = list.filter(i => !i.chest), top = list.filter(i => i.chest), chest = ext().chest || {}, cg = ext().chestGift || {};
       const done = (chest.progress || []).filter(p => p.cleared).length;
       return '<h2 class="pq-sr" data-pq-focus tabindex="-1">灵契阶梯</h2>' +
         '<p class="pq-lead">' + (giftDeer() ? '七只灵宠从低到高排成一道阶梯。瑶光鹿是冬日礼物，已经和你结缘，它那一章是入门故事；狐、虎走完一章的四关就能召唤；后四只要四章都完成，开宝箱得其中一只。' : '七只灵宠从低到高排成一道阶梯。走完一章的四关，前三只就能召唤；后四只要四章都完成，开宝箱得其中一只。') + '</p>' +
-        promoNote() + trialNote() + '<ol class="pq-ladder">' + low.map(ladderCard).join('') + '</ol>' +
-        '<section class="pq-chestgroup" aria-labelledby="' + uid + '-cg"><div class="pq-chestgroup-head"><div><h2 id="' + uid + '-cg">四章宝箱</h2><p>' + (trial() ? '四章都完成，开宝箱得其中一只；试玩身份可以接着开，开到四只都结缘。' : '四章都完成，开宝箱得其中一只。每人最多两只。') + '</p></div>' +
-        btn('nav', icon('chest') + '<span>宝箱 ' + done + '/4</span>', { data: { view: 'chest' }, cls: chest.eligible ? 'pq-btn-gold pq-glow' : 'pq-btn-dark' }) + '</div>' +
+        promoNote() + chestGiftBanner() + trialNote() + '<ol class="pq-ladder">' + low.map(ladderCard).join('') + '</ol>' +
+        '<section class="pq-chestgroup" aria-labelledby="' + uid + '-cg"><div class="pq-chestgroup-head"><div><h2 id="' + uid + '-cg">四章宝箱</h2><p>' + (trial() ? '四章都完成，开宝箱得其中一只；试玩身份可以接着开，开到四只都结缘。' : '四章都完成，开宝箱得其中一只。最多开两轮' + (cg.done && cg.granted ? '（另含冬日礼赠 1 只）' : '，每人最多两只') + '。') + '</p></div>' +
+        btn('nav', icon('chest') + '<span>' + (cg.pending ? '宝箱 · 含免费礼' : '宝箱 ' + done + '/4') + '</span>', { data: { view: 'chest' }, cls: (chest.eligible || cg.pending) ? 'pq-btn-gold pq-glow' : 'pq-btn-dark' }) + '</div>' +
         '<ol class="pq-ladder pq-ladder-top">' + top.map(ladderCard).join('') + '</ol></section>' +
         '<div class="pq-foot">' + ((ext().jadeMarket || {}).enabled || ((ext().jadeMarket || {}).mine || []).length ? btn('nav', icon('market') + '<span>悟玉集市</span>', { data: { view: 'market' }, cls: 'pq-btn-line' }) : '') + (num((ext().exchange || {}).dailyBuy) > 0 || num((ext().exchange || {}).dailySell) > 0 ? btn('nav', icon('swap') + '<span>' + (num((ext().exchange || {}).dailySell) > 0 ? '灵石 ⇄ 悟玉' : '灵石换悟玉') + '</span>', { data: { view: 'exchange' }, cls: 'pq-btn-line' }) : '') +
         (ext().buffs && ext().buffs.doubleQi ? chip(icon('spark') + '今天服丹修为翻倍', 'pq-chip-go') : '') + '</div>' +
@@ -460,7 +467,7 @@
       html += growthSection(item);
       if (local.summoned && local.summoned.speciesId === id) html += renderSummoned(id);
       if (item.gift && item.status !== 'owned') html += '<section class="pq-card pq-center pq-gift-note"><p>瑶光鹿是冬日礼物，已经和你结缘。这一章是入门故事：不用缴、不用召唤，' + (item.awarded ? '走一遍重温它的来历。' : '第一次走完照样给修为。') + '</p>' + (typeof options.openPets === 'function' ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
-      else if (item.owned && item.status !== 'owned') html += '<section class="pq-card pq-center"><p>' + (trial() ? '它已经与你结缘了。试玩身份可以再闯这一章，不影响已经结缘的灵宠。' : '它已经与你结缘了。第二轮宝箱要四章都再完成一遍，这一章也在其中。') + '</p>' + (typeof options.openPets === 'function' && !(local.summoned && local.summoned.speciesId === id) ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
+      else if (item.owned && item.status !== 'owned') html += '<section class="pq-card pq-center"><p>' + (trial() ? '它已经与你结缘了。试玩身份可以再闯这一章，不影响已经结缘的灵宠。' : num((ext().chest || {}).round) >= 2 ? '它已经与你结缘了。第二轮宝箱要四章都再完成一遍，这一章也在其中。' : '它已经与你结缘了。四章宝箱要集齐四道印记，这一章也在其中。') + '</p>' + (typeof options.openPets === 'function' && !(local.summoned && local.summoned.speciesId === id) ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
       if (item.status === 'owned' && local.summoned && local.summoned.speciesId === id) {
         /* 刚召唤来：上面那张“来了”的卡片已经有“去看看它” */
       } else if (item.status === 'owned') {
@@ -773,9 +780,10 @@
         (lack > 0 ? '<p class="pq-warn">灵石还差 ' + fmt(lack) + '。</p>' : '') + '<p class="pq-note">每一章的灵石只收一次；悟玉开章时已经缴过，开箱不再收。</p></section>';
     }
     function renderChest() {
-      const c = ext().chest || {}, progress = c.progress || [], done = progress.filter(p => p.cleared).length, bonus = c.bonus || {}, hist = c.history || [];
+      const c = ext().chest || {}, cg = ext().chestGift || {}, progress = c.progress || [], done = progress.filter(p => p.cleared).length, bonus = c.bonus || {};
+      const hist = [].concat(cg.done ? [{ gift: true, pick: cg.pick, result: cg.result, at: cg.at }] : [], c.history || []);
       const poor = !trial() && c.eligible && num((c.cost || {}).stones) > num(wallet().stones);   // 集齐了、灵石不够：先不能开
-      let html = '';
+      let html = chestGiftBanner();
       if (local.reveal) html += renderReveal(local.reveal);
       else {
         const marks = '<ul class="pq-marks">' + progress.map(p => { const item = itemOf(p.speciesId) || {}; return '<li class="' + (p.cleared ? 'is-done' : '') + '">' + portrait(p.speciesId, 'pq-portrait-sm') + '<span><b>' + E(nameOf(p.speciesId)) + '</b><small>' + (p.cleared ? '印记已得' : '《' + E(item.title || '') + '》未完成') + '</small></span></li>'; }).join('') + '</ul>';
@@ -788,9 +796,9 @@
       }
       html += local.reveal ? '' : chestCost(c);
       if (c.odds && c.odds.length) html += '<section class="pq-card"><h3>概率公示</h3><p class="pq-odds">' + E(oddsText(c.odds)) + '</p><ul class="pq-oddlist">' + c.odds.map(o => '<li><span>' + E(nameOf(o.speciesId)) + '</span><span class="pq-odd-bar"><span style="width:' + Math.min(100, num(o.pct)) + '%"></span></span><b>' + pct(o.pct) + '</b></li>').join('') + '</ul></section>';
-      html += '<section class="pq-card"><h3>说明</h3><ul class="pq-rules">' + (trial() ? '<li>试玩身份：四章各完成过一次就能接着开，每开一次得一只还没有结缘的，开到四只都结缘，不用重闯。</li><li>同学的规则：每人最多拥有其中两只，最多开两轮；第二轮要把四章再完成一次。</li>' : '<li>每人最多拥有其中两只，最多开两轮。</li><li>第二轮要把四章再完成一次；抽中过的不再出。</li>') +
+      html += '<section class="pq-card"><h3>说明</h3><ul class="pq-rules">' + (trial() ? '<li>试玩身份：四章各完成过一次就能接着开，每开一次得一只还没有结缘的，开到四只都结缘，不用重闯。</li><li>同学的规则：四章宝箱最多开两轮；第二轮要把四章再完成一次。</li>' : '<li>四章宝箱最多开两轮' + (cg.done && cg.granted ? '；连同冬日礼赠免费开启的一次，这四只里最多拥有 ' + num(c.maxOwned) + ' 只。' : '，每人最多拥有其中两只。') + '</li><li>第二轮要把四章再完成一次；抽中过的不再出。</li>') +
         '<li>没抽中' + E(nameOf('rabbit')) + '时附带：小绿瓶 ×' + num(bonus.tonic) + '、坊市免手续费券 ×' + num(bonus.feeCoupon) + (bonus.doubleQi ? '、当天服丹修为翻倍' : '') + '。</li></ul></section>';
-      if (hist.length) html += '<section class="pq-card"><h3>开箱记录</h3><ul class="pq-history">' + hist.map(h => '<li><span>第' + num(h.round) + '轮 · 选第' + (num(h.pick) + 1) + '箱</span><b>' + E(nameOf(h.result)) + '</b><time>' + E(dateText(h.at)) + '</time></li>').join('') + '</ul></section>';
+      if (hist.length) html += '<section class="pq-card"><h3>开箱记录</h3><ul class="pq-history">' + hist.map(h => '<li><span>' + (h.gift ? '冬日礼赠（免费）' : '第' + num(h.round) + '轮') + ' · 选第' + (num(h.pick) + 1) + '箱</span><b>' + E(nameOf(h.result)) + '</b><time>' + E(dateText(h.at)) + '</time></li>').join('') + '</ul></section>';
       return html;
     }
     function renderReveal(r) {
@@ -1083,6 +1091,7 @@
         case 'summon': summon(d.species); break;
         case 'dismiss-summon': local.summoned = null; render(); break;
         case 'chest-pick': chestPick(Number(d.i)); break;
+        case 'chest-gift': if (global.SpiritChestGift && typeof global.SpiritChestGift.open === 'function') global.SpiritChestGift.open(snap, engine, 'pick'); break;
         case 'dismiss-reveal': local.reveal = null; render(); break;
         case 'ex-tab': local.exSide = d.side === 'sell' ? 'sell' : 'buy'; render(); break;
         case 'ex-minus': local.exQty[local.exSide] = Math.max(1, clampQty(local.exSide) - 1); render(); break;

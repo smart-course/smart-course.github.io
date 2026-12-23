@@ -105,3 +105,37 @@ button.wg-box-btn:hover .pq-chest, button.wg-box-btn:focus-visible .pq-chest { t
 @media (max-height: 520px) and (orientation: landscape) {
   .stg-stage-open > .stg-reveal-stage { grid-column: 1; grid-row: 2 / span 5; width: 100%; justify-self: center; }
 }
+
+/* 阶段 427（2026-12-23）：冬夜免费赠送一次「三箱藏灵契」开箱机会（chest-gift.js，复用 .wg-gift 与 .pq-cine / .pq-chests / .pq-reveal-stage） */
+.cg-gift { width: min(680px, calc(100vw - 20px)); }
+.cg-gift .pq-cine { padding: 26px 20px 24px; }
+.cg-close-x { position: absolute; z-index: 3; right: 12px; top: 12px; width: 40px; height: 40px; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 253, 245, .72); color: #5b533f; cursor: pointer; transition: background .15s, transform .15s; }
+.cg-close-x:hover { background: rgba(243, 233, 207, .95); transform: scale(1.04); }
+.cg-close-x svg { width: 20px; height: 20px; }
+.cg-free-pill { position: relative; z-index: 2; display: inline-flex; align-items: center; justify-content: center; padding: 4px 15px; border-radius: 999px; background: linear-gradient(180deg, #fff5dc, #f8e5b4); border: 1px solid #d9b45a; color: #6b4a10; font: 700 14px/1.5 var(--pq-font-label); box-shadow: 0 2px 8px rgba(185, 141, 47, .14); }
+.cg-chests { margin-top: 24px !important; }
+.cg-chests .pq-chest-btn:focus { outline: none; }
+.cg-chests .pq-chest-btn:focus:not(:focus-visible) { border-color: transparent !important; background: transparent !important; box-shadow: none !important; }
+.cg-chests .pq-chest-btn.is-picking .pq-chest { transform: translateY(-10px) scale(1.05); filter: brightness(1.08); }
+.cg-odds { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; max-width: 540px; }
+.cg-odds li { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 11px; border-radius: 999px; background: rgba(255, 255, 255, .78); border: 1px solid #dfd3b2; font-size: 14px; color: #3d5546; }
+.cg-odds li b { font: 800 15px/1 var(--pq-font-num); color: #8a5e14; font-variant-numeric: tabular-nums; }
+.cg-all-owned { font-size: 14.5px; color: #4f6157; padding: 4px 12px; border-radius: 12px; background: rgba(255, 255, 255, .7); border: 1px dashed #d8cca9; }
+.cg-err { padding: 6px 14px; border-radius: 12px; background: #fff0ea; border: 1px solid #ebc3b3; color: #8d3a22; font-size: 14.5px; font-weight: 700; }
+.cg-young { font-size: 14.5px !important; line-height: 1.62 !important; }
+.cg-stage-reveal { padding: 16px 20px 16px !important; gap: 7px !important; }
+.cg-stage-reveal .pq-reveal-stage { width: min(194px, 44vw); }
+.cg-stage-reveal .pq-note { margin: 0; font-size: 13.5px; line-height: 1.55; }
+.cg-stage-reveal .pq-actions { margin-top: 2px; }
+@media (max-width: 640px) {
+  .cg-gift .pq-cine { padding: 20px 12px 18px; }
+  .cg-free-pill { font-size: 13px; padding: 4px 11px; }
+  .cg-odds li { font-size: 13px; padding: 2px 9px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .cg-gift { width: min(820px, calc(100vw - 16px)); }
+  .cg-stage-reveal { display: grid; grid-template-columns: minmax(170px, 32%) 1fr; column-gap: 18px; row-gap: 8px; align-items: start; justify-items: start; text-align: left; }
+  .cg-stage-reveal > .pq-cine-head { grid-column: 1 / -1; justify-self: center; }
+  .cg-stage-reveal > .pq-reveal-stage { grid-column: 1; grid-row: 2 / span 6; width: 100%; justify-self: center; }
+  .cg-stage-reveal > .pq-cine-caption, .cg-stage-reveal > .pq-story-text, .cg-stage-reveal > .pq-bonus, .cg-stage-reveal > .pq-note, .cg-stage-reveal > .pq-actions { grid-column: 2; align-items: flex-start; justify-content: flex-start; text-align: left; }
+}

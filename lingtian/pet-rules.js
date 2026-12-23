@@ -67,6 +67,15 @@
   const deerGiftOpen = ms => Number.isFinite(ms) && ms >= DEER_GIFT_FROM;
   const deerGifted = account => record(account) && record(account.deerGift);
 
+  // ---------- 冬夜灵契礼：免费赠送一次「三箱藏灵契」开箱机会（阶段 427，2026-12-23） ----------
+  // 老师要求：北京时间 2026 年 12 月 24 日 20:00 起，给习经和政经的每位同学免费赠送一次“三箱藏灵契”的开箱机会，以礼物形式发放。
+  //   ① 不限境界、免集四章印记、不耗灵石与悟玉，也不改动正在闯关章节的灵石账；
+  //   ② 单独记在档案的 chestGift 里，不占原有最多两轮的四章宝箱次数（account.chest.rounds），抽中后后四只灵宠的拥有上限自动 +1（最多到全部 4 只），不影响第一、二轮正常闯关与开箱；
+  //   ③ 概率与附带奖励同四章宝箱（尚未拥有后四只时：桂影兔 10%、其余三只各 30%；已拥有后四只中至少 1 只时：未结缘桂影兔 33.4%、其余未结缘均分；未抽中桂影兔时附赠小绿瓶 ×5、免手续费券 ×3、当天服丹修为翻倍）。
+  const CHEST_GIFT_FROM = Date.UTC(2026, 11, 24, 12, 0, 0);   // 北京时间 2026-12-24 20:00
+  const chestGiftOpen = ms => Number.isFinite(ms) && ms >= CHEST_GIFT_FROM;
+  const chestGifted = account => record(account) && record(account.chestGift);
+
   // ---------- 二、可在教师工作台调整的参数（config_json 里只写要改的项） ----------
   const DEFAULTS = freeze({
     // 比例：所有灵石费用、所有悟玉费用各乘一个系数（0.1—10），不用逐项改
@@ -242,6 +251,7 @@
     if (!(value.buffs.doubleQiDay === null || /^\d{4}-\d{2}-\d{2}$/.test(value.buffs.doubleQiDay))) return false;
     if (typeof value.exchange.day !== 'string' || !integer(value.exchange.bought, 0, 1e6) || !integer(value.exchange.sold, 0, 1e6)) return false;
     if (value.deerGift !== undefined && !validDeerGift(value.deerGift)) return false;   // 冬日礼物（阶段 380）：以前的档案没有这一项，照常合法
+    if (value.chestGift !== undefined && !validChestGift(value.chestGift)) return false;   // 冬夜三箱藏灵契免费开箱礼（阶段 427）：同上
     if (value.hat !== undefined && !validHat(value.hat)) return false;   // 冬日红绒帽（阶段 380）：同上
     if (value.skills !== undefined && !validSkills(value.skills)) return false;   // 灵宠技能（阶段 384）：同上
     return true;
@@ -258,9 +268,16 @@
     if (g.records !== undefined && !(record(g.records) && Object.entries(g.records).every(([key, n]) => ['quest', 'reroll', 'summon', 'log'].includes(key) && integer(n, 0, 1000)))) return false;
     return g.starter === undefined || countMap(g.starter, 9999);
   }
+  function validChestGift(g) {
+    if (!record(g) || !integer(g.at) || !integer(g.pick, 0, 2) || !CHEST_SPECIES.includes(g.result) || typeof g.granted !== 'boolean') return false;
+    if (!Array.isArray(g.boxes) || g.boxes.length !== 3 || g.boxes.some(id => id !== null && !CHEST_SPECIES.includes(id))) return false;
+    if (g.bonus !== null && !(record(g.bonus) && integer(g.bonus.tonic, 0, 9999) && integer(g.bonus.feeCoupon, 0, 9999) && typeof g.bonus.doubleQi === 'boolean')) return false;
+    return g.starter === undefined || countMap(g.starter, 9999);
+  }
   function touch(account, now) { account.updatedAt = Math.max(account.updatedAt, Math.floor(now)); }
   const owns = (account, speciesId) => account.pets.collection.some(pet => pet.id === speciesId);
   const chestOwned = account => CHEST_SPECIES.filter(id => owns(account, id));
+  const chestMaxOwned = (account, cfg) => Math.min(CHEST_SPECIES.length, ((cfg && cfg.chest && Number.isFinite(cfg.chest.maxOwned)) ? cfg.chest.maxOwned : DEFAULTS.chest.maxOwned) + (chestGifted(account) && account.chestGift.granted ? 1 : 0));
 
   // ---------- 四、阵图：这一章要用哪几张道藏卡（每人每轮随机） ----------
   /** 这一章能用的卡：对应章节 ∩ 本班启用的卡池。allowed 为 null＝不限（离线练习） */
@@ -309,7 +326,7 @@
   //   ⑤ 卡池不看本班的授课范围、各项费用不扣——这两项在云函数里（pets/pet-service.ts）：给的卡池是整门课的，记账时不扣。
   // 学生一律不带 trial，下面每一处在 trial 不是 true 时都和原来一样。
   /** 这只灵宠现在处在哪一步（给界面和后台判断用）。trial：试玩身份 */
-  function ladderStatus(account, speciesId, realm, trial) {
+  function ladderStatus(account, speciesId, realm, trial, cfg) {
     const item = LADDER_MAP[speciesId], q = account.quests[speciesId], draws = account.chest.rounds.length, top = CHEST_SPECIES.includes(speciesId);
     const has = owns(account, speciesId), reached = Number.isInteger(realm) && realm >= item.realm;
     if (trial === true) {
@@ -327,16 +344,16 @@
       return reached ? 'available' : 'locked';
     }
     // 凤、麟、龙、兔：四章都完成一轮开一次宝箱，最多两轮。第二轮四章都要再闯一遍——连第一轮已经开出来、已经结缘的那一只也要
-    //（2026-12-02 用户：“如果再完成一轮四灵宠的挑战任务，可以再抽一轮”），所以“已结缘”不挡第二轮；两轮开完（或已有两只）才算到头
+    //（2026-12-02 用户：“如果再完成一轮四灵宠的挑战任务，可以再抽一轮”），所以“已结缘”不挡第二轮；两轮开完（或已达拥有上限）才算到头
     if (q?.status === 'running') return 'running';
     if (q?.status === 'cleared' && q.round > draws) return 'cleared';   // 这一轮已完成，等另外几章或等开宝箱
-    if (draws >= 2 || chestOwned(account).length >= 2) return has ? 'owned' : 'closed';
+    if (draws >= 2 || chestOwned(account).length >= chestMaxOwned(account, cfg)) return has ? 'owned' : 'closed';
     return reached ? 'available' : 'locked';
   }
   /** 开一轮挑战：只改档案里的挑战记录；灵石、草药、丹药、悟玉由云函数在同一笔事务里扣 */
   function startQuest(account, speciesId, env, now) {
     if (!own(LADDER_MAP, speciesId)) fail('pet_species_unknown', '请选择图鉴中的灵宠。');
-    const trial = env.trial === true, item = LADDER_MAP[speciesId], status = ladderStatus(account, speciesId, env.realm, trial);
+    const trial = env.trial === true, item = LADDER_MAP[speciesId], status = ladderStatus(account, speciesId, env.realm, trial, env.config);
     if (status === 'locked') fail('pet_quest_realm', `修为到${REALM_NAMES[item.realm]}才能挑战这一章。`);
     if (status !== 'available') fail('pet_quest_state', status === 'running' ? '这一章的挑战正在进行。' : status === 'owned' ? (speciesId === 'deer' && deerGifted(account) ? '这一章入门故事已经走完了。' : '这只灵宠已经与你结缘。') :status === 'cleared' ? '这一章这一轮已经完成，等另外几章完成就能开宝箱。' : status === 'summonable' ? '这一章已经完成，可以召唤了。' : '这一章现在不能再开启。');
     if (!poolEnough(speciesId, env.pool)) fail('pet_quest_pool', '这一章对应的道藏卡牌还不够，等老师讲到这里再来。');
@@ -644,24 +661,74 @@
   /** 宝箱现在能不能开、各自的概率（公示用）。trial：试玩身份——四章各完成过一次（已结缘的那一章算完成）就能接着开，开到四只都结缘 */
   function chestInfo(account, cfg, trial) {
     trial = trial === true;
-    const draws = account.chest.rounds.length, owned = chestOwned(account), round = draws + 1;
+    const draws = account.chest.rounds.length, owned = chestOwned(account), round = draws + 1, maxOwned = trial ? CHEST_SPECIES.length : chestMaxOwned(account, cfg);
     const progress = CHEST_SPECIES.map(id => ({ speciesId: id, cleared: trial ? (owned.includes(id) || account.quests[id]?.status === 'cleared') : account.quests[id]?.status === 'cleared' && account.quests[id].round >= round }));
-    const closed = trial ? owned.length >= CHEST_SPECIES.length : draws >= 2 || owned.length >= cfg.chest.maxOwned;
+    const closed = trial ? owned.length >= CHEST_SPECIES.length : draws >= 2 || owned.length >= maxOwned;
     const candidates = CHEST_SPECIES.filter(id => !owned.includes(id));
     let odds = [];
     if (!closed && candidates.length) {
       const others = candidates.filter(id => id !== 'rabbit');
-      // 只剩兔没有结缘时（只有试玩身份会走到）一定开出兔
-      const rabbit = candidates.includes('rabbit') ? (!others.length ? 100 : draws === 0 ? cfg.chest.rabbitFirstPct : cfg.chest.rabbitSecondPct) : 0;
+      // 只剩兔没有结缘时一定开出兔；尚未拥有后四只时按首抽概率，已有至少 1 只后四只灵宠时按二抽概率
+      const rabbit = candidates.includes('rabbit') ? (!others.length ? 100 : owned.length === 0 ? cfg.chest.rabbitFirstPct : cfg.chest.rabbitSecondPct) : 0;
       odds = candidates.map(id => ({ speciesId: id, pct: id === 'rabbit' ? rabbit : (100 - rabbit) / Math.max(1, others.length) }));
     }
-    return { round, draws, closed, eligible: !closed && progress.every(item => item.cleared), progress, odds, maxOwned: trial ? CHEST_SPECIES.length : cfg.chest.maxOwned };
+    return { round, draws, closed, eligible: !closed && progress.every(item => item.cleared), progress, odds, maxOwned };
+  }
+  /** 冬夜免费赠送的「三箱藏灵契」开箱概率（只看尚未结缘的后四只灵宠） */
+  function chestGiftOdds(account, cfg) {
+    const owned = chestOwned(account), candidates = CHEST_SPECIES.filter(id => !owned.includes(id));
+    if (!candidates.length) return [];
+    const others = candidates.filter(id => id !== 'rabbit');
+    const rabbit = candidates.includes('rabbit') ? (!others.length ? 100 : owned.length === 0 ? cfg.chest.rabbitFirstPct : cfg.chest.rabbitSecondPct) : 0;
+    return candidates.map(id => ({ speciesId: id, pct: id === 'rabbit' ? rabbit : (100 - rabbit) / Math.max(1, others.length) }));
+  }
+  /** 给界面的冬夜「三箱藏灵契」免费开箱礼物状态 */
+  function chestGiftView(account, cfg, calNow) {
+    const open = chestGiftOpen(calNow), done = chestGifted(account);
+    const bonus = { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi === true };
+    if (done) {
+      const g = account.chestGift;
+      return { open: true, pending: false, done: true, startsAt: CHEST_GIFT_FROM, at: g.at, pick: g.pick, result: g.result, granted: g.granted,
+        boxes: g.boxes.slice(), bonus: g.bonus ? clone(g.bonus) : null, starter: g.starter ? clone(g.starter) : null, odds: [] };
+    }
+    return { open, pending: open, done: false, startsAt: CHEST_GIFT_FROM, odds: open ? chestGiftOdds(account, cfg) : [], bonus };
+  }
+  /** 开启冬夜免费赠送的一次「三箱藏灵契」（北京时间 2026-12-24 20:00 起生效）：不限境界与四章印记、不耗灵石悟玉、不占原有两轮次数 */
+  function openChestGift(account, index, env, now) {
+    const cfg = env.config, cal = Number.isFinite(env.calendarNow) ? env.calendarNow : now;
+    if (!chestGiftOpen(cal)) fail('pet_chest_gift_closed', '这份冬日礼物将在 12 月 24 日晚上 8 点准时开启。');
+    if (chestGifted(account)) fail('pet_chest_gift_done', '这次免费赠送的三箱藏灵契已经开启过了。');
+    if (!integer(index, 0, 2)) fail('pet_chest_index', '请选三个宝箱里的一个。');
+    const odds = chestGiftOdds(account, cfg), at = Math.floor(now);
+    let result, boxes = [null, null, null], granted = false, starter = null;
+    if (odds.length) {
+      let roll = env.random() * 100;
+      result = odds[odds.length - 1].speciesId;
+      for (const item of odds) { if (roll < item.pct) { result = item.speciesId; break; } roll -= item.pct; }
+      const rest = shuffled(odds.map(item => item.speciesId).filter(id => id !== result), env.random);
+      boxes[index] = result;
+      let cursor = 0;
+      for (let i = 0; i < 3; i++) if (boxes[i] === null) boxes[i] = rest[cursor++] || null;
+      const g = grantPet(account, result, at);
+      granted = true;
+      if (Object.keys(g.gifts || {}).length) starter = g.gifts;
+    } else {
+      const all = shuffled(CHEST_SPECIES, env.random);
+      result = all[0];
+      boxes = [all[0], all[1], all[2]];
+      boxes[index] = result;
+    }
+    const bonus = (granted && result === 'rabbit') ? null : { tonic: cfg.chest.tonic, feeCoupon: cfg.chest.feeCoupon, doubleQi: cfg.chest.doubleQi === true };
+    if (bonus?.doubleQi) account.buffs.doubleQiDay = env.day;
+    account.chestGift = { at, pick: index, result, granted, boxes, bonus, ...(starter ? { starter } : {}) };
+    touch(account, at);
+    return { ok: true, gift: true, at, pick: index, result, granted, petId: result, boxes, bonus, ...(starter ? { gifts: starter, starter } : { gifts: {} }), stones: 0 };
   }
   /** 三个宝箱选一个。random：0—1 的随机数（云函数用真随机）。返回开出的灵宠、另外两箱里是什么（只是展示）、附带奖励 */
   function openChest(account, index, env, now) {
     const cfg = env.config, info = chestInfo(account, cfg, env.trial === true);
     if (!integer(index, 0, 2)) fail('pet_chest_index', '请选三个宝箱里的一个。');
-    if (info.closed) fail('pet_chest_closed', env.trial === true ? '这四只灵宠都已经结缘了。' : `宝箱最多开两轮，这四只灵宠每人最多拥有 ${cfg.chest.maxOwned} 只。`);
+    if (info.closed) fail('pet_chest_closed', env.trial === true ? '这四只灵宠都已经结缘了。' : `宝箱最多开两轮，这四只灵宠你最多拥有 ${info.maxOwned} 只。`);
     if (!info.eligible) fail('pet_chest_locked', '凤、麟、龙、兔四章的挑战都完成这一轮，才能开宝箱。');
     const cost = chestCost(account, cfg, promoOf(env, now), env.trial === true);   // 活动期间开的章，灵石在开宝箱时收（阶段 402）；由云函数在同一笔事务里扣
     let roll = env.random() * 100, result = info.odds[info.odds.length - 1].speciesId;
@@ -1022,7 +1089,7 @@
   function view(account, env, now) {
     const Pets = global.SpiritPetCore, cfg = env.config, stories = global.SpiritPetStories?.species || {}, trial = env.trial === true, promo = promoOf(env, now), draws = account.chest.rounds.length;
     const ladder = LADDER.map(item => {
-      const quest = account.quests[item.speciesId], status = ladderStatus(account, item.speciesId, env.realm, trial), pool = env.pools?.[item.speciesId] || [], fee = feeOf(item.speciesId, cfg, account, promo);
+      const quest = account.quests[item.speciesId], status = ladderStatus(account, item.speciesId, env.realm, trial, cfg), pool = env.pools?.[item.speciesId] || [], fee = feeOf(item.speciesId, cfg, account, promo);
       const full = feeOf(item.speciesId, cfg, account), top = CHEST_SPECIES.includes(item.speciesId), running = quest && (!top || trial || quest.round > draws);   // running：这一轮的挑战记录（第二轮还没开的，手里那份是上一轮的，不算）
       const hidden = item.speciesId === 'rabbit' && !owns(account, 'rabbit');
       return { speciesId: item.speciesId, tier: item.tier, name: hidden ? '神秘灵契' : Pets.SPECIES_MAP[item.speciesId].name, hidden, owned: owns(account, item.speciesId), realm: item.realm, realmName: REALM_NAMES[item.realm], title: item.title,
@@ -1053,12 +1120,15 @@
       buffs: { doubleQi: account.buffs.doubleQiDay === env.day }, focusRules: { ...cfg.focus },
       skills: skillsView(account, env, now),   // 灵宠技能（阶段 384）
       deerGift: deerGiftView(account), deerGiftFrom: DEER_GIFT_FROM,
+      chestGift: chestGiftView(account, cfg, Number.isFinite(env.calendarNow) ? env.calendarNow : now), chestGiftFrom: CHEST_GIFT_FROM,
       winter: env.winter ? { open: !!env.winter.open, daysLeft: env.winter.daysLeft || 0, endsAt: env.winter.endsAt || 0,
-        hat: { stones: cfg.hat.stones, owned: record(account.hat), off: record(account.hat) ? account.hat.off.slice() : [] } } : null };   // 冬日礼物（阶段 380）：办好以后才有；pending 时进灵田弹礼物对话框
+        hat: { stones: cfg.hat.stones, owned: record(account.hat), off: record(account.hat) ? account.hat.off.slice() : [] } } : null };   // 冬日礼物（阶段 380／427）：pending 时进灵田弹礼物对话框
   }
 
   global.SpiritPetRules = Object.freeze({ VERSION, LADDER, LADDER_MAP, CHEST_SPECIES, DEFAULTS, WATERS, WATER_MAP, REALM_NAMES, STUDY_STAGES, POWER,
-    DEER_GIFT_FROM, deerGiftOpen, deerGifted, giveDeer, ackDeerGift, deerGiftView, buyHat, wearHat,
+    DEER_GIFT_FROM, deerGiftOpen, deerGifted, giveDeer, ackDeerGift, deerGiftView,
+    CHEST_GIFT_FROM, chestGiftOpen, chestGifted, chestMaxOwned, chestGiftOdds, chestGiftView, openChestGift,
+    buyHat, wearHat,
     config, feeOf, summonJadeOf, summonCost, chestCost, promoAt, promoEnds, promoLabel, stonesOwed, emptyAccount, validAccount, owns, chapterPool, poolEnough, drawLineup, lineupView, ladderStatus, startQuest, rerollCard,
     mendLineup, hasStray, alignQuests, beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,
     hydrationAt, condition, buyFood, buyWater, packInfo, buyPack, feed, giveWater, revive, trialFee, focusBase, focusBonus, listingCheck, marketFee, view, seeded,

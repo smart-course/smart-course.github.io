@@ -263,6 +263,7 @@
     if (body.dataset.fullscreenPage && body.dataset.fullscreenPage !== 'garden') return false;
     if (doc.querySelector('.game-sheet:not([hidden])')) return false;
     if (global.SpiritWinterGift && global.SpiritWinterGift.isOpen) return false;
+    if (global.SpiritChestGift && global.SpiritChestGift.isOpen) return false;
     if (bridge && 'profile' in bridge) {
       const profile = bridge.profile;
       if (profile && profile.needsAlias) return false;

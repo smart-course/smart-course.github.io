@@ -4544,6 +4544,7 @@
     if (summary) summary.textContent = `${state.klass ? '本班' : '全部班级'}进过灵田 ${rows.length} 人，其中 ${started.length} 人碰过灵宠；已结缘 ${total} 只${total ? `（${LT_PET_ORDER.filter((id) => owned[id]).map((id) => `${LT_PET_SHORT[id]} ${owned[id]}`).join('、')}）` : ''}。`
       + `${rates.length ? `最近牌价：1 悟玉合 ${n(rates[0].rate)} 灵石（${rates[0].day}，全部课程共用一个牌价）。` : '还没有人兑换过，牌价从 1 悟玉合 10,000 灵石起。'}`
       + `悟玉集市成交 ${Number((ltPet.data.events || {}).jade_trade) || 0} 笔、挂单 ${Number((ltPet.data.events || {}).jade_list) || 0} 次。`
+      + (Number((ltPet.data.events || {}).chest_gift) > 0 ? `冬夜三箱藏灵契赠礼已开启 ${Number((ltPet.data.events || {}).chest_gift).toLocaleString('zh-CN')} 人次。` : '')
       + ltPetSkillText(ltPet.data.events || {});   // 灵宠技能的三种大事（阶段 384）
     const rateBox = $('[data-lt-pet-rates]');
     if (rateBox) rateBox.innerHTML = rates.map((d) => `<tr><td>${esc(d.day)}</td><td>${n(d.rate)}</td><td>${n(d.bought)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">还没有兑换记录。</td></tr>';

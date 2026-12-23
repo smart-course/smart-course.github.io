@@ -1316,18 +1316,52 @@
   .clp-rank-privacy button { padding: 4px 12px; border: 1px solid rgba(255,211,107,.6); border-radius: 999px; background: rgba(255,211,107,.12); color: #ffe8a8; font: 700 12.5px/1.4 -apple-system, "PingFang SC", sans-serif; cursor: pointer; }
   .clp-rank-privacy button:hover { background: rgba(255,211,107,.25); } .clp-rank-privacy button:disabled { opacity: .6; cursor: default; }
   .clp-rank-state { margin: 28px 0 20px; color: rgba(244,236,255,.82); text-align: center; }
-  /* 灵根八相（2026-11-11）：沿用修为榜的星空卡片；八边形雷达（粉＝本人，青＝全班平均）＋所长/待补＋八项明细 */
-  .clp-lg-card { width: min(500px, 100%); }
+  /* 灵根八相（2026-11-11；2026-12-23 新增同框“日进修为”每日修为增加值脉冲图）：沿用修为榜星空卡片；八边形雷达＋每日修为增量＋所长/待补＋八项明细 */
+  .clp-lg-card { width: min(544px, 100%); }
   .clp-lg-intro { margin: 2px 0 0; color: rgba(244,236,255,.74); font-size: 12.5px; line-height: 1.65; }
   .clp-lg-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin: 10px 0 0; color: rgba(244,236,255,.86); font-size: 12.5px; }
   .clp-lg-keys i { display: inline-block; width: 16px; height: 10px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
   .clp-lg-keys i.is-me { background: rgba(255,15,107,.45); box-shadow: inset 0 0 0 2px #FF0F6B; }
   .clp-lg-keys i.is-avg { background: rgba(34,193,220,.3); box-shadow: inset 0 0 0 2px #22C1DC; }
-  .clp-lg-radar { display: block; width: 100%; max-width: 380px; height: auto; margin: 2px auto 0; overflow: visible; }
+  .clp-lg-stage { margin: 8px 0 10px; padding: 8px 12px 11px; border: 1px solid rgba(255,214,110,.22); border-radius: 14px; background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(14,10,28,.42)); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
+  .clp-lg-radar { display: block; width: 100%; max-width: 388px; height: auto; margin: 0 auto; overflow: visible; }
   .clp-lg-radar .is-ring { fill: none; stroke: rgba(255,255,255,.13); stroke-width: 1; }
   .clp-lg-radar .is-rim { fill: rgba(255,255,255,.03); stroke: rgba(255,214,110,.5); stroke-width: 1.2; }
   .clp-lg-radar .is-name { fill: #ffe8a8; font: 800 15px/1 "Kaiti SC", STKaiti, KaiTi, serif; letter-spacing: .08em; }
   .clp-lg-radar .is-what { fill: rgba(244,236,255,.58); font: 500 10.5px/1 -apple-system, "PingFang SC", sans-serif; }
+  .clp-lg-radar .is-delta { fill: #ff9ec7; font: 800 10.5px/1 -apple-system, "PingFang SC", sans-serif; font-variant-numeric: tabular-nums; filter: drop-shadow(0 0 5px rgba(255,15,107,.45)); }
+  .clp-lg-daily { margin-top: 6px; padding-top: 10px; border-top: 1px dashed rgba(255,214,110,.22); }
+  .clp-lg-dhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 6px; }
+  .clp-lg-dtitle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .clp-lg-dtitle strong { color: #ffe8a8; font: 800 15.5px/1.2 "Kaiti SC", STKaiti, KaiTi, serif; letter-spacing: .08em; }
+  .clp-lg-dchip { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 8px; border-radius: 999px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.11); color: rgba(244,236,255,.82); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .clp-lg-dchip b { color: #fff; font-weight: 800; }
+  .clp-lg-dchip.is-hot { background: rgba(255,15,107,.22); border-color: rgba(255,122,168,.55); color: #ffd4e5; }
+  .clp-lg-dchip.is-hot b { color: #ffe8a8; }
+  .clp-lg-dtabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
+  .clp-lg-dtabs button { padding: 2px 8px; border: 0; border-radius: 999px; background: transparent; color: rgba(244,236,255,.64); font: 700 11px/1.35 -apple-system, "PingFang SC", sans-serif; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s; }
+  .clp-lg-dtabs button:hover { color: #fff; }
+  .clp-lg-dtabs button.is-on { background: linear-gradient(135deg, rgba(255,15,107,.75), rgba(185,68,255,.65)); color: #fff; box-shadow: 0 0 10px rgba(255,15,107,.35); }
+  .clp-lg-daily-svg { display: block; width: 100%; height: auto; overflow: visible; user-select: none; }
+  .clp-lg-daily-svg .is-grid { stroke: rgba(255,255,255,.1); stroke-width: 1; stroke-dasharray: 3 3; }
+  .clp-lg-daily-svg .is-base { stroke: rgba(255,214,110,.32); stroke-width: 1; }
+  .clp-lg-daily-svg .is-ytick { fill: rgba(244,236,255,.46); font: 600 9.5px/1 -apple-system, "PingFang SC", sans-serif; font-variant-numeric: tabular-nums; }
+  .clp-lg-daily-svg .is-xtick { fill: rgba(244,236,255,.58); font: 600 9.5px/1 -apple-system, "PingFang SC", sans-serif; font-variant-numeric: tabular-nums; }
+  .clp-lg-daily-svg .is-xtick.is-picked { fill: #ffe8a8; font-weight: 800; }
+  .clp-lg-daily-svg .is-beam { fill: rgba(255,214,110,.09); rx: 4px; }
+  .clp-lg-daily-svg .is-bar { transition: opacity .15s; }
+  .clp-lg-daily-svg .is-bar-zero { fill: rgba(255,255,255,.14); }
+  .clp-lg-daily-svg .is-avg-line { fill: none; stroke: #22C1DC; stroke-width: 1.75; stroke-dasharray: 4.5 2.5; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(34,193,220,.35)); }
+  .clp-lg-daily-svg .is-avg-dot { fill: #22C1DC; stroke: #0f0b1e; stroke-width: 1.1; }
+  .clp-lg-daily-svg .is-val { fill: #ffc4dc; font: 800 9.8px/1 -apple-system, "PingFang SC", sans-serif; font-variant-numeric: tabular-nums; }
+  .clp-lg-daily-svg .is-val.is-peak, .clp-lg-daily-svg .is-val.is-picked { fill: #ffe8a8; font-size: 10.5px; filter: drop-shadow(0 0 4px rgba(255,211,107,.45)); }
+  .clp-lg-daily-svg .is-val.is-avg-only { fill: #8be9f8; }
+  .clp-lg-daily-svg .is-hit { fill: transparent; cursor: pointer; }
+  .clp-lg-ddetail { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-top: 5px; padding: 5px 10px; border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); font-size: 11.5px; line-height: 1.45; color: rgba(244,236,255,.78); font-variant-numeric: tabular-nums; }
+  .clp-lg-ddetail strong { color: #ffe8a8; font-weight: 800; }
+  .clp-lg-ddetail b.is-me { color: #ff8ab8; font-weight: 800; }
+  .clp-lg-ddetail b.is-avg { color: #6fe3f5; font-weight: 800; }
+  .clp-lg-val-delta { display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 999px; background: rgba(255,15,107,.22); border: 1px solid rgba(255,122,168,.45); color: #ffc8de; font: 700 10.5px/1.5 -apple-system, "PingFang SC", sans-serif; vertical-align: 1px; }
   .clp-lg-shape { animation: clp-lg-grow .9s cubic-bezier(.2,.9,.3,1.15) both; }
   .clp-lg-shape.is-me { animation-delay: .35s; }
   @keyframes clp-lg-grow { from { opacity: 0; transform: scale(.15); } }
@@ -4996,8 +5030,9 @@
   [data-reflect][data-live] label.clp-rf-on { border-color: #23655f; background: #eef6f2; box-shadow: inset 0 0 0 1.5px #23655f; }
   [data-reflect][data-live] label.clp-rf-on::after { content: "✓ 印象最深"; border-color: #23655f; background: #23655f; color: #fff; }
   .clp-rf-hint { display: inline-block; margin-left: 8px; padding: 1px 10px; border-radius: 999px; background: #fdf1d8; color: #8a5a12; font-size: 13.5px; font-weight: 700; vertical-align: 2px; }
-  [data-reflect] fieldset.clp-rf-need { padding: 10px 12px; border: 2px dashed #c8452d; border-radius: 14px; background: #fff7f2; animation: clp-rf-pulse 1.2s ease-in-out 2; }
-  .clp-rf-needtip { margin: 0 0 10px; color: #a4492d; font-weight: 700; }
+  [data-reflect] fieldset.clp-rf-need, [data-reflect] .clp-mood.clp-rf-need, [data-reflect] label.cl-rf-text.clp-rf-need, [data-reflect] label.rf-text.clp-rf-need { padding: 10px 12px; border: 2px dashed #c8452d !important; border-radius: 14px; background: #fff7f2 !important; animation: clp-rf-pulse 1.2s ease-in-out 2; }
+  [data-reflect] [data-rf-item].clp-rf-row-need { padding: 6px 10px; border-radius: 10px; background: #ffefe8; box-shadow: inset 0 0 0 1.5px #d45b3e; }
+  .clp-rf-needtip { margin: 4px 0 10px; color: #a4492d; font-size: 14px; font-weight: 700; }
   .clp-rf-needtip[hidden] { display: none; }
   .clp-rf-gain { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: 8px 14px; border-radius: 12px; background: #fdf1d8; color: #7a4b06; font-size: 15px; font-weight: 700; line-height: 1.55; }
   .clp-rf-gain::before { content: "＋5"; flex: none; padding: 1px 10px; border-radius: 999px; background: #c47a12; color: #fff; font-size: 14px; font-weight: 800; }
@@ -5007,7 +5042,7 @@
   .clp-rf-gain[data-gain="none"]::before, .clp-rf-gain[data-gain="gone"]::before { content: none; }
   .clp-rf-gain[hidden] { display: none; }
   @keyframes clp-rf-pulse { 50% { box-shadow: 0 0 0 6px rgba(200, 69, 45, .18); } }
-  @media (prefers-reduced-motion: reduce) { [data-reflect] fieldset.clp-rf-need { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { [data-reflect] .clp-rf-need { animation: none !important; } }
   @media print { .clp-rf-hint, .clp-rf-needtip, .clp-rf-gain { display: none !important; } [data-reflect] label.cl-rf-card::after, [data-reflect] label.rf-card::after { display: none !important; } }`;
       document.head.appendChild(rfCss);
     }
@@ -5037,33 +5072,120 @@
       const btn = box.querySelector('[data-rf-save]');
       shield(box);
       box.dataset.live = '1';
-      // ① 印象最深（2026-11-29）：题目后面的提示、没选就保存时的圈注；不支持 :has() 的浏览器选上时给卡片加 clp-rf-on
+      // 2026-12-23 阶段 430 老师：“‘学习心得’必须所有都选，然后填写心得才能递交”——
+      //   课堂感受（有 .clp-mood 且开放时）、① 印象最深（单选）、② 每一项掌握情况（逐项必选）、③ 心得感悟（必填实质文字）全部完成后才允许递交
+      const solidReflect = (s) => String(s || '').replace(/^(【[^】]{1,12}】\s*)+/, '').replace(/[\s!-\/:-@\[-`{-~\u00a1-\u00bf\u2000-\u2bff\u3000-\u303f\ufe10-\ufe6f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\uffe0-\uffee\u{1f000}-\u{1faff}]/gu, '');
+      const moodRow = box.querySelector('.clp-mood');
       const pickSet = box.querySelector('.cl-rf-pick, .rf-pick');
       const radios = $$('input[type="radio"]', box);
+      const marksSet = box.querySelector('.cl-rf-marks, .rf-marks');
+      const markRows = $$('[data-rf-item]', box);
+      const textWrap = box.querySelector('.cl-rf-text, .rf-text');
+      const ta = box.querySelector('[data-rf-text]');
+
       const legend = pickSet && pickSet.querySelector('legend');
-      if (legend && !legend.querySelector('.clp-rf-hint')) legend.insertAdjacentHTML('beforeend', '<span class="clp-rf-hint">点一张卡片选上（单选）</span>');
-      let needTip = null;
-      if (pickSet && radios.length) {
-        needTip = document.createElement('p');
-        needTip.className = 'clp-rf-needtip';
-        needTip.hidden = true;
-        needTip.textContent = '还没选：点一张卡片，选出这节课你印象最深的。';
-        if (legend) legend.insertAdjacentElement('afterend', needTip); else pickSet.prepend(needTip);
-      }
+      if (legend && !legend.querySelector('.clp-rf-hint')) legend.insertAdjacentHTML('beforeend', '<span class="clp-rf-hint">点一张卡片选上（单选 · 必选）</span>');
+      const marksLegend = marksSet && marksSet.querySelector('legend');
+      if (marksLegend && !marksLegend.querySelector('.clp-rf-hint')) marksLegend.insertAdjacentHTML('beforeend', '<span class="clp-rf-hint">每一项都要选（必选）</span>');
+      const textTitle = textWrap && textWrap.querySelector('span');
+      if (textTitle && !textTitle.querySelector('.clp-rf-hint')) textTitle.insertAdjacentHTML('beforeend', '<span class="clp-rf-hint">必填</span>');
+
+      const makeTip = (host, afterEl, msg) => {
+        if (!host) return null;
+        const p = document.createElement('p');
+        p.className = 'clp-rf-needtip';
+        p.hidden = true;
+        p.textContent = msg;
+        if (afterEl) afterEl.insertAdjacentElement('afterend', p); else host.prepend(p);
+        return p;
+      };
+      const moodTip = moodRow ? makeTip(moodRow, moodRow.querySelector('.clp-mood-title, strong, p'), '还没选课堂感受：请先点选“开心”或“不开心”。') : null;
+      const needTip = (pickSet && radios.length) ? makeTip(pickSet, legend, '还没选：请点选一张这节课你印象最深的卡片。') : null;
+      const marksTip = (marksSet && markRows.length) ? makeTip(marksSet, marksLegend, '还有未选的条目：请给每一项都选上“掌握了／基本懂／还没懂”。') : null;
+      const textTip = (textWrap && ta) ? makeTip(textWrap, textTitle, '还没填写心得感悟：请写下你这堂课的收获或疑问后再递交。') : null;
+
+      const data = () => (typeof box.reflectData === 'function' ? box.reflectData() : null);
       const picked = () => radios.some((r) => r.checked);
+      const isMoodMissing = () => Boolean(moodRow && !moodRow.hidden && !moodRow.classList.contains('is-done') && $$('[data-mood]', moodRow).some((b) => !b.disabled));
+      const getMissingMarks = (v) => {
+        const m = (v && v.marks) || {};
+        return markRows.filter((row) => ![0, 1, 2].includes(m[row.dataset.rfItem]));
+      };
+      const isTextMissing = (v) => Boolean(ta && !solidReflect(v ? v.text : ta.value).length);
+
+      const pulseNeed = (el, tip, msg) => {
+        if (!el) return;
+        el.classList.remove('clp-rf-need');
+        void el.offsetWidth;
+        el.classList.add('clp-rf-need');
+        if (tip) {
+          if (msg) tip.textContent = msg;
+          tip.hidden = false;
+        }
+      };
+
       const markPick = () => {
         if (!HAS) radios.forEach((r) => { const card = r.closest('label'); if (card) card.classList.toggle('clp-rf-on', r.checked); });
+        if (moodRow && !isMoodMissing()) { moodRow.classList.remove('clp-rf-need'); if (moodTip) moodTip.hidden = true; }
         if (picked() && pickSet) { pickSet.classList.remove('clp-rf-need'); if (needTip) needTip.hidden = true; }
+        const v = data();
+        if (markRows.length) {
+          const miss = getMissingMarks(v);
+          const missSet = new Set(miss);
+          markRows.forEach((row) => { if (!missSet.has(row)) row.classList.remove('clp-rf-row-need'); });
+          if (!miss.length && marksSet) { marksSet.classList.remove('clp-rf-need'); if (marksTip) marksTip.hidden = true; }
+          else if (marksTip && !marksTip.hidden) marksTip.textContent = `还有 ${miss.length} 项没选：请给每一项都选上“掌握了／基本懂／还没懂”。`;
+        }
+        if (textWrap && !isTextMissing(v)) { textWrap.classList.remove('clp-rf-need'); if (textTip) textTip.hidden = true; }
       };
-      const showNeed = (scroll) => {
-        if (!pickSet || !radios.length || picked()) return;
-        pickSet.classList.remove('clp-rf-need');
-        void pickSet.offsetWidth;   // 再点一次“保存心得”也重新闪一下
-        pickSet.classList.add('clp-rf-need');
-        if (needTip) needTip.hidden = false;
-        if (scroll) { try { pickSet.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (error) { pickSet.scrollIntoView(); } }
+
+      const validateAll = (v, scroll) => {
+        const missMood = isMoodMissing();
+        const missPick = Boolean(radios.length && !(v && v.pick));
+        const missMarks = getMissingMarks(v);
+        const missText = isTextMissing(v);
+        if (!missMood && !missPick && !missMarks.length && !missText) return '';
+
+        let firstEl = null;
+        const parts = [];
+        if (missMood) {
+          pulseNeed(moodRow, moodTip);
+          firstEl = firstEl || moodRow;
+          parts.push('课堂感受（开心／不开心）');
+        }
+        if (missPick) {
+          pulseNeed(pickSet, needTip);
+          firstEl = firstEl || pickSet;
+          parts.push('① 印象最深');
+        }
+        if (missMarks.length) {
+          pulseNeed(marksSet, marksTip, `还有 ${missMarks.length} 项没选：请给每一项都选上“掌握了／基本懂／还没懂”。`);
+          const missSet = new Set(missMarks);
+          markRows.forEach((row) => row.classList.toggle('clp-rf-row-need', missSet.has(row)));
+          firstEl = firstEl || missMarks[0] || marksSet;
+          parts.push(`② ${missMarks.length} 项掌握情况`);
+        }
+        if (missText) {
+          pulseNeed(textWrap, textTip);
+          firstEl = firstEl || textWrap;
+          parts.push('③ 心得感悟');
+        }
+        if (scroll && firstEl) {
+          try { firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (error) { firstEl.scrollIntoView(); }
+          if (firstEl === textWrap && ta) { try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); } }
+        }
+        if (parts.length === 1) {
+          if (missMood) return '“上完这堂课，你感觉怎么样？”还没选：请先点选“开心”或“不开心”，再递交心得。';
+          if (missPick) return '① 印象最深的还没选：请先在 ① 点选一张卡片，再递交心得。';
+          if (missMarks.length) return `② 掌握情况还有 ${missMarks.length} 项没选：请把每一项都选好，再递交心得。`;
+          return '③ 心得感悟还没填写：请写下你的学习心得后再递交。';
+        }
+        return `请把所有选项选齐并填写心得后再递交（还差：${parts.join('、')}）。`;
       };
+
       radios.forEach((r) => r.addEventListener('change', markPick));
+      if (ta) ta.addEventListener('input', markPick);
+      if (moodRow) moodRow.addEventListener('cl:mood-change', markPick);
       box.addEventListener('cl:reflect-change', markPick);
       markPick();
       setTimeout(markPick, 300);   // 页面脚本读回本机草稿以后再看一次
@@ -5083,7 +5205,6 @@
         (btn.parentElement === box ? btn : btn.parentElement).insertAdjacentElement('beforebegin', gain);
         gains.set(box, gain);
       }
-      const data = () => (typeof box.reflectData === 'function' ? box.reflectData() : null);
       const same = () => JSON.stringify(data()) === saved;
       if (why) {
         say(why);
@@ -5098,21 +5219,27 @@
           // 这台设备上还没写（或和老师那里的一样）：用老师那里的；写了没交的草稿留着，提示还没交
           if (empty && typeof box.reflectFill === 'function') { box.reflectFill({ pick: res.pick, marks: res.marks || {}, text: res.text || '' }); markPick(); }
           saved = JSON.stringify({ pick: res.pick || null, marks: res.marks || {}, text: String(res.text || '').trim() });
-          // 老师那里的一份没选 ①（2026-11-29）：提示选上再交一次
-          if (same() && !res.pick && radios.length) { say(`已交给老师（${clock(res.at)}）；① 印象最深的还没选：点一张卡片选上，再点“保存心得”。`); showNeed(); }
+          const cur = data();
+          const incomplete = !res.pick || getMissingMarks(cur).length > 0 || isTextMissing(cur);
+          if (same() && incomplete) say(`已交给老师（${clock(res.at)}）；如需修改再保存，请把各项选齐并填写心得。`);
           else say(same() ? `已交给老师（${clock(res.at)}），可以改了再保存。` : `这台设备上有改过没交的心得：点“保存心得”交给老师（上次交的是 ${clock(res.at)}）。`, same() ? 'ok' : '');
         }).catch((problem) => {
           if (/PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem))) say('课后心得还没有开通（老师后台尚未更新），先保存在这台设备上。');
         });
       }
-      box.addEventListener('cl:reflect-change', () => { if (!why && saved) say(same() ? '已交给老师，可以改了再保存。' : '改过了，还没交：点“保存心得”交给老师。'); });
+      box.addEventListener('cl:reflect-change', () => {
+        if (!why && saved) say(same() ? '已交给老师，可以改了再保存。' : '改过了，还没交：点“保存心得”交给老师。');
+        else if (state && state.classList.contains('is-error')) {
+          const cur = data();
+          if (!isMoodMissing() && !(radios.length && !(cur && cur.pick)) && !getMissingMarks(cur).length && !isTextMissing(cur)) say('各项均已填好，点“保存心得”即可递交。');
+        }
+      });
       if (!btn) return;
       btn.addEventListener('click', async () => {
         const v = data();
         if (!v) return;
-        // ① 印象最深必选（2026-11-29 用户：“block saving until they pick one”）：没选不保存，把 ① 圈出来、滚过去
-        if (!v.pick && radios.length) { showNeed(true); say('① 印象最深的还没选：先在 ① 点一张卡片选上，再点“保存心得”。', 'error'); return; }
-        if (!v.pick && !Object.keys(v.marks || {}).length && !v.text) { say('先选出印象最深的、给掌握情况打个分，或者写几句心得，再保存。', 'error'); return; }
+        const errMsg = validateAll(v, true);
+        if (errMsg) { say(errMsg, 'error'); return; }
         if (why) { say(joined ? why : (viewing ? why : '已保存在这台设备上；进入本堂课堂以后再点“保存心得”交给老师。'), joined ? 'ok' : ''); return; }
         if (saved && same()) { say('已经交给老师了，没有改动。', 'ok'); return; }
         btn.disabled = true;
@@ -7614,8 +7741,8 @@
       <i class="clp-rank-stars" aria-hidden="true"></i><i class="clp-rank-stars is-b" aria-hidden="true"></i>
       <header class="clp-rank-head"><div><span>${esc(identity.class_name || '本班')} · 全学期</span><h3>灵根八相</h3></div><button type="button" data-lg-close aria-label="关闭">×</button></header>
       ${inner}</div>`;
-  // 八边形雷达（SVG 固定画布 360 宽，随卡片缩放）
-  function lgRadar(rows, hasMe) {
+  // 八边形雷达（SVG 固定画布 360 宽，随卡片缩放；根基角标出近期修为增长）
+  function lgRadar(rows, hasMe, pointsDeltaText) {
     const W = 360; const R = 100; const cx = W / 2; const cy = R + 50; const H = cy + R + 42;
     const n = rows.length;
     const ang = (i) => -Math.PI / 2 + (i * Math.PI * 2) / n;
@@ -7628,22 +7755,226 @@
       const [x, y] = at(i, 1 + 16 / R);
       const anchor = c > 0.2 ? 'start' : c < -0.2 ? 'end' : 'middle';
       const y0 = sn < -0.9 ? y - 14 : sn > 0.9 ? y + 8 : y - 2;
-      return `<text x="${x}" y="${y0}" text-anchor="${anchor}" class="is-name">${esc(d.name)}</text><text x="${x}" y="${y0 + 14}" text-anchor="${anchor}" class="is-what">${esc(d.what)}</text>`;
+      const delta = d.key === 'points' && pointsDeltaText
+        ? `<text x="${x}" y="${y0 + 27}" text-anchor="${anchor}" class="is-delta">${esc(pointsDeltaText)}</text>`
+        : '';
+      return `<text x="${x}" y="${y0}" text-anchor="${anchor}" class="is-name">${esc(d.name)}</text><text x="${x}" y="${y0 + 14}" text-anchor="${anchor}" class="is-what">${esc(d.what)}</text>${delta}`;
     }).join('');
     const shape = (key, cls) => `<g class="clp-lg-shape ${cls}" style="transform-origin:${cx}px ${cy}px"><polygon points="${poly((d) => d[`r_${key}`])}"/>${rows.map((d, i) => { const [x, y] = at(i, d[`r_${key}`]); return `<circle cx="${x}" cy="${y}" r="${key === 'me' ? 3.6 : 2.6}"/>`; }).join('')}</g>`;
     return `<svg class="clp-lg-radar" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(rows.map((d) => `${d.name}（${d.what}）：${hasMe ? `你 ${lgNum(d.me)}${d.unit}，` : ''}全班平均 ${lgNum(d.avg)}${d.unit}`).join('；'))}">
       <defs><radialGradient id="clp-lg-me" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#ff7aa8" stop-opacity=".55"/><stop offset="1" stop-color="#FF0F6B" stop-opacity=".28"/></radialGradient></defs>
       ${rings}${spokes}${shape('avg', 'is-avg')}${hasMe ? shape('me', 'is-me') : ''}${labels}</svg>`;
   }
+
+  // 解析并补齐逐日修为增加值序列（start..end 连续日历）
+  const LG_WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  let lgState = { data: null, hasMe: false, series: [], span: '14d', pickedDay: '' };
+  function lgBuildDailySeries(data) {
+    const raw = Array.isArray(data && data.daily) ? data.daily : [];
+    const byDay = new Map(raw.filter((r) => r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.day || ''))).map((r) => [String(r.day), r]));
+    const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+    const endStr = /^\d{4}-\d{2}-\d{2}$/.test(String(data && data.daily_end || '')) ? String(data.daily_end) : todayStr;
+    let startStr = /^\d{4}-\d{2}-\d{2}$/.test(String(data && data.daily_start || '')) ? String(data.daily_start) : (raw[0] && raw[0].day) || endStr;
+    const endMs = Date.parse(`${endStr}T00:00:00Z`);
+    let startMs = Date.parse(`${startStr}T00:00:00Z`);
+    if (!Number.isFinite(startMs) || startMs > endMs) startMs = endMs;
+    if (endMs - startMs > 180 * 86400000) startMs = endMs - 180 * 86400000;
+    // 至少铺满 7 天，避免刚开课第一天只有单根孤柱
+    if (endMs - startMs < 6 * 86400000) startMs = endMs - 6 * 86400000;
+    const out = [];
+    for (let ms = startMs; ms <= endMs; ms += 86400000) {
+      const day = new Date(ms).toISOString().slice(0, 10);
+      const r = byDay.get(day) || {};
+      const wd = LG_WEEK[new Date(ms).getUTCDay()] || '';
+      out.push({
+        day,
+        md: day.slice(5),
+        wd,
+        isEnd: day === endStr && endStr === todayStr,
+        me: Math.max(0, Number(r.me) || 0),
+        avg: Math.max(0, Number(r.avg) || 0),
+        cls: Math.max(0, Number(r.cls) || 0),
+        dm: Math.max(0, Number(r.dm) || 0),
+        prac: Math.max(0, Number(r.prac) || 0),
+        game: Math.max(0, Number(r.game) || 0),
+        lt: Math.max(0, Number(r.lt) || 0),
+      });
+    }
+    return out;
+  }
+  function lgSliceForSpan(series, span, hasMe) {
+    if (span === 'active') {
+      const act = series.filter((d) => (hasMe ? d.me > 0 : d.avg > 0) || d.avg > 0);
+      return act.length ? act.slice(-14) : series.slice(-14);
+    }
+    if (span === '30d') return series.slice(-30);
+    if (span === 'all') return series;
+    return series.slice(-14);
+  }
+  function lgNiceCeiling(maxVal) {
+    const v = Math.max(5, Number(maxVal) || 0);
+    const raw = v * 1.16;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s * 2 >= raw) || 5 * mag;
+    return Math.ceil(raw / step) * step;
+  }
+  function lgFormatDayDetail(d, hasMe) {
+    if (!d) return '';
+    const dateHead = `<strong>${esc(d.md)}${d.isEnd ? '（今日）' : ''} ${esc(d.wd)}</strong>`;
+    if (!hasMe) {
+      return `<span>${dateHead} · 全班平均新增 <b class="is-avg">+${esc(lgNum(d.avg))}</b> 修为</span>`;
+    }
+    const parts = [
+      ['课堂', d.cls],
+      ['弹幕', d.dm],
+      ['修炼场', d.prac],
+      ['奖励', d.game],
+      ['灵田', d.lt],
+    ].filter(([, v]) => v > 0.04).map(([label, v]) => `${label} +${lgNum(v)}`);
+    const breakdown = parts.length ? `（${esc(parts.join(' · '))}）` : '';
+    return `<span>${dateHead} · 你 <b class="is-me">+${esc(lgNum(d.me))}</b>${breakdown}</span><span>全班平均 <b class="is-avg">+${esc(lgNum(d.avg))}</b></span>`;
+  }
+  function lgRenderDailyInner() {
+    const { series, span, hasMe } = lgState;
+    if (!series.length) return '';
+    const slice = lgSliceForSpan(series, span, hasMe);
+    let picked = slice.find((d) => d.day === lgState.pickedDay);
+    if (!picked) {
+      picked = slice.slice().reverse().find((d) => (hasMe ? d.me > 0 : d.avg > 0) || d.avg > 0) || slice[slice.length - 1];
+      lgState.pickedDay = picked ? picked.day : '';
+    }
+    const W = 468; const H = 144;
+    const L = 30; const R = 10; const T = 22; const B = 22;
+    const PW = W - L - R; const PH = H - T - B; const Y0 = T + PH;
+    const valOf = (d) => (hasMe ? d.me : d.avg);
+    const peakVal = Math.max(0, ...slice.map(valOf));
+    const maxBoth = Math.max(5, ...slice.map((d) => Math.max(valOf(d), d.avg)));
+    const yTop = lgNiceCeiling(maxBoth);
+    const yAt = (v) => Math.round((Y0 - Math.min(1, Math.max(0, v / yTop)) * PH) * 10) / 10;
+    const step = PW / Math.max(1, slice.length);
+    const bw = Math.max(3, Math.min(20, Math.round(step * 0.56 * 10) / 10));
+
+    // 挑选不重叠的 +增加值 标签：16 柱以内所有 >0 的天直接标出 +数值；长区间自动标注峰值与当前选中天
+    const labelIdx = new Set();
+    if (slice.length <= 16) {
+      slice.forEach((d, i) => { if (valOf(d) > 0) labelIdx.add(i); });
+    } else {
+      const pIdx = slice.findIndex((d) => d.day === (picked && picked.day));
+      const placedX = [];
+      if (pIdx >= 0 && valOf(slice[pIdx]) > 0) {
+        labelIdx.add(pIdx);
+        placedX.push(L + (pIdx + 0.5) * step);
+      }
+      slice.map((d, i) => ({ i, v: valOf(d), x: L + (i + 0.5) * step }))
+        .filter((o) => o.v > 0 && !labelIdx.has(o.i))
+        .sort((a, b) => b.v - a.v)
+        .forEach((o) => {
+          if (placedX.every((px) => Math.abs(px - o.x) >= 27) && labelIdx.size < 9) {
+            labelIdx.add(o.i);
+            placedX.push(o.x);
+          }
+        });
+    }
+
+    const tickStride = Math.max(1, Math.ceil(slice.length / 7));
+    const grids = [0.5, 1].map((k) => {
+      const v = Math.round(yTop * k * 10) / 10;
+      const y = yAt(v);
+      return `<line x1="${L}" y1="${y}" x2="${W - R}" y2="${y}" class="is-grid"/><text x="${L - 5}" y="${y + 3}" text-anchor="end" class="is-ytick">+${esc(lgNum(v))}</text>`;
+    }).join('') + `<line x1="${L}" y1="${Y0}" x2="${W - R}" y2="${Y0}" class="is-base"/><text x="${L - 5}" y="${Y0 + 3}" text-anchor="end" class="is-ytick">0</text>`;
+
+    const avgPts = hasMe ? slice.map((d, i) => `${Math.round((L + (i + 0.5) * step) * 10) / 10},${yAt(d.avg)}`).join(' ') : '';
+    const avgDots = hasMe && slice.length <= 32
+      ? slice.map((d, i) => (d.avg > 0 ? `<circle cx="${Math.round((L + (i + 0.5) * step) * 10) / 10}" cy="${yAt(d.avg)}" r="2.2" class="is-avg-dot"/>` : '')).join('')
+      : '';
+
+    const cols = slice.map((d, i) => {
+      const xc = Math.round((L + (i + 0.5) * step) * 10) / 10;
+      const v = valOf(d);
+      const isPicked = picked && d.day === picked.day;
+      const isPeak = peakVal > 0 && Math.abs(v - peakVal) < 0.01;
+      const y = yAt(v);
+      const bh = v > 0 ? Math.max(3, Math.round((Y0 - y) * 10) / 10) : 0;
+      const by = Y0 - bh;
+      const beam = isPicked ? `<rect x="${Math.round((L + i * step + 1) * 10) / 10}" y="${T - 12}" width="${Math.max(4, Math.round((step - 2) * 10) / 10)}" height="${PH + 14}" class="is-beam"/>` : '';
+      const bar = v > 0
+        ? `<rect x="${Math.round((xc - bw / 2) * 10) / 10}" y="${by}" width="${bw}" height="${bh}" rx="${Math.min(3.5, bw / 2)}" fill="${hasMe ? 'url(#clp-lg-dbar)' : 'url(#clp-lg-dbar-avg)'}" class="is-bar"/>`
+        : `<rect x="${Math.round((xc - Math.max(2, bw * 0.5) / 2) * 10) / 10}" y="${Y0 - 1.5}" width="${Math.max(2, Math.round(bw * 0.5))}" height="1.5" rx="0.75" class="is-bar-zero"/>`;
+      const showVal = labelIdx.has(i) || (isPicked && v > 0);
+      const labelY = Math.max(11, by - 4.5);
+      const valTag = showVal
+        ? `<text x="${xc}" y="${labelY}" text-anchor="middle" class="is-val${isPeak ? ' is-peak' : ''}${isPicked ? ' is-picked' : ''}${!hasMe ? ' is-avg-only' : ''}">+${esc(lgNum(v))}</text>`
+        : '';
+      const showTick = isPicked || i === slice.length - 1 || (i % tickStride === 0 && (slice.length - 1 - i) >= Math.ceil(tickStride * 0.6));
+      const tickLabel = d.isEnd ? '今日' : d.md;
+      const xTick = showTick
+        ? `<text x="${xc}" y="${H - 5}" text-anchor="middle" class="is-xtick${isPicked ? ' is-picked' : ''}">${esc(tickLabel)}</text>`
+        : '';
+      const hit = `<rect x="${Math.round((L + i * step) * 10) / 10}" y="${T - 14}" width="${Math.round(step * 10) / 10}" height="${PH + B + 12}" class="is-hit" data-lg-dday="${esc(d.day)}"><title>${esc(`${d.day} ${d.wd}：${hasMe ? `你 +${lgNum(d.me)}，` : ''}全班平均 +${lgNum(d.avg)}`)}</title></rect>`;
+      return `<g>${beam}${bar}${valTag}${xTick}${hit}</g>`;
+    }).join('');
+
+    const todayEntry = series[series.length - 1];
+    const todayGain = todayEntry ? (hasMe ? todayEntry.me : todayEntry.avg) : 0;
+    const sum7 = Math.round(series.slice(-7).reduce((t, d) => t + (hasMe ? d.me : d.avg), 0) * 10) / 10;
+    const maxEver = Math.max(0, ...series.map((d) => (hasMe ? d.me : d.avg)));
+    const tabs = [
+      ['14d', '近14天'],
+      ['active', '有修为日'],
+      ['30d', '近30天'],
+      ['all', '全学期'],
+    ];
+
+    return `<div class="clp-lg-dhead">
+        <div class="clp-lg-dtitle">
+          <strong>日进修为</strong>
+          <span class="clp-lg-dchip${todayGain > 0 ? ' is-hot' : ''}">${hasMe ? '今日' : '今日班均'} <b>+${esc(lgNum(todayGain))}</b></span>
+          <span class="clp-lg-dchip">近7日 <b>+${esc(lgNum(sum7))}</b></span>
+          <span class="clp-lg-dchip">单日最高 <b>+${esc(lgNum(maxEver))}</b></span>
+        </div>
+        <div class="clp-lg-dtabs" role="tablist" aria-label="每日修为时间范围">
+          ${tabs.map(([k, label]) => `<button type="button" role="tab" aria-selected="${span === k}" class="${span === k ? 'is-on' : ''}" data-lg-span="${k}">${label}</button>`).join('')}
+        </div>
+      </div>
+      <svg class="clp-lg-daily-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="每日增加修为柱状与全班均值折线图">
+        <defs>
+          <linearGradient id="clp-lg-dbar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8fb8"/><stop offset="1" stop-color="#FF0F6B"/></linearGradient>
+          <linearGradient id="clp-lg-dbar-avg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8be9f8"/><stop offset="1" stop-color="#22C1DC"/></linearGradient>
+        </defs>
+        ${grids}
+        ${hasMe && avgPts ? `<polyline points="${avgPts}" class="is-avg-line"/>${avgDots}` : ''}
+        ${cols}
+      </svg>
+      <div class="clp-lg-ddetail" data-lg-ddetail>${lgFormatDayDetail(picked, hasMe)}</div>`;
+  }
+
   function lgBody(data) {
     if (!data || data.status === 'login') return '<p class="clp-rank-state">这台设备还没有通过本堂课的登录核对，看不到灵根八相：请回“我的课堂”重新进入本堂课。</p>';
     if (!Number(data.held)) return '<p class="clp-rank-state">本班还没有上过课。上过课以后，这里会显示你在八个方向上的修炼情况。</p>';
     const byKey = new Map((data.rows || []).map((row) => [row.key, row]));
     const hasMe = !data.teacher && !PREVIEW && (data.rows || []).some((row) => row.me != null);
+    const series = lgBuildDailySeries(data);
+    const recent14Active = series.slice(-14).filter((d) => (hasMe ? d.me > 0 : d.avg > 0) || d.avg > 0).length;
+    const totalActive = series.filter((d) => (hasMe ? d.me > 0 : d.avg > 0) || d.avg > 0).length;
+    const defaultSpan = recent14Active >= 2 || totalActive <= 1 ? '14d' : 'active';
+    lgState = { data, hasMe, series, span: defaultSpan, pickedDay: '' };
+
+    const todayEntry = series[series.length - 1];
+    const todayMe = todayEntry ? (hasMe ? todayEntry.me : todayEntry.avg) : 0;
+    const sum7Me = Math.round(series.slice(-7).reduce((t, d) => t + (hasMe ? d.me : d.avg), 0) * 10) / 10;
+    const activeMeDays = series.filter((d) => (hasMe ? d.me : d.avg) > 0);
+    const avgActiveMe = activeMeDays.length ? Math.round((activeMeDays.reduce((t, d) => t + (hasMe ? d.me : d.avg), 0) / activeMeDays.length) * 10) / 10 : 0;
+    const radarDeltaText = todayMe > 0
+      ? `${hasMe ? '今日' : '班均'} +${lgNum(todayMe)}`
+      : sum7Me > 0
+        ? `近7日 +${lgNum(sum7Me)}`
+        : avgActiveMe > 0
+          ? `日均 +${lgNum(avgActiveMe)}`
+          : '';
+
     const rows = LINGEN.map((item) => {
       const row = byKey.get(item.key) || {};
       const me = Number(row.me) || 0; const avg = Number(row.avg) || 0;
-      // 后台给了 top（定力：全班前 10%）就以它为外圈，超过的画满格；其余各项照旧：满分或全班最高
       const ref = Number(row.top) > 0 ? Number(row.top) : 0;
       const top = ref || Math.max(Number(row.max) || 0, hasMe ? me : 0, avg) || 1;
       return { ...item, me, avg, max: Number(row.max) || 0, ref, top, r_me: Math.max(0, Math.min(1, me / top)), r_avg: Math.max(0, Math.min(1, avg / top)), gap: (me - avg) / top };
@@ -7665,18 +7996,26 @@
         <section class="is-weak"><h4>待补</h4><p class="clp-lg-lead">${weakBelow ? '这几相低于全班平均，可以这样补：' : '没有明显低于平均的一相，再往上可以练：'}</p>
           <ul>${weak.map((d) => `<li>${tag(d)}${esc(lgNum(d.me))}${esc(d.unit)}（平均 ${esc(lgNum(d.avg))}${esc(d.unit)}）<br><span>${esc(d.tip)}</span></li>`).join('')}</ul></section></div>`;
     } else {
-      verdict = `<p class="clp-lg-intro">${PREVIEW || data.teacher ? '这是学生版测试页：只显示全班平均。同学们打开时，会看到自己的八相（粉色）和所长、待补。' : '你还没有学习记录：签到、作答、发弹幕以后，这里会画出你的八相。'}</p>`;
+      verdict = `<p class="clp-lg-intro">${PREVIEW || data.teacher ? '这是学生版测试页：显示全班平均八相与全班每日平均修为增加值。同学们打开时，会看到自己的八相与每日新增修为（粉色）。' : '你还没有学习记录：签到、作答、发弹幕以后，这里会画出你的八相。'}</p>`;
     }
     const when = data.updated_at ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(data.updated_at)) : '';
-    return `<p class="clp-lg-intro">八个方向看你本学期的修炼：越往外越强，外圈是这一项的满分或全班最高（定力是全班前 10% 的水平）。</p>
+    return `<p class="clp-lg-intro">八个方向看你本学期的修炼轮廓与每日新增修为：越往外越强，外圈是满分或全班最高（定力为全班前 10%）。</p>
       <p class="clp-lg-keys">${hasMe ? '<span><i class="is-me"></i>你</span>' : ''}<span><i class="is-avg"></i>全班平均（${Number(data.people) || 0} 人）</span></p>
-      ${lgRadar(rows, hasMe)}
+      <div class="clp-lg-stage">
+        ${lgRadar(rows, hasMe, radarDeltaText)}
+        <div class="clp-lg-daily" data-lg-daily>${lgRenderDailyInner()}</div>
+      </div>
       ${verdict}
-      <ol class="clp-lg-list">${rows.map((d, i) => `<li class="clp-lg-row" style="--i:${i}">
+      <ol class="clp-lg-list">${rows.map((d, i) => {
+        const ptBadge = hasMe && d.key === 'points' && radarDeltaText
+          ? `<span class="clp-lg-val-delta">${esc(radarDeltaText)}</span>`
+          : '';
+        return `<li class="clp-lg-row" style="--i:${i}">
         <span class="clp-lg-name"><b>${esc(d.name)}</b><small>${esc(d.what)}</small></span>
         <span class="clp-lg-bar" title="${esc(maxNote(d))}">${hasMe ? `<i class="is-me" style="width:${Math.round(d.r_me * 100)}%"></i>` : ''}<i class="is-avg" style="left:${Math.round(d.r_avg * 100)}%"></i></span>
-        <span class="clp-lg-val">${hasMe ? `<b>${esc(lgNum(d.me))}</b>${esc(d.unit)}` : ''}<small>平均 ${esc(lgNum(d.avg))}${esc(d.unit)} · ${esc(maxNote(d))}</small></span></li>`).join('')}</ol>
-      <p class="clp-rank-note">统计本班全学期的课堂（期中考查作业不算）。勤勉＝到课次数，恒心＝有学习记录的天数，精进＝登录、签到、递交、弹幕、修炼场、抢答、聊天室等学习行为的次数，定力＝有效在线时长（课程页面、云间灵田和静修在前台的时间，每段连续在线最多算 2 小时、每天最多算 3 小时，页面开着没人看不算）；悟性（作答正确率）和根基（修为）按老师最近一次结算${when ? `（${esc(when)}）` : ''}。全班平均只算点名册上的同学。</p>`;
+        <span class="clp-lg-val">${hasMe ? `<b>${esc(lgNum(d.me))}</b>${esc(d.unit)}${ptBadge}` : ''}<small>平均 ${esc(lgNum(d.avg))}${esc(d.unit)} · ${esc(maxNote(d))}</small></span></li>`;
+      }).join('')}</ol>
+      <p class="clp-rank-note">统计本班全学期的课堂（期中考查作业不算）。“日进修为”按日归集课堂签到与作答、论道弹幕与师赞、修炼场答题、互动博弈奖励及云间灵田服丹的每日修为增加值；悟性（作答正确率）和根基（修为总量）按老师最近一次结算${when ? `（${esc(when)}）` : ''}。全班平均只算点名册上的同学。</p>`;
   }
   async function openLingen() {
     lgModal.innerHTML = lgShell('<p class="clp-rank-state">正在推演灵根……</p>');
@@ -7700,7 +8039,35 @@
     if (close) close.focus();
   }
   lgModal.addEventListener('click', (event) => {
-    if (event.target === lgModal || event.target.closest('[data-lg-close]')) lgModal.hidden = true;
+    if (event.target === lgModal || event.target.closest('[data-lg-close]')) { lgModal.hidden = true; return; }
+    const spanBtn = event.target.closest('[data-lg-span]');
+    if (spanBtn) {
+      const next = spanBtn.dataset.lgSpan;
+      if (next && lgState.span !== next) {
+        lgState.span = next;
+        lgState.pickedDay = '';
+        const box = lgModal.querySelector('[data-lg-daily]');
+        if (box) box.innerHTML = lgRenderDailyInner();
+      }
+      return;
+    }
+    const dayHit = event.target.closest('[data-lg-dday]');
+    if (dayHit) {
+      lgState.pickedDay = dayHit.dataset.lgDday || '';
+      const box = lgModal.querySelector('[data-lg-daily]');
+      if (box) box.innerHTML = lgRenderDailyInner();
+    }
+  });
+  lgModal.addEventListener('pointerover', (event) => {
+    if (event.pointerType === 'touch') return;
+    const dayHit = event.target.closest && event.target.closest('[data-lg-dday]');
+    if (!dayHit) return;
+    const d = dayHit.dataset.lgDday || '';
+    if (d && d !== lgState.pickedDay) {
+      lgState.pickedDay = d;
+      const box = lgModal.querySelector('[data-lg-daily]');
+      if (box) box.innerHTML = lgRenderDailyInner();
+    }
   });
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !lgModal.hidden) lgModal.hidden = true; });
   panel.querySelectorAll('[data-cl-lingen-open]').forEach((button) => button.addEventListener('click', openLingen));
@@ -7976,7 +8343,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261223-423-pe' : '20261223-423-xjp';   // 2026-12-23 阶段 410—423：灵田双击布景放大、修为封榜提示、首页新题图、答案解析画高光做笔记、回温展开键、PK 去外置类型规则、政经线索衔接（两门课都换，不含攻防战与圣诞树；之前是 20261217-402-*）；2026-12-17 阶段 402：课后心得加修为、笑脸提前、情境猜谜不倒计时、修为说明写数值（两门课都换）；2026-12-17 知识图谱和知识点总结可以划线做笔记（两门课都换）；2026-12-16 静修补签（两门课都换）；2026-12-11 第六批：笔记铺满右侧、游戏时自动收起，面板悬停展开，云间灵田导航栏“灵宠”（两门课都换；之前是 20261210e）；2026-12-10 第五批：右下角“笔记”按钮、方向键翻页、旁听凭课堂码（两门课都换；之前是 20261210c-pe／20261210d-xjp）；2026-12-10 第四批：习经第八章经营游戏 · 向新之城（阶段 386；只改习经，之前是 20261210c-xjp）；2026-12-10 第三批：首页“我的课堂”重新排版（阶段 385b；之前是 20261210b-*）；2026-12-10 下午上线：洞天扩建与浮岛、提示不挡题目、灵宠技能、灵契对话画面（阶段 379、382、384、381；之前是 20261210-*）；2026-12-10 上线：免课堂码登录与自动退出、我的笔记、云间灵田冬日礼物与冬日限定（阶段 377、378、380；之前是 20261209-378-*）；12-09 阶段 378：学生笔记（之前是 20261209-377-pe／20261209-377-xjp）；12-09 阶段 377：免课堂码登录、“我的课堂”、班级启用码（之前是 20261209b-*）；12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261223-430-pe' : '20261223-430-xjp';   // 2026-12-23 阶段 428—430：课后心得必选各项并填写心得后递交、道藏抽到地品（SSR）与天品（UR）新增瑞光揭晓特效（两门课都换；之前是 20261223-426-*）；2026-12-23 阶段 426：灵根八相新增“日进修为”每日增加值图（两门课都换，之前是 20261223-423-*）；2026-12-23 阶段 410—423：灵田双击布景放大、修为封榜提示、首页新题图、答案解析画高光做笔记、回温展开键、PK 去外置类型规则、政经线索衔接（两门课都换，不含攻防战与圣诞树；之前是 20261217-402-*）；2026-12-17 阶段 402：课后心得加修为、笑脸提前、情境猜谜不倒计时、修为说明写数值（两门课都换）；2026-12-17 知识图谱和知识点总结可以划线做笔记（两门课都换）；2026-12-16 静修补签（两门课都换）；2026-12-11 第六批：笔记铺满右侧、游戏时自动收起，面板悬停展开，云间灵田导航栏“灵宠”（两门课都换；之前是 20261210e）；2026-12-10 第五批：右下角“笔记”按钮、方向键翻页、旁听凭课堂码（两门课都换；之前是 20261210c-pe／20261210d-xjp）；2026-12-10 第四批：习经第八章经营游戏 · 向新之城（阶段 386；只改习经，之前是 20261210c-xjp）；2026-12-10 第三批：首页“我的课堂”重新排版（阶段 385b；之前是 20261210b-*）；2026-12-10 下午上线：洞天扩建与浮岛、提示不挡题目、灵宠技能、灵契对话画面（阶段 379、382、384、381；之前是 20261210-*）；2026-12-10 上线：免课堂码登录与自动退出、我的笔记、云间灵田冬日礼物与冬日限定（阶段 377、378、380；之前是 20261209-378-*）；12-09 阶段 378：学生笔记（之前是 20261209-377-pe／20261209-377-xjp）；12-09 阶段 377：免课堂码登录、“我的课堂”、班级启用码（之前是 20261209b-*）；12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部
@@ -8300,7 +8667,11 @@
         button.setAttribute('aria-pressed', String(Number(button.dataset.mood) === mine));
         button.disabled = !ready || sending || mine !== 0;
       });
-      rows.forEach((row) => row.classList.toggle('is-done', mine !== 0));
+      rows.forEach((row) => {
+        const wasDone = row.classList.contains('is-done');
+        row.classList.toggle('is-done', mine !== 0);
+        if (!wasDone && mine !== 0) row.dispatchEvent(new CustomEvent('cl:mood-change', { bubbles: true }));
+      });
     };
     // fresh：刚选上的这一次
     const doneText = (fresh) => (mine > 0 ? `${fresh ? '已记下“开心”，谢谢！' : ''}这堂课你已经选过了：开心。`
