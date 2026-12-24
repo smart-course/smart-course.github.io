@@ -267,6 +267,7 @@
     const brand = $('[data-brand-home]') || $('.tw-brand');
     if (brand) { brand.dataset.brandReady = '1'; brand.setAttribute('role', 'button'); brand.tabIndex = 0; }
     syncRefKeys();   // 知识图谱、理论知识点总结各章的钥匙（2026-12-17 阶段 396）：几门课一起同步，不等它
+    syncCampusKeysAndShare();   // 华政双校区数字校园与松江魁地奇分片钥匙及分享状态（2026-12-24 阶段 433）：后台异步同步，不等它
     let wantCoursePick = false;
     try {
       const qs = new URLSearchParams(location.search);
@@ -6598,6 +6599,7 @@
     lingtian: '<path d="M12 20.5v-7.6"/><path d="M12 12.9c-.4-3.6-2.9-5.8-6.9-5.9.1 3.9 2.6 6.2 6.9 5.9z"/><path d="M12 15.2c.4-3.9 3-6.3 7.3-6.4-.1 4.2-2.8 6.7-7.3 6.4z"/><path d="M7.5 20.5h9"/>',
     memo: '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4"/><path d="M9 11.5h7M9 15h7M9 18.5h4"/>',
     starTree: '<path d="m12 2.4 1.05 2.1 2.3.34-1.66 1.62.39 2.29L12 7.67 9.92 8.75l.39-2.29L8.65 4.84l2.3-.34z"/><path d="M12 8.3 7.6 13.7h2.4l-3 4.3h10l-3-4.3h2.4z"/><path d="M12 18v2.8M9.5 20.8h5"/>',
+    quidditch: '<circle cx="12" cy="13.2" r="3.4"/><path d="M8.8 12.1C6.2 9.4 3.7 8.7 2.2 9.2c1.2 2.1 3.3 3.6 6.4 3.8"/><path d="M8.9 13.8c-2.2.3-4.2 1.2-5.4 2.6 2.1.3 4.1-.3 5.6-1.5"/><path d="M15.2 12.1c2.6-2.7 5.1-3.4 6.6-2.9-1.2 2.1-3.3 3.6-6.4 3.8"/><path d="M15.1 13.8c2.2.3 4.2 1.2 5.4 2.6-2.1.3-4.1-.3-5.6-1.5"/><path d="m12 4.3.7 1.5 1.6.2-1.2 1.1.3 1.6-1.4-.8-1.4.8.3-1.6-1.2-1.1 1.6-.2z"/>',
   };
   function renderHub() {
     const host = $('[data-hub]');
@@ -6639,6 +6641,31 @@
       + `<span class="tw-kit-acts tw-hub-acts is-top-right"><button type="button" class="tw-hub-btn tw-kit-copy" data-copy-hub-link="/lingtian/star-tree/" title="复制星夜圣诞树链接">`
       + `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></svg>`
       + `<span data-copy-hub-txt>复制链接</span></button></span></div>`);
+    // 2026-12-24 阶段 433：华东政法大学松江校区 · 魁地奇联机版（右上角一键复制分享链接 + 分享安全设置：随时停止分享、更换链接、设有效期与开房口令）
+    {
+      const sh = campusShareState;
+      const isOn = sh ? Boolean(sh.enabled) : true;
+      const roomsCnt = sh ? (Number(sh.active_rooms) || 0) : 0;
+      const stateBadge = campusSqlMissing
+        ? '<span class="tw-quid-pill is-off">待执行 SQL</span>'
+        : `<span class="tw-quid-pill ${isOn ? 'is-on' : 'is-off'}"><i aria-hidden="true"></i>${isOn ? '分享中' : '已停分享'}${roomsCnt ? ` · ${roomsCnt}房` : ''}</span>`;
+      const subText = campusSqlMissing
+        ? '请先执行本次增量数据库脚本以启用联机与安全分享控制'
+        : (isOn
+          ? `松江三维校园与多人魁地奇飞行赛${sh && sh.create_code ? '（已设开房口令）' : ''}，可复制链接邀人同玩或随时关停换链`
+          : '对外分享已暂停（外部链接已阻断）；老师本人点击卡片仍可直接进入');
+      cards.push(`<div class="tw-kit-card tw-hub-card is-tree is-quid"${toneAttr}><a class="tw-kit-open" href="/campus/quidditch/#sky" target="_blank" rel="noopener" title="在新标签页打开华政松江校区 · 魁地奇（教师本人直通）">`
+        + `<span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.quidditch)}</span>`
+        + `<span class="tw-kit-body"><small>三维校园与联机 ${stateBadge}</small><strong>华政松江 · 魁地奇<em aria-hidden="true">↗</em></strong>`
+        + `<span class="tw-kit-sub tw-hub-sub" title="${esc(subText)}">${esc(subText)}</span></span></a>`
+        + `<span class="tw-kit-acts tw-hub-acts is-top-right tw-quid-acts">`
+        + `<button type="button" class="tw-hub-btn tw-kit-copy" data-quid-copy title="复制魁地奇多人联机分享链接">`
+        + `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="m8.3 13.3 7.4 4.4M15.7 6.3l-7.4 4.4"/></svg>`
+        + `<span data-quid-copy-txt>分享链接</span></button>`
+        + `<button type="button" class="tw-hub-btn tw-quid-gear" data-quid-manage title="分享安全设置：随时停止分享、更换新链接、设置有效期与开房口令">`
+        + `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.3 5 6v5.4c0 4.3 3 7.9 7 9.4 4-1.5 7-5.1 7-9.4V6z"/><path d="m9.2 12 1.9 1.9 3.8-3.8"/></svg>`
+        + `<span>安全</span></button></span></div>`);
+    }
     host.innerHTML = cards.join('');
     host.hidden = !cards.length;
     band.hidden = !cards.length;   // 一个入口都没有时整条带子不显示
@@ -6654,19 +6681,7 @@
         const rel = copyBtn.getAttribute('data-copy-hub-link') || '/lingtian/star-tree/';
         let fullUrl = rel;
         try { fullUrl = new URL(rel, location.origin).href; } catch (_) {}
-        const writeClip = async () => {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(fullUrl);
-            return;
-          }
-          const ta = document.createElement('textarea');
-          ta.value = fullUrl;
-          ta.style.cssText = 'position:fixed;left:-9999px;top:0';
-          document.body.appendChild(ta);
-          ta.select();
-          try { document.execCommand('copy'); } finally { ta.remove(); }
-        };
-        writeClip().catch(() => {});
+        writeClipboardText(fullUrl).catch(() => {});
         copyBtn.classList.add('is-copied');
         const labelEl = $('[data-copy-hub-txt]', copyBtn);
         if (labelEl) labelEl.textContent = '已复制';
@@ -6676,6 +6691,20 @@
           copyBtn.classList.remove('is-copied');
           if (labelEl) labelEl.textContent = '复制链接';
         }, 1800);
+        return;
+      }
+      const quidCopyBtn = event.target.closest('[data-quid-copy]');
+      if (quidCopyBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        copyQuidditchShareLink(quidCopyBtn);
+        return;
+      }
+      const quidManageBtn = event.target.closest('[data-quid-manage]');
+      if (quidManageBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        openQuidditchShareDialog();
         return;
       }
       const lt = event.target.closest('[data-hub-lt]');
@@ -6977,6 +7006,415 @@
       console.warn('[学生可见章节] 各章钥匙没有同步：', problem);
       refNote = missingFunction(problem) ? '后台还没有这个功能（数据库语句尚未执行），学生暂时打不开知识图谱和理论知识点总结。' : '各章内容没有同步到后台，学生可能打不开知识图谱和理论知识点总结：请刷新工作台再试。';
       renderHub();
+    }
+  }
+
+  // ---------------- 华政数字校园与松江魁地奇联机安全分享管理（2026-12-24 阶段 433） ----------------
+  let campusShareState = null;
+  let campusSqlMissing = false;
+  let quidDialog = null;
+
+  async function writeClipboardText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } finally { ta.remove(); }
+  }
+
+  function buildQuidditchShareUrl(sh) {
+    if (!sh || !sh.token) return '';
+    const hash = sh.default_sky === false ? '' : '#sky';
+    try {
+      return new URL(`/campus/quidditch/?s=${encodeURIComponent(sh.token)}${hash}`, location.origin).href;
+    } catch (_) {
+      return `${location.origin}/campus/quidditch/?s=${encodeURIComponent(sh.token)}${hash}`;
+    }
+  }
+
+  async function syncCampusKeysAndShare() {
+    try {
+      const cp = DATA.campus;
+      const rawSh = await backend.rpc('ck_campus_share_admin', { p_action: 'get', p_payload: {} });
+      const sh = (Array.isArray(rawSh) ? rawSh[0] : rawSh) || {};
+      if (cp && cp.version && sh.keys_version !== cp.version) {
+        await backend.rpc('ck_campus_load_keys', { p_version: cp.version, p_manifest: cp });
+        sh.keys_version = cp.version;
+      }
+      campusShareState = sh;
+      campusSqlMissing = false;
+      renderHub();
+    } catch (problem) {
+      console.warn('[华政数字校园] 同步钥匙或分享状态未完成：', problem);
+      if (missingFunction(problem)) {
+        campusSqlMissing = true;
+        renderHub();
+      }
+    }
+  }
+
+  async function callCampusShareAdmin(action, payload = {}) {
+    const raw = await backend.rpc('ck_campus_share_admin', { p_action: action, p_payload: payload });
+    const sh = (Array.isArray(raw) ? raw[0] : raw) || {};
+    if (sh.status === 'ok') {
+      campusShareState = sh;
+      campusSqlMissing = false;
+      renderHub();
+    }
+    return sh;
+  }
+
+  async function copyQuidditchShareLink(btn) {
+    try {
+      let sh = campusShareState;
+      if (!sh || !sh.token) sh = await callCampusShareAdmin('get');
+      if (!sh || sh.status !== 'ok') throw new Error('未能获取分享配置');
+      if (!sh.enabled) {
+        const turnOn = window.ClassLive && window.ClassLive.confirm
+          ? await window.ClassLive.confirm({
+            eyebrow: '魁地奇联机分享',
+            title: '对外分享当前已暂停，是否立即开启并复制链接？',
+            tone: 'info',
+            message: '开启后，拿到该链接的朋友即可与您联机对战；您随时可在卡片右上角「安全」中一键暂停分享或更换链接。',
+            cancelText: '暂不开启',
+            okText: '开启并复制链接'
+          })
+          : window.confirm('对外分享当前处于暂停状态，是否立即开启分享并复制链接？');
+        if (!turnOn) return;
+        sh = await callCampusShareAdmin('toggle', { enabled: true });
+      }
+      const url = buildQuidditchShareUrl(sh);
+      await writeClipboardText(url);
+      if (btn) {
+        btn.classList.add('is-copied');
+        const txt = $('[data-quid-copy-txt]', btn);
+        if (txt) txt.textContent = '已复制';
+        clearTimeout(btn._copyTimer);
+        btn._copyTimer = setTimeout(() => {
+          if (!btn.isConnected) return;
+          btn.classList.remove('is-copied');
+          if (txt) txt.textContent = '分享链接';
+        }, 2000);
+      }
+    } catch (problem) {
+      const noSql = missingFunction(problem);
+      if (window.ClassLive && window.ClassLive.alert) {
+        window.ClassLive.alert({
+          eyebrow: '魁地奇联机分享',
+          title: noSql ? '尚未执行本次数据库脚本' : '复制分享链接未成功',
+          tone: 'warn',
+          message: noSql ? '请先在腾讯云开发控制台执行 tools/cloudbase-pg-20261224-华政数字校园与魁地奇分享安全.sql，再使用联机分享功能。' : String((problem && problem.message) || problem)
+        });
+      }
+    }
+  }
+
+  function formatShareExpiry(iso) {
+    if (!iso) return '长期有效（直到手动暂停或更换链接）';
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return '长期有效';
+    const leftMin = Math.round((ms - Date.now()) / 60000);
+    const dt = new Date(ms).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+    if (leftMin <= 0) return `已于 ${dt} 到期自动关闭`;
+    const leftStr = leftMin < 60 ? `剩余 ${leftMin} 分钟` : leftMin < 1440 ? `剩余 ${(leftMin / 60).toFixed(1)} 小时` : `剩余 ${(leftMin / 1440).toFixed(1)} 天`;
+    return `${dt} 到期自动关闭（${leftStr}）`;
+  }
+
+  function ensureQuidDialog() {
+    if (quidDialog) return quidDialog;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'tw-dialog tw-quid-dialog';
+    dlg.innerHTML = `
+      <form method="dialog" class="tw-quid-form" novalidate>
+        <header class="tw-quid-head">
+          <div>
+            <p class="tw-kicker">ECUPL QUIDDITCH · SECURITY &amp; MULTIPLAYER</p>
+            <h2>华政松江魁地奇 · 联机分享与安全管理</h2>
+          </div>
+          <button type="button" class="tw-ghost" data-quid-dlg-close>关闭</button>
+        </header>
+
+        <section class="tw-quid-banner" data-quid-banner>
+          <div class="tw-quid-banner-main">
+            <span class="tw-quid-dot-lg" data-quid-dot></span>
+            <div>
+              <strong data-quid-state-title>对外分享开启中</strong>
+              <p data-quid-state-desc></p>
+            </div>
+          </div>
+          <button type="button" class="tw-primary" data-quid-toggle></button>
+        </section>
+
+        <section class="tw-quid-box">
+          <div class="tw-quid-box-head">
+            <strong>专属动态分享链接</strong>
+            <span data-quid-rev-tag class="tw-quid-meta-tag"></span>
+          </div>
+          <div class="tw-quid-url-row">
+            <input type="text" readonly data-quid-url-input aria-label="魁地奇联机分享链接">
+            <button type="button" class="tw-secondary" data-quid-dlg-copy>复制链接</button>
+            <button type="button" class="tw-secondary is-warn" data-quid-rotate title="立即生成全新随机令牌，此前发出去的旧链接与在途访客将当场失效">更换新链接</button>
+          </div>
+          <p class="tw-hint">把链接发给朋友即可跨网组队比赛（在游戏内创建房间后，发 6 位房间码或点“邀请同学”即可同场竞技）。老师本人从工作台点击卡片始终直通，不受对外开关限制。</p>
+        </section>
+
+        <section class="tw-quid-grid">
+          <label class="tw-quid-field">
+            <span>分享有效期限</span>
+            <select data-quid-exp>
+              <option value="keep">保持当前设置</option>
+              <option value="0">长期有效（手动暂停前有效）</option>
+              <option value="2">2 小时后自动关闭</option>
+              <option value="24">24 小时后自动关闭</option>
+              <option value="168">7 天后自动关闭</option>
+            </select>
+            <small data-quid-exp-now></small>
+          </label>
+          <label class="tw-quid-field">
+            <span>打开分享链接默认画面</span>
+            <select data-quid-entry>
+              <option value="sky">直接进入松江魁地奇飞行赛场（#sky）</option>
+              <option value="campus">先进入松江校区三维漫游（可点左上角进赛场）</option>
+            </select>
+            <small>赛场内随时可点“返回校园”游览松江与长宁校区</small>
+          </label>
+          <label class="tw-quid-field">
+            <span>开房口令保护（选填）</span>
+            <input type="text" maxlength="64" data-quid-passcode placeholder="留空＝持链接好友均可开房；填写则新建房间需输口令" autocomplete="off">
+            <small>开启后仅知晓口令者能新建房间，朋友凭 6 位房间码仍可直接进房</small>
+          </label>
+          <label class="tw-quid-field">
+            <span>同时在线球场上限（1–50）</span>
+            <input type="number" min="1" max="50" data-quid-maxrooms value="12">
+            <small>每间球场支持最多 14 名真人同场（空位由电脑球员补齐）</small>
+          </label>
+        </section>
+
+        <details class="tw-fold tw-quid-adv">
+          <summary><b>高级网络配置与多层安全防护说明</b><span>内置免运维 WebRTC＋腾讯云实时穿透，亦支持挂载独立 WSS 房间服</span></summary>
+          <div class="tw-quid-adv-body">
+            <label class="tw-quid-field">
+              <span>自定义独立联机服务器（选填，默认留空即可）</span>
+              <input type="url" maxlength="280" data-quid-socket placeholder="留空使用内置免服务器云端＋P2P 联机；若自建容器可填 wss://rooms.example.com/match">
+            </label>
+            <ul class="tw-quid-sec-list">
+              <li><b>浏览器内核无同源沙箱隔离</b>：游戏在 <code>sandbox="allow-scripts allow-pointer-lock"</code>（不透明空源 <code>null</code>）中运行，外部玩家从浏览器底层物理无法读取主站任何 Cookie、教师工作台密码、云开发教师登录态或学生数据。</li>
+              <li><b>密文托管与秒级熔断</b>：仓库与静态站仅存 AES-256-GCM 加密分片，暂停分享或更换链接后后台立即停止下发密钥，且已在游玩的访客会在数秒内心跳熔断下线。</li>
+              <li><b>数据库行级安全（RLS）与防刷限流</b>：联机信令表与全部课程教学表完全隔离，内置 190 位高熵令牌、防暴力枚举冷却与并发球场上限保护。</li>
+            </ul>
+          </div>
+        </details>
+
+        <section class="tw-quid-rooms-bar">
+          <div>
+            <strong>当前在线联机房间：<span data-quid-room-count>0</span> 间</strong>
+            <p class="tw-hint" data-quid-room-list>当前暂无在途联机房间</p>
+          </div>
+          <div class="tw-quid-room-acts">
+            <button type="button" class="tw-ghost" data-quid-refresh>刷新</button>
+            <button type="button" class="tw-secondary" data-quid-kick>清退在途房间</button>
+          </div>
+        </section>
+
+        <footer class="tw-quid-foot">
+          <p class="tw-quid-notice" data-quid-notice role="status"></p>
+          <div class="tw-quid-foot-btns">
+            <button type="button" class="tw-secondary" data-quid-dlg-close>取消</button>
+            <button type="button" class="tw-primary" data-quid-save>保存安全设置</button>
+          </div>
+        </footer>
+      </form>`;
+    document.body.appendChild(dlg);
+    quidDialog = dlg;
+
+    const sayNotice = (msg, warn = false) => {
+      const el = $('[data-quid-notice]', dlg);
+      if (!el) return;
+      el.textContent = msg || '';
+      el.classList.toggle('is-warn', Boolean(warn));
+    };
+
+    dlg.addEventListener('click', async (ev) => {
+      const closeBtn = ev.target.closest('[data-quid-dlg-close]');
+      if (closeBtn) {
+        if (dlg.close) dlg.close(); else dlg.removeAttribute('open');
+        return;
+      }
+      const toggleBtn = ev.target.closest('[data-quid-toggle]');
+      if (toggleBtn) {
+        toggleBtn.disabled = true;
+        sayNotice('正在更新对外分享状态……');
+        try {
+          const want = !(campusShareState && campusShareState.enabled);
+          const sh = await callCampusShareAdmin('toggle', { enabled: want });
+          paintQuidDialog(sh, true);
+          sayNotice(sh.enabled ? '✓ 已开启对外分享，当前分享链接可正常使用。' : '✓ 已立即暂停对外分享，外部访问与在途房间均已切断。');
+        } catch (err) {
+          sayNotice('操作失败：' + String((err && err.message) || err), true);
+        } finally {
+          toggleBtn.disabled = false;
+        }
+        return;
+      }
+      const copyBtn = ev.target.closest('[data-quid-dlg-copy]');
+      if (copyBtn) {
+        const inp = $('[data-quid-url-input]', dlg);
+        if (inp && inp.value) {
+          await writeClipboardText(inp.value).catch(() => {});
+          sayNotice(campusShareState && !campusShareState.enabled
+            ? '已复制链接（提醒：当前对外分享处于“已暂停”状态，发给朋友前请先点上方“恢复对外分享”）。'
+            : '✓ 已复制最新联机分享链接到剪贴板！');
+        }
+        return;
+      }
+      const rotBtn = ev.target.closest('[data-quid-rotate]');
+      if (rotBtn) {
+        const ok = window.ClassLive && window.ClassLive.confirm
+          ? await window.ClassLive.confirm({
+            eyebrow: '更换分享链接',
+            title: '确定生成全新分享链接并作废旧链接？',
+            tone: 'warn',
+            icon: 'warn',
+            message: '更换后，此前发给任何人的旧分享链接将立即永久失效，正在使用旧链接游玩的访客也会在数秒内自动断开。',
+            cancelText: '保留原链接',
+            okText: '立即更换并复制新链接'
+          })
+          : window.confirm('更换后旧分享链接将立即失效，确定更换新链接吗？');
+        if (!ok) return;
+        rotBtn.disabled = true;
+        sayNotice('正在生成全新随机令牌并吊销旧链接……');
+        try {
+          const sh = await callCampusShareAdmin('rotate', { enabled: true });
+          paintQuidDialog(sh, true);
+          const newUrl = buildQuidditchShareUrl(sh);
+          await writeClipboardText(newUrl).catch(() => {});
+          sayNotice('✓ 已生成全新分享链接并自动复制到剪贴板，旧链接已彻底作废！');
+        } catch (err) {
+          sayNotice('更换失败：' + String((err && err.message) || err), true);
+        } finally {
+          rotBtn.disabled = false;
+        }
+        return;
+      }
+      const refreshBtn = ev.target.closest('[data-quid-refresh]');
+      if (refreshBtn) {
+        refreshBtn.disabled = true;
+        try {
+          const sh = await callCampusShareAdmin('get');
+          paintQuidDialog(sh, false);
+          sayNotice('✓ 已刷新最新在线房间状态。');
+        } catch (err) {
+          sayNotice('刷新失败：' + String((err && err.message) || err), true);
+        } finally {
+          refreshBtn.disabled = false;
+        }
+        return;
+      }
+      const kickBtn = ev.target.closest('[data-quid-kick]');
+      if (kickBtn) {
+        kickBtn.disabled = true;
+        try {
+          const sh = await callCampusShareAdmin('kick_all');
+          paintQuidDialog(sh, false);
+          sayNotice('✓ 已清退当前所有在线房间（分享链接本身保持不变）。');
+        } catch (err) {
+          sayNotice('清退失败：' + String((err && err.message) || err), true);
+        } finally {
+          kickBtn.disabled = false;
+        }
+        return;
+      }
+      const saveBtn = ev.target.closest('[data-quid-save]');
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        sayNotice('正在保存安全配置……');
+        try {
+          const expVal = $('[data-quid-exp]', dlg).value;
+          const entryVal = $('[data-quid-entry]', dlg).value;
+          const passcode = $('[data-quid-passcode]', dlg).value.trim();
+          const maxRooms = Math.max(1, Math.min(50, Number($('[data-quid-maxrooms]', dlg).value) || 12));
+          const socketUrl = $('[data-quid-socket]', dlg).value.trim();
+          const payload = {
+            default_sky: entryVal !== 'campus',
+            create_code: passcode,
+            max_rooms: maxRooms,
+            socket_url: socketUrl
+          };
+          if (expVal !== 'keep') payload.expires_hours = Number(expVal) || 0;
+          const sh = await callCampusShareAdmin('configure', payload);
+          if (sh.status === 'bad_socket') {
+            sayNotice(sh.message || '自定义联机服务器地址格式不正确（须以 wss:// 开头）', true);
+            return;
+          }
+          paintQuidDialog(sh, true);
+          sayNotice('✓ 安全设置已保存并立即生效！');
+        } catch (err) {
+          sayNotice('保存失败：' + String((err && err.message) || err), true);
+        } finally {
+          saveBtn.disabled = false;
+        }
+      }
+    });
+    return dlg;
+  }
+
+  function paintQuidDialog(sh, resetInputs = true) {
+    const dlg = ensureQuidDialog();
+    if (!sh) return;
+    const isOn = Boolean(sh.enabled);
+    const banner = $('[data-quid-banner]', dlg);
+    if (banner) banner.classList.toggle('is-off', !isOn);
+    $('[data-quid-state-title]', dlg).textContent = isOn ? '对外分享开启中' : '对外分享已暂停（外部访问已阻断）';
+    $('[data-quid-state-desc]', dlg).textContent = isOn
+      ? `有效期：${formatShareExpiry(sh.expires_at)}`
+      : '所有外部分享链接均无法打开或解密游戏，已在途的外部连接也会自动断开；仅老师本人可从工作台进入。';
+    const toggleBtn = $('[data-quid-toggle]', dlg);
+    toggleBtn.textContent = isOn ? '暂停对外分享' : '恢复对外分享';
+    toggleBtn.classList.toggle('is-stop', isOn);
+    $('[data-quid-rev-tag]', dlg).textContent = `令牌第 ${Number(sh.share_rev) || 1} 代`;
+    $('[data-quid-url-input]', dlg).value = buildQuidditchShareUrl(sh);
+    $('[data-quid-exp-now]', dlg).textContent = `当前：${formatShareExpiry(sh.expires_at)}`;
+
+    if (resetInputs) {
+      $('[data-quid-exp]', dlg).value = sh.expires_at ? 'keep' : '0';
+      $('[data-quid-entry]', dlg).value = sh.default_sky === false ? 'campus' : 'sky';
+      $('[data-quid-passcode]', dlg).value = sh.create_code || '';
+      $('[data-quid-maxrooms]', dlg).value = Number(sh.max_rooms) || 12;
+      $('[data-quid-socket]', dlg).value = sh.socket_url || '';
+    }
+
+    const rooms = Array.isArray(sh.rooms) ? sh.rooms : [];
+    $('[data-quid-room-count]', dlg).textContent = String(rooms.length);
+    const modeNames = { cup: '学院赛', blitz: '闪电赛', classic: '经典赛' };
+    const stageNames = { lobby: '候场中', play: '比赛中', over: '已完赛' };
+    $('[data-quid-room-list]', dlg).textContent = rooms.length
+      ? rooms.map((r) => `房间 ${r.code}（${modeNames[r.mode] || r.mode} · ${stageNames[r.stage] || r.stage} · ${Number(r.players) || 1} 人在线）`).join('；')
+      : '当前暂无在途联机房间';
+  }
+
+  async function openQuidditchShareDialog() {
+    try {
+      const sh = await callCampusShareAdmin('get');
+      const dlg = ensureQuidDialog();
+      paintQuidDialog(sh, true);
+      const notice = $('[data-quid-notice]', dlg);
+      if (notice) { notice.textContent = ''; notice.classList.remove('is-warn'); }
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    } catch (problem) {
+      const noSql = missingFunction(problem);
+      if (window.ClassLive && window.ClassLive.alert) {
+        window.ClassLive.alert({
+          eyebrow: '魁地奇联机分享',
+          title: noSql ? '请先执行本次增量数据库脚本' : '无法读取分享安全设置',
+          tone: 'warn',
+          message: noSql ? '请先在腾讯云开发数据库执行 tools/cloudbase-pg-20261224-华政数字校园与魁地奇分享安全.sql，再管理魁地奇分享设置。' : String((problem && problem.message) || problem)
+        });
+      }
     }
   }
 

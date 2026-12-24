@@ -652,6 +652,10 @@
   function cloudbaseProvider(config) {
     if (!window.cloudbase) throw new Error('未加载 CloudBase SDK');
     const app = window.cloudbase.init({ env: config.env, region: config.region || 'ap-shanghai' });
+    try {
+      window.__classlive_tcb_apps = window.__classlive_tcb_apps || {};
+      if (config.env) window.__classlive_tcb_apps[config.env] = app;
+    } catch (_) {}
     const auth = typeof app.auth === 'function' ? app.auth() : app.auth;
     const db = app.rdb();
     const PAGE = 500;
@@ -5371,6 +5375,240 @@
             write('qbquestions', questions);
             recalc(room.id);
             return { status: 'ok', withdrawn: Boolean(params.p_withdraw), is_pending: q.status === 'pending' };
+          }
+        }
+        // 华东政法大学双校区数字校园与松江校区魁地奇安全分享联机（2026-12-24 阶段 433，模拟规则与 tools/cloudbase-pg-20261224-华政数字校园与魁地奇分享安全.sql 一致）
+        if (/^ck_campus_/.test(name)) {
+          const uid = await this.ensureAnonymous();
+          const isTeacher = Boolean(localStorage.getItem(prefix + 'teacher'));
+          const randTok = (len, chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789') => {
+            let s = '';
+            for (let i = 0; i < len; i++) s += chars[Math.floor(Math.random() * chars.length)];
+            return s;
+          };
+          const getKeys = () => {
+            try { return JSON.parse(localStorage.getItem(prefix + 'campus_keys') || 'null'); } catch (_) { return null; }
+          };
+          const setKeys = (obj) => localStorage.setItem(prefix + 'campus_keys', JSON.stringify(obj));
+          const getShare = () => {
+            let row = null;
+            try { row = JSON.parse(localStorage.getItem(prefix + 'campus_share') || 'null'); } catch (_) {}
+            if (!row || !row.token) {
+              row = { enabled: true, token: randTok(32), share_rev: 1, kick_rev: 1, expires_at: null, create_code: '', max_rooms: 12, socket_url: '', default_sky: true };
+              localStorage.setItem(prefix + 'campus_share', JSON.stringify(row));
+            }
+            if (row.enabled && row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+              row.enabled = false;
+              localStorage.setItem(prefix + 'campus_share', JSON.stringify(row));
+            }
+            return row;
+          };
+          const setShare = (row) => localStorage.setItem(prefix + 'campus_share', JSON.stringify(row));
+          const getRooms = () => {
+            let list = [];
+            try { list = JSON.parse(localStorage.getItem(prefix + 'campus_rooms') || '[]'); } catch (_) {}
+            const fresh = list.filter((r) => Date.now() - (r.hb || 0) < 95000);
+            if (fresh.length !== list.length) localStorage.setItem(prefix + 'campus_rooms', JSON.stringify(fresh));
+            return fresh;
+          };
+          const setRooms = (list) => localStorage.setItem(prefix + 'campus_rooms', JSON.stringify(list));
+          const getSignals = () => {
+            let list = [];
+            try { list = JSON.parse(localStorage.getItem(prefix + 'campus_signals') || '[]'); } catch (_) {}
+            const fresh = list.filter((s) => Date.now() - (s.at || 0) < 90000);
+            if (fresh.length !== list.length) localStorage.setItem(prefix + 'campus_signals', JSON.stringify(fresh));
+            return fresh;
+          };
+          const setSignals = (list) => localStorage.setItem(prefix + 'campus_signals', JSON.stringify(list));
+          const checkShare = (tok) => {
+            const sh = getShare();
+            // 本机测试支持 ?guest=1 模拟非教师外部访客打开分享链接（即使同浏览器里工作台处于登录态）
+            const forceGuest = typeof location !== 'undefined' && new URLSearchParams(location.search).get('guest') === '1';
+            if (isTeacher && !forceGuest) return { ok: true, is_teacher: true, share: sh };
+            if (!sh.enabled) return { ok: false, status: 'stopped' };
+            const t = String(tok || '').trim();
+            if (!/^[A-Za-z0-9]{24,64}$/.test(t) || t !== sh.token) return { ok: false, status: 'invalid' };
+            return { ok: true, is_teacher: false, share: sh };
+          };
+
+          if (name === 'ck_campus_load_keys') {
+            if (!isTeacher) throw Object.assign(new Error('只有教师账号可以同步数字校园钥匙'), { code: '42501' });
+            const cur = getKeys();
+            if (!params.p_manifest) return { status: 'ok', version: (cur && cur.version) || '' };
+            setKeys({ version: String(params.p_version || ''), manifest: params.p_manifest });
+            return { status: 'ok', version: String(params.p_version || ''), updated: true };
+          }
+          if (name === 'ck_campus_student_open') {
+            const keys = getKeys();
+            if (!isTeacher) {
+              const devs = read('devices').filter((d) => d.owner === uid && (!params.p_sid || sidKey(d.sid) === sidKey(params.p_sid)));
+              const classes = read('classes');
+              const reqs = read('requests');
+              let best = null;
+              for (const d of devs) {
+                const k = classes.find((c) => Number(c.id) === Number(d.class_id));
+                if (!k) continue;
+                const onRoster = Array.isArray(k.roster) && k.roster.some((p) => sidKey(p.sid) === sidKey(d.sid));
+                const isAudit = !onRoster && reqs.some((q) => Number(q.class_id) === Number(k.id) && sidKey(q.sid) === sidKey(d.sid) && q.status === 'audit');
+                if (!onRoster && !isAudit) continue;
+                const active = !(k && String(k.join_code || '').trim())
+                  || read('activations').some((a) => String(a.class_id) === String(k.id) && sidKey(a.sid) === sidKey(d.sid))
+                  || reqs.some((r) => String(r.class_id) === String(k.id) && sidKey(r.sid) === sidKey(d.sid) && ['audit', 'approved'].includes(r.status));
+                const cand = { onRoster, isAudit, active };
+                if (!best || (cand.onRoster && cand.active && !(best.onRoster && best.active)) || (cand.onRoster && !best.onRoster)) best = cand;
+              }
+              if (!best) return { status: 'login' };
+              if (best.isAudit) return { status: 'audit' };
+              if (!best.active) return { status: 'need_activation' };
+            }
+            if (!keys || !keys.manifest || !keys.manifest.shared || !keys.manifest.pure) return { status: 'nokeys' };
+            return { status: 'ok', version: keys.version, shared: keys.manifest.shared, pure: keys.manifest.pure };
+          }
+          if (name === 'ck_campus_share_admin') {
+            if (!isTeacher) throw Object.assign(new Error('只有教师账号可以管理分享安全设置'), { code: '42501' });
+            const sh = getShare();
+            const act = String(params.p_action || 'get');
+            const arg = params.p_payload || {};
+            if (act === 'toggle') {
+              sh.enabled = typeof arg.enabled === 'boolean' ? arg.enabled : !sh.enabled;
+              if (sh.enabled && sh.expires_at && Date.parse(sh.expires_at) <= Date.now()) sh.expires_at = null;
+              if (!sh.enabled) { sh.kick_rev = (sh.kick_rev || 1) + 1; setRooms([]); setSignals([]); }
+              setShare(sh);
+            } else if (act === 'rotate') {
+              sh.token = randTok(32);
+              sh.share_rev = (sh.share_rev || 1) + 1;
+              sh.kick_rev = (sh.kick_rev || 1) + 1;
+              if (typeof arg.enabled === 'boolean') sh.enabled = arg.enabled;
+              else sh.enabled = true;
+              if (sh.expires_at && Date.parse(sh.expires_at) <= Date.now()) sh.expires_at = null;
+              setShare(sh);
+              setRooms([]);
+              setSignals([]);
+            } else if (act === 'kick_all') {
+              sh.kick_rev = (sh.kick_rev || 1) + 1;
+              setShare(sh);
+              setRooms([]);
+              setSignals([]);
+            } else if (act === 'configure') {
+              const sock = String(arg.socket_url != null ? arg.socket_url : sh.socket_url || '').trim();
+              if (sock && !/^wss:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[^\s"'<>#]*)?$/.test(sock)) {
+                return { status: 'bad_socket', message: '自定义联机地址必须是以 wss:// 开头的有效 WebSocket 地址' };
+              }
+              sh.socket_url = sock;
+              if (arg.create_code != null) sh.create_code = String(arg.create_code).trim().slice(0, 64);
+              if (arg.max_rooms != null) sh.max_rooms = Math.max(1, Math.min(50, Number(arg.max_rooms) || 12));
+              if (typeof arg.default_sky === 'boolean') sh.default_sky = arg.default_sky;
+              if (typeof arg.enabled === 'boolean') sh.enabled = arg.enabled;
+              if ('expires_hours' in arg) {
+                const h = Number(arg.expires_hours);
+                sh.expires_at = (!arg.expires_hours || !h) ? null : new Date(Date.now() + h * 3600000).toISOString();
+              }
+              if (!sh.enabled) { setRooms([]); setSignals([]); }
+              setShare(sh);
+            }
+            const rooms = getRooms();
+            const keys = getKeys();
+            return {
+              status: 'ok', enabled: sh.enabled, token: sh.token, share_rev: sh.share_rev, kick_rev: sh.kick_rev,
+              expires_at: sh.expires_at, create_code: sh.create_code, max_rooms: sh.max_rooms,
+              socket_url: sh.socket_url, default_sky: sh.default_sky, active_rooms: rooms.length,
+              rooms, keys_version: (keys && keys.version) || ''
+            };
+          }
+          if (name === 'ck_campus_quidditch_open') {
+            const acc = checkShare(params.p_token);
+            if (!acc.ok) return { status: acc.status };
+            const keys = getKeys();
+            if (!keys || !keys.manifest || !keys.manifest.quidditch || !keys.manifest.worker) return { status: 'nokeys' };
+            return {
+              status: 'ok', is_teacher: acc.is_teacher, version: keys.version,
+              share_rev: acc.share.share_rev, kick_rev: acc.share.kick_rev, expires_at: acc.share.expires_at,
+              require_create_code: Boolean(acc.share.create_code && !acc.is_teacher),
+              socket_url: acc.share.socket_url || '',
+              shared: keys.manifest.shared, quidditch: keys.manifest.quidditch, sky: keys.manifest.sky || null, worker: keys.manifest.worker
+            };
+          }
+          if (name === 'ck_campus_quidditch_heartbeat') {
+            const acc = checkShare(params.p_token);
+            if (!acc.ok) return { status: 'revoked', reason: acc.status };
+            if (!acc.is_teacher && params.p_share_rev != null && Number(params.p_share_rev) !== Number(acc.share.share_rev)) {
+              return { status: 'revoked', reason: 'rotated' };
+            }
+            if (params.p_kick_rev != null && Number(params.p_kick_rev) !== Number(acc.share.kick_rev)) {
+              return { status: 'kicked', kick_rev: acc.share.kick_rev, share_rev: acc.share.share_rev };
+            }
+            if (params.p_room_code && params.p_host_peer) {
+              const rooms = getRooms();
+              const r = rooms.find((x) => x.code === String(params.p_room_code).toUpperCase() && x.host_peer === params.p_host_peer);
+              if (r) {
+                r.hb = Date.now();
+                if (params.p_stage) r.stage = params.p_stage;
+                if (params.p_players != null) r.players = Number(params.p_players) || 1;
+                setRooms(rooms);
+              }
+            }
+            return { status: 'ok', share_rev: acc.share.share_rev, kick_rev: acc.share.kick_rev };
+          }
+          if (name === 'ck_campus_room_create') {
+            const acc = checkShare(params.p_token);
+            if (!acc.ok) return { status: 'revoked', reason: '分享链接已关闭或已失效，无法创建房间' };
+            if (acc.share.create_code && !acc.is_teacher && String(params.p_passcode || '') !== acc.share.create_code) {
+              return { status: 'require_code', requireCode: true, reason: params.p_passcode ? '开房口令有误' : '老师开启了开房口令保护，请输入开房口令' };
+            }
+            const rooms = getRooms().filter((x) => x.host_peer !== params.p_host_peer);
+            if (rooms.length >= (acc.share.max_rooms || 12)) return { status: 'full', reason: '当前在线球场已满' };
+            let code = '';
+            do { code = randTok(6, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'); } while (rooms.some((x) => x.code === code));
+            const ckey = randTok(24);
+            rooms.push({
+              code, channel_key: ckey, host_uid: uid, host_peer: params.p_host_peer,
+              mode: params.p_mode || 'cup', level: Number(params.p_level) || 1, stage: 'lobby', players: 1,
+              share_rev: acc.share.share_rev, kick_rev: acc.share.kick_rev, created_at: new Date().toISOString(), hb: Date.now()
+            });
+            setRooms(rooms);
+            return { status: 'ok', code, host_peer: params.p_host_peer, channel_key: ckey, share_rev: acc.share.share_rev, kick_rev: acc.share.kick_rev };
+          }
+          if (name === 'ck_campus_room_join') {
+            const acc = checkShare(params.p_token);
+            if (!acc.ok) return { status: 'revoked', reason: '分享链接已关闭或已失效，无法加入房间' };
+            const code = String(params.p_code || '').trim().toUpperCase();
+            const room = getRooms().find((x) => x.code === code);
+            if (!room) return { status: 'not_found', reason: '没有找到这个房间，请核对 6 位房间码' };
+            return { status: 'ok', code: room.code, host_peer: room.host_peer, channel_key: room.channel_key, share_rev: room.share_rev, kick_rev: room.kick_rev };
+          }
+          if (name === 'ck_campus_room_signal') {
+            const acc = checkShare(params.p_token);
+            if (!acc.ok) return { status: 'revoked' };
+            const code = String(params.p_code || '').trim().toUpperCase();
+            const room = getRooms().find((x) => x.code === code && x.channel_key === params.p_channel_key);
+            if (!room) return { status: 'gone' };
+            const sigs = getSignals();
+            const id = sigs.length ? Math.max(...sigs.map((s) => s.id)) + 1 : 1;
+            sigs.push({ id, room_code: code, from: params.p_from_peer, to: params.p_to_peer || '*', kind: params.p_kind, payload: params.p_payload || {}, at: Date.now() });
+            setSignals(sigs);
+            return { status: 'ok', id };
+          }
+          if (name === 'ck_campus_room_poll') {
+            const acc = checkShare(params.p_token);
+            if (!acc.ok) return { status: 'revoked' };
+            const code = String(params.p_code || '').trim().toUpperCase();
+            const room = getRooms().find((x) => x.code === code && x.channel_key === params.p_channel_key);
+            if (!room) return { status: 'gone' };
+            const after = Number(params.p_after_id) || 0;
+            const msgs = getSignals().filter((s) => s.room_code === code && s.id > after && s.from !== params.p_peer && (s.to === params.p_peer || s.to === '*'));
+            const last = msgs.length ? msgs[msgs.length - 1].id : after;
+            return { status: 'ok', last_id: last, messages: msgs };
+          }
+          if (name === 'ck_campus_room_leave') {
+            const code = String(params.p_code || '').trim().toUpperCase();
+            const rooms = getRooms();
+            const idx = rooms.findIndex((x) => x.code === code && x.channel_key === params.p_channel_key);
+            if (idx >= 0 && rooms[idx].host_peer === params.p_peer) {
+              rooms.splice(idx, 1);
+              setRooms(rooms);
+              setSignals(getSignals().filter((s) => s.room_code !== code));
+            }
+            return { status: 'ok' };
           }
         }
         teacherOnly();

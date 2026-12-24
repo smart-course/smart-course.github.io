@@ -62,6 +62,7 @@
     key: '<circle cx="8" cy="15" r="3.8"/><path d="m10.8 12.3 8.2-8.2M16.5 6.5l2.5 2.5M14.3 8.7l2 2"/>',
     shield: '<path d="M12 3.5 5 6v5.5c0 4.4 3 8 7 9.5 4-1.5 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    campus: '<path d="M3 20.5h18"/><path d="M5 20.5V9.5L12 4.5l7 5v11"/><path d="M9.2 20.5v-5.2h5.6v5.2"/><path d="M9 11.5h.01M15 11.5h.01M12 9.2h.01"/>',
     grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',   // 阶段 385b：“复习与拓展”小标题
   };
   const svg = (name, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ICONS.book}</svg>`;
@@ -322,6 +323,17 @@
     (window.ClassHubCards || []).forEach((make) => {
       try { const html = make({ hub, classes: kit }); if (html) review.push(html); } catch (error) { console.warn('[我的课堂] 附加卡片没有画出来：', error); }
     });
+    // 2026-12-24 阶段 433：华东政法大学双校区三维数字校园（纯校园版）——已启用班级的正式学生统一显示一张入口卡片（只给看松江＋长宁双校区纯校园，不带魁地奇）
+    if (kit.length) {
+      review.push(linkCard({
+        tone: 'rust',
+        icon: 'campus',
+        label: '三维数字校园',
+        title: '华政双校区漫游',
+        text: '松江与长宁双校区三维实景漫游、建筑导览、校史年表与手绘地图（首次打开自动缓存）。',
+        href: `/campus/${hub.sid ? `?sid=${encodeURIComponent(hub.sid)}` : ''}`
+      }));
+    }
     // 阶段 385b：“课堂”标题旁的小签——开放中（这里能进的，含请假补做）几个、往期几个；没有的不写
     const notOpenYet = classes.reduce((n, klass) => n + (klass.open || []).filter((room) => !room.makeup && lockedRooms.has(String(room.classroom))).length, 0);   // 待开放的另算（阶段 407）
     const counts = [rooms.length > notOpenYet ? `<span class="hub-count is-live"><i aria-hidden="true"></i>开放中<b>${rooms.length - notOpenYet}</b></span>` : '', notOpenYet ? `<span class="hub-count">待开放<b>${notOpenYet}</b></span>` : '',
