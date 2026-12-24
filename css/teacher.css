@@ -3007,3 +3007,57 @@ details.tw-up-sec > ul > li { min-width: 0; }
   max-width: 210px;
   min-width: 136px;
 }
+
+/* 华政松江校区 · 魁地奇分享卡片与安全管理面板（2026-12-24 阶段 433） */
+.tw-quid-acts { display: inline-flex; align-items: center; gap: 5px; }
+.tw-kit .tw-hub-btn.tw-quid-gear { padding: 1.5px 8px; font-size: 12px; }
+.tw-quid-pill { display: inline-flex; align-items: center; gap: 4px; margin-left: 5px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.65; vertical-align: middle; }
+.tw-quid-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.tw-quid-pill.is-on { background: #e4f4ec; color: #196845; border: 1px solid rgba(25,104,69,.24); }
+.tw-quid-pill.is-off { background: #f3ece2; color: #8c5c26; border: 1px solid rgba(140,92,38,.25); }
+
+.tw-quid-dialog { width: min(760px, calc(100% - 24px)); max-height: calc(100vh - 28px); padding: 18px 22px 20px; overflow-y: auto; }
+.tw-quid-dialog .tw-ghost { color: var(--ink); background: #fff; border: 1px solid var(--line); }
+.tw-quid-dialog .tw-ghost:hover { background: #f4efe6; border-color: #cfc5b4; }
+.tw-quid-form { display: grid; gap: 11px; }
+.tw-quid-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.tw-quid-head h2 { margin: 2px 0 0; font-size: 19.5px; font-weight: 800; color: var(--ink); }
+.tw-quid-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 11px 15px; border-radius: 12px;
+  background: #edf7f2; border: 1px solid rgba(35,101,95,.28); }
+.tw-quid-banner.is-off { background: #fbf3eb; border-color: rgba(164,73,45,.3); }
+.tw-quid-banner-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 260px; }
+.tw-quid-dot-lg { flex: 0 0 auto; width: 11px; height: 11px; border-radius: 50%; background: #269463; box-shadow: 0 0 0 4px rgba(38,148,99,.18); }
+.tw-quid-banner.is-off .tw-quid-dot-lg { background: #c56a2d; box-shadow: 0 0 0 4px rgba(197,106,45,.18); }
+.tw-quid-banner-main strong { display: block; font-size: 15px; color: var(--ink); }
+.tw-quid-banner-main p { margin: 2px 0 0; font-size: 12.8px; color: var(--muted); line-height: 1.5; }
+.tw-quid-banner .tw-primary.is-stop { background: #9b3b28; border-color: #9b3b28; }
+.tw-quid-banner .tw-primary.is-stop:hover { background: #812f1f; }
+
+.tw-quid-box { padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: #fffdf9; }
+.tw-quid-box-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.tw-quid-meta-tag { padding: 1px 9px; border-radius: 999px; background: #f2ece1; color: #6a5f52; font-size: 12px; font-weight: 700; }
+.tw-quid-url-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tw-quid-url-row input { flex: 1 1 280px; min-width: 0; margin: 0; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--line); background: #f7f3ec;
+  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #263238; }
+.tw-quid-url-row .tw-secondary.is-warn { color: #9b3b28; border-color: rgba(155,59,40,.35); }
+.tw-quid-url-row .tw-secondary.is-warn:hover { background: #fdf1ed; }
+
+.tw-quid-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; }
+.tw-quid-field { display: grid; gap: 4px; margin: 0; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--line); background: #fff; font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.tw-quid-field input, .tw-quid-field select { width: 100%; margin: 0; padding: 7px 10px; font-size: 13.5px; font-weight: 500; }
+.tw-quid-field small { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.45; }
+
+.tw-quid-adv-body { display: grid; gap: 10px; padding-top: 8px; }
+.tw-quid-sec-list { margin: 0; padding-left: 1.25em; color: #544d45; font-size: 12.8px; line-height: 1.65; }
+.tw-quid-sec-list li { margin: 4px 0; }
+.tw-quid-sec-list code { padding: 1px 5px; border-radius: 5px; background: #f1ebe0; font-size: 12px; }
+
+.tw-quid-rooms-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 11px 14px; border-radius: 11px; border: 1px solid var(--line); background: #faf6ef; }
+.tw-quid-rooms-bar strong { font-size: 14px; color: var(--ink); }
+.tw-quid-rooms-bar .tw-hint { margin: 2px 0 0; font-size: 12.5px; }
+.tw-quid-room-acts { display: flex; align-items: center; gap: 8px; }
+
+.tw-quid-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 4px; }
+.tw-quid-notice { margin: 0; color: #1b6948; font-size: 13.5px; font-weight: 700; min-height: 1.4em; }
+.tw-quid-notice.is-warn { color: #a44028; }
+.tw-quid-foot-btns { display: flex; align-items: center; gap: 8px; margin-left: auto; }

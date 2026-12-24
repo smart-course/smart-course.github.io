@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' blob:; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https: wss: ws: blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="theme-color" content="#73293d">
+  <title>华东政法大学 · 松江与长宁双校区三维漫游</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #141c24; color: #f6f1e9;
+      font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    [hidden] { display: none !important; }
+    #campus-stage { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #d3e8ed; z-index: 1; }
+    .cp-shell { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px;
+      background: radial-gradient(ellipse at 50% 32%, rgba(128,41,65,.38), rgba(14,23,32,.96) 72%); transition: opacity .32s ease; }
+    .cp-shell.is-done { opacity: 0; pointer-events: none; }
+    .cp-card { width: min(460px, 100%); padding: 28px 26px 24px; border-radius: 20px;
+      border: 1px solid rgba(255,225,168,.24); background: rgba(22,31,42,.86);
+      box-shadow: 0 22px 60px rgba(0,0,0,.45); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); text-align: center; }
+    .cp-badge { display: inline-flex; align-items: center; gap: 7px; padding: 4px 13px; border-radius: 999px;
+      background: rgba(128,41,65,.55); border: 1px solid rgba(255,225,168,.35); color: #ffe5b4; font-size: 12.5px; font-weight: 700; letter-spacing: .05em; }
+    .cp-card h1 { margin: 14px 0 8px; font-size: 21px; font-weight: 800; line-height: 1.38; color: #fffaf0; }
+    .cp-msg { margin: 0 0 16px; color: #c7d0d9; font-size: 14px; line-height: 1.65; }
+    .cp-bar { width: 100%; height: 8px; border-radius: 999px; background: rgba(255,255,255,.11); overflow: hidden; }
+    .cp-bar > i { display: block; height: 100%; width: 6%; border-radius: 999px;
+      background: linear-gradient(90deg, #b83b5e, #f0c27b); transition: width .2s ease; }
+    .cp-meta { margin-top: 9px; color: #9aa7b4; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .cp-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+    .cp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 20px; border-radius: 999px;
+      border: 1px solid rgba(255,225,168,.38); background: linear-gradient(115deg, #802941, #611b30); color: #fff8eb;
+      font: 700 14px/1.2 inherit; text-decoration: none; cursor: pointer; }
+    .cp-btn.is-ghost { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.2); color: #e2e8f0; }
+    .cp-pill { position: fixed; left: 228px; bottom: 18px; z-index: 12; display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.28);
+      background: rgba(20,28,36,.76); color: #fff8eb; font-size: 12.5px; font-weight: 650; text-decoration: none;
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 4px 16px rgba(0,0,0,.22); }
+    .cp-pill:hover { background: rgba(128,41,65,.88); border-color: rgba(255,225,168,.48); }
+    @media (max-width: 820px) { .cp-pill { left: 12px; top: 68px; bottom: auto; } }
+  </style>
+</head>
+<body>
+  <iframe id="campus-stage" sandbox="allow-scripts allow-pointer-lock" allow="fullscreen" title="华东政法大学 · 松江与长宁双校区三维漫游" hidden></iframe>
+  <div class="cp-shell" data-cp-shell>
+    <div class="cp-card">
+      <span class="cp-badge">ECUPL · 双校区三维校园</span>
+      <h1 data-cp-title>华东政法大学 · 松江与长宁双校区三维漫游</h1>
+      <p class="cp-msg" data-cp-msg>正在核验课堂身份并加载双校区三维场景……</p>
+      <div class="cp-bar" data-cp-bar-wrap><i data-cp-bar style="width:6%"></i></div>
+      <div class="cp-meta" data-cp-meta>准备就绪</div>
+      <div class="cp-acts" data-cp-acts hidden></div>
+    </div>
+  </div>
+  <a class="cp-pill" href="/" data-cp-back hidden title="返回我的课堂">← 我的课堂</a>
+  <script>window.CLASS_LIVE_CONFIG = {"provider": "cloudbase", "env": "courselearning-d4gmetucqc52de2d4", "region": "ap-shanghai", "campusMode": "pure"};</script>
+  <script src="/js/cloudbase-js-sdk-3.10.1.js"></script>
+  <script src="/js/live-core.js?v=6dc8c49598"></script>
+  <script src="/js/live-campus.js?v=6dc8c49598"></script>
+</body>
+</html>
