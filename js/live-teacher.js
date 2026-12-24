@@ -268,6 +268,7 @@
     if (brand) { brand.dataset.brandReady = '1'; brand.setAttribute('role', 'button'); brand.tabIndex = 0; }
     syncRefKeys();   // 知识图谱、理论知识点总结各章的钥匙（2026-12-17 阶段 396）：几门课一起同步，不等它
     syncCampusKeysAndShare();   // 华政双校区数字校园与松江魁地奇分片钥匙及分享状态（2026-12-24 阶段 433）：后台异步同步，不等它
+    syncStarTreeKeysAndShare();   // 星夜圣诞树加密分片钥匙及安全分享状态（2026-12-24 阶段 434）：后台异步同步，不等它
     let wantCoursePick = false;
     try {
       const qs = new URLSearchParams(location.search);
@@ -6636,11 +6637,30 @@
     //   （live-memo.js 接管点击：再点一次回到同一个标签页）
     cards.push(`<a class="tw-kit-card tw-hub-card is-memo"${toneAttr} href="${esc(location.pathname)}?memo=1" target="classlive-memo" data-memo-open title="在新标签页打开云间笔记"><span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.memo)}</span>`
       + `${middle('教师工具', '云间笔记', '记 prompt、备忘和备课笔记，连着课表、日程和校历', true)}<span class="tw-kit-acts"><span class="tw-kit-num" data-memo-summary></span></span></a>`);
-    cards.push(`<div class="tw-kit-card tw-hub-card is-tree"${toneAttr}><a class="tw-kit-open" href="/lingtian/star-tree/" target="_blank" rel="noopener" title="在新标签页打开星夜圣诞树">`
-      + `<span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.starTree)}</span>${middle('教师工具', '星夜圣诞树', '3D 手势与触控粒子圣诞树，点击右上角可复制链接', true)}</a>`
-      + `<span class="tw-kit-acts tw-hub-acts is-top-right"><button type="button" class="tw-hub-btn tw-kit-copy" data-copy-hub-link="/lingtian/star-tree/" title="复制星夜圣诞树链接">`
-      + `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></svg>`
-      + `<span data-copy-hub-txt>复制链接</span></button></span></div>`);
+    // 2026-12-24 阶段 434：星夜圣诞树升级同款安全分享控制（动态令牌、一键暂停、更换链接、有效期与可选访问口令）
+    {
+      const stSh = starTreeShareState;
+      const stOn = stSh ? Boolean(stSh.enabled) : true;
+      const stBadge = starTreeSqlMissing
+        ? '<span class="tw-quid-pill is-off">待执行 SQL</span>'
+        : `<span class="tw-quid-pill ${stOn ? 'is-on' : 'is-off'}"><i aria-hidden="true"></i>${stOn ? '分享中' : '已停分享'}</span>`;
+      const stSub = starTreeSqlMissing
+        ? '请先执行本次星夜圣诞树增量数据库脚本以启用安全分享控制'
+        : (stOn
+          ? `3D 手势与触控粒子圣诞树${stSh && stSh.passcode ? '（已设访问口令）' : ''}，可复制链接分享或随时关停换链`
+          : '对外分享已暂停（外部链接已阻断）；老师本人点击卡片仍可直接进入');
+      cards.push(`<div class="tw-kit-card tw-hub-card is-tree is-startree"${toneAttr}><a class="tw-kit-open" href="/lingtian/star-tree/" target="_blank" rel="noopener" title="在新标签页打开星夜圣诞树（教师本人直通）">`
+        + `<span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.starTree)}</span>`
+        + `<span class="tw-kit-body"><small>教师工具 ${stBadge}</small><strong>星夜圣诞树<em aria-hidden="true">↗</em></strong>`
+        + `<span class="tw-kit-sub tw-hub-sub" title="${esc(stSub)}">${esc(stSub)}</span></span></a>`
+        + `<span class="tw-kit-acts tw-hub-acts is-top-right tw-quid-acts">`
+        + `<button type="button" class="tw-hub-btn tw-kit-copy" data-tree-copy title="复制星夜圣诞树动态安全分享链接">`
+        + `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="m8.3 13.3 7.4 4.4M15.7 6.3l-7.4 4.4"/></svg>`
+        + `<span data-tree-copy-txt>分享链接</span></button>`
+        + `<button type="button" class="tw-hub-btn tw-quid-gear" data-tree-manage title="分享安全设置：随时停止分享、更换新链接、设置有效期与访问口令">`
+        + `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.3 5 6v5.4c0 4.3 3 7.9 7 9.4 4-1.5 7-5.1 7-9.4V6z"/><path d="m9.2 12 1.9 1.9 3.8-3.8"/></svg>`
+        + `<span>安全</span></button></span></div>`);
+    }
     // 2026-12-24 阶段 433：华东政法大学松江校区 · 魁地奇联机版（右上角一键复制分享链接 + 分享安全设置：随时停止分享、更换链接、设有效期与开房口令）
     {
       const sh = campusShareState;
@@ -6691,6 +6711,20 @@
           copyBtn.classList.remove('is-copied');
           if (labelEl) labelEl.textContent = '复制链接';
         }, 1800);
+        return;
+      }
+      const treeCopyBtn = event.target.closest('[data-tree-copy]');
+      if (treeCopyBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        copyStarTreeShareLink(treeCopyBtn);
+        return;
+      }
+      const treeManageBtn = event.target.closest('[data-tree-manage]');
+      if (treeManageBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        openStarTreeShareDialog();
         return;
       }
       const quidCopyBtn = event.target.closest('[data-quid-copy]');
@@ -7413,6 +7447,309 @@
           title: noSql ? '请先执行本次增量数据库脚本' : '无法读取分享安全设置',
           tone: 'warn',
           message: noSql ? '请先在腾讯云开发数据库执行 tools/cloudbase-pg-20261224-华政数字校园与魁地奇分享安全.sql，再管理魁地奇分享设置。' : String((problem && problem.message) || problem)
+        });
+      }
+    }
+  }
+
+  // ---------------- 星夜圣诞树安全分享管理（2026-12-24 阶段 434） ----------------
+  let starTreeShareState = null;
+  let starTreeSqlMissing = false;
+  let starTreeDialog = null;
+
+  function buildStarTreeShareUrl(sh) {
+    if (!sh || !sh.token) return '';
+    try {
+      return new URL(`/lingtian/star-tree/?s=${encodeURIComponent(sh.token)}`, location.origin).href;
+    } catch (_) {
+      return `${location.origin}/lingtian/star-tree/?s=${encodeURIComponent(sh.token)}`;
+    }
+  }
+
+  async function syncStarTreeKeysAndShare() {
+    try {
+      const st = DATA.startree;
+      const rawSh = await backend.rpc('ck_startree_share_admin', { p_action: 'get', p_payload: {} });
+      const sh = (Array.isArray(rawSh) ? rawSh[0] : rawSh) || {};
+      if (st && st.version && sh.keys_version !== st.version) {
+        await backend.rpc('ck_startree_load_keys', { p_version: st.version, p_manifest: st });
+        sh.keys_version = st.version;
+      }
+      starTreeShareState = sh;
+      starTreeSqlMissing = false;
+      renderHub();
+    } catch (problem) {
+      console.warn('[星夜圣诞树] 同步钥匙或分享状态未完成：', problem);
+      if (missingFunction(problem)) {
+        starTreeSqlMissing = true;
+        renderHub();
+      }
+    }
+  }
+
+  async function callStarTreeShareAdmin(action, payload = {}) {
+    const raw = await backend.rpc('ck_startree_share_admin', { p_action: action, p_payload: payload });
+    const sh = (Array.isArray(raw) ? raw[0] : raw) || {};
+    if (sh.status === 'ok') {
+      starTreeShareState = sh;
+      starTreeSqlMissing = false;
+      renderHub();
+    }
+    return sh;
+  }
+
+  async function copyStarTreeShareLink(btn) {
+    try {
+      let sh = starTreeShareState;
+      if (!sh || !sh.token) sh = await callStarTreeShareAdmin('get');
+      if (!sh || sh.status !== 'ok') throw new Error('未能获取分享配置');
+      if (!sh.enabled) {
+        const turnOn = window.ClassLive && window.ClassLive.confirm
+          ? await window.ClassLive.confirm({
+            eyebrow: '星夜圣诞树分享',
+            title: '对外分享当前已暂停，是否立即开启并复制链接？',
+            tone: 'info',
+            message: '开启后，拿到该链接的朋友即可打开星夜圣诞树；您随时可在卡片右上角「安全」中一键暂停分享或更换链接。',
+            cancelText: '暂不开启',
+            okText: '开启并复制链接'
+          })
+          : window.confirm('对外分享当前处于暂停状态，是否立即开启分享并复制链接？');
+        if (!turnOn) return;
+        sh = await callStarTreeShareAdmin('toggle', { enabled: true });
+      }
+      const url = buildStarTreeShareUrl(sh);
+      await writeClipboardText(url);
+      if (btn) {
+        btn.classList.add('is-copied');
+        const txt = $('[data-tree-copy-txt]', btn);
+        if (txt) txt.textContent = '已复制';
+        clearTimeout(btn._copyTimer);
+        btn._copyTimer = setTimeout(() => {
+          if (!btn.isConnected) return;
+          btn.classList.remove('is-copied');
+          if (txt) txt.textContent = '分享链接';
+        }, 2000);
+      }
+    } catch (problem) {
+      const noSql = missingFunction(problem);
+      if (window.ClassLive && window.ClassLive.alert) {
+        window.ClassLive.alert({
+          eyebrow: '星夜圣诞树分享',
+          title: noSql ? '尚未执行本次数据库脚本' : '复制分享链接未成功',
+          tone: 'warn',
+          message: noSql ? '请先在腾讯云开发控制台执行 tools/cloudbase-pg-20261224-星夜圣诞树安全分享.sql，再使用安全分享功能。' : String((problem && problem.message) || problem)
+        });
+      }
+    }
+  }
+
+  function ensureStarTreeDialog() {
+    if (starTreeDialog) return starTreeDialog;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'tw-dialog tw-quid-dialog tw-tree-dialog';
+    dlg.innerHTML = `
+      <form method="dialog" class="tw-quid-form" novalidate>
+        <header class="tw-quid-head">
+          <div>
+            <p class="tw-kicker">STAR NIGHT TREE · SECURITY &amp; SHARE</p>
+            <h2>星夜圣诞树 · 安全分享管理</h2>
+          </div>
+          <button type="button" class="tw-ghost" data-st-dlg-close>关闭</button>
+        </header>
+
+        <section class="tw-quid-banner" data-st-banner>
+          <div class="tw-quid-banner-main">
+            <span class="tw-quid-dot-lg" data-st-dot></span>
+            <div>
+              <strong data-st-state-title>对外分享开启中</strong>
+              <p data-st-state-desc></p>
+            </div>
+          </div>
+          <button type="button" class="tw-primary" data-st-toggle></button>
+        </section>
+
+        <section class="tw-quid-box">
+          <div class="tw-quid-box-head">
+            <strong>专属动态分享链接</strong>
+            <span data-st-rev-tag class="tw-quid-meta-tag"></span>
+          </div>
+          <div class="tw-quid-url-row">
+            <input type="text" readonly data-st-url-input aria-label="星夜圣诞树安全分享链接">
+            <button type="button" class="tw-secondary" data-st-dlg-copy>复制链接</button>
+            <button type="button" class="tw-secondary is-warn" data-st-rotate title="立即生成全新随机令牌，此前发出去的旧链接与在途访客将当场失效">更换新链接</button>
+          </div>
+          <p class="tw-hint">只有拿到最新动态链接的人才能解密点亮圣诞树；无令牌直接访问原网址将被拦截。老师本人从工作台点击卡片始终直通，不受对外开关或口令限制。</p>
+        </section>
+
+        <section class="tw-quid-grid">
+          <label class="tw-quid-field">
+            <span>分享有效期限</span>
+            <select data-st-exp>
+              <option value="keep">保持当前设置</option>
+              <option value="0">长期有效（手动暂停前有效）</option>
+              <option value="2">2 小时后自动关闭</option>
+              <option value="24">24 小时后自动关闭</option>
+              <option value="168">7 天后自动关闭</option>
+              <option value="720">30 天后自动关闭</option>
+            </select>
+            <small data-st-exp-now></small>
+          </label>
+          <label class="tw-quid-field">
+            <span>访问口令保护（选填）</span>
+            <input type="text" maxlength="64" data-st-passcode placeholder="留空＝持链接可直接点亮；填写则外部访客须先输口令" autocomplete="off">
+            <small>防止链接被二次转发到陌生群聊，老师本人从工作台直入免口令</small>
+          </label>
+        </section>
+
+        <details class="tw-fold tw-quid-adv">
+          <summary><b>多层安全防护说明</b><span>无同源沙箱隔离、AES-256-GCM 密文托管、摄像头安全桥接与秒级熔断</span></summary>
+          <div class="tw-quid-adv-body">
+            <ul class="tw-quid-sec-list">
+              <li><b>浏览器内核无同源沙箱隔离</b>：星夜圣诞树与手势引擎在 <code>sandbox="allow-scripts"</code>（不透明空源 <code>null</code>）中运行，外部访客从底层物理无法接触主站 Cookie、教师工作台口令、云开发会话或任何课程数据。</li>
+              <li><b>零拷贝安全摄像头桥接</b>：仅用户主动开启手势时请求摄像头权限，画帧隔离传递；一旦关闭手势、离开页面或分享被暂停／换链，顶层立即物理切断摄像头轨道。</li>
+              <li><b>全密文托管与 18 秒心跳熔断</b>：网页、背景与手势模型均以 AES-256-GCM 密文块存放，撤权后即使本机有缓存亦无法解密，在途访客会在数秒内熔断退场。</li>
+              <li><b>零 Referer 泄露与防暴力枚举限流</b>：强制 <code>no-referrer</code> 与严格 CSP，后台独立 RLS 隔离表内置 190 位高熵令牌与输错口令／令牌防爆破限流。</li>
+            </ul>
+          </div>
+        </details>
+
+        <footer class="tw-quid-foot">
+          <p class="tw-quid-notice" data-st-notice role="status"></p>
+          <div class="tw-quid-foot-btns">
+            <button type="button" class="tw-secondary" data-st-dlg-close>取消</button>
+            <button type="button" class="tw-primary" data-st-save>保存安全设置</button>
+          </div>
+        </footer>
+      </form>`;
+    document.body.appendChild(dlg);
+    starTreeDialog = dlg;
+
+    const sayNotice = (msg, warn = false) => {
+      const el = $('[data-st-notice]', dlg);
+      if (!el) return;
+      el.textContent = msg || '';
+      el.classList.toggle('is-warn', Boolean(warn));
+    };
+
+    dlg.addEventListener('click', async (ev) => {
+      if (ev.target.closest('[data-st-dlg-close]')) {
+        if (dlg.close) dlg.close(); else dlg.removeAttribute('open');
+        return;
+      }
+      const toggleBtn = ev.target.closest('[data-st-toggle]');
+      if (toggleBtn) {
+        toggleBtn.disabled = true;
+        sayNotice('正在更新对外分享状态……');
+        try {
+          const want = !(starTreeShareState && starTreeShareState.enabled);
+          const sh = await callStarTreeShareAdmin('toggle', { enabled: want });
+          paintStarTreeDialog(sh, true);
+          sayNotice(sh.enabled ? '✓ 已开启对外分享，当前分享链接可正常使用。' : '✓ 已立即暂停对外分享，外部访问将在数秒内全部熔断。');
+        } catch (err) {
+          sayNotice('操作失败：' + String((err && err.message) || err), true);
+        } finally {
+          toggleBtn.disabled = false;
+        }
+        return;
+      }
+      if (ev.target.closest('[data-st-dlg-copy]')) {
+        const inp = $('[data-st-url-input]', dlg);
+        if (inp && inp.value) {
+          await writeClipboardText(inp.value).catch(() => {});
+          sayNotice(starTreeShareState && !starTreeShareState.enabled
+            ? '已复制链接（提醒：当前对外分享处于“已暂停”状态，发给朋友前请先点上方“恢复对外分享”）。'
+            : '✓ 已复制最新星夜圣诞树分享链接到剪贴板！');
+        }
+        return;
+      }
+      const rotBtn = ev.target.closest('[data-st-rotate]');
+      if (rotBtn) {
+        const ok = window.ClassLive && window.ClassLive.confirm
+          ? await window.ClassLive.confirm({
+            eyebrow: '更换分享链接',
+            title: '确定生成全新星夜圣诞树链接并作废旧链接？',
+            tone: 'warn',
+            icon: 'warn',
+            message: '更换后，此前发给任何人的旧链接将立即永久失效，正在查看的外部访客也会在数秒内自动退出并断开摄像头。',
+            cancelText: '保留原链接',
+            okText: '立即更换并复制新链接'
+          })
+          : window.confirm('更换后旧分享链接将立即失效，确定更换新链接吗？');
+        if (!ok) return;
+        rotBtn.disabled = true;
+        sayNotice('正在生成全新随机令牌并吊销旧链接……');
+        try {
+          const sh = await callStarTreeShareAdmin('rotate', { enabled: true });
+          paintStarTreeDialog(sh, true);
+          await writeClipboardText(buildStarTreeShareUrl(sh)).catch(() => {});
+          sayNotice('✓ 已生成全新分享链接并自动复制到剪贴板，旧链接已彻底作废！');
+        } catch (err) {
+          sayNotice('更换失败：' + String((err && err.message) || err), true);
+        } finally {
+          rotBtn.disabled = false;
+        }
+        return;
+      }
+      const saveBtn = ev.target.closest('[data-st-save]');
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        sayNotice('正在保存安全配置……');
+        try {
+          const expVal = $('[data-st-exp]', dlg).value;
+          const passcode = $('[data-st-passcode]', dlg).value.trim();
+          const payload = { passcode };
+          if (expVal !== 'keep') payload.expires_hours = Number(expVal) || 0;
+          const sh = await callStarTreeShareAdmin('configure', payload);
+          paintStarTreeDialog(sh, true);
+          sayNotice('✓ 安全设置已保存并立即生效！');
+        } catch (err) {
+          sayNotice('保存失败：' + String((err && err.message) || err), true);
+        } finally {
+          saveBtn.disabled = false;
+        }
+      }
+    });
+    return dlg;
+  }
+
+  function paintStarTreeDialog(sh, resetInputs = true) {
+    const dlg = ensureStarTreeDialog();
+    if (!sh) return;
+    const isOn = Boolean(sh.enabled);
+    const banner = $('[data-st-banner]', dlg);
+    if (banner) banner.classList.toggle('is-off', !isOn);
+    $('[data-st-state-title]', dlg).textContent = isOn ? '对外分享开启中' : '对外分享已暂停（外部访问已阻断）';
+    $('[data-st-state-desc]', dlg).textContent = isOn
+      ? `有效期：${formatShareExpiry(sh.expires_at)}`
+      : '所有外部分享链接均无法打开或解密星夜圣诞树，已在查看的外部页面也会自动断开；仅老师本人可从工作台直接进入。';
+    const toggleBtn = $('[data-st-toggle]', dlg);
+    toggleBtn.textContent = isOn ? '暂停对外分享' : '恢复对外分享';
+    toggleBtn.classList.toggle('is-stop', isOn);
+    $('[data-st-rev-tag]', dlg).textContent = `令牌第 ${Number(sh.share_rev) || 1} 代`;
+    $('[data-st-url-input]', dlg).value = buildStarTreeShareUrl(sh);
+    $('[data-st-exp-now]', dlg).textContent = `当前：${formatShareExpiry(sh.expires_at)}`;
+    if (resetInputs) {
+      $('[data-st-exp]', dlg).value = sh.expires_at ? 'keep' : '0';
+      $('[data-st-passcode]', dlg).value = sh.passcode || '';
+    }
+  }
+
+  async function openStarTreeShareDialog() {
+    try {
+      const sh = await callStarTreeShareAdmin('get');
+      const dlg = ensureStarTreeDialog();
+      paintStarTreeDialog(sh, true);
+      const notice = $('[data-st-notice]', dlg);
+      if (notice) { notice.textContent = ''; notice.classList.remove('is-warn'); }
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    } catch (problem) {
+      const noSql = missingFunction(problem);
+      if (window.ClassLive && window.ClassLive.alert) {
+        window.ClassLive.alert({
+          eyebrow: '星夜圣诞树分享',
+          title: noSql ? '请先执行本次增量数据库脚本' : '无法读取分享安全设置',
+          tone: 'warn',
+          message: noSql ? '请先在腾讯云开发数据库执行 tools/cloudbase-pg-20261224-星夜圣诞树安全分享.sql，再管理星夜圣诞树分享设置。' : String((problem && problem.message) || problem)
         });
       }
     }

@@ -5611,6 +5611,112 @@
             return { status: 'ok' };
           }
         }
+        // 星夜圣诞树安全分享与密文分片模拟（2026-12-24 阶段 434）
+        if (/^ck_startree_/.test(name)) {
+          const isTeacher = Boolean(localStorage.getItem(prefix + 'teacher'));
+          const randTok = (n = 32) => {
+            const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+            const u = new Uint8Array(n);
+            crypto.getRandomValues(u);
+            let out = '';
+            for (let i = 0; i < n; i++) out += alphabet[u[i] % alphabet.length];
+            return out;
+          };
+          const getKeys = () => {
+            try { return JSON.parse(localStorage.getItem(prefix + 'startree_keys') || 'null'); } catch (_) { return null; }
+          };
+          const setKeys = (obj) => localStorage.setItem(prefix + 'startree_keys', JSON.stringify(obj));
+          const getShare = () => {
+            let row = null;
+            try { row = JSON.parse(localStorage.getItem(prefix + 'startree_share') || 'null'); } catch (_) {}
+            if (!row || !row.token) {
+              row = { enabled: true, token: randTok(32), share_rev: 1, expires_at: null, passcode: '' };
+              localStorage.setItem(prefix + 'startree_share', JSON.stringify(row));
+            }
+            if (row.enabled && row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+              row.enabled = false;
+              localStorage.setItem(prefix + 'startree_share', JSON.stringify(row));
+            }
+            return row;
+          };
+          const setShare = (row) => localStorage.setItem(prefix + 'startree_share', JSON.stringify(row));
+          const forceGuest = typeof location !== 'undefined' && new URLSearchParams(location.search).get('guest') === '1';
+
+          if (name === 'ck_startree_load_keys') {
+            if (!isTeacher) throw Object.assign(new Error('只有教师账号可以同步星夜圣诞树钥匙'), { code: '42501' });
+            const cur = getKeys();
+            if (!params.p_manifest) return { status: 'ok', version: (cur && cur.version) || '' };
+            setKeys({ version: String(params.p_version || ''), manifest: params.p_manifest });
+            return { status: 'ok', version: String(params.p_version || ''), updated: true };
+          }
+          if (name === 'ck_startree_share_admin') {
+            if (!isTeacher) throw Object.assign(new Error('只有教师账号可以管理星夜圣诞树分享安全设置'), { code: '42501' });
+            const sh = getShare();
+            const act = String(params.p_action || 'get');
+            const arg = params.p_payload || {};
+            if (act === 'toggle') {
+              sh.enabled = typeof arg.enabled === 'boolean' ? arg.enabled : !sh.enabled;
+              if (sh.enabled && sh.expires_at && Date.parse(sh.expires_at) <= Date.now()) sh.expires_at = null;
+              setShare(sh);
+            } else if (act === 'rotate') {
+              sh.token = randTok(32);
+              sh.share_rev = (sh.share_rev || 1) + 1;
+              sh.enabled = typeof arg.enabled === 'boolean' ? arg.enabled : true;
+              if (sh.expires_at && Date.parse(sh.expires_at) <= Date.now()) sh.expires_at = null;
+              setShare(sh);
+            } else if (act === 'configure') {
+              if (arg.passcode != null) sh.passcode = String(arg.passcode).trim().slice(0, 64);
+              if (typeof arg.enabled === 'boolean') sh.enabled = arg.enabled;
+              if ('expires_hours' in arg) {
+                const h = Number(arg.expires_hours);
+                sh.expires_at = (!arg.expires_hours || !h) ? null : new Date(Date.now() + h * 3600000).toISOString();
+              }
+              setShare(sh);
+            }
+            const keys = getKeys();
+            return {
+              status: 'ok', enabled: sh.enabled, token: sh.token, share_rev: sh.share_rev,
+              expires_at: sh.expires_at, passcode: sh.passcode || '', keys_version: (keys && keys.version) || ''
+            };
+          }
+          if (name === 'ck_startree_open') {
+            const sh = getShare();
+            const teacherDirect = isTeacher && !forceGuest;
+            if (!teacherDirect) {
+              if (!sh.enabled) {
+                return { status: (sh.expires_at && Date.parse(sh.expires_at) <= Date.now()) ? 'expired' : 'stopped' };
+              }
+              const tok = String(params.p_token || '').trim();
+              if (!/^[A-Za-z0-9]{24,64}$/.test(tok) || tok !== sh.token) return { status: 'invalid' };
+              if (sh.passcode) {
+                const pass = String(params.p_passcode || '').trim();
+                if (!pass) return { status: 'need_passcode', share_rev: sh.share_rev };
+                if (pass !== sh.passcode) return { status: 'bad_passcode' };
+              }
+            }
+            const keys = getKeys();
+            if (!keys || !keys.manifest || !keys.manifest.app || !keys.manifest.sky || !keys.manifest.wasm || !keys.manifest.model) {
+              return { status: 'nokeys' };
+            }
+            return {
+              status: 'ok', is_teacher: teacherDirect, version: keys.version,
+              share_rev: sh.share_rev, expires_at: sh.expires_at,
+              app: keys.manifest.app, sky: keys.manifest.sky, wasm: keys.manifest.wasm, model: keys.manifest.model
+            };
+          }
+          if (name === 'ck_startree_heartbeat') {
+            const sh = getShare();
+            const teacherDirect = isTeacher && !forceGuest;
+            if (teacherDirect) return { status: 'ok', share_rev: sh.share_rev };
+            if (!sh.enabled) {
+              return { status: 'revoked', reason: (sh.expires_at && Date.parse(sh.expires_at) <= Date.now()) ? 'expired' : 'stopped' };
+            }
+            const tok = String(params.p_token || '').trim();
+            if (!/^[A-Za-z0-9]{24,64}$/.test(tok) || tok !== sh.token) return { status: 'revoked', reason: 'rotated' };
+            if (params.p_share_rev != null && Number(params.p_share_rev) !== Number(sh.share_rev)) return { status: 'revoked', reason: 'rotated' };
+            return { status: 'ok', share_rev: sh.share_rev };
+          }
+        }
         teacherOnly();
         // 学生版测试页：教师以“王不凡”的名义发弹幕、祭出法宝（规则同 cloudbase-pg.sql 的 ck_test_danmaku；owner 用本机匿名身份，便于“我发过的弹幕”）
         if (name === 'ck_test_danmaku') {
