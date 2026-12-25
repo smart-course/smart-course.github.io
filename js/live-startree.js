@@ -187,38 +187,45 @@
   }
 
   async function gunzipToBytes(uint8) {
+    if (window.ClassLiveSandboxGL && typeof window.ClassLiveSandboxGL.gunzipBytes === 'function') {
+      return window.ClassLiveSandboxGL.gunzipBytes(uint8);
+    }
     if (typeof DecompressionStream !== 'function') {
-      throw new Error('当前浏览器版本过旧（不支持 DecompressionStream），请使用新版 Chrome、Edge 或 Safari');
+      throw new Error('当前浏览器版本过旧，请使用 Chrome、Edge 或 Safari 打开');
     }
     const stream = new Blob([uint8]).stream().pipeThrough(new DecompressionStream('gzip'));
     return new Uint8Array(await new Response(stream).arrayBuffer());
   }
 
   async function gunzipToText(uint8) {
+    if (window.ClassLiveSandboxGL && typeof window.ClassLiveSandboxGL.gunzipText === 'function') {
+      return window.ClassLiveSandboxGL.gunzipText(uint8);
+    }
     const raw = await gunzipToBytes(uint8);
     return new TextDecoder('utf-8').decode(raw);
   }
 
-  // ---------- 注入不透明空源沙箱内的受控垫片（按需密文资产加载 + 零拷贝安全摄像头桥接） ----------
+  // ---------- 注入真源能力隔离舱内的受控垫片（按需密文资产加载 + 零拷贝安全摄像头桥接） ----------
   function startreeInnerShim() {
-    const makeStore = () => {
-      const m = new Map();
-      return {
-        get length() { return m.size; },
-        key(i) { return Array.from(m.keys())[i] ?? null; },
-        getItem(k) { return m.has(String(k)) ? m.get(String(k)) : null; },
-        setItem(k, v) { m.set(String(k), String(v)); },
-        removeItem(k) { m.delete(String(k)); },
-        clear() { m.clear(); }
-      };
+    const postTop = (msg, transfer) => {
+      if (typeof window.__clPostToTop === 'function') {
+        window.__clPostToTop(msg, transfer);
+      } else {
+        try { window.top.postMessage(msg, '*', transfer); } catch (_) {}
+      }
     };
-    try {
-      window.localStorage.getItem('_st');
-    } catch (_) {
-      const a = makeStore(), b = makeStore();
-      Object.defineProperty(window, 'localStorage', { configurable: true, get: () => a });
-      Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => b });
-    }
+
+    // 若遇到极少数完全禁用 WebGL1/WebGL2 的环境，在微信/QQ 内补充右上角系统浏览器打开引导
+    window.addEventListener('DOMContentLoaded', () => {
+      setTimeout(() => {
+        const errEl = document.getElementById('error');
+        if (errEl && !errEl.hidden && /MicroMessenger|QQ\//i.test(navigator.userAgent || '')) {
+          if (!errEl.textContent.includes('默认浏览器')) {
+            errEl.textContent += '（若在微信／QQ 内受限，可点右上角 ··· 选择「在默认浏览器中打开」）';
+          }
+        }
+      }, 600);
+    });
 
     let reqSeq = 1;
     const pendingAssets = new Map();
@@ -274,7 +281,7 @@
       return new Promise((resolve, reject) => {
         const reqId = reqSeq++;
         pendingAssets.set(reqId, { resolve, reject });
-        window.top.postMessage({ __st: 'asset-req', reqId, name }, '*');
+        postTop({ __st: 'asset-req', reqId, name });
       });
     }
 
@@ -300,7 +307,7 @@
       const reqId = reqSeq++;
       const dims = await new Promise((resolve, reject) => {
         pendingCams.set(reqId, { resolve, reject });
-        window.top.postMessage({ __st: 'cam-start', reqId, video: constraints && constraints.video ? true : false }, '*');
+        postTop({ __st: 'cam-start', reqId, video: constraints && constraints.video ? true : false });
       });
       const cvs = document.createElement('canvas');
       cvs.width = dims.width || 640;
@@ -311,7 +318,7 @@
       activeCamCanvas = cvs;
       activeCamCtx = c2d;
       if (typeof cvs.captureStream !== 'function') {
-        window.top.postMessage({ __st: 'cam-stop' }, '*');
+        postTop({ __st: 'cam-stop' });
         const err = new Error('当前浏览器不支持虚拟摄像头流');
         err.name = 'NotSupportedError';
         throw err;
@@ -325,7 +332,7 @@
           activeCamTrack = null;
           activeCamCtx = null;
           activeCamCanvas = null;
-          window.top.postMessage({ __st: 'cam-stop' }, '*');
+          postTop({ __st: 'cam-stop' });
           return origStop();
         };
       }
@@ -475,7 +482,10 @@
     try {
       const rawHtml = await gunzipToText(appGzBytes);
       const skyDataUri = 'data:image/png;base64,' + bytesToB64(skyPngBytes);
-      const shimTag = `<script>(${startreeInnerShim.toString()})();<\/script>`;
+      const vaultHead = (window.ClassLiveSandboxGL && window.ClassLiveSandboxGL.buildInnerHeadTags)
+        ? window.ClassLiveSandboxGL.buildInnerHeadTags({})
+        : '';
+      const shimTag = vaultHead + `<script>(${startreeInnerShim.toString()})();<\/script>`;
       const headPos = rawHtml.indexOf('<head>');
       if (headPos < 0) throw new Error('星夜圣诞树页面结构异常');
       patchedHtml = (rawHtml.slice(0, headPos + 6) + shimTag + rawHtml.slice(headPos + 6))
@@ -488,10 +498,7 @@
       return;
     }
 
-    let blobUrl = URL.createObjectURL(new Blob([patchedHtml], { type: 'text/html;charset=utf-8' }));
-    patchedHtml = '';
-
-    // 2. 顶层受控摄像头采集管理（仅在沙箱用户点击开启手势时启用，关停或分享失效立即物理停机）
+    // 2. 顶层受控摄像头采集管理（仅在子帧用户点击开启手势时启用，关停或分享失效立即物理停机）
     let revoked = false;
     let realStream = null;
     let camVideo = null;
@@ -518,10 +525,10 @@
       if (hbTimer) { clearInterval(hbTimer); hbTimer = 0; }
       stopRealCamera();
       if (stageEl) {
+        stageEl.removeAttribute('srcdoc');
         stageEl.src = 'about:blank';
         stageEl.hidden = true;
       }
-      if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch (_) {} blobUrl = ''; }
       const rotated = reason === 'rotated' || reason === 'invalid';
       const expired = reason === 'expired';
       showBlocked(
@@ -537,7 +544,6 @@
 
     window.addEventListener('pagehide', () => {
       stopRealCamera();
-      if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch (_) {} blobUrl = ''; }
     });
 
     // 懒加载手势模型缓存（单页只解密一次）
@@ -677,13 +683,18 @@
     }
 
     setProgress(98, '正在点亮星夜圣诞树……', '完成');
+    if (window.ClassLiveSandboxGL && typeof window.ClassLiveSandboxGL.sealHostWindow === 'function') {
+      window.ClassLiveSandboxGL.sealHostWindow();
+    }
     stageEl.hidden = false;
+    void stageEl.offsetWidth;
     stageEl.onload = () => {
       setProgress(100, '已点亮', '100%');
       if (shellEl) shellEl.classList.add('is-done');
       try { stageEl.focus(); } catch (_) {}
     };
-    stageEl.src = blobUrl;
+    stageEl.srcdoc = patchedHtml;
+    patchedHtml = '';
   }
 
   boot();

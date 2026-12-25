@@ -192,37 +192,57 @@
   }
 
   async function gunzipToText(uint8Parts) {
+    if (window.ClassLiveSandboxGL && typeof window.ClassLiveSandboxGL.gunzipText === 'function') {
+      return window.ClassLiveSandboxGL.gunzipText(uint8Parts);
+    }
     if (typeof DecompressionStream !== 'function') {
-      throw new Error('当前浏览器版本过旧（不支持 DecompressionStream），请使用新版 Chrome、Edge 或 Safari');
+      throw new Error('当前浏览器版本过旧，请使用 Chrome、Edge 或 Safari 打开');
     }
     const stream = new Blob(uint8Parts).stream().pipeThrough(new DecompressionStream('gzip'));
     return await new Response(stream).text();
   }
 
-  // ---------- 注入沙箱内部的隔离适配垫片 ----------
+  // ---------- 注入真源能力隔离舱内部的适配垫片 ----------
   function innerShimRuntime(IC) {
-    const ms = () => {
-      const m = new Map();
-      return {
-        get length() { return m.size; },
-        key(i) { return Array.from(m.keys())[i] ?? null; },
-        getItem(k) { return m.has(String(k)) ? m.get(String(k)) : null; },
-        setItem(k, v) { m.set(String(k), String(v)); },
-        removeItem(k) { m.delete(String(k)); },
-        clear() { m.clear(); }
-      };
+    const postTop = (msg, transfer) => {
+      if (typeof window.__clPostToTop === 'function') {
+        window.__clPostToTop(msg, transfer);
+      } else {
+        try { window.top.postMessage(msg, '*', transfer); } catch (_) {}
+      }
     };
-    try {
-      window.localStorage.getItem('_cp');
-    } catch (_) {
-      const a = ms(), b = ms();
-      Object.defineProperty(window, 'localStorage', { configurable: true, get: () => a });
-      Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => b });
+    if (IC.initialHash && location.hash !== IC.initialHash) {
+      try { location.hash = IC.initialHash; } catch (_) {}
     }
-    const fakeFrame = { dataset: { gameBase: IC.baseHref } };
-    try {
-      Object.defineProperty(window, 'frameElement', { configurable: true, get: () => fakeFrame });
-    } catch (_) {}
+    // 极少数完全无 WebGL1/WebGL2 的环境打开魁地奇赛场时，提供一键切入 2D 手绘校园导览的出口按钮
+    window.addEventListener('DOMContentLoaded', () => {
+      const startup = document.getElementById('startup');
+      if (!startup) return;
+      const enhanceFallback = () => {
+        const reloadBtn = document.getElementById('reload');
+        if (!reloadBtn) return;
+        const msg = document.getElementById('loadMsg');
+        if (msg && /MicroMessenger|QQ\//i.test(navigator.userAgent || '') && !msg.textContent.includes('默认浏览器')) {
+          msg.textContent += '（若在微信／QQ 内受限，可点右上角 ··· 选择「在默认浏览器中打开」，或点下方「返回校园」体验 2D 手绘导览）';
+        }
+        const nativeLeave = document.getElementById('leaveBad');
+        if (nativeLeave) {
+          if (nativeLeave.textContent === '返回校园') nativeLeave.textContent = '返回校园（2D 手绘导览）';
+          return;
+        }
+        if (document.getElementById('leaveBad2D')) return;
+        const btn = document.createElement('button');
+        btn.id = 'leaveBad2D';
+        btn.className = 'plain';
+        btn.type = 'button';
+        btn.textContent = '返回校园（2D 手绘导览）';
+        btn.onclick = () => postTop({ type: 'sj-flight-exit' });
+        reloadBtn.insertAdjacentElement('afterend', btn);
+      };
+      const mo = new MutationObserver(enhanceFallback);
+      mo.observe(startup, { childList: true, subtree: true });
+      setTimeout(enhanceFallback, 800);
+    });
     const fixInvite = (text) => {
       try {
         const s = String(text || '');
@@ -241,7 +261,7 @@
       }
       navigator.clipboard.writeText = async (txt) => {
         const fixed = fixInvite(txt);
-        window.top.postMessage({ __cp: 'clip-write', text: String(fixed || '') }, '*');
+        postTop({ __cp: 'clip-write', text: String(fixed || '') });
       };
     } catch (_) {}
     const origFetch = window.fetch.bind(window);
@@ -275,7 +295,7 @@
           this._ls = { open: new Set(), message: new Set(), close: new Set(), error: new Set() };
           this._id = seq++;
           socks.set(this._id, this);
-          window.top.postMessage({ __cp: 'ws-open', id: this._id, url: this.url }, '*');
+          postTop({ __cp: 'ws-open', id: this._id, url: this.url });
         }
         addEventListener(t, fn) { if (this._ls[t] && typeof fn === 'function') this._ls[t].add(fn); }
         removeEventListener(t, fn) { if (this._ls[t]) this._ls[t].delete(fn); }
@@ -287,14 +307,14 @@
         send(data) {
           if (this.readyState !== 1) return;
           if (typeof data === 'string') {
-            window.top.postMessage({ __cp: 'ws-send', id: this._id, text: data }, '*');
+            postTop({ __cp: 'ws-send', id: this._id, text: data });
           }
         }
         close(code = 1000, reason = '') {
           if (this.readyState >= 2) return;
           this.readyState = 3;
           socks.delete(this._id);
-          window.top.postMessage({ __cp: 'ws-close', id: this._id, code, reason }, '*');
+          postTop({ __cp: 'ws-close', id: this._id, code, reason });
           this._emit('close', { type: 'close', code, reason, wasClean: true });
         }
       }
@@ -334,12 +354,17 @@
   }
 
   function patchSkyHtml(skyHtml, options) {
+    const extraConnect = options.socketUrl ? ['wss:', 'ws:'] : [];
+    const vaultHead = (window.ClassLiveSandboxGL && window.ClassLiveSandboxGL.buildInnerHeadTags)
+      ? window.ClassLiveSandboxGL.buildInnerHeadTags({ fakeFrameBase: options.baseHref, extraConnect })
+      : '';
     const innerCfg = JSON.stringify({
       baseHref: options.baseHref,
       shareToken: options.shareToken || '',
-      socketUrl: options.socketUrl || ''
+      socketUrl: options.socketUrl || '',
+      initialHash: options.initialHash || ''
     }).replace(/<\//g, '<\\/');
-    const scriptTag = `<script>(${innerShimRuntime.toString()})(${innerCfg});<\/script>`;
+    const scriptTag = vaultHead + `<script>(${innerShimRuntime.toString()})(${innerCfg});<\/script>`;
     const headPos = skyHtml.indexOf('<head>');
     if (headPos < 0) throw new Error('未找到魁地奇赛场页面头部标记');
     let patched = skyHtml.slice(0, headPos + 6) + scriptTag + skyHtml.slice(headPos + 6);
@@ -350,33 +375,42 @@
   }
 
   function buildOuterShim(options) {
+    const extraConnect = options.socketUrl ? ['wss:', 'ws:'] : [];
+    const vaultHead = (window.ClassLiveSandboxGL && window.ClassLiveSandboxGL.buildInnerHeadTags)
+      ? window.ClassLiveSandboxGL.buildInnerHeadTags({ fakeFrameBase: '', extraConnect })
+      : '';
+    const vaultFnSrc = (window.ClassLiveSandboxGL && window.ClassLiveSandboxGL.buildRuntimeFnSource)
+      ? window.ClassLiveSandboxGL.buildRuntimeFnSource()
+      : '';
     const cfgJson = JSON.stringify({
       mode: options.mode,
       baseHref: options.baseHref,
       shareToken: options.shareToken || '',
       socketUrl: options.socketUrl || '',
-      innerFn: innerShimRuntime.toString()
+      campus: options.campus || '',
+      initialHash: options.initialHash || '',
+      innerFn: innerShimRuntime.toString(),
+      vaultFn: vaultFnSrc
     }).replace(/<\//g, '<\\/');
 
-    return `<script>(function(){
+    return vaultHead + `<script>(function(){
 "use strict";
 const CFG = ${cfgJson};
-const makeStore = () => {
-  const m = new Map();
-  return {
-    get length(){ return m.size; },
-    key(i){ return Array.from(m.keys())[i] ?? null; },
-    getItem(k){ return m.has(String(k)) ? m.get(String(k)) : null; },
-    setItem(k, v){ m.set(String(k), String(v)); },
-    removeItem(k){ m.delete(String(k)); },
-    clear(){ m.clear(); }
-  };
+const postTop = (msg, transfer) => {
+  if (typeof window.__clPostToTop === "function") window.__clPostToTop(msg, transfer);
+  else { try { window.top.postMessage(msg, "*", transfer); } catch (_) {} }
 };
-try { window.localStorage.getItem("_cp"); } catch (_) {
-  const ls = makeStore(), ss = makeStore();
-  Object.defineProperty(window, "localStorage", { configurable: true, get: () => ls });
-  Object.defineProperty(window, "sessionStorage", { configurable: true, get: () => ss });
+window.__clInitialCampus = CFG.campus || "";
+if (CFG.initialHash && location.hash !== CFG.initialHash) {
+  try { location.hash = CFG.initialHash; } catch (_) {}
 }
+document.addEventListener("click", (ev) => {
+  const link = ev.target && ev.target.closest ? ev.target.closest("#cnSite, #sjSite") : null;
+  if (!link) return;
+  ev.preventDefault();
+  if (link.getAttribute("aria-current") === "page") return;
+  postTop({ __cp: "switch-campus", campus: link.id === "cnSite" ? "changning" : "songjiang" });
+}, true);
 window.addEventListener("message", (ev) => {
   const d = ev.data;
   if (!d || d.__cp !== "outer-hash") return;
@@ -394,17 +428,22 @@ window.addEventListener("hashchange", () => {
     const u = new URL(currentBaseHref);
     u.hash = location.hash || "";
     currentBaseHref = u.href;
-    window.top.postMessage({ __cp: "sync-top-hash", hash: location.hash || "" }, "*");
+    postTop({ __cp: "sync-top-hash", hash: location.hash || "" });
   } catch (_) {}
 });
 
 function buildInnerShim(baseHref) {
+  const connectSrc = "blob: data: https://startree.invalid" + (CFG.socketUrl ? " wss: ws:" : "");
+  const innerCsp = "<meta http-equiv=\\"Content-Security-Policy\\" content=\\"default-src 'self' blob: data:; script-src 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval' blob: data:; style-src 'unsafe-inline' blob: data:; img-src data: blob:; media-src data: blob: mediastream:; font-src data: blob:; worker-src blob:; frame-src blob: about:; connect-src " + connectSrc + "; object-src 'none'; form-action 'none'\\">";
+  const vaultCfg = JSON.stringify({ fakeFrameBase: baseHref }).replace(/<\\//g, "<\\\\/");
+  const vaultScript = CFG.vaultFn ? "<script>(" + CFG.vaultFn + ")(" + vaultCfg + ");<\\/script>" : "";
   const innerCfg = JSON.stringify({
     baseHref: baseHref,
     shareToken: CFG.shareToken,
-    socketUrl: CFG.socketUrl
+    socketUrl: CFG.socketUrl,
+    initialHash: location.hash || ""
   }).replace(/<\\//g, "<\\\\/");
-  return "<script>(" + CFG.innerFn + ")(" + innerCfg + ");<\\/script>";
+  return innerCsp + vaultScript + "<script>(" + CFG.innerFn + ")(" + innerCfg + ");<\\/script>";
 }
 
 const desc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "srcdoc");
@@ -1308,72 +1347,79 @@ if (desc && typeof desc.set === "function") {
       return out;
     }
 
-    async function buildFullCampusBlobUrl(preloadedParts, baseHref) {
-      const parts = preloadedParts || await downloadTasks(
-        [...sharedMeta, tplMeta],
-        '正在加载三维校园与贴图资源（首次加载后自动缓存，下次秒开）……'
-      );
-      setProgress(92, '正在解压三维模型与初始化 WebGL 引擎……', '即将进入');
-      const sharedParts = parts.slice(0, sharedMeta.length);
-      const tplPart = [parts[sharedMeta.length]];
-      const [sharedText, tplJsonText] = await Promise.all([
-        gunzipToText(sharedParts),
-        gunzipToText(tplPart)
-      ]);
-      parts.length = 0;
-      const sharedList = sharedText.split('\n');
-      const tpl = JSON.parse(tplJsonText);
-      const texts = tpl.texts || [];
-      const indices = tpl.idx || [];
-      const out = new Array(indices.length * 2 + 1);
-      let p = 0;
-      for (let i = 0; i < indices.length; i++) {
-        out[p++] = texts[i];
-        out[p++] = sharedList[indices[i]];
+    let cachedRawCampusHtml = '';
+    async function buildFullCampusSrcdoc(preloadedParts, baseHref, campusOverride, hashOverride) {
+      if (!cachedRawCampusHtml) {
+        const parts = preloadedParts || await downloadTasks(
+          [...sharedMeta, tplMeta],
+          '正在加载三维校园与贴图资源（首次加载后自动缓存，下次秒开）……'
+        );
+        setProgress(92, '正在解压三维模型与初始化 WebGL 引擎……', '即将进入');
+        const sharedParts = parts.slice(0, sharedMeta.length);
+        const tplPart = [parts[sharedMeta.length]];
+        const [sharedText, tplJsonText] = await Promise.all([
+          gunzipToText(sharedParts),
+          gunzipToText(tplPart)
+        ]);
+        parts.length = 0;
+        const sharedList = sharedText.split('\n');
+        const tpl = JSON.parse(tplJsonText);
+        const texts = tpl.texts || [];
+        const indices = tpl.idx || [];
+        const out = new Array(indices.length * 2 + 1);
+        let p = 0;
+        for (let i = 0; i < indices.length; i++) {
+          out[p++] = texts[i];
+          out[p++] = sharedList[indices[i]];
+        }
+        out[p] = texts[texts.length - 1];
+        cachedRawCampusHtml = out.join('').replace(
+          'pq.searchParams.get("campus")==="changning"',
+          '(window.__clInitialCampus==="changning"||pq.searchParams.get("campus")==="changning")'
+        );
       }
-      out[p] = texts[texts.length - 1];
-      let fullHtml = out.join('');
-      const headPos = fullHtml.indexOf('<head>');
+      const headPos = cachedRawCampusHtml.indexOf('<head>');
       if (headPos < 0) throw new Error('未找到网页头部标记');
       const shim = buildOuterShim({
         mode: MODE,
         baseHref,
         shareToken,
-        socketUrl
+        socketUrl,
+        campus: campusOverride || '',
+        initialHash: hashOverride || ''
       });
-      const injected = fullHtml.slice(0, headPos + 6) + shim + fullHtml.slice(headPos + 6);
-      fullHtml = '';
-      return URL.createObjectURL(new Blob([injected], { type: 'text/html;charset=utf-8' }));
+      return cachedRawCampusHtml.slice(0, headPos + 6) + shim + cachedRawCampusHtml.slice(headPos + 6);
     }
 
-    let blobUrl = '';
+    let initialSrcdoc = '';
     let workerCodeText = '';
     let stageMode = useFastSky ? 'fast-sky' : 'full-campus';
     let revoked = false;
+    const initialCampus = qs.get('campus') === 'changning' ? 'changning' : '';
 
     try {
       if (useFastSky) {
         const fastTasks = [skyMeta, ...(workerMeta ? [workerMeta] : [])];
         const fastParts = await downloadTasks(fastTasks, '正在加载松江魁地奇三维飞行赛场（首次加载后自动缓存，下次秒开）……');
-        setProgress(92, '正在初始化松江魁地奇飞行赛场与联机引擎……', '即将进入');
+        setProgress(92, '正在初始化松江魁地奇三维飞行赛场与联机引擎……', '即将进入');
         const skyRawHtml = await gunzipToText([fastParts[0]]);
         if (workerMeta) {
           workerCodeText = await gunzipToText([fastParts[1]]);
         }
         fastParts.length = 0;
-        const patchedSky = patchSkyHtml(skyRawHtml, {
+        initialSrcdoc = patchSkyHtml(skyRawHtml, {
           baseHref: location.href,
           shareToken,
-          socketUrl
+          socketUrl,
+          initialHash
         });
-        blobUrl = URL.createObjectURL(new Blob([patchedSky], { type: 'text/html;charset=utf-8' }));
       } else {
         const allTasks = [...sharedMeta, tplMeta, ...(workerMeta ? [workerMeta] : [])];
         const results = await downloadTasks(allTasks, '正在加载三维校园与贴图资源（首次加载后自动缓存，下次秒开）……');
         if (workerMeta) {
           workerCodeText = await gunzipToText([results.pop()]);
         }
-        blobUrl = await buildFullCampusBlobUrl(results, location.href);
+        initialSrcdoc = await buildFullCampusSrcdoc(results, location.href, initialCampus, initialHash);
       }
     } catch (err) {
       showBlocked('三维场景加载未完成', String((err && err.message) || '网络中断，部分资源未下载完成，已下载的分片已保存在本机，点击重试即可继续。'), [
@@ -1387,12 +1433,13 @@ if (desc && typeof desc.set === "function") {
 
     const revokeNow = (reason) => {
       revoked = true;
+      cachedRawCampusHtml = '';
       if (mpEngine) { mpEngine.destroy(); mpEngine = null; }
       if (stageEl) {
+        stageEl.removeAttribute('srcdoc');
         stageEl.src = 'about:blank';
         stageEl.hidden = true;
       }
-      if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch (_) {} blobUrl = ''; }
       const rotated = reason === 'rotated' || reason === 'invalid';
       showBlocked(
         rotated ? '分享链接已被老师更换' : '老师已停止本次分享',
@@ -1400,9 +1447,6 @@ if (desc && typeof desc.set === "function") {
         []
       );
     };
-    window.addEventListener('pagehide', () => {
-      if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch (_) {} blobUrl = ''; }
-    });
 
     if (MODE === 'quidditch' && !socketUrl) {
       mpEngine = createMultiplayerEngine({
@@ -1444,19 +1488,16 @@ if (desc && typeof desc.set === "function") {
         setProgress(10, '正在进入松江与长宁双校区三维实景……', '按需加载校园模型');
         (async () => {
           try {
-            const nextBlobUrl = await buildFullCampusBlobUrl(null, location.href);
-            if (revoked) { try { URL.revokeObjectURL(nextBlobUrl); } catch (_) {} return; }
-            const prevUrl = blobUrl;
-            blobUrl = nextBlobUrl;
+            const nextSrcdoc = await buildFullCampusSrcdoc(null, location.href, '', '');
+            if (revoked) return;
             stageMode = 'full-campus';
             setProgress(98, '正在启动三维校园画布……', '完成');
             stageEl.onload = () => {
-              if (prevUrl) { try { URL.revokeObjectURL(prevUrl); } catch (_) {} }
               setProgress(100, '已进入校园', '100%');
               if (shellEl) shellEl.classList.add('is-done');
               try { stageEl.focus(); } catch (_) {}
             };
-            stageEl.src = blobUrl;
+            stageEl.srcdoc = nextSrcdoc;
           } catch (err) {
             stageMode = 'fast-sky';
             showBlocked('返回三维校园失败', String((err && err.message) || '校园资源加载中断，请刷新重试。'), [{ label: '刷新重试', act: 'reload' }]);
@@ -1466,6 +1507,28 @@ if (desc && typeof desc.set === "function") {
       }
 
       if (typeof d.__cp !== 'string') return;
+      if (d.__cp === 'switch-campus' && stageMode === 'full-campus' && stageEl && ev.source === stageEl.contentWindow) {
+        const nextCampus = d.campus === 'changning' ? 'changning' : '';
+        try {
+          const u = new URL(location.href);
+          if (nextCampus) u.searchParams.set('campus', 'changning');
+          else u.searchParams.delete('campus');
+          u.hash = '';
+          history.replaceState(null, '', u.pathname + u.search);
+        } catch (_) {}
+        (async () => {
+          try {
+            const nextSrcdoc = await buildFullCampusSrcdoc(null, location.href, nextCampus, '');
+            if (revoked) return;
+            stageEl.onload = () => {
+              if (shellEl) shellEl.classList.add('is-done');
+              try { stageEl.focus(); } catch (_) {}
+            };
+            stageEl.srcdoc = nextSrcdoc;
+          } catch (_) {}
+        })();
+        return;
+      }
       if (d.__cp === 'clip-write') {
         const text = String(d.text || '').slice(0, 360);
         if (!text.startsWith(location.origin + '/campus/quidditch/')) return;
@@ -1493,14 +1556,19 @@ if (desc && typeof desc.set === "function") {
     });
 
     setProgress(98, '正在启动三维渲染画布……', '完成');
+    if (window.ClassLiveSandboxGL && typeof window.ClassLiveSandboxGL.sealHostWindow === 'function') {
+      window.ClassLiveSandboxGL.sealHostWindow();
+    }
     stageEl.hidden = false;
+    void stageEl.offsetWidth;
     stageEl.onload = () => {
       setProgress(100, '已进入校园', '100%');
       if (shellEl) shellEl.classList.add('is-done');
       if (backEl) backEl.hidden = false;
       try { stageEl.focus(); } catch (_) {}
     };
-    stageEl.src = useFastSky ? blobUrl : (blobUrl + initialHash);
+    stageEl.srcdoc = initialSrcdoc;
+    initialSrcdoc = '';
   }
 
   boot();

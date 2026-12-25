@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' blob:; img-src 'self' data: blob:; media-src 'self' data: blob: mediastream:; font-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https: blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval' blob: data:; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' data: blob:; media-src 'self' data: blob: mediastream:; font-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob: about:; connect-src 'self' https: blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="theme-color" content="#030b1c">
   <title>A gift from Ray · 星夜圣诞树</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='%23f6cd8a'%3E%3Cpath d='M18 1l4 12 13 .4-10 7.7L28.5 34 18 26l-10.5 8L11 21 1 13.4l13-.4z'/%3E%3C/svg%3E">
@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <iframe id="startree-stage" sandbox="allow-scripts" allow="fullscreen" title="A gift from Ray · 星夜圣诞树" hidden></iframe>
+  <iframe id="startree-stage" allow="fullscreen; autoplay" title="A gift from Ray · 星夜圣诞树" hidden></iframe>
   <div class="st-shell" data-st-shell>
     <div class="st-card">
       <span class="st-badge">✦ A gift from Ray · 星夜圣诞树</span>
@@ -61,7 +61,8 @@
   </div>
   <script>window.CLASS_LIVE_CONFIG = {"provider": "cloudbase", "env": "courselearning-d4gmetucqc52de2d4", "region": "ap-shanghai", "startreeMode": "share"};</script>
   <script src="/js/cloudbase-js-sdk-3.10.1.js"></script>
-  <script src="/js/live-core.js?v=9e49f4ab09"></script>
-  <script src="/js/live-startree.js?v=9e49f4ab09"></script>
+  <script src="/js/live-core.js?v=def3176b10"></script>
+  <script src="/js/live-sandbox-gl.js?v=def3176b10"></script>
+  <script src="/js/live-startree.js?v=def3176b10"></script>
 </body>
 </html>
