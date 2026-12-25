@@ -1726,7 +1726,7 @@
       return `<div class="tw-mood-row"><span class="tw-mood-room">${esc(roomName.get(id) || '这堂课')}</span>`
         + `<span class="tw-mood-bar" role="img" aria-label="笑脸 ${up} 人次，不高兴 ${down} 人次"><i class="is-up" style="width:${share}%"></i><i class="is-down" style="width:${n ? 100 - share : 0}%"></i></span>`
         + `<span class="tw-mood-num">😊 ${up} 人次 · ☹️ ${down} 人次${n ? `<small>笑脸 ${share}%</small>` : ''}</span></div>`;
-    }).join('') || `<small>还没有同学选。学生在${PLAIN ? '每次课页面最后' : '“课后心得”的 ① 前面'}点笑脸或不高兴的脸，每人每堂课一票、选了不能改。</small>`);   // 2026-12-09 起两门课挪到课后心得
+    }).join('') || '<small>还没有同学选。学生在“课后心得”的 ① 前面点笑脸或不高兴的脸，每人每堂课一票、选了不能改。</small>');   // 2026-12-25 起研究生课同样挪入课后心得
     if (box.innerHTML !== html) box.innerHTML = html;
   }
   // 建议是针对一堂课的：习经一个案例（两课时）就是一次课，政经一个案例一次课，用案例标明是哪次课
@@ -9664,7 +9664,7 @@
     }
     I.tableView(cA, ['日期', '课堂', '到课', '到课率', '请假', '没来也没请假'], attendRows.map((r) => [r.l.day, r.l.room.name, r.n, `${r.rate}%`, r.leave, Math.max(0, total - r.n - r.leave)]));
     // 1b 课堂感受（笑脸）
-    const cB = card(grid, '课堂感受', `${PLAIN ? '建议箱上方' : '课后心得的 ① 前面'}“上完这堂课，你感觉怎么样？”：右边是开心、左边是不开心的人数（匿名，只有人数）。`);
+    const cB = card(grid, '课堂感受', '课后心得的 ① 前面“上完这堂课，你感觉怎么样？”：右边是开心／有收获、左边是不开心／没跟上的人数（匿名，只有人数）。');
     const hostB = document.createElement('div'); cB.appendChild(hostB);
     const moodRows = lessons.map((l) => {
       const rows = L.moods.filter((m) => String(m.classroom) === String(l.room.id));
@@ -10086,8 +10086,8 @@
       ['匿名', '这里和导出文件里只有内容和提交时间（2026-11-24 以前的建议只记了日期），看不到是谁写的。'],
     ]);
     setIntro('reflect', '学生在每次课提交的“这堂课感觉怎么样”与课后心得统计。', [
-      ['这堂课感觉怎么样', '学生在每次课页面最后点笑脸或不高兴的脸，每人每堂课一票、选了不能改，这里只显示人数，看不到是谁选的。'],
-      ['印象最深与掌握情况', '如有概念心得，这里统计各概念的印象最深人数、掌握情况以及每位同学的心得，可按课堂切换或导出 Excel。'],
+      ['这堂课感觉怎么样', '学生在每次课“课后心得”的 ① 前面点有收获或没跟上，每人每堂课一票、选了不能改，这里只显示人数，看不到是谁选的。'],
+      ['印象最深与掌握情况', '统计本课各核心要点的印象最深人数、掌握情况（掌握了／基本懂／还没懂）以及每位同学的心得，可按课堂切换或导出 Excel。'],
       ['隐藏姓名', '给别人看时用，和“学情分析”的“隐藏姓名”是同一个开关。'],
     ]);
     const plainCss = document.createElement('style');
@@ -10132,7 +10132,11 @@
     if (!room || isExtra(room.chapter)) return [];
     if (CONCEPT) {
       const unit = unitMap.get(room.chapter);
-      return unit ? [{ no: String(unit.number).padStart(2, '0'), title: unit.title, items: (unit.concepts || []).map((k, i) => ({ id: k.id, label: `概念 ${i + 1} · ${k.name}` })) }] : [];
+      if (!unit) return [];
+      const list = unit.concepts || [];
+      if (PLAIN && !list.length) return [];
+      const prefix = PLAIN ? '要点' : '概念';
+      return [{ no: String(unit.number).padStart(2, '0'), title: unit.title, items: list.map((k, i) => ({ id: k.id, label: `${prefix} ${i + 1} · ${k.name}` })) }];
     }
     const chapter = chapterMap.get(room.chapter);
     const only = Number(room.case_no) || 0;
@@ -10226,13 +10230,14 @@
         const top = c.items.slice().sort((a, b) => st.picks.get(b.id) - st.picks.get(a.id))[0];
         const topText = top && st.picks.get(top.id) ? `${top.label}（${st.picks.get(top.id)} 人）` : '—';
         const weakText = st.weak.length ? `${st.weak[0].it.label}（还没懂 ${st.weak[0].m[2]} 人）` : '—';
-        lines.push([room.name, `案例 ${c.no} ${c.title}`, list.length, total ? Math.round(list.length / total * 100) : '', topText, weakText]);
-        return `<tr data-rf-go="${esc(room.id)}" tabindex="0"><td>${esc(room.name)}</td><td>案例 ${esc(c.no)} · ${esc(c.title)}</td><td class="num">${list.length}${total ? ` <small>（${Math.round(list.length / total * 100)}%）</small>` : ''}</td>`
+        const caseLabel = PLAIN ? `第${Number(c.no)}次课 · ${c.title}` : `案例 ${c.no} · ${c.title}`;
+        lines.push([room.name, PLAIN ? `第${Number(c.no)}次课 ${c.title}` : `案例 ${c.no} ${c.title}`, list.length, total ? Math.round(list.length / total * 100) : '', topText, weakText]);
+        return `<tr data-rf-go="${esc(room.id)}" tabindex="0"><td>${esc(room.name)}</td><td>${esc(caseLabel)}</td><td class="num">${list.length}${total ? ` <small>（${Math.round(list.length / total * 100)}%）</small>` : ''}</td>`
           + `<td>${esc(topText)}</td><td>${esc(weakText)}</td></tr>`;
       }).join('')).join('');
-      card.insertAdjacentHTML('beforeend', `<div class="tw-scroll"><table class="tw-table rf-overview"><thead><tr><th>课堂</th><th>案例</th><th>写了心得</th><th>印象最深最多的</th><th>还没懂最多的</th></tr></thead>`
+      card.insertAdjacentHTML('beforeend', `<div class="tw-scroll"><table class="tw-table rf-overview"><thead><tr><th>课堂</th><th>${PLAIN ? '课次' : '案例'}</th><th>写了心得</th><th>印象最深最多的</th><th>还没懂最多的</th></tr></thead>`
         + `<tbody>${html || '<tr><td colspan="5" class="empty">本班还没有课堂。</td></tr>'}</tbody></table></div>`);
-      rfState.export = { name: '全部课堂', sheets: [{ name: '各次课', rows: [['课堂', '案例', '写了心得（人）', '占点名册（%）', '印象最深最多的', '还没懂最多的']].concat(lines), widths: [26, 30, 14, 12, 36, 36] }] };
+      rfState.export = { name: '全部课堂', sheets: [{ name: '各次课', rows: [['课堂', PLAIN ? '课次' : '案例', '写了心得（人）', '占点名册（%）', '印象最深最多的', '还没懂最多的']].concat(lines), widths: [26, 30, 14, 12, 36, 36] }] };
       return;
     }
     const room = rooms.find((item) => String(item.id) === pick);
@@ -10251,17 +10256,18 @@
         { label: '写了心得', value: `${list.length} 人`, note: total ? `占点名册 ${Math.round(list.length / total * 100)}%` : '' },
         { label: '选了印象最深', value: `${list.filter((row) => label.has(row.pick)).length} 人` },
         { label: '写了几句心得', value: `${texts.length} 人`, note: texts.length ? `平均 ${Math.round(texts.reduce((t, row) => t + Array.from(String(row.body).trim()).length, 0) / texts.length)} 字` : '' },
-        { label: '还没懂最多', value: st.weak.length ? st.weak[0].it.label.replace(/^概念 \d+ · |^Q\d+ · /, '') : '—', note: st.weak.length ? `还没懂 ${st.weak[0].m[2]} 人` : '' },
+        { label: '还没懂最多', value: st.weak.length ? st.weak[0].it.label.replace(/^(?:概念|要点) \d+ · |^Q\d+ · /, '') : '—', note: st.weak.length ? `还没懂 ${st.weak[0].m[2]} 人` : '' },
       ]).classList.add('is-wide');
       const add = (title, sub, wide) => { const box = I.card(grid, title, sub, wide); const host = document.createElement('div'); box.appendChild(host); return [box, host]; };
-      const [c1, h1] = add('印象最深的概念', '每个概念被选为“印象最深”的人数（每人选一个）。');
+      const itemTerm = PLAIN ? '要点' : '概念';
+      const [c1, h1] = add(`印象最深的${itemTerm}`, `每个${itemTerm}被选为“印象最深”的人数（每人选一个）。`);
       I.bars(h1, c1, c.items.map((it, i) => ({ label: it.label, value: st.picks.get(it.id), text: `${st.picks.get(it.id)} 人`, color: I.cat[i % I.cat.length] })),
-        { labelMax: 220, aria: '印象最深的概念横条图', empty: '还没有同学选印象最深的概念。' });
-      I.tableView(c1, ['概念', '选为印象最深（人）'], c.items.map((it) => [it.label, st.picks.get(it.id)]));
-      const [c2, h2] = add('每个概念掌握得怎么样', '学生自己打的分：掌握了、基本懂、还没懂各几人；悬停看具体人数。');
+        { labelMax: 220, aria: `印象最深的${itemTerm}横条图`, empty: `还没有同学选印象最深的${itemTerm}。` });
+      I.tableView(c1, [itemTerm, '选为印象最深（人）'], c.items.map((it) => [it.label, st.picks.get(it.id)]));
+      const [c2, h2] = add(`每个${itemTerm}掌握得怎么样`, '学生自己打的分：掌握了、基本懂、还没懂各几人；悬停看具体人数。');
       I.keys(h2, LV);
-      I.splitBars(h2, c2, c.items.map((it) => ({ label: it.label, values: st.marks.get(it.id), lines: [it.label] })), LV, { unit: ' 人', aria: '每个概念掌握情况分段横条图', empty: '还没有同学给掌握情况打分。' });
-      I.tableView(c2, ['概念', '掌握了', '基本懂', '还没懂'], c.items.map((it) => [it.label, ...st.marks.get(it.id)]));
+      I.splitBars(h2, c2, c.items.map((it) => ({ label: it.label, values: st.marks.get(it.id), lines: [it.label] })), LV, { unit: ' 人', aria: `每个${itemTerm}掌握情况分段横条图`, empty: '还没有同学给掌握情况打分。' });
+      I.tableView(c2, [itemTerm, '掌握了', '基本懂', '还没懂'], c.items.map((it) => [it.label, ...st.marks.get(it.id)]));
       const [c3] = add('需要再讲讲', '“还没懂”占的比例从高到低；下次课可以先补一补，或者换个例子讲。', true);
       c3.insertAdjacentHTML('beforeend', st.weak.length
         ? `<ol class="rf-weak">${st.weak.map(({ it, m }) => `<li><b>${esc(it.label)}</b><span>还没懂 ${m[2]} 人、基本懂 ${m[1]} 人、掌握了 ${m[0]} 人（${m[0] + m[1] + m[2]} 人打了分）</span></li>`).join('')}</ol>`
@@ -10275,11 +10281,11 @@
           + `<td class="rf-marks">${c.items.map((it) => `<span><em>${esc(it.label.replace(/ · .*/, ''))}</em>${chip((row.marks || {})[it.id])}</span>`).join('')}</td>`
           + `<td class="rf-text">${esc(String(row.body || '').trim()) || '<span class="tw-sub">（没写）</span>'}</td><td class="tw-nowrap">${esc(rfWhen(row.updated_at))}</td></tr>`).join('')
           || `<tr><td colspan="5" class="empty">${query ? '没有找到。' : '还没有同学交心得。'}</td></tr>`) + '</tbody></table></div>');
-      sheets.push({ name: `案例${c.no}`, rows: [['姓名', '学号', '印象最深', ...c.items.map((it) => it.label), '心得', '字数', '保存时间']]
+      sheets.push({ name: PLAIN ? `第${Number(c.no)}次课` : `案例${c.no}`, rows: [['姓名', '学号', '印象最深', ...c.items.map((it) => it.label), '心得', '字数', '保存时间']]
         .concat(list.map((row) => [nameOf(row.sid), insPrivacy.on ? '••••' : String(row.sid), label.get(row.pick) || '', ...c.items.map((it) => { const lv = LV.find((x) => x.v === Number((row.marks || {})[it.id])); return lv ? lv.name : ''; }),
           String(row.body || '').trim(), Array.from(String(row.body || '').trim()).length, rfWhen(row.updated_at)])), widths: [12, 16, 26, ...c.items.map(() => 14), 60, 8, 14] });
     });
-    if (!cases.length) I.empty(grid, '这个课堂没有课后心得（期中考查作业的课堂不设）。');
+    if (!cases.length) I.empty(grid, PLAIN ? '这个课堂不设课后心得（期中经营模拟不设）。' : '这个课堂没有课后心得（期中考查作业的课堂不设）。');
     rfState.export = { name: room.name, sheets };
   }
   function addReflectStyle() {

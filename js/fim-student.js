@@ -1331,12 +1331,304 @@
     try { await backend.rpc('ck_ping', { p_classroom: room }); } catch (error) { if (notReady(error)) pingOff = true; }
   }
 
-  // ---------- 课次页底部的“这堂课感觉怎么样”与内嵌匿名建议箱
+  // ---------- 课后心得（2026-12-25 阶段 435）：课堂感受（笑脸双卡）＋ ① 印象最深 ＋ ② 逐项掌握情况 ＋ ③ 心得感悟（全部完成方可递交，不含修仙元素）
+  function setupReflection() {
+    const box = $('[data-reflect]');
+    if (!box) return;
+    const caseNo = String(box.dataset.case || '').padStart(2, '0');
+    const draftKey = `fim-reflect:${who}:${caseNo}`;
+    const moodWrap = $('[data-rf-mood]', box);
+    const moodGrid = $('[data-mood]', box);
+    const moodState = $('[data-mood-state]', box);
+    const pickSet = $('[data-rf-pick]', box);
+    const radios = $$('input[type="radio"]', pickSet || box);
+    const marksSet = $('[data-rf-marks]', box);
+    const markRows = $$('[data-rf-item]', marksSet || box);
+    const textWrap = $('[data-rf-text-wrap]', box);
+    const ta = $('[data-rf-text]', box);
+    const lenEl = $('[data-rf-len]', box);
+    const saveBtn = $('[data-rf-save]', box);
+    const stateEl = $('[data-rf-state]', box);
+    const tipOf = (k) => $(`[data-rf-tip="${k}"]`, box);
+    ['keydown', 'keyup', 'keypress'].forEach((type) => box.addEventListener(type, (event) => event.stopPropagation()));
+
+    const solidReflect = (s) => String(s || '').replace(/^(【[^】]{1,12}】\s*)+/, '').replace(/[\s!-\/:-@\[-`{-~\u00a1-\u00bf\u2000-\u2bff\u3000-\u303f\ufe10-\ufe6f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\uffe0-\uffee\u{1f000}-\u{1faff}]/gu, '');
+    const fmtClock = (iso) => {
+      const d = new Date(iso || Date.now());
+      return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+
+    // 课堂感受（与本科课后心得保持一致：每堂课一票、选了不能改）
+    const MOOD_NAME = { 1: '有收获', '-1': '没跟上' };
+    const mood = { mine: 0, ready: false, sending: false };
+    const moodAllowed = Boolean(joined && !LOCAL_ONLY && !viewing);
+    const paintMood = () => {
+      if (!moodWrap) return;
+      $$('[data-mood-v]', moodWrap).forEach((b) => {
+        const on = Number(b.dataset.moodV) === mood.mine;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', String(on));
+        b.disabled = !moodAllowed || !mood.ready || mood.sending || mood.mine !== 0;
+      });
+      moodWrap.classList.toggle('is-done', mood.mine !== 0);
+      if (moodGrid) moodGrid.classList.toggle('is-done', mood.mine !== 0);
+    };
+    if (moodWrap) {
+      if (!moodAllowed) {
+        if (moodState) {
+          moodState.textContent = PREVIEW ? '教师测试页：课堂感受仅在正式学生进入本堂课后开放投票。'
+            : AUDIT ? '旁听身份不参与课堂感受统计，下面 ①—③ 的心得可在本机填写保存。'
+              : viewing ? '往期课堂只能查看，不能投票或保存心得。'
+                : '从“我的课堂”进入本堂课后，即可点选课堂感受并把心得交给老师。';
+        }
+        paintMood();
+      } else {
+        const moodOpen = () => { if (!mood.ready) { mood.ready = true; paintMood(); } };
+        setTimeout(moodOpen, 8000);
+        backend.rpc('ck_my_mood', { p_classroom: room })
+          .then((value) => {
+            const was = Number(Array.isArray(value) ? value[0] : value) || 0;
+            if (was && !mood.mine) mood.mine = was;
+            mood.ready = true;
+            paintMood();
+            if (mood.mine && moodState) moodState.textContent = `这堂课你已经选过了：${MOOD_NAME[mood.mine] || ''}。`;
+          })
+          .catch(moodOpen);
+        moodWrap.addEventListener('click', async (event) => {
+          const btn = event.target.closest('[data-mood-v]');
+          if (!btn || mood.sending || !mood.ready || mood.mine !== 0 || !moodAllowed) return;
+          const want = Number(btn.dataset.moodV);
+          mood.sending = true;
+          paintMood();
+          try {
+            const res = await backend.rpc('ck_set_mood', { p_classroom: room, p_mood: want });
+            const st = res && res.status;
+            if (st === 'closed') { if (moodState) moodState.textContent = '课堂已停止，不能再选了。'; }
+            else if (st === 'login') { if (moodState) moodState.textContent = '请回“我的课堂”重新进入。'; }
+            else if (st === 'done') { mood.mine = Number(res.mood) || want; if (moodState) moodState.textContent = `这堂课你已经选过了：${MOOD_NAME[mood.mine] || ''}。`; }
+            else { mood.mine = want; if (moodState) moodState.textContent = `已记下，谢谢。这堂课你已经选过了：${MOOD_NAME[want]}。`; }
+          } catch (error) {
+            if (moodState) moodState.textContent = '没有记上，请稍后再试。';
+          } finally {
+            mood.sending = false;
+            paintMood();
+            clearFixedWarnings();
+          }
+        });
+      }
+    }
+
+    // ① 印象最深 + ② 掌握情况 + ③ 心得文本状态与本机草稿
+    const marks = {};
+    const readState = () => {
+      const checked = radios.find((r) => r.checked);
+      return {
+        pick: checked ? checked.value : null,
+        marks: { ...marks },
+        text: ta ? ta.value.trim() : '',
+      };
+    };
+    const saveDraft = () => save(draftKey, { ...readState(), rawText: ta ? ta.value : '' });
+    const paintCards = () => {
+      radios.forEach((r) => {
+        const card = r.closest('.fim-rf-card');
+        if (card) card.classList.toggle('is-on', r.checked);
+      });
+    };
+    const paintMarks = () => {
+      markRows.forEach((row) => {
+        const id = row.dataset.rfItem;
+        const val = marks[id];
+        $$('[data-rf-mark]', row).forEach((btn) => {
+          const on = val !== undefined && Number(btn.dataset.rfMark) === val;
+          btn.classList.toggle('is-on', on);
+          btn.setAttribute('aria-pressed', String(on));
+        });
+      });
+    };
+    const paintLen = () => {
+      if (lenEl && ta) lenEl.textContent = `${Array.from(ta.value).length} / 1000`;
+    };
+    const fillForm = (obj) => {
+      if (!obj || typeof obj !== 'object') return;
+      if (obj.pick) radios.forEach((r) => { r.checked = r.value === obj.pick; });
+      if (obj.marks && typeof obj.marks === 'object') {
+        Object.entries(obj.marks).forEach(([k, v]) => {
+          const n = Number(v);
+          if ([0, 1, 2].includes(n)) marks[k] = n;
+        });
+      }
+      if (ta && typeof (obj.rawText ?? obj.text) === 'string') ta.value = obj.rawText ?? obj.text;
+      paintCards();
+      paintMarks();
+      paintLen();
+    };
+
+    const isMoodMissing = () => Boolean(moodWrap && moodAllowed && mood.ready && mood.mine === 0 && !moodWrap.classList.contains('is-done'));
+    const getMissingMarks = (v) => {
+      const m = (v && v.marks) || {};
+      return markRows.filter((row) => ![0, 1, 2].includes(m[row.dataset.rfItem]));
+    };
+    const isTextMissing = (v) => Boolean(ta && !solidReflect(v ? v.text : ta.value).length);
+
+    function clearFixedWarnings() {
+      const v = readState();
+      if (moodWrap && !isMoodMissing()) { moodWrap.classList.remove('fim-rf-need'); const t = tipOf('mood'); if (t) t.hidden = true; }
+      if (pickSet && v.pick) { pickSet.classList.remove('fim-rf-need'); const t = tipOf('pick'); if (t) t.hidden = true; }
+      if (marksSet) {
+        const miss = getMissingMarks(v);
+        const missSet = new Set(miss);
+        markRows.forEach((row) => { if (!missSet.has(row)) row.classList.remove('fim-rf-row-need'); });
+        const t = tipOf('marks');
+        if (!miss.length) { marksSet.classList.remove('fim-rf-need'); if (t) t.hidden = true; }
+        else if (t && !t.hidden) t.textContent = `还有 ${miss.length} 项没选：请给每一项都选上“掌握了／基本懂／还没懂”。`;
+      }
+      if (textWrap && !isTextMissing(v)) { textWrap.classList.remove('fim-rf-need'); const t = tipOf('text'); if (t) t.hidden = true; }
+      if (!why && saved) say(same() ? '已交给老师，可以改了再保存。' : '改过了，还没交：点“保存心得”交给老师。');
+      else if (stateEl && stateEl.classList.contains('is-error')) {
+        if (!isMoodMissing() && !(radios.length && !v.pick) && !getMissingMarks(v).length && !isTextMissing(v)) {
+          say('各项均已填好，点“保存心得”即可递交。');
+        }
+      }
+    }
+
+    const pulseNeed = (el, tipKey, msg) => {
+      if (!el) return;
+      el.classList.remove('fim-rf-need');
+      void el.offsetWidth;
+      el.classList.add('fim-rf-need');
+      const tip = tipOf(tipKey);
+      if (tip) {
+        if (msg) tip.textContent = msg;
+        tip.hidden = false;
+      }
+    };
+
+    const validateAll = (v) => {
+      const missMood = isMoodMissing();
+      const missPick = Boolean(radios.length && !(v && v.pick));
+      const missMarks = getMissingMarks(v);
+      const missText = isTextMissing(v);
+      if (!missMood && !missPick && !missMarks.length && !missText) return '';
+      let firstEl = null;
+      const parts = [];
+      if (missMood) { pulseNeed(moodWrap, 'mood'); firstEl = firstEl || moodWrap; parts.push('课堂感受（有收获／没跟上）'); }
+      if (missPick) { pulseNeed(pickSet, 'pick'); firstEl = firstEl || pickSet; parts.push('① 印象最深'); }
+      if (missMarks.length) {
+        pulseNeed(marksSet, 'marks', `还有 ${missMarks.length} 项没选：请给每一项都选上“掌握了／基本懂／还没懂”。`);
+        const missSet = new Set(missMarks);
+        markRows.forEach((row) => row.classList.toggle('fim-rf-row-need', missSet.has(row)));
+        firstEl = firstEl || missMarks[0] || marksSet;
+        parts.push(`② ${missMarks.length} 项掌握情况`);
+      }
+      if (missText) { pulseNeed(textWrap, 'text'); firstEl = firstEl || textWrap; parts.push('③ 心得感悟'); }
+      if (firstEl) {
+        try { firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (error) { firstEl.scrollIntoView(); }
+        if (firstEl === textWrap && ta) { try { ta.focus({ preventScroll: true }); } catch (error) { ta.focus(); } }
+      }
+      if (parts.length === 1) {
+        if (missMood) return '“上完这堂课，你感觉怎么样？”还没选：请先点选“有收获”或“没跟上”，再递交心得。';
+        if (missPick) return '① 印象最深的还没选：请先在 ① 点选一张卡片，再递交心得。';
+        if (missMarks.length) return `② 掌握情况还有 ${missMarks.length} 项没选：请把每一项都选好，再递交心得。`;
+        return '③ 心得感悟还没填写：请写下你的学习心得后再递交。';
+      }
+      return `请把所有选项选齐并填写心得后再递交（还差：${parts.join('、')}）。`;
+    };
+
+    const say = (text, kind) => {
+      if (!stateEl) return;
+      stateEl.textContent = text || '';
+      stateEl.classList.toggle('is-ok', kind === 'ok');
+      stateEl.classList.toggle('is-error', kind === 'error');
+    };
+    const why = !joined ? (viewing ? '往期课堂只能查看，不能保存心得。' : '进入本堂课堂以后，才能把心得交给老师（现在写的先保存在这台设备上）。')
+      : LOCAL_ONLY ? (PREVIEW ? '教师测试页：心得只保存在这台设备上，不交给老师。' : '你是旁听：心得只保存在这台设备上，不交给老师。') : '';
+    let saved = '';
+    const same = () => JSON.stringify(readState()) === saved;
+
+    // 恢复本机草稿
+    fillForm(load(draftKey, null));
+
+    radios.forEach((r) => r.addEventListener('change', () => { paintCards(); saveDraft(); clearFixedWarnings(); }));
+    if (marksSet) {
+      marksSet.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-rf-mark]');
+        if (!btn) return;
+        const row = btn.closest('[data-rf-item]');
+        if (!row) return;
+        marks[row.dataset.rfItem] = Number(btn.dataset.rfMark);
+        paintMarks();
+        saveDraft();
+        clearFixedWarnings();
+      });
+    }
+    if (ta) ta.addEventListener('input', () => { paintLen(); saveDraft(); clearFixedWarnings(); });
+
+    if (why) {
+      say(why);
+      if (saveBtn && !joined) saveBtn.disabled = Boolean(viewing);
+    } else if (/^\d{2}$/.test(caseNo)) {
+      backend.rpc('ck_reflect_mine', { p_classroom: room, p_case: caseNo }).then((value) => {
+        const res = (Array.isArray(value) ? value[0] : value) || {};
+        if (res.status !== 'ok') return;
+        const cur = readState();
+        const empty = !cur.pick && !Object.keys(cur.marks).length && !cur.text;
+        if (empty) { fillForm({ pick: res.pick, marks: res.marks || {}, text: res.text || '' }); saveDraft(); }
+        saved = JSON.stringify({ pick: res.pick || null, marks: res.marks || {}, text: String(res.text || '').trim() });
+        const after = readState();
+        const incomplete = !res.pick || getMissingMarks(after).length > 0 || isTextMissing(after);
+        if (same() && incomplete) say(`已交给老师（${fmtClock(res.at)}）；如需修改再保存，请把各项选齐并填写心得。`);
+        else say(same() ? `已交给老师（${fmtClock(res.at)}），可以改了再保存。` : `这台设备上有改过没交的心得：点“保存心得”交给老师（上次交的是 ${fmtClock(res.at)}）。`, same() ? 'ok' : '');
+      }).catch(() => {});
+    }
+
+    if (saveBtn) {
+      saveBtn.addEventListener('click', async () => {
+        const v = readState();
+        const errMsg = validateAll(v);
+        if (errMsg) { say(errMsg, 'error'); return; }
+        saveDraft();
+        if (why) {
+          say(joined ? why : (viewing ? why : '已保存在这台设备上；进入本堂课堂以后再点“保存心得”交给老师。'), joined ? 'ok' : '');
+          return;
+        }
+        if (saved && same()) { say('已经交给老师了，没有改动。', 'ok'); return; }
+        saveBtn.disabled = true;
+        say('正在交给老师……');
+        try {
+          const value = await backend.rpc('ck_reflect_save', { p_classroom: room, p_case: caseNo, p_pick: v.pick, p_marks: v.marks, p_text: v.text });
+          const res = (Array.isArray(value) ? value[0] : value) || {};
+          if (res.status === 'ok') {
+            saved = JSON.stringify(v);
+            say(`已交给老师（${fmtClock(res.at)}），以后可以改了再保存。`, 'ok');
+          } else {
+            say(res.status === 'login' ? '请回“我的课堂”重新进入本堂课后再保存。' : '没有保存成功，请再点一次。', 'error');
+          }
+        } catch (problem) {
+          const text = String((problem && problem.message) || problem);
+          say(notReady(problem) ? '课后心得还没有开通（老师后台尚未更新），已先保存在这台设备上。'
+            : /1000/.test(text) ? '心得最多 1000 字，请删短一些再保存。' : '没有保存成功：请检查网络后再点一次。', 'error');
+        } finally {
+          saveBtn.disabled = false;
+        }
+      });
+    }
+  }
+
+  // ---------- 课次页底部的内嵌匿名建议箱（若无课后心得模块则保留兜底的课堂感受）
   function setupFeedback() {
     const host = $('[data-fim-feedback]');
     if (!host || !joined || LOCAL_ONLY) return;
+    const hasReflect = Boolean($('[data-reflect]'));
     host.hidden = false;
     feedbackStyle();
+    if (hasReflect) {
+      if (!FBX) { host.hidden = true; return; }
+      host.innerHTML = `<h2>匿名建议箱</h2><section class="clp-fb">${FBX.html(FBT, false, { mood: false })}</section>`;
+      FBX.bind($('.clp-fb', host), { FB: FBT, enabled: true, idle: '可以提交多条。', send: sendFeedback });
+      ['keydown', 'keyup', 'keypress'].forEach((type) => host.addEventListener(type, (event) => event.stopPropagation()));
+      return;
+    }
     host.innerHTML = `<h2>课后说两句</h2>
       <div class="fim-card"><h3>这堂课感觉怎么样</h3><div class="fim-mood" data-mood><button type="button" data-mood-v="1" aria-pressed="false" disabled>😊 有收获</button><button type="button" data-mood-v="-1" aria-pressed="false" disabled>😕 没跟上</button><span class="fq-state" data-mood-state role="status">每堂课只能选一次，选了不能改。</span></div></div>
       ${FBX ? `<section class="clp-fb">${FBX.html(FBT, false, { mood: false })}</section>` : ''}`;
@@ -1390,6 +1682,7 @@
     setupPanel();
     paintBanner();
     paintAll();
+    setupReflection();
     setupFeedback();
     checkin().then(() => { loadSubmissions(); loadStops(); });
     setupTimers();
