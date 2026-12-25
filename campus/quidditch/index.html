@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' blob:; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https: wss: ws: blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval' blob: data:; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' data: blob:; media-src 'self' data: blob: mediastream:; font-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob: about:; connect-src 'self' https: wss: ws: blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="theme-color" content="#73293d">
   <title>华东政法大学松江校区 · 魁地奇三维飞行赛</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <iframe id="campus-stage" sandbox="allow-scripts allow-pointer-lock" allow="fullscreen" title="华东政法大学松江校区 · 魁地奇三维飞行赛" hidden></iframe>
+  <iframe id="campus-stage" allow="fullscreen; autoplay" title="华东政法大学松江校区 · 魁地奇三维飞行赛" hidden></iframe>
   <div class="cp-shell" data-cp-shell>
     <div class="cp-card">
       <span class="cp-badge">ECUPL · 松江魁地奇联机</span>
@@ -57,7 +57,8 @@
   
   <script>window.CLASS_LIVE_CONFIG = {"provider": "cloudbase", "env": "courselearning-d4gmetucqc52de2d4", "region": "ap-shanghai", "campusMode": "quidditch"};</script>
   <script src="/js/cloudbase-js-sdk-3.10.1.js"></script>
-  <script src="/js/live-core.js?v=9e49f4ab09"></script>
-  <script src="/js/live-campus.js?v=9e49f4ab09"></script>
+  <script src="/js/live-core.js?v=def3176b10"></script>
+  <script src="/js/live-sandbox-gl.js?v=def3176b10"></script>
+  <script src="/js/live-campus.js?v=def3176b10"></script>
 </body>
 </html>
