@@ -21,7 +21,7 @@ body { margin: 0; color: var(--ink); background: var(--paper); font: 17px/1.75 v
 a { color: var(--teal); }
 .wrap { width: min(1120px, calc(100% - 32px)); margin: 0 auto; }
 
-.site-header { position: sticky; top: 0; z-index: 10; background: rgba(255, 253, 248, .94); border-bottom: 1px solid var(--line); backdrop-filter: blur(10px); }
+.site-header { position: sticky; top: 0; z-index: 10; background: rgba(255, 253, 248, .96); border-bottom: 1px solid var(--line); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transform: translateZ(0); }
 .site-header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
 /* 站标（2026-10-28“智慧课堂”）：赭红圆角底、翻开的书和金色星芒，图标文件 /favicon.svg 同时用作浏览器标签图标 */
@@ -133,6 +133,11 @@ body { accent-color: var(--teal); }
 .join-submit[disabled] { opacity: .6; cursor: default; }
 .join-rules { margin: 10px 0 0; color: #55636c; font-size: 13px; line-height: 1.6; text-align: center; }
 .join-rules b { color: #22303a; }
+.join-browser-tip { margin: 12px 0 0; padding: 9px 12px; border-radius: 9px; border: 1px solid #d5e2e8; border-left: 3.5px solid #1f6388; background: #f3f7f9; color: #364852; font-size: 12.5px; line-height: 1.6; }
+.join-browser-tip strong { display: block; margin-bottom: 2px; color: #194d6a; font-size: 13px; font-weight: 700; }
+.join-browser-tip p { margin: 0; }
+.join-browser-tip.is-wechat { margin: 12px 0 4px; border-color: #e6c289; border-left-color: #c2651a; background: #fdf4e4; color: #5c3a14; }
+.join-browser-tip.is-wechat strong { color: #9c440b; }
 .join-card button:focus-visible, .join-card summary:focus-visible, .join-card input[type=checkbox]:focus-visible, .join-terms button:focus-visible { outline: 2px solid #1f6388; outline-offset: 3px; border-radius: 6px; }
 
 /* 口令、老班级课堂码、等老师允许、直达提示：同一种浅绿底的小块，出现时才看得见 */

@@ -55,9 +55,9 @@ body.qb-page *, .qb-wb * { box-sizing: border-box; }
   gap: 14px;
   flex-wrap: wrap;
   padding: 14px 20px;
-  background: rgba(255, 253, 249, .86);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(255, 253, 249, .94);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--qb-line);
   border-radius: var(--qb-radius);
   box-shadow: var(--qb-shadow);
@@ -186,8 +186,8 @@ body.qb-page *, .qb-wb * { box-sizing: border-box; }
   .qb-plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @keyframes qbPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(158, 51, 40, .28); }
-  50% { box-shadow: 0 0 0 6px rgba(158, 51, 40, 0); }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .8; transform: scale(.97); }
 }
 
 .qb-chip {
@@ -501,19 +501,34 @@ body.qb-page *, .qb-wb * { box-sizing: border-box; }
   box-shadow: 0 0 0 3px rgba(29, 92, 87, .12);
 }
 .qb-textarea { resize: vertical; min-height: 84px; }
+.qb-textarea[data-qb-autogrow] { resize: none; overflow-y: hidden; }
 
 .qb-opt-edit-list { display: grid; gap: 9px; }
 .qb-opt-edit {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
-  align-items: center;
+  align-items: flex-start;
   padding: 8px 10px;
   border-radius: 11px;
   border: 1px solid var(--qb-line);
   background: #fff;
   transition: border-color .15s, background .15s;
 }
+.qb-opt-textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+  min-height: 58px;
+  line-height: 1.58;
+  resize: none;
+  overflow-y: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+.qb-opt-edit .qb-key-pick { margin-top: 5px; }
 .qb-opt-edit.is-key {
   border-color: var(--qb-ok);
   background: var(--qb-ok-soft);
@@ -740,8 +755,9 @@ body.qb-page *, .qb-wb * { box-sizing: border-box; }
   margin-top: 18px;
   padding: 13px 18px;
   border-radius: 14px;
-  background: rgba(255, 253, 249, .95);
-  backdrop-filter: blur(14px);
+  background: rgba(255, 253, 249, .96);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--qb-a-border);
   box-shadow: 0 12px 32px rgba(29, 92, 87, .16);
   display: flex;
@@ -968,9 +984,10 @@ dialog.qb-proj::backdrop { background: #0c1717; }
 .qb-proj-team {
   padding: 28px 30px;
   border-radius: 22px;
-  background: rgba(255,255,255,.07);
+  background: rgba(255,255,255,.08);
   border: 1.5px solid rgba(255,255,255,.15);
-  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 .qb-proj-team.is-win {
   border-color: #f0c96f;
@@ -1251,9 +1268,9 @@ dialog.qb-proj::backdrop { background: #0c1717; }
   gap: 16px;
   flex-wrap: wrap;
   padding: 16px 22px;
-  background: rgba(255, 255, 255, .92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(255, 255, 255, .95);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(25, 42, 40, .09);
   border-radius: 18px;
   box-shadow: 0 6px 22px rgba(20, 34, 32, .05);
@@ -1267,9 +1284,9 @@ dialog.qb-proj::backdrop { background: #0c1717; }
 }
 
 .qb-t-pulse {
-  background: rgba(255, 255, 255, .94);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(255, 255, 255, .96);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(25, 42, 40, .10);
   border-radius: 16px;
   box-shadow: 0 4px 18px rgba(20, 34, 32, .045);
@@ -2450,9 +2467,10 @@ body.qb-page {
 .qb-victory p { font-size: 16.5px; }
 
 /* 玩法演示工作室：大字投屏清晰细节 */
-.qb-demo .qb-opt-edit-list { gap: 6px; }
-.qb-demo .qb-opt-edit { padding: 6px 10px; }
-.qb-demo .qb-opt-edit .qb-input { padding: 8px 12px; font-size: 15px; }
+.qb-demo .qb-opt-edit-list { gap: 8px; }
+.qb-demo .qb-opt-edit { padding: 8px 10px; }
+.qb-demo .qb-opt-edit .qb-input { padding: 9px 12px; font-size: 15px; }
+.qb-demo .qb-opt-edit .qb-opt-textarea { min-height: 54px; line-height: 1.56; }
 .qb-demo .qb-card { padding: 20px 22px; margin-bottom: 16px; }
 .qb-demo .qb-card h2 { font-size: 19px; margin-bottom: 10px; }
 .qb-demo .qb-scheme { margin-bottom: 16px; }
@@ -2582,8 +2600,8 @@ body.qb-page {
   animation: qbLivePulse 1.4s ease-in-out infinite;
 }
 @keyframes qbLivePulse {
-  0%, 100% { box-shadow: 0 0 0 2px rgba(198, 56, 43, .28); }
-  50% { box-shadow: 0 0 0 6px rgba(198, 56, 43, 0); }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .62; transform: scale(.86); }
 }
 
 /* 宣纸黄铜双框牌匾（卡片／题卡／桌面底座） */
@@ -4634,6 +4652,7 @@ dialog.qb-modal.qb-rules-modal {
 .qb-forge-desk .qb-textarea { min-height: 62px; padding: 8px 12px; }
 .qb-forge-desk .qb-input,
 .qb-forge-desk .qb-select { padding: 7px 11px; }
+.qb-forge-desk .qb-opt-textarea { padding: 9px 12px; min-height: 60px; font-size: 15px; line-height: 1.58; }
 .qb-forge-head {
   display: flex;
   align-items: center;
@@ -4668,14 +4687,15 @@ dialog.qb-modal.qb-rules-modal {
 .qb-opt-edit-list.is-medal-list { display: grid; gap: 8px; }
 .qb-opt-edit.is-medal-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 9px;
-  padding: 6px 8px;
+  padding: 8px 9px;
   border-radius: 13px;
   background: #f9f6ea;
   border: 1.5px solid #dcd5bc;
   transition: border-color .14s ease, background .14s ease;
 }
+.qb-opt-edit.is-medal-row .qb-medal-pick { margin-top: 4px; }
 .qb-opt-edit.is-medal-row.is-key {
   background: #eaf5ef;
   border-color: #2c8374;
@@ -5211,6 +5231,10 @@ dialog.qb-modal.qb-rules-modal {
   .qb-game-subtabs { gap: 4px; padding: 4px; }
   .qb-gsub-btn { font-size: 12.5px; padding: 6px 6px; min-height: 38px; gap: 4px; }
   .qb-dock-submit { width: 100%; justify-content: center; }
+}
+@media (max-width: 640px) {
+  .qb-opt-edit.is-medal-row { flex-direction: column; gap: 7px; }
+  .qb-opt-edit.is-medal-row .qb-medal-pick { margin-top: 0; }
 }
 
 /* ---------- 9. 阶段 423：攻防战修为奖励战利品横幅（胜方全员 +50 ＋ 全场错最多作者 +100） ---------- */
