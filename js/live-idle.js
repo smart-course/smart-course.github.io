@@ -92,8 +92,10 @@
     if (box) hideWarn();
   }
   const onMove = () => { if (!box) touch(false); };   // 鼠标移动、滚动：提示框开着时不算（免得碰一下鼠标就悄悄续上）
-  // 点击、按键、触摸、滚轮：算有人在用（提示框开着时也算“继续使用”）；点在提示框里的交给框里的两个按钮（免得“现在退出”被当成继续）
+  // 点击、按键、触摸：算有人在用（提示框开着时也算“继续使用”）；点在提示框里的交给框里的两个按钮（免得“现在退出”被当成继续）
   const onAct = (event) => { if (box && event && event.target && box.contains(event.target)) return; touch(true); };
+  // 2026-12-26 性能优化：触控板／滚轮每秒可触发 60–120 次 wheel，平时阅读走节流写入（30 秒最多写一次 localStorage），仅当超时提示框弹起时立即响应一次
+  const onWheel = () => { touch(Boolean(box)); };
   function onStorage(event) {
     if (event.key === K.out && event.newValue) { if (signedIn() || !HOME) expire(); }
     else if (event.key === K.act) check();
@@ -103,7 +105,8 @@
     listening = on;
     const fn = on ? 'addEventListener' : 'removeEventListener';
     ['pointermove', 'scroll'].forEach((type) => window[fn](type, onMove, { capture: true, passive: true }));
-    ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((type) => window[fn](type, onAct, { capture: true, passive: true }));
+    window[fn]('wheel', onWheel, { capture: true, passive: true });
+    ['pointerdown', 'keydown', 'touchstart'].forEach((type) => window[fn](type, onAct, { capture: true, passive: true }));
     window[fn]('storage', onStorage);
     document[fn]('visibilitychange', check);
   }

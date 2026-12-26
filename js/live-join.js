@@ -84,14 +84,6 @@
     } catch (error) { /* 读不到为空 */ }
     return env;
   };
-  // 微信里打开：登录记录常常保存不住，每次都算新设备——提示改用手机浏览器（“只限本人登录”那句 2026-12-17 起只写在《数据使用说明》里）
-  (() => {
-    const tip = document.createElement('p');
-    tip.className = 'join-rules';
-    tip.innerHTML = (/MicroMessenger/i.test(navigator.userAgent || '') ? '<b>你正在微信里打开。</b>微信里的登录记录常常保存不住，每次都会算成一台新设备；建议点右上角“…”，选“在浏览器打开”后再登录。<br>' : '')
-      + '';
-    if (tip.innerHTML) button.insertAdjacentElement('afterend', tip);
-  })();
   const hhmm = (value) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const missingFn = (problem) => /PGRST202|42883|Could not find the function|does not exist|未知的后台函数/.test(String((problem && problem.message) || problem));
@@ -139,6 +131,16 @@
     const note = $('[data-join-direct]');
     note.hidden = false;
     note.textContent = '你是从老师发的课堂链接进来的：登录以后直接进入这个课堂。';
+  }
+  const browserTip = $('[data-join-browser]');
+  if (browserTip && /MicroMessenger|QQ\/|Weibo/i.test(navigator.userAgent || '')) {
+    browserTip.classList.add('is-wechat');
+    const btTitle = browserTip.querySelector('[data-join-browser-title]');
+    const btBody = browserTip.querySelector('[data-join-browser-body]');
+    if (btTitle) btTitle.textContent = '检测到正在微信／应用内置浏览器中打开';
+    if (btBody) btBody.textContent = '登录记录以及记的笔记、个人备注、考试计划等本地数据，在微信自带浏览器中第二次登录时缓存容易被清空（且可能被判为新设备）。建议点右上角“···”选择“在浏览器打开”（尽量使用 Chrome、Edge 或系统自带浏览器）。';
+    const subEl = form.querySelector('.join-sub');
+    if (subEl && subEl.parentNode === form) subEl.insertAdjacentElement('afterend', browserTip);
   }
   const directNote = (text) => { const note = $('[data-join-direct]'); note.hidden = !text; note.textContent = text || ''; };
 
@@ -308,7 +310,7 @@
   //   登录核对通过以后、进“我的课堂”或课堂以前显示；同意过的（这台设备记着这位同学看过哪一版）不再问；不同意＝退出登录、回到登录页。说明改了内容就把 TERMS_V 换掉，大家重新看一次
   const terms = root.querySelector('[data-join-terms]');
   const TERMS_STORE = 'classlive-terms';
-  const TERMS_V = '20261217';
+  const TERMS_V = '20261226';
   const agreedBy = (sid) => { const mark = load(TERMS_STORE); return mark.v === TERMS_V && String(mark.sid || '') === String(sid || ''); };
   let answer = null;   // 正在等他选：函数；平时（只是看看）：null
   function openTerms(ask, name) {

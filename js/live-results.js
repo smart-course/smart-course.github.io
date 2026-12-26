@@ -419,22 +419,26 @@
     const noteEl = block.box.querySelector('[data-lv-note]');
     const body = block.box.querySelector('[data-lv-body]');
     const toggle = block.box.querySelector('[data-lv-toggle]');
+    const setTxt = (el, v) => { const s = String(v); if (el && el.textContent !== s) el.textContent = s; };
+    const setHid = (el, v) => { const b = Boolean(v); if (el && el.hidden !== b) el.hidden = b; };
     if (status) {
-      countEl.textContent = '';
-      noteEl.innerHTML = status;
-      toggle.hidden = true;
-      body.hidden = true;
+      setTxt(countEl, '');
+      if (block._lastStatus !== status) { block._lastStatus = status; noteEl.innerHTML = status; }
+      setHid(toggle, true);
+      setHid(body, true);
       stopView(block);
       revealView(block);
       return;
     }
-    noteEl.textContent = block.error || '';
-    toggle.hidden = block.kind === 'cl-count';
+    block._lastStatus = '';
+    setTxt(noteEl, block.error || '');
+    setHid(toggle, block.kind === 'cl-count');
     stopView(block);
     revealView(block);
-    body.hidden = !block.open;
-    const html = CONCEPT ? conceptView(block, countEl) : caseView(block, countEl);
-    if (block.open && html !== null) body.innerHTML = html;
+    setHid(body, !block.open);
+    const countProxy = { get textContent() { return countEl.textContent; }, set textContent(v) { setTxt(countEl, v); } };
+    const html = CONCEPT ? conceptView(block, countProxy) : caseView(block, countProxy);
+    if (block.open && html !== null && block._lastHtml !== html) { block._lastHtml = html; body.innerHTML = html; }
   }
 
   function caseView(block, countEl) {
@@ -687,16 +691,23 @@
 
   // ---------- 停止递交 ----------
   function stopView(block) {
-    const button = block.box.querySelector('[data-lv-stop]');
     const on = Boolean(block.stop) && stops.includes(block.stop);
-    button.hidden = Boolean(status) || !stopReady || !block.stop;
-    button.disabled = block.busy;
+    const hid = Boolean(status) || !stopReady || !block.stop;
+    const sig = `${hid ? 1 : 0}|${block.busy ? 1 : 0}|${block.confirm ? 1 : 0}|${on ? 1 : 0}`;
+    if (block._stopSig === sig) return;
+    block._stopSig = sig;
+    const button = block.box.querySelector('[data-lv-stop]');
+    if (button.hidden !== hid) button.hidden = hid;
+    if (button.disabled !== Boolean(block.busy)) button.disabled = Boolean(block.busy);
     button.classList.toggle('is-confirm', block.confirm && !on);
     button.classList.toggle('is-on', on);
-    button.textContent = block.busy ? '正在处理……' : on ? '恢复递交' : block.confirm ? '确认停止？' : '停止递交';
-    button.title = on ? '重新允许学生递交这道题' : '停止后学生不能再递交这道题，没递交的同学拿不到这道题的修为';
-    block.box.querySelector('[data-lv-stopped]').hidden = button.hidden || !on;
-    block.box.classList.toggle('is-stopped', !button.hidden && on);
+    const lbl = block.busy ? '正在处理……' : on ? '恢复递交' : block.confirm ? '确认停止？' : '停止递交';
+    if (button.textContent !== lbl) button.textContent = lbl;
+    const tip = on ? '重新允许学生递交这道题' : '停止后学生不能再递交这道题，没递交的同学拿不到这道题的修为';
+    if (button.title !== tip) button.title = tip;
+    const stoppedEl = block.box.querySelector('[data-lv-stopped]');
+    if (stoppedEl && stoppedEl.hidden !== (hid || !on)) stoppedEl.hidden = hid || !on;
+    block.box.classList.toggle('is-stopped', !hid && on);
   }
   async function toggleStop(block) {
     if (!room || status || !block.stop || block.busy) return;
@@ -759,13 +770,20 @@
     const button = block.box.querySelector('[data-lv-reveal]');
     if (!button) return;
     const on = revealed(block);
-    button.hidden = Boolean(status) || !revealReady || !block.reveal.length;
-    button.disabled = block.revealBusy || reveal.all;
+    const hid = Boolean(status) || !revealReady || !block.reveal.length;
+    const sig = `${hid ? 1 : 0}|${block.revealBusy ? 1 : 0}|${reveal.all ? 1 : 0}|${reveal.published ? 1 : 0}|${on ? 1 : 0}`;
+    if (block._revSig === sig) return;
+    block._revSig = sig;
+    if (button.hidden !== hid) button.hidden = hid;
+    const dis = Boolean(block.revealBusy || reveal.all);
+    if (button.disabled !== dis) button.disabled = dis;
     button.classList.toggle('is-on', on);
-    button.textContent = block.revealBusy ? '正在处理……' : reveal.all ? '答案已全部发布' : on ? '学生已能看解答' : '给学生看解答';
-    button.title = reveal.all ? (reveal.published ? '已在工作台点过“发布答案”，本课堂的解答学生都能看了（仍要先递交、普通解答要到筑基）' : '本班已经上了后面的课，这次课的解答自动放开了')
+    const lbl = block.revealBusy ? '正在处理……' : reveal.all ? '答案已全部发布' : on ? '学生已能看解答' : '给学生看解答';
+    if (button.textContent !== lbl) button.textContent = lbl;
+    const tip = reveal.all ? (reveal.published ? '已在工作台点过“发布答案”，本课堂的解答学生都能看了（仍要先递交、普通解答要到筑基）' : '本班已经上了后面的课，这次课的解答自动放开了')
       : on ? '这道题的解答学生已经能看（仍要先递交、普通解答要到筑基）。点一下收回'
         : '学生递交这道题以后，要等老师在题目上点“核对”（会自动放开；点“看解答”不放开）或点这里，才能看解答';
+    if (button.title !== tip) button.title = tip;
   }
   async function sendReveal(items, on, block) {
     if (OFFLINE || !backend || !room || status || !items.length) return;

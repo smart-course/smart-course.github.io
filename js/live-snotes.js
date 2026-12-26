@@ -2537,13 +2537,26 @@
     if (window.ClassReadable && window.ClassReadable.onChange) window.ClassReadable.onChange(queueSync);
     const watched = `${OVERLAYS}, ${STACK}`;
     let lateSync = 0;
+    let lastBodyCls = (document.body.className || '').replace(/\b(nav-hidden|clp-scrolling)\b/g, '').trim();
     new MutationObserver((records) => {
       if (records.some((r) => {
         const t = r.target;
         if (!t || t.nodeType !== 1) return false;
-        if (t === document.body || t === document.documentElement) return true;
+        if (t === document.body) {
+          if (r.type === 'attributes' && r.attributeName === 'class') {
+            const cur = (document.body.className || '').replace(/\b(nav-hidden|clp-scrolling)\b/g, '').trim();
+            if (cur === lastBodyCls) return false;
+            lastBodyCls = cur;
+            return true;
+          }
+          if (r.type === 'childList') {
+            return Array.from(r.addedNodes).concat(Array.from(r.removedNodes)).some((n) => n.nodeType === 1 && n.matches && n.matches(watched));
+          }
+          return true;
+        }
+        if (t === document.documentElement) return false;
         if (t.closest('[data-sn-ui]')) return false;
-        if (r.type === 'attributes') return t.parentElement === document.body || t.matches(watched);
+        if (r.type === 'attributes') return t.matches(watched);
         if (t.matches('.dm-gifts')) return true;   // 法宝画面开始、放完（往这一层里加、去画面）：再看一次要不要藏（阶段 390）
         return Array.from(r.addedNodes).concat(Array.from(r.removedNodes)).some((n) => n.nodeType === 1 && n.matches && n.matches(watched));
       })) {
@@ -2926,7 +2939,11 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => relayout());
     let mutTimer = 0;
     new MutationObserver((records) => {
-      if (!records.some((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && !t.closest('[data-sn-ui], .clp-panel, .clp-q-row, .clp-note, [aria-live]:not(.cl-feedback), .clp-watermark'); })) return;
+      if (!records.some((r) => {
+        const t = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+        if (!t || t === document.body || t === document.documentElement) return false;
+        return !t.closest('[data-sn-ui], .clp-panel, .clp-q-row, .clp-note, [aria-live]:not(.cl-feedback), .clp-watermark, .top-nav, .topbar, .section-rail, .rail, .progress, .back-top, .page-indicator, .rm-bar, .dm-bar, .dm-stage, .dm-demo');
+      })) return;
       version += 1;   // 阶段 410：DOM 一变立即失效旧文本流缓存，展开解析后 0ms 即可选字画高光
       clearTimeout(mutTimer);
       mutTimer = setTimeout(() => { recheck(); if (heads.some((h) => !h.el.isConnected)) collectHeads(); }, 260);

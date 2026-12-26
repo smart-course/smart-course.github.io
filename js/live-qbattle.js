@@ -43,6 +43,17 @@
   const crestImgHtml = (team, size = 34, cls = '') => (QB_CREST[team]
     ? `<img class="qb-crest ${cls}" src="${QB_CREST[team]}" width="${size}" height="${size}" alt="" aria-hidden="true">`
     : '');
+  const autoGrowTextarea = (el) => {
+    if (!el || el.tagName !== 'TEXTAREA') return;
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) {
+      el.style.height = `${el.scrollHeight + 2}px`;
+    }
+  };
+  const autoGrowAll = (root) => {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('textarea[data-qb-autogrow]').forEach(autoGrowTextarea);
+  };
 
   const LETTERS = ['A', 'B', 'C', 'D'];
   const TEAM_META = {
@@ -1932,7 +1943,7 @@
               </div>
               <div class="qb-field">
                 <label class="qb-lbl" for="qb-stem"><span>情景题干</span><small data-qb-stem-len>${nonSpaceLen(draft.stem)} 字（10—800）</small></label>
-                <textarea id="qb-stem" name="stem" class="qb-textarea" rows="2" maxlength="800" placeholder="结合具体经济情景或政策辨析设问，避开 AI 一眼能搜到的纯定义背诵……">${esc(draft.stem || '')}</textarea>
+                <textarea id="qb-stem" name="stem" class="qb-textarea" rows="3" maxlength="800" data-qb-autogrow placeholder="结合具体经济情景或政策辨析设问，避开 AI 一眼能搜到的纯定义背诵……">${esc(draft.stem || '')}</textarea>
               </div>
               <div class="qb-field">
                 <label class="qb-lbl"><span>四枚选项（点击左侧字母圆章设为标准答案）</span><small>四项互斥不留空</small></label>
@@ -1943,18 +1954,18 @@
                       <b class="qb-medal-orb">${L}</b>
                       <em class="qb-medal-tag">${ansIdx === idx ? '答案' : '设为答案'}</em>
                     </label>
-                    <input type="text" class="qb-input" name="opt_${idx}" maxlength="260" placeholder="输入选项 ${L}（可设高频词强干扰项诱使 AI 翻车）……" value="${esc(opts[idx] || '')}">
+                    <textarea class="qb-input qb-opt-textarea" name="opt_${idx}" rows="2" maxlength="260" data-qb-autogrow placeholder="输入选项 ${L}（可设高频词强干扰项诱使 AI 翻车）……">${esc(opts[idx] || '')}</textarea>
                   </div>`).join('')}
                 </div>
               </div>
               <div class="qb-field">
                 <label class="qb-lbl" for="qb-exp"><span>护题解析（防被举报判废）</span><small data-qb-exp-len class="${nonSpaceLen(draft.explain) >= 20 ? 'is-ok' : ''}">${nonSpaceLen(draft.explain)} / 20+ 字</small></label>
-                <textarea id="qb-exp" name="explain" class="qb-textarea" rows="2" maxlength="1200" placeholder="写清教材依据与干扰项错因（≥20 字），对手质疑时老师凭此核准你的题有效……">${esc(draft.explain || '')}</textarea>
+                <textarea id="qb-exp" name="explain" class="qb-textarea" rows="3" maxlength="1200" data-qb-autogrow placeholder="写清教材依据与干扰项错因（≥20 字），对手质疑时老师凭此核准你的题有效……">${esc(draft.explain || '')}</textarea>
               </div>
               <details class="qb-ai-fold"${draft.ai_note ? ' open' : ''}>
                 <summary>${QB_SVG.spark} <span>附加「AI 翻车实录」笔记（选填 · 复盘有机会登大屏）</span></summary>
                 <div style="padding-top:8px;">
-                  <textarea id="qb-ai" name="ai_note" class="qb-textarea" rows="2" maxlength="600" placeholder="记录你用 DeepSeek / 豆包实测时 AI 选错了哪项、踩了什么陷阱……">${esc(draft.ai_note || '')}</textarea>
+                  <textarea id="qb-ai" name="ai_note" class="qb-textarea" rows="2" maxlength="600" data-qb-autogrow placeholder="记录你用 DeepSeek / 豆包实测时 AI 选错了哪项、踩了什么陷阱……">${esc(draft.ai_note || '')}</textarea>
                 </div>
               </details>
               <p data-qb-author-msg role="status" style="margin:10px 0;font-size:13.5px;font-weight:700;color:var(--qb-a);min-height:1.2em;"></p>
@@ -2317,9 +2328,26 @@
           <div class="qb-choices">${cur.options.map((txt, idx) => `<div class="qb-choice" style="cursor:default;padding:9px 12px;font-size:14px;">
             <span class="qb-choice-letter">${LETTERS[idx]}</span><span>${esc(txt.trim() || `选项 ${LETTERS[idx]}（对手端将独立乱序）`)}</span></div>`).join('')}</div>`;
       };
-      form.addEventListener('input', paintPreview);
+      form.addEventListener('input', (ev) => {
+        if (ev.target && ev.target.matches && ev.target.matches('textarea[data-qb-autogrow]')) {
+          autoGrowTextarea(ev.target);
+        }
+        paintPreview();
+      });
       form.addEventListener('change', paintPreview);
+      const aiFold = form.querySelector('.qb-ai-fold');
+      if (aiFold) aiFold.addEventListener('toggle', () => { if (aiFold.open) requestAnimationFrame(() => autoGrowAll(form)); });
       paintPreview();
+      autoGrowAll(form);
+      requestAnimationFrame(() => autoGrowAll(form));
+      if (!form._qbResizeWired) {
+        form._qbResizeWired = true;
+        const onWinResize = () => {
+          if (!form.isConnected) { window.removeEventListener('resize', onWinResize); return; }
+          autoGrowAll(form);
+        };
+        window.addEventListener('resize', onWinResize, { passive: true });
+      }
 
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
@@ -2331,10 +2359,11 @@
           return;
         }
         const cur = readDraft();
+        const normOpts = cur.options.map((o) => o.replace(/\r?\n+/g, ' ').trim());
         if (!cur.chapter) { msg.style.color = 'var(--qb-b)'; msg.textContent = '请先选择关联教材章节。'; return; }
         if (nonSpaceLen(cur.stem) < 10) { msg.style.color = 'var(--qb-b)'; msg.textContent = '题干至少需要 10 个字。'; return; }
-        if (cur.options.some((o) => !o.trim())) { msg.style.color = 'var(--qb-b)'; msg.textContent = '请把 A、B、C、D 四个选项填写完整。'; return; }
-        if (new Set(cur.options.map((o) => o.trim().toLowerCase())).size < 4) { msg.style.color = 'var(--qb-b)'; msg.textContent = '四个选项内容不能重复。'; return; }
+        if (normOpts.some((o) => !o)) { msg.style.color = 'var(--qb-b)'; msg.textContent = '请把 A、B、C、D 四个选项填写完整。'; return; }
+        if (new Set(normOpts.map((o) => o.toLowerCase())).size < 4) { msg.style.color = 'var(--qb-b)'; msg.textContent = '四个选项内容不能重复。'; return; }
         if (nonSpaceLen(cur.explain) < 20) { msg.style.color = 'var(--qb-b)'; msg.textContent = '权威解析至少需要 20 字（不含空格）。'; return; }
         if (d.preview) {
           msg.style.color = 'var(--qb-ok)';
@@ -2348,7 +2377,7 @@
           const res = one(await backend.rpc('ck_qb_save_question', {
             p_classroom: roomId,
             p_stem: cur.stem,
-            p_options: cur.options,
+            p_options: normOpts,
             p_answer: cur.answer,
             p_chapter: cur.chapter,
             p_explain: cur.explain,
@@ -2404,6 +2433,7 @@
         host.querySelectorAll('[data-qb-author-pane]').forEach((b) => b.classList.toggle('is-on', b === paneBtn));
         const grid = host.querySelector('[data-qb-pane-mode]');
         if (grid) grid.setAttribute('data-qb-pane-mode', st.authorPane);
+        if (st.authorPane !== 'preview') requestAnimationFrame(() => autoGrowAll(host));
         return;
       }
 
@@ -3150,7 +3180,7 @@
                     <span>② 选择题题干（10—800 字）</span>
                     <small class="${stemBad ? 'is-bad' : 'is-ok'}" data-demo-stem-len>${v.sLen} 字</small>
                   </label>
-                  <textarea id="demo-qb-stem" class="qb-textarea${stemBad ? ' is-field-err' : ''}" rows="3" maxlength="800" data-demo-field="stem" placeholder="围绕核心概念设计情景辨析题……">${esc(d.stem)}</textarea>
+                  <textarea id="demo-qb-stem" class="qb-textarea${stemBad ? ' is-field-err' : ''}" rows="3" maxlength="800" data-demo-field="stem" data-qb-autogrow placeholder="围绕核心概念设计情景辨析题……">${esc(d.stem)}</textarea>
                 </div>
               </div>
               <div class="qb-spot-group" data-spot="author-opts">
@@ -3159,7 +3189,7 @@
                   <div class="qb-opt-edit-list">${LETTERS.map((L, idx) => `
                     <div class="qb-opt-edit${d.answer === idx ? ' is-key' : ''}" data-demo-opt-row="${idx}">
                       <label class="qb-key-pick"><input type="radio" name="demo_answer" value="${idx}" data-demo-ans="${idx}"${d.answer === idx ? ' checked' : ''}><span>${L} 项${d.answer === idx ? '（答案）' : ''}</span></label>
-                      <input type="text" class="qb-input" maxlength="260" data-demo-opt="${idx}" placeholder="填写选项 ${L} 内容……" value="${esc(d.options[idx] || '')}">
+                      <textarea class="qb-input qb-opt-textarea" rows="2" maxlength="260" data-demo-opt="${idx}" data-qb-autogrow placeholder="填写选项 ${L} 内容……">${esc(d.options[idx] || '')}</textarea>
                     </div>`).join('')}
                   </div>
                 </div>
@@ -3170,11 +3200,11 @@
                     <span>④ 权威解析（必填，至少 20 字）</span>
                     <small class="${expBad ? 'is-bad' : 'is-ok'}" data-demo-exp-len>${v.eLen} / 20+ 字${expBad ? '（不足！）' : ' ✓'}</small>
                   </label>
-                  <textarea id="demo-qb-exp" class="qb-textarea${expBad ? ' is-field-err' : ''}" rows="3" maxlength="1200" data-demo-field="explain" placeholder="写明正确答案依据与强干扰项为何错误……">${esc(d.explain)}</textarea>
+                  <textarea id="demo-qb-exp" class="qb-textarea${expBad ? ' is-field-err' : ''}" rows="3" maxlength="1200" data-demo-field="explain" data-qb-autogrow placeholder="写明正确答案依据与强干扰项为何错误……">${esc(d.explain)}</textarea>
                 </div>
                 <div class="qb-field" style="margin-bottom:0;">
                   <label class="qb-lbl" for="demo-qb-ai"><span>⑤ AI 试测笔记（选填，有机会上大屏展示！）</span><small>记录你怎样把 AI 难倒</small></label>
-                  <textarea id="demo-qb-ai" class="qb-textarea" rows="2" maxlength="600" data-demo-field="ai_note" placeholder="例如：用 DeepSeek / 豆包实测时，AI 误选了 A……">${esc(d.ai_note)}</textarea>
+                  <textarea id="demo-qb-ai" class="qb-textarea" rows="2" maxlength="600" data-demo-field="ai_note" data-qb-autogrow placeholder="例如：用 DeepSeek / 豆包实测时，AI 误选了 A……">${esc(d.ai_note)}</textarea>
                 </div>
               </div>
               <div class="qb-spot-group" data-spot="author-submit">
@@ -3429,6 +3459,11 @@
 
       const stage = dlg.querySelector('[data-demo-stage]');
       if (stage) stage.addEventListener('scroll', () => positionSpotlight(false), { passive: true });
+      autoGrowAll(dlg);
+      requestAnimationFrame(() => {
+        autoGrowAll(dlg);
+        if (ds.guided) positionSpotlight(allowScroll);
+      });
       updateSpeechUI();
       if (ds.guided) positionSpotlight(allowScroll);
     }
@@ -3436,7 +3471,11 @@
     if (!dlg.dataset.wired) {
       dlg.dataset.wired = '1';
       dlg.addEventListener('close', () => stopSpeech());
-      window.addEventListener('resize', () => { if (dlg.open && ds.guided) positionSpotlight(false); });
+      window.addEventListener('resize', () => {
+        if (!dlg.open) return;
+        autoGrowAll(dlg);
+        if (ds.guided) positionSpotlight(false);
+      });
       dlg.addEventListener('input', (ev) => {
         if (ev.target.matches('[data-demo-lab]')) {
           const k = ev.target.dataset.demoLab;
@@ -3447,6 +3486,7 @@
           return;
         }
         if (ev.target.matches('[data-demo-field]')) {
+          if (ev.target.matches('textarea[data-qb-autogrow]')) autoGrowTextarea(ev.target);
           const f = ev.target.dataset.demoField;
           ds.authorDraft[f] = ev.target.value;
           const v = validateDemoDraft(ds.authorDraft);
@@ -3456,13 +3496,16 @@
           if (eEl) { eEl.textContent = `${v.eLen} / 20+ 字${v.eLen < 20 ? '（不足！）' : ' ✓'}`; eEl.className = v.eLen < 20 ? 'is-bad' : 'is-ok'; }
           const pv = dlg.querySelector('[data-demo-preview]');
           if (pv) pv.innerHTML = renderDemoOpponentPreview(ds.authorDraft);
+          if (ds.guided) positionSpotlight(false);
           return;
         }
         if (ev.target.matches('[data-demo-opt]')) {
+          autoGrowTextarea(ev.target);
           const idx = Number(ev.target.dataset.demoOpt);
           ds.authorDraft.options[idx] = ev.target.value;
           const pv = dlg.querySelector('[data-demo-preview]');
           if (pv) pv.innerHTML = renderDemoOpponentPreview(ds.authorDraft);
+          if (ds.guided) positionSpotlight(false);
         }
       });
       dlg.addEventListener('change', (ev) => {

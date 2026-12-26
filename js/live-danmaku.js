@@ -284,19 +284,16 @@
   const panelStyle = document.createElement('style');
   panelStyle.dataset.readable = 'panel';
   panelStyle.textContent = `
-  @property --cl-beam { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-  @keyframes cl-beam-spin { to { --cl-beam: 360deg; } }
+  /* 2026-12-26 性能优化：去掉每帧重绘的 @property 流光旋转与重度 26–28px 模糊，保持鎏金青玉宣白磨砂视觉并大幅减轻滚动 GPU 开销 */
   .dm-bar { position: fixed; z-index: 301; left: var(--dock-left, 84px); bottom: 22px; display: flex; flex-wrap: wrap; gap: 3px 4px; align-items: center; box-sizing: border-box;
-    max-width: calc(100vw - var(--dock-left, 84px) - 24px); padding: 5px 10px; border: 1.5px solid rgba(168, 128, 60, .38); border-radius: 15px;
-    background: linear-gradient(180deg, rgba(255, 254, 250, .68) 0%, rgba(248, 242, 230, .56) 100%); -webkit-backdrop-filter: blur(26px) saturate(185%); backdrop-filter: blur(26px) saturate(185%);
-    box-shadow: 0 18px 42px -4px rgba(34, 24, 12, .22), 0 7px 16px -2px rgba(34, 24, 12, .12), 0 2px 0 rgba(154, 118, 58, .24), inset 0 1.5px 0 rgba(255, 255, 255, .94), inset 0 -2px 0 rgba(154, 118, 58, .16);
+    max-width: calc(100vw - var(--dock-left, 84px) - 24px); padding: 5px 10px; border: 1.5px solid rgba(168, 128, 60, .42); border-radius: 15px;
+    background: linear-gradient(180deg, rgba(255, 254, 250, .86) 0%, rgba(248, 242, 230, .8) 100%); -webkit-backdrop-filter: blur(10px) saturate(125%); backdrop-filter: blur(10px) saturate(125%);
+    box-shadow: 0 14px 32px -4px rgba(34, 24, 12, .2), 0 5px 12px -2px rgba(34, 24, 12, .11), 0 2px 0 rgba(154, 118, 58, .24), inset 0 1.5px 0 rgba(255, 255, 255, .94), inset 0 -2px 0 rgba(154, 118, 58, .16);
     color: #231f1a; font: 600 13px/1.3 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
     transition: opacity .26s cubic-bezier(.22, 1, .36, 1), padding .24s cubic-bezier(.22, 1, .36, 1), border-radius .24s ease, border-color .22s ease, box-shadow .26s ease, bottom .24s cubic-bezier(.22, 1, .36, 1), background-color .22s ease; }
-  /* 独立显示或静置微标时由自身承接流光环；与课堂条合体展开时由上方 .rm-bar::before 统一环绕整框 */
-  .dm-bar:not(.is-joined)::before { content: ""; position: absolute; inset: -1.5px; padding: 1.8px; border-radius: inherit; pointer-events: none; z-index: 2;
-    background: conic-gradient(from var(--cl-beam), transparent 0deg 26deg, rgba(214, 158, 52, .38) 52deg, #f0be4a 76deg, #fffdf4 88deg, #d89b2d 100deg, transparent 132deg 206deg, rgba(35, 130, 118, .32) 234deg, #3ab09e 260deg, #e8fff9 270deg, #2b897c 282deg, transparent 314deg 360deg);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-    filter: drop-shadow(0 0 3px rgba(214, 162, 58, .36)); animation: cl-beam-spin 8.5s linear infinite; animation-delay: -2.2s; }
+  .dm-bar:not(.is-joined)::before { content: ""; position: absolute; inset: -1.5px; padding: 1.6px; border-radius: inherit; pointer-events: none; z-index: 2;
+    background: linear-gradient(125deg, rgba(232, 180, 72, .85) 0%, rgba(255, 252, 240, .9) 24%, rgba(44, 152, 136, .62) 62%, rgba(214, 158, 52, .78) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
   .dm-bar.is-tray-open { z-index: 305; }
   html:not(.cl-dock-idle) .dm-bar.is-joined { border-radius: 0 0 15px 15px; border-top: 0;
     background: linear-gradient(180deg, rgba(253, 249, 242, .62) 0%, rgba(246, 239, 227, .54) 100%);
@@ -342,15 +339,13 @@
   .dm-ctrl.is-open .dm-ctrl-btn::after { transform: rotate(-135deg) translateY(-1px); }
   .dm-tray { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 6; display: flex; align-items: center; gap: 4px; padding: 7px 9px;
     border: 1.5px solid rgba(168, 128, 60, .44); border-radius: 13px; background: linear-gradient(180deg, rgba(255, 254, 251, .985) 0%, rgba(251, 247, 239, .965) 100%);
-    -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
-    box-shadow: 0 22px 46px -6px rgba(32, 22, 10, .25), 0 8px 18px -3px rgba(32, 22, 10, .14), 0 2px 0 rgba(154, 118, 58, .24), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -2px 0 rgba(154, 118, 58, .15);
+    -webkit-backdrop-filter: blur(10px) saturate(125%); backdrop-filter: blur(10px) saturate(125%);
+    box-shadow: 0 18px 38px -6px rgba(32, 22, 10, .22), 0 6px 14px -3px rgba(32, 22, 10, .13), 0 2px 0 rgba(154, 118, 58, .24), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -2px 0 rgba(154, 118, 58, .15);
     opacity: 0; transform: translateY(8px) scale(.97); transform-origin: right bottom; pointer-events: none;
     transition: opacity .22s cubic-bezier(.22, 1, .36, 1), transform .24s cubic-bezier(.22, 1, .36, 1); }
-  .dm-tray::before { content: ""; position: absolute; inset: -1.5px; padding: 1.8px; border-radius: inherit; pointer-events: none;
-    background: conic-gradient(from var(--cl-beam), transparent 0deg 34deg, rgba(214, 158, 52, .38) 60deg, #f0be4a 82deg, #fffdf4 92deg, #d89b2d 104deg, transparent 138deg 214deg, rgba(35, 130, 118, .32) 240deg, #3ab09e 264deg, #e8fff9 274deg, #2b897c 286deg, transparent 320deg 360deg);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-    filter: drop-shadow(0 0 3px rgba(214, 162, 58, .36)); animation: cl-beam-spin 5.6s linear infinite paused; }
-  .dm-ctrl.is-open .dm-tray::before { animation-play-state: running; }
+  .dm-tray::before { content: ""; position: absolute; inset: -1.5px; padding: 1.6px; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(125deg, rgba(232, 180, 72, .85) 0%, rgba(255, 252, 240, .9) 26%, rgba(44, 152, 136, .62) 64%, rgba(214, 158, 52, .78) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
   .dm-tray::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; }
   .dm-ctrl.is-open .dm-tray { opacity: 1; transform: none; pointer-events: auto; }
   .dm-tray button { background: rgba(255, 255, 255, .46); border-color: rgba(36, 30, 22, .08); }
@@ -368,17 +363,15 @@
   /* 试用特效面板：高透宣白磨砂玻璃＋3D 立体悬浮倒角＋鎏金青玉环绕流光边框＋极简三标签页 */
   .dm-demo { position: fixed; z-index: 303; left: var(--dock-left, 84px); bottom: var(--dock-top, 64px); width: min(50em, calc(100vw - var(--dock-left, 84px) - 24px)); max-height: calc(100vh - 84px);
     overflow: visible; box-sizing: border-box; padding: 0 1.05em .9em;
-    border: 1.5px solid rgba(168, 128, 60, .4); border-radius: 18px;
-    background: linear-gradient(180deg, rgba(255, 255, 255, .78) 0%, rgba(254, 250, 243, .66) 48%, rgba(247, 240, 228, .6) 100%); -webkit-backdrop-filter: blur(28px) saturate(190%); backdrop-filter: blur(28px) saturate(190%);
-    color: #231f1a; box-shadow: 0 28px 64px -8px rgba(30, 20, 8, .28), 0 12px 26px -4px rgba(30, 20, 8, .15), 0 3px 0 rgba(154, 118, 58, .26), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -2.5px 0 rgba(154, 118, 58, .16);
+    border: 1.5px solid rgba(168, 128, 60, .42); border-radius: 18px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .93) 0%, rgba(254, 250, 243, .9) 48%, rgba(247, 240, 228, .88) 100%); -webkit-backdrop-filter: blur(12px) saturate(130%); backdrop-filter: blur(12px) saturate(130%);
+    color: #231f1a; box-shadow: 0 24px 52px -8px rgba(30, 20, 8, .25), 0 10px 22px -4px rgba(30, 20, 8, .14), 0 3px 0 rgba(154, 118, 58, .26), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -2.5px 0 rgba(154, 118, 58, .16);
     font: 600 13.5px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
     opacity: 0; transform: translateY(10px) scale(.985); transform-origin: left bottom; pointer-events: none;
     transition: opacity .24s cubic-bezier(.22, 1, .36, 1), transform .26s cubic-bezier(.22, 1, .36, 1); }
-  .dm-demo::before { content: ""; position: absolute; inset: -1.5px; padding: 2px; border-radius: 18px; pointer-events: none; z-index: 5;
-    background: conic-gradient(from var(--cl-beam), transparent 0deg 26deg, rgba(214, 158, 52, .42) 52deg, #f0be4a 76deg, #fffdf4 88deg, #d89b2d 100deg, transparent 132deg 206deg, rgba(35, 130, 118, .35) 234deg, #3ab09e 260deg, #e8fff9 270deg, #2b897c 282deg, transparent 314deg 360deg);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-    filter: drop-shadow(0 0 3.5px rgba(214, 162, 58, .42)); animation: cl-beam-spin 7s linear infinite paused; }
-  .dm-demo.is-open::before { animation-play-state: running; }
+  .dm-demo::before { content: ""; position: absolute; inset: -1.5px; padding: 1.8px; border-radius: 18px; pointer-events: none; z-index: 5;
+    background: linear-gradient(125deg, rgba(232, 180, 72, .86) 0%, rgba(255, 252, 240, .92) 24%, rgba(44, 152, 136, .64) 62%, rgba(214, 158, 52, .8) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
   .dm-demo::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 18px; }   /* 无缝桥接下方控件条，悬停移入不闪烁关闭 */
   .dm-demo.is-open { opacity: 1; transform: none; pointer-events: auto; }
   .dm-demo.is-yielding { opacity: 0 !important; transform: translateY(8px) scale(.98) !important; pointer-events: none !important; }
@@ -422,16 +415,14 @@
   .dm-batch { position: relative; display: inline-flex; align-items: center; }
   .dm-batch-btn::after { content: ""; width: 5.5px; height: 5.5px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg) translateY(-1px); opacity: .65; }
   .dm-batch-pop { position: absolute; right: 0; bottom: calc(100% + 9px); z-index: 8; display: flex; flex-direction: column; gap: 4px; padding: 6px;
-    border: 1.5px solid rgba(168, 128, 60, .42); border-radius: 12px; background: linear-gradient(180deg, rgba(255, 255, 255, .96) 0%, rgba(251, 247, 239, .92) 100%);
-    -webkit-backdrop-filter: blur(28px) saturate(190%); backdrop-filter: blur(28px) saturate(190%);
-    box-shadow: 0 20px 44px -6px rgba(32, 22, 10, .25), 0 7px 16px -3px rgba(32, 22, 10, .14), 0 2px 0 rgba(154, 118, 58, .22), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -1.5px 0 rgba(154, 118, 58, .14);
+    border: 1.5px solid rgba(168, 128, 60, .42); border-radius: 12px; background: linear-gradient(180deg, rgba(255, 255, 255, .97) 0%, rgba(251, 247, 239, .95) 100%);
+    -webkit-backdrop-filter: blur(10px) saturate(125%); backdrop-filter: blur(10px) saturate(125%);
+    box-shadow: 0 16px 36px -6px rgba(32, 22, 10, .22), 0 6px 14px -3px rgba(32, 22, 10, .13), 0 2px 0 rgba(154, 118, 58, .22), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -1.5px 0 rgba(154, 118, 58, .14);
     opacity: 0; transform: translateY(6px) scale(.97); transform-origin: right bottom; pointer-events: none;
     transition: opacity .2s cubic-bezier(.22, 1, .36, 1), transform .22s cubic-bezier(.22, 1, .36, 1); }
-  .dm-batch-pop::before { content: ""; position: absolute; inset: -1.5px; padding: 1.6px; border-radius: inherit; pointer-events: none;
-    background: conic-gradient(from var(--cl-beam), transparent 0deg 34deg, #f0be4a 80deg, #fffdf4 92deg, #d89b2d 106deg, transparent 142deg 216deg, #3ab09e 262deg, #e8fff9 274deg, transparent 318deg 360deg);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-    animation: cl-beam-spin 5.2s linear infinite paused; }
-  .dm-batch:hover .dm-batch-pop::before { animation-play-state: running; }
+  .dm-batch-pop::before { content: ""; position: absolute; inset: -1.5px; padding: 1.5px; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(125deg, rgba(232, 180, 72, .85) 0%, rgba(255, 252, 240, .9) 26%, rgba(44, 152, 136, .62) 64%, rgba(214, 158, 52, .78) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
   .dm-batch-pop::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 12px; }
   .dm-batch:hover .dm-batch-pop { opacity: 1; transform: none; pointer-events: auto; }
   .dm-demo input[type=text] { flex: 1 1 auto; min-width: 0; padding: 6px 9px; border: 1px solid rgba(36,30,22,.16); border-radius: 10px; background: rgba(255,255,255,.78); color: #201c18; font: inherit; }

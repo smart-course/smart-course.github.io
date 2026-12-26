@@ -6661,30 +6661,44 @@
         + `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.3 5 6v5.4c0 4.3 3 7.9 7 9.4 4-1.5 7-5.1 7-9.4V6z"/><path d="m9.2 12 1.9 1.9 3.8-3.8"/></svg>`
         + `<span>安全</span></button></span></div>`);
     }
-    // 2026-12-24 阶段 433：华东政法大学松江校区 · 魁地奇联机版（右上角一键复制分享链接 + 分享安全设置：随时停止分享、更换链接、设有效期与开房口令）
+    // 2026-12-24 阶段 433 + 2026-12-26 阶段 437：华东政法大学数字校园与松江魁地奇联机（右上角分享链接/安全设置 + 底部两枚一键开关：控制学生页显示校园 & 校园内是否含魁地奇游戏）
     {
       const sh = campusShareState;
       const isOn = sh ? Boolean(sh.enabled) : true;
+      const stuVis = sh && typeof sh.student_visible === 'boolean' ? sh.student_visible : true;
+      const stuQuid = sh && typeof sh.student_quidditch === 'boolean' ? sh.student_quidditch : false;
       const roomsCnt = sh ? (Number(sh.active_rooms) || 0) : 0;
       const stateBadge = campusSqlMissing
         ? '<span class="tw-quid-pill is-off">待执行 SQL</span>'
         : `<span class="tw-quid-pill ${isOn ? 'is-on' : 'is-off'}"><i aria-hidden="true"></i>${isOn ? '分享中' : '已停分享'}${roomsCnt ? ` · ${roomsCnt}房` : ''}</span>`;
       const subText = campusSqlMissing
-        ? '请先执行本次增量数据库脚本以启用联机与安全分享控制'
+        ? '请先执行本次增量数据库脚本以启用联机与开关控制'
         : (isOn
-          ? `松江三维校园与多人魁地奇飞行赛${sh && sh.create_code ? '（已设开房口令）' : ''}，可复制链接邀人同玩或随时关停换链`
-          : '对外分享已暂停（外部链接已阻断）；老师本人点击卡片仍可直接进入');
-      cards.push(`<div class="tw-kit-card tw-hub-card is-tree is-quid"${toneAttr}><a class="tw-kit-open" href="/campus/quidditch/#sky" target="_blank" rel="noopener" title="在新标签页打开华政松江校区 · 魁地奇（教师本人直通）">`
+          ? `双校区三维校园与魁地奇联机${sh && sh.create_code ? '（已设开房口令）' : ''}，可复制链接邀人同玩或一键控制学生端开关`
+          : '对外分享已暂停（外部链接已阻断）；老师本人直通，下方仍可独立控制学生端显示');
+      const stuVisTitle = stuVis
+        ? '当前学生「我的课堂」已显示三维数字校园入口；点击一键隐藏并阻断学生访问'
+        : '当前学生「我的课堂」已隐藏三维数字校园入口；点击一键对学生开放显示';
+      const stuQuidTitle = stuQuid
+        ? (stuVis ? '当前学生进入数字校园后可体验魁地奇飞行赛与联机；点击一键关闭魁地奇（仅留纯校园）' : '已设为含魁地奇（当前因学生页隐藏校园暂不生效）；点击一键关闭')
+        : (stuVis ? '当前学生数字校园为纯校园版（不含魁地奇）；点击一键在学生数字校园中开放魁地奇游戏' : '当前设为不含魁地奇；点击可提前开启，待学生页显示校园后立即生效');
+      cards.push(`<div class="tw-kit-card tw-hub-card is-tree is-quid"${toneAttr}><a class="tw-kit-open" href="/campus/quidditch/#sky" target="_blank" rel="noopener" title="在新标签页打开华政数字校园 · 魁地奇（教师本人直通）">`
         + `<span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.quidditch)}</span>`
-        + `<span class="tw-kit-body"><small>三维校园与联机 ${stateBadge}</small><strong>华政松江 · 魁地奇<em aria-hidden="true">↗</em></strong>`
+        + `<span class="tw-kit-body"><small>三维校园与联机 ${stateBadge}</small><strong>华政数字校园 · 魁地奇<em aria-hidden="true">↗</em></strong>`
         + `<span class="tw-kit-sub tw-hub-sub" title="${esc(subText)}">${esc(subText)}</span></span></a>`
         + `<span class="tw-kit-acts tw-hub-acts is-top-right tw-quid-acts">`
         + `<button type="button" class="tw-hub-btn tw-kit-copy" data-quid-copy title="复制魁地奇多人联机分享链接">`
         + `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="m8.3 13.3 7.4 4.4M15.7 6.3l-7.4 4.4"/></svg>`
         + `<span data-quid-copy-txt>分享链接</span></button>`
-        + `<button type="button" class="tw-hub-btn tw-quid-gear" data-quid-manage title="分享安全设置：随时停止分享、更换新链接、设置有效期与开房口令">`
+        + `<button type="button" class="tw-hub-btn tw-quid-gear" data-quid-manage title="分享安全设置与学生端数字校园控制">`
         + `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.3 5 6v5.4c0 4.3 3 7.9 7 9.4 4-1.5 7-5.1 7-9.4V6z"/><path d="m9.2 12 1.9 1.9 3.8-3.8"/></svg>`
-        + `<span>安全</span></button></span></div>`);
+        + `<span>安全</span></button></span>`
+        + `<span class="tw-quid-stu-bar">`
+        + `<button type="button" class="tw-quid-toggle ${stuVis ? 'is-on' : 'is-off'}" data-campus-stu-toggle aria-pressed="${stuVis}" title="${esc(stuVisTitle)}">`
+        + `<i aria-hidden="true"></i><span>学生页校园：${stuVis ? '显示' : '隐藏'}</span></button>`
+        + `<button type="button" class="tw-quid-toggle ${stuQuid ? 'is-on' : 'is-off'}${stuVis ? '' : ' is-dim'}" data-campus-quid-toggle aria-pressed="${stuQuid}" title="${esc(stuQuidTitle)}">`
+        + `<i aria-hidden="true"></i><span>含魁地奇：${stuQuid ? '开启' : '关闭'}</span></button>`
+        + `</span></div>`);
     }
     host.innerHTML = cards.join('');
     host.hidden = !cards.length;
@@ -6739,6 +6753,20 @@
         event.preventDefault();
         event.stopPropagation();
         openQuidditchShareDialog();
+        return;
+      }
+      const stuVisBtn = event.target.closest('[data-campus-stu-toggle]');
+      if (stuVisBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleCampusStudentSetting('student_visible', stuVisBtn);
+        return;
+      }
+      const stuQuidBtn = event.target.closest('[data-campus-quid-toggle]');
+      if (stuQuidBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleCampusStudentSetting('student_quidditch', stuQuidBtn);
         return;
       }
       const lt = event.target.closest('[data-hub-lt]');
@@ -7103,6 +7131,47 @@
     return sh;
   }
 
+  let campusStudentBusy = false;
+  async function toggleCampusStudentSetting(field, triggerBtn, onDone) {
+    if (campusStudentBusy) return;
+    campusStudentBusy = true;
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      let cur = campusShareState;
+      if (!cur || typeof cur.student_visible !== 'boolean') {
+        cur = await callCampusShareAdmin('get');
+      }
+      const curVal = field === 'student_visible'
+        ? (cur && typeof cur.student_visible === 'boolean' ? cur.student_visible : true)
+        : Boolean(cur && cur.student_quidditch);
+      const nextVal = !curVal;
+      const sh = await callCampusShareAdmin('set_student', { [field]: nextVal });
+      if (!sh || sh.status !== 'ok' || typeof sh.student_visible !== 'boolean') {
+        throw new Error('NEED_STAGE437_SQL');
+      }
+      if (quidDialog && quidDialog.hasAttribute('open')) paintQuidDialog(sh, false);
+      if (typeof onDone === 'function') onDone(sh, nextVal);
+    } catch (problem) {
+      const needSql = String((problem && problem.message) || problem).includes('NEED_STAGE437_SQL') || missingFunction(problem);
+      const msg = needSql
+        ? '请先在腾讯云开发数据库执行 tools/cloudbase-pg-20261226-数字校园学生端开关.sql，再一键切换学生端数字校园与魁地奇开关。'
+        : String((problem && problem.message) || problem);
+      if (typeof onDone === 'function') {
+        onDone(null, null, msg);
+      } else if (window.ClassLive && window.ClassLive.alert) {
+        window.ClassLive.alert({
+          eyebrow: '华政数字校园 · 学生端开关',
+          title: needSql ? '需先执行本次增量数据库脚本' : '切换设置未成功',
+          tone: 'warn',
+          message: msg
+        });
+      }
+    } finally {
+      campusStudentBusy = false;
+      if (triggerBtn && triggerBtn.isConnected) triggerBtn.disabled = false;
+    }
+  }
+
   async function copyQuidditchShareLink(btn) {
     try {
       let sh = campusShareState;
@@ -7184,6 +7253,29 @@
           <button type="button" class="tw-primary" data-quid-toggle></button>
         </section>
 
+        <section class="tw-quid-stu-panel">
+          <div class="tw-quid-box-head">
+            <strong>校内学生端「我的课堂」开关（独立于对外好友分享）</strong>
+            <span class="tw-quid-meta-tag" data-quid-stu-summary></span>
+          </div>
+          <div class="tw-quid-stu-rows">
+            <div class="tw-quid-stu-row">
+              <div>
+                <strong>学生课程页显示数字校园</strong>
+                <p>开启后，正式在册学生的「我的课堂 → 复习与拓展」显示华政双校区漫游卡片；关闭后立即隐藏且阻断直接访问。</p>
+              </div>
+              <button type="button" class="tw-quid-toggle is-lg" data-quid-dlg-stu-vis></button>
+            </div>
+            <div class="tw-quid-stu-row">
+              <div>
+                <strong>学生数字校园中出现魁地奇游戏</strong>
+                <p>关闭时学生只加载松江与长宁双校区纯校园（零魁地奇代码）；开启后学生可在数字校园内体验松江魁地奇与同学联机。</p>
+              </div>
+              <button type="button" class="tw-quid-toggle is-lg" data-quid-dlg-stu-quid></button>
+            </div>
+          </div>
+        </section>
+
         <section class="tw-quid-box">
           <div class="tw-quid-box-head">
             <strong>专属动态分享链接</strong>
@@ -7237,7 +7329,7 @@
               <input type="url" maxlength="280" data-quid-socket placeholder="留空使用内置免服务器云端＋P2P 联机；若自建容器可填 wss://rooms.example.com/match">
             </label>
             <ul class="tw-quid-sec-list">
-              <li><b>浏览器内核无同源沙箱隔离</b>：游戏在 <code>sandbox="allow-scripts allow-pointer-lock"</code>（不透明空源 <code>null</code>）中运行，外部玩家从浏览器底层物理无法读取主站任何 Cookie、教师工作台密码、云开发教师登录态或学生数据。</li>
+              <li><b>真源双域能力保险箱隔离</b>：游戏在 <code>srcdoc</code> 隔离舱内运行（100% 兼容微信／Safari／老旧浏览器 WebGL 2 与 WebGL 1 硬件渲染），同时对内外双域永久封锁主站教师口令（<code>staticrypt_*</code>）、Cookie、云开发教师登录态与学生笔记数据。</li>
               <li><b>密文托管与秒级熔断</b>：仓库与静态站仅存 AES-256-GCM 加密分片，暂停分享或更换链接后后台立即停止下发密钥，且已在游玩的访客会在数秒内心跳熔断下线。</li>
               <li><b>数据库行级安全（RLS）与防刷限流</b>：联机信令表与全部课程教学表完全隔离，内置 190 位高熵令牌、防暴力枚举冷却与并发球场上限保护。</li>
             </ul>
@@ -7293,6 +7385,24 @@
         } finally {
           toggleBtn.disabled = false;
         }
+        return;
+      }
+      const dlgStuVis = ev.target.closest('[data-quid-dlg-stu-vis]');
+      if (dlgStuVis) {
+        sayNotice('正在更新学生端数字校园显示状态……');
+        await toggleCampusStudentSetting('student_visible', dlgStuVis, (sh, nextVal, errMsg) => {
+          if (errMsg) return sayNotice(errMsg, true);
+          sayNotice(nextVal ? '✓ 已开启：学生「我的课堂」现在显示三维数字校园入口。' : '✓ 已关闭：已从学生课程页面隐藏数字校园并阻断直接访问。');
+        });
+        return;
+      }
+      const dlgStuQuid = ev.target.closest('[data-quid-dlg-stu-quid]');
+      if (dlgStuQuid) {
+        sayNotice('正在更新学生数字校园魁地奇开关……');
+        await toggleCampusStudentSetting('student_quidditch', dlgStuQuid, (sh, nextVal, errMsg) => {
+          if (errMsg) return sayNotice(errMsg, true);
+          sayNotice(nextVal ? '✓ 已开启：学生进入数字校园时将显示松江魁地奇游戏与联机。' : '✓ 已关闭：学生数字校园已切换为纯校园版，在途学生魁地奇联机已断开。');
+        });
         return;
       }
       const copyBtn = ev.target.closest('[data-quid-dlg-copy]');
@@ -7410,6 +7520,25 @@
     const toggleBtn = $('[data-quid-toggle]', dlg);
     toggleBtn.textContent = isOn ? '暂停对外分享' : '恢复对外分享';
     toggleBtn.classList.toggle('is-stop', isOn);
+
+    const stuVis = typeof sh.student_visible === 'boolean' ? sh.student_visible : true;
+    const stuQuid = typeof sh.student_quidditch === 'boolean' ? sh.student_quidditch : false;
+    const stuSum = $('[data-quid-stu-summary]', dlg);
+    if (stuSum) {
+      stuSum.textContent = !stuVis ? '学生端已隐藏' : (stuQuid ? '学生可见 · 含魁地奇' : '学生可见 · 纯校园');
+    }
+    const btnStuVis = $('[data-quid-dlg-stu-vis]', dlg);
+    if (btnStuVis) {
+      btnStuVis.className = `tw-quid-toggle is-lg ${stuVis ? 'is-on' : 'is-off'}`;
+      btnStuVis.setAttribute('aria-pressed', String(stuVis));
+      btnStuVis.innerHTML = `<i aria-hidden="true"></i><span>${stuVis ? '已显示 · 点此隐藏' : '已隐藏 · 点此显示'}</span>`;
+    }
+    const btnStuQuid = $('[data-quid-dlg-stu-quid]', dlg);
+    if (btnStuQuid) {
+      btnStuQuid.className = `tw-quid-toggle is-lg ${stuQuid ? 'is-on' : 'is-off'}${stuVis ? '' : ' is-dim'}`;
+      btnStuQuid.setAttribute('aria-pressed', String(stuQuid));
+      btnStuQuid.innerHTML = `<i aria-hidden="true"></i><span>${stuQuid ? '已开启 · 点此关闭' : '已关闭 · 点此开启'}</span>`;
+    }
     $('[data-quid-rev-tag]', dlg).textContent = `令牌第 ${Number(sh.share_rev) || 1} 代`;
     $('[data-quid-url-input]', dlg).value = buildQuidditchShareUrl(sh);
     $('[data-quid-exp-now]', dlg).textContent = `当前：${formatShareExpiry(sh.expires_at)}`;

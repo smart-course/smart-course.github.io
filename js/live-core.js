@@ -1536,7 +1536,11 @@
             const attach = Boolean(who) && personClasses(sid, who).some((pc) => !studentsClosed(pc.course)
               && !devices.some((d) => String(d.class_id) === String(pc.class_id) && d.sid === sid && d.owner === uid));
             if (!list.length) return { status: closed ? 'closed' : 'login' };
-            return { status: 'ok', name: who, sid: psid, today: today(), classes: list, attach };
+            let cpShare = null;
+            try { cpShare = JSON.parse(localStorage.getItem(prefix + 'campus_share') || 'null'); } catch (_) {}
+            const campusVisible = cpShare && typeof cpShare.student_visible === 'boolean' ? cpShare.student_visible : true;
+            const campusQuidditch = cpShare && typeof cpShare.student_quidditch === 'boolean' ? cpShare.student_quidditch : false;
+            return { status: 'ok', name: who, sid: psid, today: today(), classes: list, attach, campus_visible: campusVisible, campus_quidditch: campusQuidditch };
           };
           const deviceSid = (classId, want) => read('devices').filter((d) => d.owner === uid && (classId == null || String(d.class_id) === String(classId)) && (!want || d.sid === want))
             .sort((a, b) => Date.parse(b.last_at || 0) - Date.parse(a.last_at || 0))[0];
@@ -5394,9 +5398,16 @@
             let row = null;
             try { row = JSON.parse(localStorage.getItem(prefix + 'campus_share') || 'null'); } catch (_) {}
             if (!row || !row.token) {
-              row = { enabled: true, token: randTok(32), share_rev: 1, kick_rev: 1, expires_at: null, create_code: '', max_rooms: 12, socket_url: '', default_sky: true };
+              row = {
+                enabled: true, token: randTok(32), share_rev: 1, kick_rev: 1, expires_at: null,
+                create_code: '', max_rooms: 12, socket_url: '', default_sky: true,
+                student_visible: true, student_quidditch: false, student_rev: 1
+              };
               localStorage.setItem(prefix + 'campus_share', JSON.stringify(row));
             }
+            if (typeof row.student_visible !== 'boolean') row.student_visible = true;
+            if (typeof row.student_quidditch !== 'boolean') row.student_quidditch = false;
+            if (!Number.isInteger(row.student_rev)) row.student_rev = 1;
             if (row.enabled && row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
               row.enabled = false;
               localStorage.setItem(prefix + 'campus_share', JSON.stringify(row));
@@ -5420,15 +5431,43 @@
             return fresh;
           };
           const setSignals = (list) => localStorage.setItem(prefix + 'campus_signals', JSON.stringify(list));
+          const hasActiveStudent = (wantSid) => {
+            const devs = read('devices').filter((d) => d.owner === uid && (!wantSid || sidKey(d.sid) === sidKey(wantSid)));
+            const classes = read('classes');
+            const reqs = read('requests');
+            let best = null;
+            for (const d of devs) {
+              const k = classes.find((c) => Number(c.id) === Number(d.class_id));
+              if (!k || studentsClosed(k.course)) continue;
+              const onRoster = Array.isArray(k.roster) && k.roster.some((p) => sidKey(p.sid) === sidKey(d.sid));
+              const isAudit = !onRoster && reqs.some((q) => Number(q.class_id) === Number(k.id) && sidKey(q.sid) === sidKey(d.sid) && q.status === 'audit');
+              if (!onRoster && !isAudit) continue;
+              const active = !(k && String(k.join_code || '').trim())
+                || read('activations').some((a) => String(a.class_id) === String(k.id) && sidKey(a.sid) === sidKey(d.sid))
+                || reqs.some((r) => String(r.class_id) === String(k.id) && sidKey(r.sid) === sidKey(d.sid) && ['audit', 'approved'].includes(r.status));
+              const cand = { onRoster, isAudit, active };
+              if (!best || (cand.onRoster && cand.active && !(best.onRoster && best.active)) || (cand.onRoster && !best.onRoster)) best = cand;
+            }
+            return best;
+          };
           const checkShare = (tok) => {
             const sh = getShare();
-            // 本机测试支持 ?guest=1 模拟非教师外部访客打开分享链接（即使同浏览器里工作台处于登录态）
-            const forceGuest = typeof location !== 'undefined' && new URLSearchParams(location.search).get('guest') === '1';
-            if (isTeacher && !forceGuest) return { ok: true, is_teacher: true, share: sh };
-            if (!sh.enabled) return { ok: false, status: 'stopped' };
+            // 本机测试支持 ?guest=1 模拟非教师外部访客，?as=student 模拟学生身份（即使同浏览器里工作台处于登录态）
+            const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+            const forceGuest = Boolean(qs && qs.get('guest') === '1');
+            const forceStu = Boolean(qs && qs.get('as') === 'student');
+            if (isTeacher && !forceGuest && !forceStu) return { ok: true, is_teacher: true, is_student: false, share: sh };
             const t = String(tok || '').trim();
+            if (t === '__student__') {
+              if (!sh.student_visible) return { ok: false, status: 'student_closed' };
+              if (!sh.student_quidditch) return { ok: false, status: 'quidditch_closed' };
+              const stu = hasActiveStudent('');
+              if (!stu || stu.isAudit || !stu.active) return { ok: false, status: 'login' };
+              return { ok: true, is_teacher: false, is_student: true, share: sh };
+            }
+            if (!sh.enabled) return { ok: false, status: 'stopped' };
             if (!/^[A-Za-z0-9]{24,64}$/.test(t) || t !== sh.token) return { ok: false, status: 'invalid' };
-            return { ok: true, is_teacher: false, share: sh };
+            return { ok: true, is_teacher: false, is_student: false, share: sh };
           };
 
           if (name === 'ck_campus_load_keys') {
@@ -5440,39 +5479,76 @@
           }
           if (name === 'ck_campus_student_open') {
             const keys = getKeys();
-            if (!isTeacher) {
-              const devs = read('devices').filter((d) => d.owner === uid && (!params.p_sid || sidKey(d.sid) === sidKey(params.p_sid)));
-              const classes = read('classes');
-              const reqs = read('requests');
-              let best = null;
-              for (const d of devs) {
-                const k = classes.find((c) => Number(c.id) === Number(d.class_id));
-                if (!k) continue;
-                const onRoster = Array.isArray(k.roster) && k.roster.some((p) => sidKey(p.sid) === sidKey(d.sid));
-                const isAudit = !onRoster && reqs.some((q) => Number(q.class_id) === Number(k.id) && sidKey(q.sid) === sidKey(d.sid) && q.status === 'audit');
-                if (!onRoster && !isAudit) continue;
-                const active = !(k && String(k.join_code || '').trim())
-                  || read('activations').some((a) => String(a.class_id) === String(k.id) && sidKey(a.sid) === sidKey(d.sid))
-                  || reqs.some((r) => String(r.class_id) === String(k.id) && sidKey(r.sid) === sidKey(d.sid) && ['audit', 'approved'].includes(r.status));
-                const cand = { onRoster, isAudit, active };
-                if (!best || (cand.onRoster && cand.active && !(best.onRoster && best.active)) || (cand.onRoster && !best.onRoster)) best = cand;
-              }
+            const sh = getShare();
+            const forceStu = typeof location !== 'undefined' && new URLSearchParams(location.search).get('as') === 'student';
+            const actTeacher = isTeacher && !forceStu;
+            if (!actTeacher) {
+              const best = hasActiveStudent(params.p_sid);
               if (!best) return { status: 'login' };
               if (best.isAudit) return { status: 'audit' };
               if (!best.active) return { status: 'need_activation' };
+              if (!sh.student_visible) return { status: 'closed' };
             }
             if (!keys || !keys.manifest || !keys.manifest.shared || !keys.manifest.pure) return { status: 'nokeys' };
-            return { status: 'ok', version: keys.version, shared: keys.manifest.shared, pure: keys.manifest.pure };
+            if (sh.student_quidditch) {
+              if (!keys.manifest.quidditch || !keys.manifest.worker) return { status: 'nokeys' };
+              return {
+                status: 'ok', is_teacher: actTeacher, with_quidditch: true, version: keys.version,
+                student_rev: sh.student_rev, kick_rev: sh.kick_rev, require_create_code: false,
+                socket_url: sh.socket_url || '',
+                shared: keys.manifest.shared, quidditch: keys.manifest.quidditch, sky: keys.manifest.sky || null, worker: keys.manifest.worker
+              };
+            }
+            return {
+              status: 'ok', is_teacher: actTeacher, with_quidditch: false, version: keys.version,
+              student_rev: sh.student_rev, shared: keys.manifest.shared, pure: keys.manifest.pure
+            };
+          }
+          if (name === 'ck_campus_student_heartbeat') {
+            const sh = getShare();
+            const forceStu = typeof location !== 'undefined' && new URLSearchParams(location.search).get('as') === 'student';
+            const actTeacher = isTeacher && !forceStu;
+            if (actTeacher) {
+              return { status: 'ok', student_visible: sh.student_visible, student_quidditch: sh.student_quidditch, student_rev: sh.student_rev };
+            }
+            if (!sh.student_visible) {
+              return { status: 'closed', student_visible: false, student_quidditch: sh.student_quidditch, student_rev: sh.student_rev };
+            }
+            if (params.p_student_rev != null && Number(params.p_student_rev) !== Number(sh.student_rev)) {
+              return { status: 'mode_changed', student_visible: sh.student_visible, student_quidditch: sh.student_quidditch, student_rev: sh.student_rev };
+            }
+            return { status: 'ok', student_visible: sh.student_visible, student_quidditch: sh.student_quidditch, student_rev: sh.student_rev };
           }
           if (name === 'ck_campus_share_admin') {
             if (!isTeacher) throw Object.assign(new Error('只有教师账号可以管理分享安全设置'), { code: '42501' });
             const sh = getShare();
             const act = String(params.p_action || 'get');
             const arg = params.p_payload || {};
-            if (act === 'toggle') {
+            const clearRoomsByShare = (onlyExternal) => {
+              const rooms = getRooms();
+              const dropped = new Set();
+              const kept = rooms.filter((r) => {
+                const match = onlyExternal ? Number(r.share_rev || 0) > 0 : Number(r.share_rev || 0) === 0;
+                if (match) { dropped.add(r.code); return false; }
+                return true;
+              });
+              setRooms(kept);
+              if (dropped.size) setSignals(getSignals().filter((s) => !dropped.has(s.room_code)));
+            };
+            if (act === 'set_student') {
+              const nextVis = typeof arg.student_visible === 'boolean' ? arg.student_visible : sh.student_visible;
+              const nextQuid = typeof arg.student_quidditch === 'boolean' ? arg.student_quidditch : sh.student_quidditch;
+              if (nextVis !== sh.student_visible || nextQuid !== sh.student_quidditch) {
+                sh.student_visible = nextVis;
+                sh.student_quidditch = nextQuid;
+                sh.student_rev = (sh.student_rev || 1) + 1;
+              }
+              setShare(sh);
+              if (!sh.student_visible || !sh.student_quidditch) clearRoomsByShare(false);
+            } else if (act === 'toggle') {
               sh.enabled = typeof arg.enabled === 'boolean' ? arg.enabled : !sh.enabled;
               if (sh.enabled && sh.expires_at && Date.parse(sh.expires_at) <= Date.now()) sh.expires_at = null;
-              if (!sh.enabled) { sh.kick_rev = (sh.kick_rev || 1) + 1; setRooms([]); setSignals([]); }
+              if (!sh.enabled) { sh.kick_rev = (sh.kick_rev || 1) + 1; clearRoomsByShare(true); }
               setShare(sh);
             } else if (act === 'rotate') {
               sh.token = randTok(32);
@@ -5482,8 +5558,7 @@
               else sh.enabled = true;
               if (sh.expires_at && Date.parse(sh.expires_at) <= Date.now()) sh.expires_at = null;
               setShare(sh);
-              setRooms([]);
-              setSignals([]);
+              clearRoomsByShare(true);
             } else if (act === 'kick_all') {
               sh.kick_rev = (sh.kick_rev || 1) + 1;
               setShare(sh);
@@ -5499,11 +5574,19 @@
               if (arg.max_rooms != null) sh.max_rooms = Math.max(1, Math.min(50, Number(arg.max_rooms) || 12));
               if (typeof arg.default_sky === 'boolean') sh.default_sky = arg.default_sky;
               if (typeof arg.enabled === 'boolean') sh.enabled = arg.enabled;
+              const nextVis = typeof arg.student_visible === 'boolean' ? arg.student_visible : sh.student_visible;
+              const nextQuid = typeof arg.student_quidditch === 'boolean' ? arg.student_quidditch : sh.student_quidditch;
+              if (nextVis !== sh.student_visible || nextQuid !== sh.student_quidditch) {
+                sh.student_visible = nextVis;
+                sh.student_quidditch = nextQuid;
+                sh.student_rev = (sh.student_rev || 1) + 1;
+              }
               if ('expires_hours' in arg) {
                 const h = Number(arg.expires_hours);
                 sh.expires_at = (!arg.expires_hours || !h) ? null : new Date(Date.now() + h * 3600000).toISOString();
               }
-              if (!sh.enabled) { setRooms([]); setSignals([]); }
+              if (!sh.enabled) clearRoomsByShare(true);
+              if (!sh.student_visible || !sh.student_quidditch) clearRoomsByShare(false);
               setShare(sh);
             }
             const rooms = getRooms();
@@ -5511,11 +5594,13 @@
             return {
               status: 'ok', enabled: sh.enabled, token: sh.token, share_rev: sh.share_rev, kick_rev: sh.kick_rev,
               expires_at: sh.expires_at, create_code: sh.create_code, max_rooms: sh.max_rooms,
-              socket_url: sh.socket_url, default_sky: sh.default_sky, active_rooms: rooms.length,
-              rooms, keys_version: (keys && keys.version) || ''
+              socket_url: sh.socket_url, default_sky: sh.default_sky,
+              student_visible: sh.student_visible, student_quidditch: sh.student_quidditch, student_rev: sh.student_rev,
+              active_rooms: rooms.length, rooms, keys_version: (keys && keys.version) || ''
             };
           }
           if (name === 'ck_campus_quidditch_open') {
+            if (String(params.p_token || '').trim() === '__student__' && !isTeacher) return { status: 'invalid' };
             const acc = checkShare(params.p_token);
             if (!acc.ok) return { status: acc.status };
             const keys = getKeys();
@@ -5531,7 +5616,11 @@
           if (name === 'ck_campus_quidditch_heartbeat') {
             const acc = checkShare(params.p_token);
             if (!acc.ok) return { status: 'revoked', reason: acc.status };
-            if (!acc.is_teacher && params.p_share_rev != null && Number(params.p_share_rev) !== Number(acc.share.share_rev)) {
+            if (acc.is_student) {
+              if (params.p_share_rev != null && Number(params.p_share_rev) !== Number(acc.share.student_rev)) {
+                return { status: 'revoked', reason: 'student_changed' };
+              }
+            } else if (!acc.is_teacher && params.p_share_rev != null && Number(params.p_share_rev) !== Number(acc.share.share_rev)) {
               return { status: 'revoked', reason: 'rotated' };
             }
             if (params.p_kick_rev != null && Number(params.p_kick_rev) !== Number(acc.share.kick_rev)) {
@@ -5547,12 +5636,12 @@
                 setRooms(rooms);
               }
             }
-            return { status: 'ok', share_rev: acc.share.share_rev, kick_rev: acc.share.kick_rev };
+            return { status: 'ok', share_rev: acc.is_student ? 0 : acc.share.share_rev, student_rev: acc.share.student_rev, kick_rev: acc.share.kick_rev };
           }
           if (name === 'ck_campus_room_create') {
             const acc = checkShare(params.p_token);
             if (!acc.ok) return { status: 'revoked', reason: '分享链接已关闭或已失效，无法创建房间' };
-            if (acc.share.create_code && !acc.is_teacher && String(params.p_passcode || '') !== acc.share.create_code) {
+            if (acc.share.create_code && !acc.is_teacher && !acc.is_student && String(params.p_passcode || '') !== acc.share.create_code) {
               return { status: 'require_code', requireCode: true, reason: params.p_passcode ? '开房口令有误' : '老师开启了开房口令保护，请输入开房口令' };
             }
             const rooms = getRooms().filter((x) => x.host_peer !== params.p_host_peer);
@@ -5560,13 +5649,14 @@
             let code = '';
             do { code = randTok(6, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'); } while (rooms.some((x) => x.code === code));
             const ckey = randTok(24);
+            const roomRev = acc.is_student ? 0 : acc.share.share_rev;
             rooms.push({
               code, channel_key: ckey, host_uid: uid, host_peer: params.p_host_peer,
               mode: params.p_mode || 'cup', level: Number(params.p_level) || 1, stage: 'lobby', players: 1,
-              share_rev: acc.share.share_rev, kick_rev: acc.share.kick_rev, created_at: new Date().toISOString(), hb: Date.now()
+              share_rev: roomRev, kick_rev: acc.share.kick_rev, created_at: new Date().toISOString(), hb: Date.now()
             });
             setRooms(rooms);
-            return { status: 'ok', code, host_peer: params.p_host_peer, channel_key: ckey, share_rev: acc.share.share_rev, kick_rev: acc.share.kick_rev };
+            return { status: 'ok', code, host_peer: params.p_host_peer, channel_key: ckey, share_rev: roomRev, kick_rev: acc.share.kick_rev };
           }
           if (name === 'ck_campus_room_join') {
             const acc = checkShare(params.p_token);

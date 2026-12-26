@@ -481,24 +481,33 @@
       if (res && res.game) { game = res.game; if (res.game.now && t0) offset = Number(res.game.now) - (t0 + Date.now()) / 2; }
       else if (res && res.status === 'none') game = null;
     };
+    let lastPaintSig = '';
     function paint() {
       const p = phase();
       const running = p === 'count' || p === 'open';
+      const clk = p === 'count' ? String(Math.max(1, Math.ceil((game.go_at - now()) / 1000)))
+        : p === 'open' ? String(Math.max(0, Math.ceil((game.go_at + game.secs * 1000 - now()) / 1000))) : '';
+      const bSig = board ? `${board.total}|${board.right}|${board.entered || 0}|${board.working || 0}|${(board.list || []).length}|${JSON.stringify(board.items || {})}` : '';
+      const sig = `${p}|${room ? room.id : ''}|${busy ? 1 : 0}|${peek ? 1 : 0}|${note}|${clk}|${bSig}|${stage.hidden ? 0 : 1}|${tab}|${game ? (game.id || '') + ':' + (game.secs || 0) : ''}`;
+      if (sig === lastPaintSig) return;
+      lastPaintSig = sig;
       ui.go.disabled = !room;
       ui.plain.disabled = busy || !room || running;
       ui.plain.hidden = p === 'plain';
       if (ui.mins) ui.mins.disabled = busy || running;
       ui.extend.hidden = !(p === 'open' || p === 'over');
       ui.stop.hidden = !running;
-      ui.go.textContent = kind === 'rush' ? '🖥 打开抢答大屏' : '🖥 打开闯关大屏';
+      const goLbl = kind === 'rush' ? '🖥 打开抢答大屏' : '🖥 打开闯关大屏';
+      if (ui.go.textContent !== goLbl) ui.go.textContent = goLbl;
       ui.clock.hidden = !running || kind === 'quest';
       const veil = (p === 'none' || p === 'count') && !peek;
       box.classList.toggle('act-veil', veil);
       ui.peek.hidden = !(p === 'none' || p === 'count');
-      ui.peek.textContent = peek ? '收起题目' : '先看一眼题目';
-      ui.peek.setAttribute('aria-pressed', String(peek));
-      if (p === 'count') { ui.clock.textContent = String(Math.max(1, Math.ceil((game.go_at - now()) / 1000))); ui.clock.classList.remove('is-low'); }
-      if (p === 'open') { const left = Math.max(0, Math.ceil((game.go_at + game.secs * 1000 - now()) / 1000)); ui.clock.textContent = clock(left); ui.clock.classList.toggle('is-low', left <= 10); }
+      const peekLbl = peek ? '收起题目' : '先看一眼题目';
+      if (ui.peek.textContent !== peekLbl) ui.peek.textContent = peekLbl;
+      if (ui.peek.getAttribute('aria-pressed') !== String(peek)) ui.peek.setAttribute('aria-pressed', String(peek));
+      if (p === 'count') { ui.clock.textContent = clk; ui.clock.classList.remove('is-low'); }
+      if (p === 'open') { const left = Number(clk); ui.clock.textContent = clock(left); ui.clock.classList.toggle('is-low', left <= 10); }
       const total = board ? board.total : 0;
       const right = board ? board.right : 0;
       ui.state.textContent = !room ? `当前课堂不是${HERE}（或没有登录教师工作台）：先在工作台发布${HERE}课堂，再刷新本页。`
@@ -761,13 +770,13 @@
     ui.peek.addEventListener('click', () => { peek = !peek; paint(); });
     ui.extend.addEventListener('click', () => act(() => control('extend', { secs: kind === 'rush' ? 10 : 60 })));
     ui.stop.addEventListener('click', () => act(() => control('stop')));
-    setInterval(paint, 250);
+    setInterval(() => { if (!document.hidden && (game || !stage.hidden)) paint(); }, 250);
     setInterval(() => { if (!document.hidden && room && game && game.mode === 'game') refresh(); }, 2000);
     // 投屏页“复原”（2026-12-04 阶段 371）：关掉大屏、收起题目（先看一眼的也收起），再从后台读这一局——
     //   没人交卷、进场的一局后台已经删掉（回到“还没开始”），有人交过的一局后台已经关上（显示已结束和成绩）
     document.addEventListener('classlive:games-reset', () => {
       closeStage();
-      note = ''; peek = false; tab = -1; stageSig = ''; lastPhase = ''; game = null; board = null;
+      note = ''; peek = false; tab = -1; stageSig = ''; lastPaintSig = ''; lastPhase = ''; game = null; board = null;
       paint();
       refresh();
     });

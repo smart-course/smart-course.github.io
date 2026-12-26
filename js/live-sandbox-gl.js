@@ -1082,7 +1082,7 @@
       "media-src data: blob: mediastream:",
       "font-src data: blob:",
       "worker-src blob:",
-      "frame-src blob: about:",
+      "frame-src 'self' blob: about:",
       `connect-src ${connectSrc}`,
       "object-src 'none'",
       "form-action 'none'"
@@ -1111,7 +1111,7 @@
       const s = String(k || '');
       if (/^staticrypt_/i.test(s)) return false;
       if (/^(tcb_|cloudbase_|anonymous_uuid)/i.test(s)) return true;
-      if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /^classlive-mock:(campus_|startree_|uid$|teacher$)/.test(s)) return true;
+      if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /^classlive-mock:(campus_|startree_|uid$|teacher$|devices$|classes$|requests$|activations$|closed$)/.test(s)) return true;
       return false;
     };
     const wrapFilteredStorage = (raw) => {

@@ -323,14 +323,17 @@
     (window.ClassHubCards || []).forEach((make) => {
       try { const html = make({ hub, classes: kit }); if (html) review.push(html); } catch (error) { console.warn('[我的课堂] 附加卡片没有画出来：', error); }
     });
-    // 2026-12-24 阶段 433：华东政法大学双校区三维数字校园（纯校园版）——已启用班级的正式学生统一显示一张入口卡片（只给看松江＋长宁双校区纯校园，不带魁地奇）
-    if (kit.length) {
+    // 2026-12-24 阶段 433 + 2026-12-26 阶段 437：华东政法大学双校区三维数字校园（由教师工作台一键控制是否在学生课程页显示、以及校园内是否包含魁地奇游戏）
+    if (kit.length && hub.campus_visible !== false) {
+      const withQuid = Boolean(hub.campus_quidditch);
       review.push(linkCard({
         tone: 'rust',
         icon: 'campus',
-        label: '三维数字校园',
+        label: withQuid ? '三维数字校园 · 含魁地奇' : '三维数字校园',
         title: '华政双校区漫游',
-        text: '松江与长宁双校区三维实景漫游、建筑导览、校史年表与手绘地图（首次打开自动缓存）。',
+        text: withQuid
+          ? '松江与长宁双校区三维实景漫游，含松江校区魁地奇飞行赛与联机对战（首次打开自动缓存）。'
+          : '松江与长宁双校区三维实景漫游、建筑导览、校史年表与手绘地图（首次打开自动缓存）。',
         href: `/campus/${hub.sid ? `?sid=${encodeURIComponent(hub.sid)}` : ''}`
       }));
     }
