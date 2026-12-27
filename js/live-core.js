@@ -91,8 +91,47 @@
   //   然后跟政经一样设置元后巅峰”）——按 11-26 线上数据（两班前两名 96%、95%，满分 1000＝第一至八章；修为里额外奖励每周约 50—60、修炼场每周约 20—50）
   //   外推：范围内还剩 3 次课，第 15 周末（12-20）前几名约 156%、148%、146%、146%、145%，135% 时第 14 周就有 7 人到。习经化神 135% → 150%，
   //   第 15 周末约 1—2 人、学期末约 5 人。元后巅峰照旧从 100% 起（PEAK_MIN），一直到化神，和政经一样（政经 100%—155%，习经 100%—150%）。
+  // 2027 新学期修为境界（阶段 440，2026-12-27 老师定稿）：
+  //   按 2026 秋季真实生产数据全 16 周校准；2026 年因分母只算课堂 100 分导致化神超过 100%（150%/155%）。
+  //   自 2027 春季学期（2027S，北京时间 2027-02-01 起新建的班级）起，全学期修为基准满分改为「课次 × 165」
+  //   （课堂基础 100 ＋ 修炼场/互动/灵田等课外拓展基准 65），两门课统一按「100% 即化神」划定五境：
+  //   炼气 0% → 筑基 15% → 结丹 35% → 元婴 60%（初/中/后均分 60%—85%）→ 元后巅峰 85%—100% → 化神 100%！
+  //   2026 秋及以前的班级（profile = 'legacy'）永久保留原有门槛与满分算法，零改动、零回退。
+  const REALM_UNIT_MAX_2027 = 165;
+  const REALMS_2027 = [
+    { level: 0, name: '炼气', look: '素石', min: 0 },
+    { level: 1, name: '筑基', look: '青玉', min: 0.15 },
+    { level: 2, name: '结丹', look: '金丹', min: 0.35 },
+    { level: 3, name: '元婴', look: '紫霄', min: 0.60 },
+    { level: 4, name: '化神', look: '神光', min: 1.00 },
+  ];
+  const REALMS_2027_BASE = [0.15, 0.35, 0.60, 0.85];
+  const PEAK_MIN_2027 = { 3: 0.85 };
+  function termOf(value) {
+    if (typeof value === 'string' && /^\d{4}[SA]$/.test(value.trim())) return value.trim();
+    const ms = typeof value === 'number' ? value : value instanceof Date ? value.getTime() : Date.parse(String(value || ''));
+    if (!Number.isFinite(ms)) return '';
+    const d = new Date(ms + 8 * 3600000);
+    const y = d.getUTCFullYear();
+    const m = d.getUTCMonth() + 1;
+    return m >= 2 && m <= 7 ? `${y}S` : `${m >= 8 ? y : y - 1}A`;
+  }
+  function termRank(term) {
+    const m = /^(\d{4})([SA])$/.exec(String(term || '').trim());
+    return m ? Number(m[1]) * 2 + (m[2] === 'A' ? 1 : 0) : 0;
+  }
+  function isRealm2027(meta) {
+    if (!meta) return false;
+    if (meta === '2027' || meta === true) return true;
+    if (meta === 'legacy') return false;
+    const raw = typeof meta === 'object' ? (meta.profile || meta.term || meta.created_at) : meta;
+    if (raw === '2027') return true;
+    if (raw === 'legacy') return false;
+    return termRank(termOf(raw)) >= 4054;   // 2027S = 2027*2 + 0 = 4054（北京时间 2027-02-01 起）
+  }
   const REALM_MIN = { 'xjp-economy': { 4: 1.50 }, 'political-economy': { 4: 1.55 } };
-  function realmsFor(course) {
+  function realmsFor(course, profile) {
+    if (isRealm2027(profile)) return REALMS_2027.map((realm) => ({ ...realm }));
     const over = REALM_MIN[course] || {};
     return REALMS.map((realm) => (over[realm.level] != null ? { ...realm, min: over[realm.level] } : realm));
   }
@@ -526,11 +565,16 @@
   const PRACTICE = {
     delay: 0, essayMin: 200, gap: 3, most: 2,
     // 2026-11-24 加思考辨析 think（先判断再说出道理，选项先遮住），分值同情境辨析
+    // 2026-12-27 阶段 440：2027 新建政经班（profile='2027'）修炼场与习经对齐为 1/2/3 分、每日上限 16，避免刷题分数盖过整学期课堂；2026 老班维持 2/4/5、上限 32
     courses: { 'political-economy': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
-    of(course) { return this.courses[course] || { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 }; },
+    courses2027: { 'political-economy': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
+    of(course, profile) {
+      const table = isRealm2027(profile) ? this.courses2027 : this.courses;
+      return table[course] || { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 };
+    },
     // “易错判断 +2、情境辨析和思考辨析 +4、讲给别人听 +5”（分值相同的合并）
-    text(course) {
-      const r = this.of(course);
+    text(course, profile) {
+      const r = this.of(course, profile);
       const think = r.think == null ? r.scene : r.think;
       if (r.judge === r.scene && think === r.scene) return `易错判断、情境辨析、思考辨析每题 +${r.judge}，讲给别人听每题 +${r.feynman}`;
       return `易错判断 +${r.judge}、情境辨析${think === r.scene ? '和思考辨析' : ''} +${r.scene}${think === r.scene ? '' : `、思考辨析 +${think}`}、讲给别人听 +${r.feynman}`;
@@ -538,18 +582,22 @@
   };
   // 请假：请假的那次课计基础修为（相当于签到）；没登录也没请假的课不得修为（教师工作台结算，见 live-teacher.js）
   const LEAVE = { points: 20 };
-  // 这一境界有没有“巅峰”一档：下一境界的门槛（按课程）高于巅峰的起点才有（现在是元婴：100% 到化神）
-  const peakFrom = (list, level) => (level < list.length - 1 && PEAK_MIN[level] != null && list[level + 1].min > PEAK_MIN[level] + 1e-9 ? PEAK_MIN[level] : null);
+  // 这一境界有没有“巅峰”一档：2027 标尺下元婴 85%—100% 为元后巅峰；2026 标尺下下一境界门槛高于 100% 时元婴 100%—化神 为元后巅峰
+  const peakFrom = (list, level, profile) => {
+    const map = isRealm2027(profile) ? PEAK_MIN_2027 : PEAK_MIN;
+    return level < list.length - 1 && map[level] != null && list[level + 1].min > map[level] + 1e-9 ? map[level] : null;
+  };
   // 这一境界各档位各占哪一段（占满分的比例），画进度条上的刻度用：[{ stage, name, lo, hi }]
-  function stageBands(level, course) {
-    const list = realmsFor(course);
+  function stageBands(level, course, profile) {
+    const v27 = isRealm2027(profile);
+    const list = realmsFor(course, profile);
     const at = Math.max(0, Math.min(list.length - 1, Math.floor(Number(level) || 0)));
     const lo = list[at].min;
     const top = at >= list.length - 1;
     const end = top ? Math.max(1, lo + 0.1) : list[at + 1].min;   // 这一境界到哪里为止
-    const base = top ? end : REALMS[at + 1].min;                  // 初期／中期／后期按原来的门槛三等分
+    const base = top ? end : (v27 ? REALMS_2027_BASE[at] : REALMS[at + 1].min);   // 初期／中期／后期三等分的上界
     const third = (base - lo) / 3;
-    const peak = peakFrom(list, at);
+    const peak = peakFrom(list, at, profile);
     const bands = [
       { stage: 0, name: STAGES[0], lo, hi: lo + third },
       { stage: 1, name: STAGES[1], lo: lo + third, hi: lo + 2 * third },
@@ -558,40 +606,36 @@
     if (peak != null) bands.push({ stage: PEAK, name: STAGES[PEAK], lo: peak, hi: end });
     return bands;
   }
-  // 修为 → 境界：level 0—4，stage 0—2（初期／中期／后期）或 3（巅峰），within 为本境界内的进度（0—1）；course 不同门槛可能不同（REALM_MIN）。
-  // 比例不再封顶 100%（2026-11-11），最高一境的初期／中期／后期按“门槛到 max(100%, 门槛＋10%)”三等分（政经化神 90%—100% 与原来一样）
-  function realmOf(points, max, course) {
-    const list = realmsFor(course);
+  // 修为 → 境界：level 0—4，stage 0—2（初期／中期／后期）或 3（巅峰），within 为本境界内的进度（0—1）；
+  // profile='2027' 时两门课统一按 0/15%/35%/60%/85%(元后巅峰)/100%(化神)；profile 省略或 'legacy' 时完全保持 2026 旧规则。
+  function realmOf(points, max, course, profile) {
+    const v27 = isRealm2027(profile);
+    const list = realmsFor(course, profile);
     const ratio = max > 0 ? Math.max(0, Math.min(5, points / max)) : 0;
     let level = 0;
     list.forEach((realm) => { if (ratio >= realm.min - 1e-9) level = realm.level; });
     const lo = list[level].min;
-    // 初期／中期／后期仍按原来的门槛三等分（2026-11-12 用户：“要确保学生目前的修为和境界是不变的，变的只是化神需要的分数”）：
-    // 化神门槛提高以后（习经 150%、政经 155%），元婴照旧 65%—90% 分三段，90% 以上直到化神都是元婴后期；化神按门槛到 max(100%, 门槛＋10%) 三等分
-    const hi = level < list.length - 1 ? REALMS[level + 1].min : Math.max(1, lo + 0.1);
+    const hi = level < list.length - 1 ? (v27 ? REALMS_2027_BASE[level] : REALMS[level + 1].min) : Math.max(1, lo + 0.1);
     const within = hi > lo ? Math.max(0, Math.min(1, (ratio - lo) / (hi - lo))) : 1;
-    // 巅峰（2026-11-21）：过了巅峰的起点、还没到下一境界；初期／中期／后期照旧
-    const peak = peakFrom(list, level);
+    const peak = peakFrom(list, level, profile);
     const stage = peak != null && ratio >= peak - 1e-9 ? PEAK : Math.min(2, Math.floor(within * 3));
     return { level, stage, ratio, within, name: list[level].name, title: stageTitle(level, stage) };
   }
 
   // 各境界、小层次从多少修为起（2026-12-17 老师：“修为说明里面标注达到相应等级需要的修为值（要注意这学期和下学期的可能不一样）”）：
-  // max＝本班这学期的满分（上课范围内的课次 × 100，老师结算时存下的那一份，境界就是按它判定的），门槛按课程（realmsFor、stageBands，与 realmOf 同一套）。
-  // 修为记到 0.1，所以取“到了这一档的最小一个 0.1”：先按比例算，再拿 realmOf 核对，正好压线没判上的（小数误差）往上加 0.1，写出来的数和判定一分不差。
-  // 返回 [{ level, name, look, min（占满分的比例）, from, stages: [{ stage, name, title, from }] }]
-  function realmScale(max, course) {
+  // max＝本班这学期的满分（老师结算时存下的那一份，境界就是按它判定的），门槛按课程与学期标尺（realmsFor、stageBands，与 realmOf 同一套）。
+  function realmScale(max, course, profile) {
     const from = (share, level, stage) => {
       let tenths = Math.max(0, Math.ceil(share * max * 10 - 1e-6));
       for (let i = 0; i < 3; i += 1) {
-        const got = realmOf(tenths / 10, max, course);
+        const got = realmOf(tenths / 10, max, course, profile);
         if (got.level > level || (got.level === level && got.stage >= stage)) break;
         tenths += 1;
       }
       return tenths / 10;
     };
-    return realmsFor(course).map((realm) => ({ level: realm.level, name: realm.name, look: realm.look, min: realm.min, from: from(realm.min, realm.level, 0),
-      stages: stageBands(realm.level, course).map((band) => ({ stage: band.stage, name: band.name, title: stageTitle(realm.level, band.stage), from: from(band.lo, realm.level, band.stage) })) }));
+    return realmsFor(course, profile).map((realm) => ({ level: realm.level, name: realm.name, look: realm.look, min: realm.min, from: from(realm.min, realm.level, 0),
+      stages: stageBands(realm.level, course, profile).map((band) => ({ stage: band.stage, name: band.name, title: stageTitle(realm.level, band.stage), from: from(band.lo, realm.level, band.stage) })) }));
   }
 
   // 以北京时间的日期作为“这节课”的标识，例如 2026-09-30
@@ -1497,6 +1541,7 @@
             let psid = null;
             let closed = false;
             const list = [];
+            const lgPending = [];
             classes.filter((k) => devices.some((d) => String(d.class_id) === String(k.id) && d.sid === sid && d.owner === uid))
               .sort((a, b) => lastRoomAt(b.id) - lastRoomAt(a.id) || Number(b.id) - Number(a.id))
               .forEach((k) => {
@@ -1530,8 +1575,16 @@
                 const mineRoom = audit ? null : checkins.filter((c) => c.owner === uid && c.verified && !c.auditor && sidKey(c.sid) === sid && ids.has(String(c.classroom)))
                   .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 const lt = read('ltopen').some((row) => row.course === k.course && row.enabled);
+                let lgDone = null;
+                if (!audit && ['xjp-economy', 'political-economy'].includes(k.course)) {
+                  const tRow = read('linggentests').find((t) => t.course === k.course && String(t.class_id) === String(k.id) && sidKey(t.sid) === sid);
+                  if (tRow) lgDone = { lg_tier: tRow.lg_tier, lg_name: tRow.lg_name, assigned_sect: tRow.assigned_sect };
+                  else if (k.linggen_test_enabled) {
+                    lgPending.push({ class_id: k.id, course: k.course, class_name: k.name, sid, name: (p && p.name) || who || '' });
+                  }
+                }
                 list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: true, open, past,
-                  ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit, audit_code: audit, refs: audit ? null : k.ref_scope || null });
+                  ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit, audit_code: audit, refs: audit ? null : k.ref_scope || null, linggen_done: lgDone });
               });
             const attach = Boolean(who) && personClasses(sid, who).some((pc) => !studentsClosed(pc.course)
               && !devices.some((d) => String(d.class_id) === String(pc.class_id) && d.sid === sid && d.owner === uid));
@@ -1540,7 +1593,7 @@
             try { cpShare = JSON.parse(localStorage.getItem(prefix + 'campus_share') || 'null'); } catch (_) {}
             const campusVisible = cpShare && typeof cpShare.student_visible === 'boolean' ? cpShare.student_visible : true;
             const campusQuidditch = cpShare && typeof cpShare.student_quidditch === 'boolean' ? cpShare.student_quidditch : false;
-            return { status: 'ok', name: who, sid: psid, today: today(), classes: list, attach, campus_visible: campusVisible, campus_quidditch: campusQuidditch };
+            return { status: 'ok', name: who, sid: psid, today: today(), classes: list, attach, campus_visible: campusVisible, campus_quidditch: campusQuidditch, linggen_pending: lgPending };
           };
           const deviceSid = (classId, want) => read('devices').filter((d) => d.owner === uid && (classId == null || String(d.class_id) === String(classId)) && (!want || d.sid === want))
             .sort((a, b) => Date.parse(b.last_at || 0) - Date.parse(a.last_at || 0))[0];
@@ -3794,7 +3847,10 @@
           const fAt = klass && klass.realm_frozen_at ? String(klass.realm_frozen_at) : null;
           const fMs = fAt ? Date.parse(fAt) : NaN;
           const frozenNow = Number.isFinite(fMs) && Date.now() >= fMs;
+          const term = klass && klass.created_at ? termOf(klass.created_at) : '';
+          const profile = isRealm2027(klass && klass.created_at) ? '2027' : 'legacy';
           return { status: 'ok', max, points: mine ? Number(mine.points) : null, updated_at: (mine || last).updated_at || null,
+            profile, term,
             frozen_at: frozenNow ? fAt : null, freeze_scheduled_at: !frozenNow && Number.isFinite(fMs) ? fAt : null };
         }
         // 修为榜（规则同 cloudbase-pg.sql 的 ck_realm_top：修为相同名次并列，并列第十的都列出、最多 15 行，修为 0 的不上榜，带修为值）
@@ -4354,7 +4410,9 @@
           const realm = room && me && read('realms').find((row) => row.course === room.course && Number(row.class_id) === (Number(room.class_id) || 0)
             && row.sid === key(me.sid));
           if (name === 'ck_my_realm') {
-            return realm ? [{ realm: realm.realm, stage: realm.stage, ratio: realm.max_points ? realm.points / realm.max_points : 0, updated_at: realm.updated_at }] : [];
+            const klass = room ? read('classes').find((row) => String(row.id) === String(room.class_id)) : null;
+            const profile = isRealm2027(klass && klass.created_at) ? '2027' : 'legacy';
+            return realm ? [{ realm: realm.realm, stage: realm.stage, ratio: realm.max_points ? realm.points / realm.max_points : 0, updated_at: realm.updated_at, profile }] : [];
           }
           const uses = read('giftuses');
           const mine = (row) => room && me && row.course === room.course && Number(row.class_id) === (Number(room.class_id) || 0) && row.sid === key(me.sid);
@@ -5807,6 +5865,169 @@
             return { status: 'ok', share_rev: sh.share_rev };
           }
         }
+        // 学生端：新班级首课灵根测试与宗门分院（必须在 teacherOnly() 之前，供匿名登录学生调用）
+        if (name === 'ck_lgtest_state' || name === 'ck_lgtest_submit') {
+          const uid = await this.ensureAnonymous();
+          const wantSid = params.p_sid ? sidKey(params.p_sid) : '';
+          let classId = params.p_class != null ? params.p_class : null;
+          if (classId == null && params.p_classroom != null) {
+            const rm = read('classrooms').find((r) => String(r.id) === String(params.p_classroom));
+            if (rm) classId = rm.class_id;
+          }
+          const k = classId != null ? read('classes').find((c) => String(c.id) === String(classId)) : null;
+          if (!k || !['xjp-economy', 'political-economy'].includes(k.course)) {
+            return { status: name === 'ck_lgtest_state' ? 'none' : 'gone' };
+          }
+          const closedCourses = read('courseflags');
+          if (closedCourses.some((f) => f.course === k.course && f.students_closed)) return { status: 'closed' };
+          const devices = read('devices');
+          let dev = devices.filter((d) => d.owner === uid && String(d.class_id) === String(k.id) && (!wantSid || sidKey(d.sid) === wantSid))
+            .sort((a, b) => Date.parse(b.last_at || 0) - Date.parse(a.last_at || 0))[0];
+          let sid = dev ? sidKey(dev.sid) : '';
+          if (!sid) {
+            const cRooms = new Set(read('classrooms').filter((r) => String(r.class_id) === String(k.id)).map((r) => String(r.id)));
+            const ci = read('checkins').filter((c) => c.owner === uid && c.verified && !c.auditor
+              && (params.p_classroom != null ? String(c.classroom) === String(params.p_classroom) : cRooms.has(String(c.classroom)))
+              && (!wantSid || sidKey(c.sid) === wantSid))
+              .sort((a, b) => Number(b.id) - Number(a.id))[0];
+            if (ci) sid = sidKey(ci.sid);
+          }
+          if (!sid) return { status: name === 'ck_lgtest_state' ? 'none' : 'login' };
+          const rosterPerson = (Array.isArray(k.roster) ? k.roster : []).find((p) => sidKey(p.sid) === sid);
+          const acts = read('activations');
+          const classActive = !k.join_code || acts.some((a) => String(a.class_id) === String(k.id) && sidKey(a.sid) === sid);
+          if (!rosterPerson || !classActive) return { status: name === 'ck_lgtest_state' ? 'none' : 'not_member' };
+          const sName = rosterPerson.name || '';
+          const tests = read('linggentests');
+          const existing = tests.find((t) => t.course === k.course && String(t.class_id) === String(k.id) && sidKey(t.sid) === sid);
+          const safeOut = (row) => ({
+            class_id: row.class_id, course: row.course, class_name: k.name, sid: row.sid, name: row.name || sName,
+            base_score: row.base_score, base_correct: row.base_correct, base_total: row.base_total,
+            lg_tier: row.lg_tier, lg_name: row.lg_name, color_primary: row.color_primary, color_scores: row.color_scores,
+            preferred_sect: row.preferred_sect, assigned_sect: row.assigned_sect, balanced: Boolean(row.balanced), sort_reason: row.sort_reason,
+          });
+          if (name === 'ck_lgtest_state') {
+            if (existing) return { status: 'done', result: safeOut(existing) };
+            if (!k.linggen_test_enabled) return { status: 'none' };
+            return { status: 'pending', class_id: k.id, course: k.course, class_name: k.name, sid, name: sName };
+          }
+          if (existing) return { status: 'ok', already: true, ...safeOut(existing) };
+          if (!k.linggen_test_enabled) return { status: 'disabled' };
+          const arg = params.p_payload && typeof params.p_payload === 'object' ? params.p_payload : {};
+          const baseArr = Array.isArray(arg.base_answers) ? arg.base_answers : [];
+          const colArr = Array.isArray(arg.color_answers) ? arg.color_answers : [];
+          const mhArr = Array.isArray(arg.mh_answers) ? arg.mh_answers : [];
+          if (baseArr.length !== 8 || colArr.length !== 6 || mhArr.length !== 6) {
+            return { status: 'invalid', message: '请完整回答全部测试题目后再提交' };
+          }
+          const keys = k.course === 'political-economy' ? [0, 2, 1, 3, 2, 0, 3, 1] : [1, 2, 0, 3, 1, 0, 2, 3];
+          let correct = 0;
+          for (let i = 0; i < 8; i += 1) {
+            const pick = Number(baseArr[i]);
+            if (!Number.isInteger(pick) || pick < 0 || pick > 3) return { status: 'invalid', message: '先修探底题存在未作答项' };
+            if (pick === keys[i]) correct += 1;
+          }
+          const baseScore = Math.round((correct * 100) / 8);
+          const lgTier = baseScore >= 90 ? 4 : baseScore >= 75 ? 3 : baseScore >= 60 ? 2 : baseScore >= 40 ? 1 : 0;
+          const lgName = ['伪灵根', '下品三灵根', '中品双灵根', '上品单灵根', '天灵根'][lgTier];
+          const colorScores = { red: 0, blue: 0, green: 0, yellow: 0 };
+          for (let i = 0; i < 6; i += 1) {
+            const c = String(colArr[i] || '').trim().toLowerCase();
+            if (!(c in colorScores)) return { status: 'invalid', message: '性格色彩题存在未作答项' };
+            colorScores[c] += 1;
+          }
+          const m = [];
+          let mhRaw = 0;
+          let highCnt = 0;
+          for (let i = 0; i < 6; i += 1) {
+            const v = Number(mhArr[i]);
+            if (!Number.isInteger(v) || v < 0 || v > 3) return { status: 'invalid', message: '心境自察题存在未作答项' };
+            m.push(v);
+            mhRaw += v;
+            if (v >= 2) highCnt += 1;
+          }
+          const mhScore = Math.max(0, Math.min(100, Math.round(((18 - mhRaw) * 100) / 18)));
+          const mhFlags = [];
+          if (m[0] >= 2) mhFlags.push('情绪低落与兴趣减退');
+          if (m[1] >= 2) mhFlags.push('持续焦虑紧绷');
+          if (m[2] >= 2) mhFlags.push('睡眠与精力不足');
+          if (m[3] >= 2) mhFlags.push('社交疏离与求助顾虑');
+          if (m[4] >= 2) mhFlags.push('学业适应承压');
+          if (m[5] >= 2) mhFlags.push('无助感与过度自责');
+          const mhLevel = (m[0] >= 3 || m[5] >= 3 || (m[0] + m[1]) >= 4 || (m[0] + m[5]) >= 4 || mhScore < 56) ? 'care'
+            : (mhScore < 74 || highCnt >= 2 || m[1] >= 3 || m[3] >= 3) ? 'watch' : 'normal';
+          const mhDetail = { mood: m[0] + m[5], anxiety: m[1] + m[4], sleep: m[2], social: m[3], items: m };
+
+          const sectKeys = ['fengxia', 'xuanyue', 'lingxi', 'xinglan'];
+          const aff = [
+            (colorScores.red * 100) / 6,
+            (colorScores.blue * 100) / 6,
+            (colorScores.green * 100) / 6,
+            (colorScores.yellow * 100) / 6,
+          ];
+          const members = read('sectmembers');
+          const clsTests = tests.filter((t) => t.course === k.course && String(t.class_id) === String(k.id));
+          const hpts = sectKeys.map((sk) => members.filter((r) => r.course === k.course && r.sect === sk).reduce((a, b) => a + (Number(b.points) || 0), 0));
+          const ccnt = sectKeys.map((sk) => clsTests.filter((t) => t.assigned_sect === sk).length);
+          const chi = sectKeys.map((sk) => clsTests.filter((t) => t.assigned_sect === sk && Number(t.lg_tier) >= 3).length);
+          const wPts = Math.max(...hpts) > Math.min(...hpts) ? 0.55 : 0;
+          const wHi = Math.max(...chi) > Math.min(...chi) ? 0.25 : 0;
+          const wCnt = Math.max(...ccnt) > Math.min(...ccnt) ? 0.20 : 0;
+          const wSum = wPts + wHi + wCnt;
+          const norm = (arr, i) => {
+            const lo = Math.min(...arr);
+            const hi = Math.max(...arr);
+            return hi > lo ? (arr[i] - lo) / (hi - lo) : 0;
+          };
+          const avgCnt = ccnt.reduce((a, b) => a + b, 0) / 4;
+          const need = sectKeys.map((_, i) => {
+            const str = wSum > 0 ? (wPts * norm(hpts, i) + wHi * norm(chi, i) + wCnt * norm(ccnt, i)) / wSum : 0.5;
+            return (1 - str) * 100;
+          });
+          let prefIdx = 0;
+          let prefVal = -1;
+          let bestIdx = 0;
+          let bestVal = -1;
+          for (let i = 0; i < 4; i += 1) {
+            const pv = aff[i] * 1000 + need[i];
+            if (pv > prefVal) { prefVal = pv; prefIdx = i; }
+            const crowd = ccnt[i] >= avgCnt + 2 ? (lgTier >= 3 ? 18 : lgTier === 2 ? 15 : 12) : 0;
+            const wA = lgTier >= 3 ? 0.42 : lgTier === 2 ? 0.62 : 0.78;
+            const bv = wA * aff[i] + (1 - wA) * need[i] - crowd;
+            if (bv > bestVal) { bestVal = bv; bestIdx = i; }
+          }
+          const preferredSect = sectKeys[prefIdx];
+          const assignedSect = sectKeys[bestIdx];
+          const balanced = assignedSect !== preferredSect;
+          const colorPrimary = ['red', 'blue', 'green', 'yellow'][prefIdx];
+          const colLabel = { red: '笃行红脉（行动热忱）', blue: '明察蓝脉（严谨思辨）', green: '润物绿脉（温和协作）', yellow: '破局黄脉（统筹全局）' }[colorPrimary];
+          const secMeta = SECTS.find((s) => s.key === assignedSect) || SECTS[0];
+          const sortReason = !balanced
+            ? `测灵玉盘映出你骨子里的「${colLabel}」，与「${secMeta.name}」的宗风「${secMeta.way}」一拍即合——分院帽毫不犹豫地喊出了「${secMeta.name}」之名！`
+            : lgTier >= 3
+              ? `测灵台既看到了你身上的「${colLabel}」，更看重你难得的「${lgName}」潜质！分院帽略作沉吟后将你敕封入「${secMeta.name}」，期待你以扎实悟性成为本宗中坚，与同门共兴气象！`
+              : `测灵台感应到你兼具多元灵脉，分院帽综合考量后，认为「${secMeta.name}」的「${secMeta.way}」最能助你扬长补短，在同门切磋中稳步精进！`;
+          const nowIso = new Date().toISOString();
+          const saved = {
+            id: nextId(tests), course: k.course, class_id: Number(k.id) || k.id, sid, name: sName,
+            base_score: baseScore, base_correct: correct, base_total: 8, lg_tier: lgTier, lg_name: lgName,
+            color_primary: colorPrimary, color_scores: colorScores, preferred_sect: preferredSect,
+            assigned_sect: assignedSect, balanced, sort_reason: sortReason,
+            mh_score: mhScore, mh_level: mhLevel, mh_flags: mhFlags, mh_detail: mhDetail,
+            answers: { base: baseArr, color: colArr, mh: mhArr },
+            teacher_care_status: '', teacher_note: '', created_at: nowIso, updated_at: nowIso,
+          };
+          tests.push(saved);
+          write('linggentests', tests);
+          if (!members.some((r) => r.course === k.course && String(r.class_id) === String(k.id) && sidKey(r.sid) === sid)) {
+            members.push({
+              id: nextId(members), course: k.course, class_id: Number(k.id) || k.id, class_name: k.name,
+              sid, name: sName.slice(0, 20), sect: assignedSect, points: 0, realm: 0, changes: 0, joined_at: nowIso, updated_at: nowIso,
+            });
+            write('sectmembers', members);
+          }
+          return { status: 'ok', already: false, ...safeOut(saved) };
+        }
         teacherOnly();
         // 学生版测试页：教师以“王不凡”的名义发弹幕、祭出法宝（规则同 cloudbase-pg.sql 的 ck_test_danmaku；owner 用本机匿名身份，便于“我发过的弹幕”）
         if (name === 'ck_test_danmaku') {
@@ -5957,6 +6178,67 @@
           const frozenAt = params.p_frozen_at || null;
           return updateClass(params.p_class, (row) => { row.gradebook = gb; row.realm_frozen_at = frozenAt; });
         }
+        // 新班级首课灵根测试与宗门分院（2026-12-27 阶段 439，规则同 cloudbase-pg-20261227-灵根测试与宗门分院.sql）
+        if (name === 'ck_lgtest_set_enabled') {
+          teacherOnly();
+          const row = updateClass(params.p_class, (k) => { k.linggen_test_enabled = Boolean(params.p_enabled); });
+          return row ? { status: 'ok', class_id: row.id, course: row.course, enabled: Boolean(row.linggen_test_enabled) } : { status: 'gone' };
+        }
+        if (name === 'ck_lgtest_teacher_data') {
+          teacherOnly();
+          const k = read('classes').find((c) => String(c.id) === String(params.p_class));
+          if (!k) return { status: 'gone' };
+          const tests = read('linggentests').filter((t) => t.course === k.course && String(t.class_id) === String(k.id));
+          const lvlOrd = { care: 0, watch: 1, normal: 2 };
+          tests.sort((a, b) => (lvlOrd[a.mh_level] ?? 2) - (lvlOrd[b.mh_level] ?? 2) || (a.base_score - b.base_score) || String(a.created_at).localeCompare(String(b.created_at)));
+          const members = read('sectmembers').filter((m) => m.course === k.course);
+          const sects = ['fengxia', 'xuanyue', 'lingxi', 'xinglan'].map((sk) => {
+            const ms = members.filter((m) => m.sect === sk);
+            const ts = tests.filter((t) => t.assigned_sect === sk);
+            return {
+              key: sk,
+              hist_points: ms.reduce((a, b) => a + (Number(b.points) || 0), 0),
+              hist_members: ms.length,
+              class_assigned: ts.length,
+              class_high_tier: ts.filter((t) => Number(t.lg_tier) >= 3).length,
+              class_balanced_in: ts.filter((t) => Boolean(t.balanced)).length,
+            };
+          });
+          return {
+            status: 'ok', class_id: k.id, course: k.course, class_name: k.name,
+            enabled: Boolean(k.linggen_test_enabled),
+            roster: Array.isArray(k.roster) ? k.roster : [],
+            rows: tests, sects,
+          };
+        }
+        if (name === 'ck_lgtest_teacher_care') {
+          teacherOnly();
+          const sid = sidKey(params.p_sid);
+          const st = String(params.p_status || '').trim();
+          const note = String(params.p_note || '').trim().slice(0, 500);
+          if (!['', 'following', 'talked', 'watching', 'resolved'].includes(st)) return { status: 'invalid' };
+          const tests = read('linggentests');
+          const row = tests.find((t) => String(t.class_id) === String(params.p_class) && sidKey(t.sid) === sid);
+          if (!row) return { status: 'gone' };
+          row.teacher_care_status = st;
+          row.teacher_note = note;
+          row.updated_at = new Date().toISOString();
+          write('linggentests', tests);
+          return { status: 'ok', sid: row.sid, teacher_care_status: row.teacher_care_status, teacher_note: row.teacher_note, updated_at: row.updated_at };
+        }
+        if (name === 'ck_lgtest_reset_student') {
+          teacherOnly();
+          const sid = sidKey(params.p_sid);
+          const tests = read('linggentests');
+          const next = tests.filter((t) => !(String(t.class_id) === String(params.p_class) && sidKey(t.sid) === sid));
+          const deleted = tests.length - next.length;
+          if (deleted > 0) {
+            write('linggentests', next);
+            const members = read('sectmembers');
+            write('sectmembers', members.filter((m) => !(String(m.class_id) === String(params.p_class) && sidKey(m.sid) === sid && !(Number(m.points) > 0) && !(Number(m.realm) > 0))));
+          }
+          return { status: 'ok', deleted };
+        }
         if (name === 'ck_set_class_schedule') {
           teacherOnly();
           const plan = params.p_schedule;
@@ -6007,7 +6289,7 @@
           ['checkins', 'choices', 'answers', 'danmaku', 'homework', 'bonus', 'stops', 'reveals', 'revealholds', 'presence', 'puzzles', 'puzzleguesses', 'moods', 'examscores', 'debatemembers', 'debateposts', 'bizgames', 'bizvotes', 'fbauthors'].forEach((kind) => write(kind, read(kind).filter((row) => !ids.includes(row.classroom))));
           write('classrooms', read('classrooms').filter((row) => !ids.includes(row.id)));
           write('classes', read('classes').filter((row) => String(row.id) !== String(params.p_class)));
-          ['pins', 'devices', 'requests', 'pinreqs', 'seclog', 'giftuses', 'logindays'].forEach((kind) => write(kind, read(kind).filter((row) => String(row.class_id) !== String(params.p_class))));
+          ['pins', 'devices', 'requests', 'pinreqs', 'seclog', 'giftuses', 'logindays', 'linggentests'].forEach((kind) => write(kind, read(kind).filter((row) => String(row.class_id) !== String(params.p_class))));
           return ids.length;
         }
         if (name === 'ck_set_open') return updateRoom(params.p_classroom, (room) => { room.submissions_open = Boolean(params.p_open); });
@@ -6401,7 +6683,8 @@
             cut = dmCut + likeCut;
             if (cut > 0) {
               realm.points = Math.max(0, Number(realm.points) - cut);
-              const level = realmOf(realm.points, Number(realm.max_points), realm.course);
+              const klass = read('classes').find((item) => Number(item.id) === classId);
+              const level = realmOf(realm.points, Number(realm.max_points), realm.course, isRealm2027(klass && klass.created_at) ? '2027' : 'legacy');
               realm.realm = level.level;
               realm.stage = level.stage;
               realm.detail = { ...detail, danmaku: Math.max(0, (Number(detail.danmaku) || 0) - dmCut), like: Math.max(0, (Number(detail.like) || 0) - likeCut) };
@@ -7415,6 +7698,11 @@
     today,
     COLLECTIONS,
     REALMS,
+    REALMS_2027,
+    REALM_UNIT_MAX_2027,
+    termOf,
+    termRank,
+    isRealm2027,
     STAGES,
     stageTitle,
     stageBands,

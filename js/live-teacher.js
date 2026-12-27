@@ -311,6 +311,7 @@
     realmResult = null;
     realmSaved = '';
     if (gradebook) gradebook.onClassChange();
+    if (lgtestAdmin) lgtestAdmin.onClassChange();
     renderRealms();
     if (!$('[data-panel="insight"]').hidden) renderInsights(true);
     if (!$('[data-panel="reflect"]').hidden) renderReflect(true);
@@ -3465,11 +3466,20 @@
   // 数据：lt_behavior（按游戏里每一步操作留下的记录逐条加出来的灵石来路、去向，和什么时候来、种什么）＋上面“数据统计”的 lt_stats（现有灵石、开垦、偷菜、答题）。
   // “累计获得”＝开局送的 520 ＋ 全部收入；它等于 现有灵石 ＋ 置办家当 ＋ 经营花费 ＋ 冻结中（对不上的差额单独标出来）。
   const LT_CROPS = { huangjing: '黄精芝', zihou: '紫猴花', tianling: '天灵果', yueyang: '养魂木', jiuqu: '九曲灵参' };
+  const LT_ECONOMY_2027_AT = Date.UTC(2027, 1, 1) - 8 * 3600000;   // 2027-02-01 00:00（北京时间）：2027 春季新学期自动切换新经济与灵宠默认参数（阶段 440）
+  const ltIs2027 = () => Date.now() >= LT_ECONOMY_2027_AT;
   // 一块田种一茬：种子多少钱、收几份、每份药铺收多少、要多久、什么境界能种（与游戏 game.js 的 CROPS 一致，只用来写分析里的说明）
-  const LT_CROP_INFO = { huangjing: { seed: 18, sell: 12, units: 5, minutes: 40, realm: 0 }, zihou: { seed: 36, sell: 28, units: 4, minutes: 80, realm: 1 },
+  const LT_CROP_INFO_LEGACY = { huangjing: { seed: 18, sell: 12, units: 5, minutes: 40, realm: 0 }, zihou: { seed: 36, sell: 28, units: 4, minutes: 80, realm: 1 },
     tianling: { seed: 64, sell: 52, units: 4, minutes: 120, realm: 2 }, yueyang: { seed: 100, sell: 90, units: 5, minutes: 160, realm: 3 }, jiuqu: { seed: 240, sell: 210, units: 6, minutes: 240, realm: 4 } };
+  const LT_CROP_INFO_2027 = { huangjing: { seed: 20, sell: 10, units: 5, minutes: 90, realm: 0 }, zihou: { seed: 45, sell: 25, units: 4, minutes: 150, realm: 1 },
+    tianling: { seed: 80, sell: 48, units: 4, minutes: 240, realm: 2 }, yueyang: { seed: 140, sell: 72, units: 5, minutes: 360, realm: 3 }, jiuqu: { seed: 280, sell: 130, units: 6, minutes: 480, realm: 4 } };
+  const ltCropInfo = () => {
+    const klass2027 = state.klass && state.klass.created_at && window.ClassLive && window.ClassLive.isRealm2027
+      ? window.ClassLive.isRealm2027(state.klass.created_at) : ltIs2027();
+    return klass2027 ? LT_CROP_INFO_2027 : LT_CROP_INFO_LEGACY;
+  };
   const LT_INCOME = [['shop', '卖灵植给药铺'], ['commission', '宗门委托奖励'], ['quest', '修行任务奖励'], ['market', '坊市卖出'], ['cards', '卡牌坊市卖出'], ['guard', '守田赔付'], ['jade', '灵宠（悟玉换灵石、送鹿退回）']];   // jade：2026-12-02 灵宠，用悟玉换来的灵石（另含卖悟玉给同学所得）；阶段 380 起还有冬日礼物退回为鹿付的灵石（lt_behavior 取操作结果里 pet.stones 的正数，一并记在这里）
-  const LT_SPEND = [['seed', '买种子'], ['unlock', '开垦灵田'], ['tool', '升级农具'], ['decor', '置办小景'], ['residence', '置办宅邸'], ['brew', '炼丹炉费'], ['market', '坊市买入'], ['cards', '买卡牌'], ['penalty', '偷菜赔付'], ['pet', '灵宠']];   // pet：2026-12-02 灵宠上花的灵石（入场、换卡、宠粮和水、调养、试炼、换悟玉）
+  const LT_SPEND = [['seed', '买种子'], ['unlock', '开垦灵田'], ['tool', '升级农具'], ['decor', '置办小景'], ['residence', '置办宅邸'], ['brew', '炼丹炉费'], ['formation', '护田阵法'], ['market', '坊市买入'], ['cards', '买卡牌'], ['penalty', '偷菜赔付'], ['pet', '灵宠']];   // pet：灵宠；formation：阶段 441 四阶护田阵法
   const LT_ASSETS = ['unlock', 'tool', 'decor', 'residence'];   // 花出去换成家当的（其余是经营花费：种子、炉费、买入、赔付）
   const LT_ASSET_NAME = { unlock: '开垦灵田', tool: '升级农具', decor: '置办小景', residence: '置办宅邸', hoe: '锄头', wateringCan: '浇水壶' };
   const ltBeh = { rows: null, at: 0, error: '', person: '' };
@@ -3528,9 +3538,10 @@
       lines.push(`来了 ${p.days} 天、${p.visits} 次，一共操作 ${ltFmt(p.ops)} 次（全班中位数 ${ltFmt(ctx.medOps)} 次），在灵田里操作约 ${ltFmt(p.minutes)} 分钟；平均每次操作带来 ${p.perOp.toFixed(1)} 灵石${times >= 1.5 ? `，是全班中位数（${ctx.medPerOp.toFixed(1)}）的 ${times.toFixed(1)} 倍` : times > 0 && times <= 0.67 ? `，低于全班中位数（${ctx.medPerOp.toFixed(1)}）` : `，全班中位数是 ${ctx.medPerOp.toFixed(1)}`}。`);
     }
     if (p.top && p.top.earned > 0) {
-      const info = LT_CROP_INFO[p.top.crop];
+      const cropInfo = ltCropInfo();
+      const info = cropInfo[p.top.crop];
       const net = info ? info.sell * info.units - info.seed : 0;
-      const base = LT_CROP_INFO.huangjing.sell * LT_CROP_INFO.huangjing.units - LT_CROP_INFO.huangjing.seed;
+      const base = cropInfo.huangjing.sell * cropInfo.huangjing.units - cropInfo.huangjing.seed;
       lines.push(`卖灵植的收入主要来自${p.top.name}：种了 ${ltFmt(p.top.planted)} 次、卖出 ${ltFmt(p.top.sold)} 份，得 ${ltFmt(p.top.earned)} 灵石，占卖灵植收入的 ${Math.round(p.topShare * 100)}%。`
         + (info && p.top.crop !== 'huangjing' ? `${p.top.name}要${LT_REALMS[info.realm]}才能种，一块田一茬（约 ${info.minutes >= 60 ? `${(info.minutes / 60).toFixed(info.minutes % 60 ? 1 : 0)} 小时` : `${info.minutes} 分钟`}）净挣 ${net} 灵石，黄精芝是 ${base}。` : ''));
     } else if (!ltNum(p.income.shop)) {
@@ -4323,7 +4334,9 @@
   // 三项存在 config.promo（lt_pet_admin_set 原样收，不用改 SQL）：until 到哪一天（“2026-12-30”这样的文字，北京时间这一天 24:00 结束；空串＝没有活动）、
   //   pct 按原价的百分之几收（50＝半价，面板上写“5 折”）、questStones 活动里开章还收不收灵石（0 先不收、召唤时再收，1 照收）。
   //   默认值、取整照游戏 pet-rules.js 的 promo；在不在活动里由云函数按服务器时间判断，这里只在提示里用老师电脑的时间说一句。
-  const LT_PET_PROMO = { until: '2026-12-30', pct: 50, questStones: 0 };
+  const LT_PET_PROMO_LEGACY = { until: '2026-12-30', pct: 50, questStones: 0 };
+  const LT_PET_PROMO_2027 = { until: '', pct: 100, questStones: 1 };
+  const ltPetPromoDefault = () => (ltIs2027() ? LT_PET_PROMO_2027 : LT_PET_PROMO_LEGACY);
   /** “2026-12-30” → 那一天 24:00（北京时间）的毫秒数；空的、不是真日期的返回 0 */
   function ltPetPromoEnds(text) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || '')), at = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : 0;
@@ -4331,7 +4344,7 @@
   }
   /** 后台存的 config.promo → 游戏实际用的值（同 pet-rules.js 的 config()） */
   function ltPetPromoOf(cfg) {
-    const raw = ltPetObj(cfg) && ltPetObj(cfg.promo) ? cfg.promo : {}, D = LT_PET_PROMO, num = (v, d) => (Number.isFinite(v) && v >= 0 && v <= 1e7 ? v : d);
+    const raw = ltPetObj(cfg) && ltPetObj(cfg.promo) ? cfg.promo : {}, D = ltPetPromoDefault(), num = (v, d) => (Number.isFinite(v) && v >= 0 && v <= 1e7 ? v : d);
     const until = typeof raw.until === 'string' ? raw.until : D.until;
     return { until: until === '' || ltPetPromoEnds(until) ? until : D.until, pct: Math.min(100, Math.max(10, Math.round(num(raw.pct, D.pct)))), questStones: num(raw.questStones, D.questStones) ? 1 : 0 };
   }
@@ -4367,17 +4380,20 @@
     return bad;
   }
   const ltPet = { data: null, loading: false, dirty: false, ready: false, touched: new Set() };   // touched：面板上动过哪几项（阶段 384：保存时只改这些）
-  // 悟玉数（2026-12-02 夜 用户：“在控制台可以调整召唤需要的悟玉数量”）：原定的数，和按本学期剩下的时间折算的建议值
-  //（悟玉每天最多 21：建议值后四章入场合计 378，是 18 个满额天；原定合计 1,260，要 60 个满额天，本学期够不着）
-  const LT_PET_JADE = { deer: 147, cloudfox: 168, tiger: 189, moonhare: 294, sproutdeer: 308, dragon: 322, rabbit: 336 };
+  // 悟玉数（2026-12-02 夜 用户：“在控制台可以调整召唤需要的悟玉数量”）：2026 秋季原定 / 建议值；2027 春季起自动切换到新经济默认值（60–180）
+  const LT_PET_JADE_LEGACY = { deer: 147, cloudfox: 168, tiger: 189, moonhare: 294, sproutdeer: 308, dragon: 322, rabbit: 336 };
+  const LT_PET_JADE_2027 = { deer: 60, cloudfox: 80, tiger: 100, moonhare: 140, sproutdeer: 150, dragon: 160, rabbit: 180 };
+  const ltPetJadeDefault = () => (ltIs2027() ? LT_PET_JADE_2027 : LT_PET_JADE_LEGACY);
   const LT_PET_JADE_TERM = { deer: 42, cloudfox: 49, tiger: 56, moonhare: 84, sproutdeer: 91, dragon: 98, rabbit: 105 };
-  // 入场灵石（2026-12-02 用户：“召唤的灵石要求也可以修改，跟悟玉一样”）：原定 5 万起；本学期建议值是原定的一成
-  //（2026-11-26 全班灵石最多的同学 5 万出头，原定后四章合计 39 万够不着）
-  const LT_PET_STONES = { deer: 50000, cloudfox: 60000, tiger: 70000, moonhare: 80000, sproutdeer: 90000, dragon: 100000, rabbit: 120000 };
+  // 入场灵石（2026-12-02）：2026 秋季原定 5 万起；2027 春季起自动切换到 8,000–36,000
+  const LT_PET_STONES_LEGACY = { deer: 50000, cloudfox: 60000, tiger: 70000, moonhare: 80000, sproutdeer: 90000, dragon: 100000, rabbit: 120000 };
+  const LT_PET_STONES_2027 = { deer: 8000, cloudfox: 12000, tiger: 18000, moonhare: 22000, sproutdeer: 26000, dragon: 30000, rabbit: 36000 };
+  const ltPetStonesDefault = () => (ltIs2027() ? LT_PET_STONES_2027 : LT_PET_STONES_LEGACY);
   const LT_PET_STONES_TERM = { deer: 5000, cloudfox: 6000, tiger: 7000, moonhare: 8000, sproutdeer: 9000, dragon: 10000, rabbit: 12000 };
   const ltPetStonesRead = () => Object.fromEntries(LT_PET_ORDER.map((id) => { const input = $(`[data-lt-pet-s="${id}"]`); return [id, Math.max(0, Math.min(10000000, Math.round((Number(input && input.value) || 0) / 10) * 10))]; }));
   function ltPetStonesFill(values) {
-    LT_PET_ORDER.forEach((id) => { const input = $(`[data-lt-pet-s="${id}"]`); if (input) input.value = String(values && Number.isFinite(Number(values[id])) ? Math.round(Number(values[id])) : LT_PET_STONES[id]); });
+    const def = ltPetStonesDefault();
+    LT_PET_ORDER.forEach((id) => { const input = $(`[data-lt-pet-s="${id}"]`); if (input) input.value = String(values && Number.isFinite(Number(values[id])) ? Math.round(Number(values[id])) : def[id]); });
     ltPetJadeNote();
   }
   const ltPetJadeRead = () => Object.fromEntries(LT_PET_ORDER.map((id) => { const input = $(`[data-lt-pet-j="${id}"]`); return [id, Math.max(0, Math.min(9999, Math.round(Number(input && input.value) || 0)))]; }));
@@ -4389,7 +4405,8 @@
     note.textContent = `后四章入场合计 ${fourStones.toLocaleString('zh-CN')} 灵石、${four} 悟玉：静修每天最多得 21 悟玉，要 ${Math.ceil(four / 21)} 个满额天（每天约一个半小时专注）；前三只召唤各要 ${Math.ceil(v.deer / 21)}、${Math.ceil(v.cloudfox / 21)}、${Math.ceil(v.tiger / 21)} 个满额天。`;
   }
   function ltPetJadeFill(values) {
-    LT_PET_ORDER.forEach((id) => { const input = $(`[data-lt-pet-j="${id}"]`); if (input) input.value = String(values && Number.isFinite(Number(values[id])) ? Math.round(Number(values[id])) : LT_PET_JADE[id]); });
+    const def = ltPetJadeDefault();
+    LT_PET_ORDER.forEach((id) => { const input = $(`[data-lt-pet-j="${id}"]`); if (input) input.value = String(values && Number.isFinite(Number(values[id])) ? Math.round(Number(values[id])) : def[id]); });
     ltPetJadeNote();
   }
   function ltPetSelect(selector, options, value) {
@@ -4408,7 +4425,9 @@
   //   规则里还有一项“每趟收成是手动偷采的百分之几”（skills.steal.yieldPct）面板没放：手动偷采一次只得 1 株，灵宠一趟总是 1 株，调它没有效果；
   //   以后手动偷采的株数变了再放出来。config 里有这一项的照旧原样保留，保存、“恢复默认”都不碰它。
   //   不合规的当场标红、写明哪一项，“保存灵宠设置”整份不存；“恢复默认”只填回这六项，也要点“保存灵宠设置”才生效。读到的值按游戏的取整显示（和学生那边算的一样）。
-  const LT_PET_SKILLS = { water: { stones: 10000, cooldownMinutes: 120, plots: [3, 6, 10, 25] }, steal: { stones: 20000, cooldownMinutes: 240, dailyTrips: 3, yieldPct: 50 } };
+  const LT_PET_SKILLS_LEGACY = { water: { stones: 10000, cooldownMinutes: 120, plots: [3, 6, 10, 25] }, steal: { stones: 20000, cooldownMinutes: 240, dailyTrips: 3, yieldPct: 50 } };
+  const LT_PET_SKILLS_2027 = { water: { stones: 15000, cooldownMinutes: 120, plots: [3, 6, 10, 25] }, steal: { stones: 28000, cooldownMinutes: 240, dailyTrips: 3, yieldPct: 50 } };
+  const ltPetSkillsDefault = () => (ltIs2027() ? LT_PET_SKILLS_2027 : LT_PET_SKILLS_LEGACY);
   const LT_PET_TIERS = ['初生', '觉醒', '蜕变', '化境'];
   // [输入框的 data-lt-pet-k（skills 下的路径）, 提示里的名称, 最小, 最大, 只收整数, 范围的说法]
   const LT_PET_SKILL_FIELDS = [
@@ -4424,7 +4443,7 @@
   /** 后台存的 config.skills → 游戏实际用的值（同 pet-rules.js 的 mergeNumbers＋config()：不是数、超出 0—1000 万的按默认，再按各项范围取整；yieldPct 面板不显示，照算） */
   function ltPetSkillsOf(cfg) {
     const raw = ltPetObj(cfg) && ltPetObj(cfg.skills) ? cfg.skills : {};
-    const w = ltPetObj(raw.water) ? raw.water : {}, s = ltPetObj(raw.steal) ? raw.steal : {}, D = LT_PET_SKILLS;
+    const w = ltPetObj(raw.water) ? raw.water : {}, s = ltPetObj(raw.steal) ? raw.steal : {}, D = ltPetSkillsDefault();
     const num = (v, d) => (Number.isFinite(v) && v >= 0 && v <= 1e7 ? v : d);
     const clamp = (v, low, high) => Math.min(high, Math.max(low, Math.round(v)));
     const stones = (v, d) => Math.min(10000000, Math.max(0, Math.round(num(v, d) / 10) * 10));
@@ -4502,7 +4521,7 @@
     ltPetJadeFill(cfg.jade);
     ltPetStonesFill(cfg.stones);
     if ($('[data-lt-pet-market]')) $('[data-lt-pet-market]').checked = !(cfg.jadeMarket && Number(cfg.jadeMarket.enabled) === 0);   // 默认开
-    ltPetSelect('[data-lt-pet-daily]', [[0, '不开放兑换'], [5, '5 枚'], [10, '10 枚'], [20, '20 枚'], [50, '50 枚']].map(([v, text]) => [String(v), text]), (cfg.exchange && cfg.exchange.dailyBuy) ?? 10);
+    ltPetSelect('[data-lt-pet-daily]', [[0, '不开放兑换'], [5, '5 枚'], [10, '10 枚'], [20, '20 枚'], [50, '50 枚']].map(([v, text]) => [String(v), text]), (cfg.exchange && cfg.exchange.dailyBuy) ?? (ltIs2027() ? 5 : 10));
     if ($('[data-lt-pet-skill-box]')) ltPetSkillsFill(ltPetSkillsOf(cfg));
     ltPetPromoFill(ltPetPromoOf(cfg));   // 限时活动（阶段 402）
     ltPetNote();
@@ -4554,7 +4573,7 @@
     const rates = (ltPet.data.exchange || []).slice().sort((a, b) => String(b.day).localeCompare(String(a.day)));
     const summary = $('[data-lt-pet-summary]');
     if (summary) summary.textContent = `${state.klass ? '本班' : '全部班级'}进过灵田 ${rows.length} 人，其中 ${started.length} 人碰过灵宠；已结缘 ${total} 只${total ? `（${LT_PET_ORDER.filter((id) => owned[id]).map((id) => `${LT_PET_SHORT[id]} ${owned[id]}`).join('、')}）` : ''}。`
-      + `${rates.length ? `最近牌价：1 悟玉合 ${n(rates[0].rate)} 灵石（${rates[0].day}，全部课程共用一个牌价）。` : '还没有人兑换过，牌价从 1 悟玉合 10,000 灵石起。'}`
+      + `${rates.length ? `最近牌价：1 悟玉合 ${n(rates[0].rate)} 灵石（${rates[0].day}，全部课程共用一个牌价）。` : `还没有人兑换过，牌价从 1 悟玉合 ${ltIs2027() ? '1,200' : '10,000'} 灵石起。`}`
       + `悟玉集市成交 ${Number((ltPet.data.events || {}).jade_trade) || 0} 笔、挂单 ${Number((ltPet.data.events || {}).jade_list) || 0} 次。`
       + (Number((ltPet.data.events || {}).chest_gift) > 0 ? `冬夜三箱藏灵契赠礼已开启 ${Number((ltPet.data.events || {}).chest_gift).toLocaleString('zh-CN')} 人次。` : '')
       + ltPetSkillText(ltPet.data.events || {});   // 灵宠技能的三种大事（阶段 384）
@@ -4685,7 +4704,7 @@
       $$('[data-lt-pet-s]').forEach((input) => input.addEventListener('input', () => { ltPet.dirty = true; ltPetJadeNote(); }));
       if ($('[data-lt-pet-market]')) $('[data-lt-pet-market]').addEventListener('change', () => { ltPet.dirty = true; $('[data-lt-pet-status]').textContent = '悟玉集市的开关改了，点“保存灵宠设置”才生效。'; });
       $('[data-lt-pet-jade-term]').addEventListener('click', () => { ltPetJadeFill(LT_PET_JADE_TERM); ltPetStonesFill(LT_PET_STONES_TERM); ltPet.dirty = true; $('[data-lt-pet-status]').textContent = '已填入本学期建议值，点“保存灵宠设置”才生效。'; });
-      $('[data-lt-pet-jade-default]').addEventListener('click', () => { ltPetJadeFill(LT_PET_JADE); ltPetStonesFill(LT_PET_STONES); ltPet.dirty = true; $('[data-lt-pet-status]').textContent = '已恢复原定的数，点“保存灵宠设置”才生效。'; });
+      $('[data-lt-pet-jade-default]').addEventListener('click', () => { ltPetJadeFill(ltPetJadeDefault()); ltPetStonesFill(ltPetStonesDefault()); ltPet.dirty = true; $('[data-lt-pet-status]').textContent = '已恢复默认数值，点“保存灵宠设置”才生效。'; });
       // 阶段 384：记下面板上动过哪几项（保存时只改这些，config 里面板不管的项和没动过的原样带上）
       const ltPetTouch = (...keys) => { ltPet.dirty = true; keys.forEach((key) => ltPet.touched.add(key)); };
       [['[data-lt-pet-stones]', 'scale.stones'], ['[data-lt-pet-daily]', 'exchange.dailyBuy'], ['[data-lt-pet-market]', 'jadeMarket.enabled']]
@@ -4700,7 +4719,7 @@
           ltPetSkillsCheck();
         })));
         $('[data-lt-pet-skill-default]').addEventListener('click', () => {
-          ltPetSkillsFill(LT_PET_SKILLS);
+          ltPetSkillsFill(ltPetSkillsDefault());
           ltPetTouch(...LT_PET_SKILL_FIELDS.map(([key]) => `skills.${key.replace(/\.\d+$/, '')}`));
           $('[data-lt-pet-status]').textContent = '灵宠技能已恢复默认值，点“保存灵宠设置”才生效。';
         });
@@ -4711,8 +4730,11 @@
         $$('[data-lt-pet-j], [data-lt-pet-s]').forEach((input) => input.addEventListener('input', ltPetPromoCheck));
         ['[data-lt-pet-jade-term]', '[data-lt-pet-jade-default]'].forEach((sel) => $(sel).addEventListener('click', ltPetPromoCheck));
         const promoSet = (promo, text) => { ltPetPromoFill(promo); ltPetTouch('promo.until', 'promo.pct', 'promo.questStones'); $('[data-lt-pet-status]').textContent = text; };
-        $('[data-lt-pet-promo-default]').addEventListener('click', () => promoSet(LT_PET_PROMO, '限时活动已恢复默认（到 12 月 30 日、5 折、开章先不收灵石），点“保存灵宠设置”才生效。'));
-        $('[data-lt-pet-promo-off]').addEventListener('click', () => promoSet({ ...ltPetPromoRead().promo, pct: ltPetPromoRead().bad.length ? LT_PET_PROMO.pct : ltPetPromoRead().promo.pct, until: '' }, '已改成没有活动，点“保存灵宠设置”才生效。'));
+        $('[data-lt-pet-promo-default]').addEventListener('click', () => {
+          const def = ltPetPromoDefault();
+          promoSet(def, def.until ? '限时活动已恢复默认（到 12 月 30 日、5 折、开章先不收灵石），点“保存灵宠设置”才生效。' : '限时活动已恢复 2027 新学期默认（无活动、原价），点“保存灵宠设置”才生效。');
+        });
+        $('[data-lt-pet-promo-off]').addEventListener('click', () => promoSet({ ...ltPetPromoRead().promo, pct: ltPetPromoRead().bad.length ? ltPetPromoDefault().pct : ltPetPromoRead().promo.pct, until: '' }, '已改成没有活动，点“保存灵宠设置”才生效。'));
       }
       $('[data-lt-pet-rate-set]').addEventListener('click', ltPetRateSet);
       $('[data-lt-pet-enabled]').addEventListener('change', async () => {
@@ -8035,11 +8057,15 @@
   //   · 签到只认“上课日”（当天本单元有足够多同学登录），课后自己打开页面不算；
   //   · 境界只由教师账号写入（ck_save_realms），点名册里没有的学号不结算。
   // 教师点赞（投屏上点，ck_like_danmaku 每堂课有上限）：被赞弹幕的发送人每赞额外加 LIKE.points 修为，每人每次课最多算 LIKE.perStudent 个；额外奖励，不计入满分。
-  const REALMS = window.ClassLive.realmsFor ? window.ClassLive.realmsFor(course.slug) : window.ClassLive.REALMS;   // 门槛按课程（化神：习经 150%（11-26 起）、政经 155%，2026-11-15）
+  const REALMS = window.ClassLive.realmsFor ? window.ClassLive.realmsFor(course.slug) : window.ClassLive.REALMS;   // 2026 老班基线门槛（化神：习经 150%、政经 155%）
+  // 2027 春季起新建班级（阶段 440）：综合满分＝课次 × 165（课堂 100 ＋ 修炼场/互动/灵田等拓展 65），达 100% 即化神（0/15/35/60/85%巅峰/100%化神）；2026 老班保持原口径不变
+  const realmProfile = () => (window.ClassLive.isRealm2027 && window.ClassLive.isRealm2027(state.klass && state.klass.created_at) ? '2027' : 'legacy');
+  const realmsNow = () => (window.ClassLive.realmsFor ? window.ClassLive.realmsFor(course.slug, realmProfile()) : REALMS);
+  const realmUnitMax = () => (realmProfile() === '2027' ? (window.ClassLive.REALM_UNIT_MAX_2027 || 165) : 100);
   // 请假：请假的那次课（上课日）计 leave 修为（相当于签到）；某个单元的上课日既没登录也没请假，这个单元不得任何修为（作答、弹幕、点赞都不算）
   const POINTS = { attend: 20, done: 35, right: 35, danmaku: 10, perDanmaku: 2, challenge: 2, leave: (window.ClassLive.LEAVE || {}).points || 20 };
   const LIKE = window.ClassLive.LIKE || { limit: 20, points: 5, perStudent: 2 };
-  // 只算本班上课范围内的单元（班级设置里选；没选＝全部）：满分＝范围内的课次 × 100，范围外单元的记录不计
+  // 只算本班上课范围内的单元（班级设置里选；没选＝全部）：满分＝范围内的课次 × 基准分（2026 老班 100，2027 新班 165），范围外单元的记录不计
   const realmUnits = () => {
     const ids = scopeIds(state.klass);
     const all = CONCEPT
@@ -8048,7 +8074,7 @@
         cases: ch.cases.map((item) => caseMap.get(item.number)).filter(Boolean) }));
     return ids ? all.filter((u) => ids.includes(u.id)) : all;
   };
-  const realmMax = () => realmUnits().reduce((sum, u) => sum + 100 * u.meetings, 0);
+  const realmMax = () => realmUnits().reduce((sum, u) => sum + realmUnitMax() * u.meetings, 0);
   const meaningful = (text) => String(text == null ? '' : text).replace(/[\s\p{P}\p{S}＿_]/gu, '');
   const validText = (text, min) => {
     const raw = String(text == null ? '' : text);
@@ -8436,7 +8462,7 @@
         total.like += LIKE.points * Math.min(likes, LIKE.perStudent * m);
       });
       const points = Math.round((total.attend + total.leave + total.done + total.right + total.danmaku + total.like + total.game + total.practice + total.lingtian) * 10) / 10;
-      const realm = window.ClassLive.realmOf(points, max, course.slug);
+      const realm = window.ClassLive.realmOf(points, max, course.slug, realmProfile());
       const round1 = (v) => Math.round(v * 10) / 10;
       return { sid: person.sid, name: (rosterMap.get(person.sid) || {}).name || person.name || '', points, max, realm: realm.level, stage: realm.stage,
         title: realm.title, inRoster: !roster.length || rosterMap.has(person.sid), owners: person.owners.size,
@@ -8476,7 +8502,7 @@
   // 没有选中课堂时，试用特效用本课程第一个投屏页
   const demoHref = () => (course.chapters[0] ? `/${course.chapters[0].file}?demo=1` : '#');
   $('[data-realm-demo]').href = demoHref();
-  const realmChip = (level, title) => `<span class="tw-realm is-r${level}">${esc(title || REALMS[level].name)}</span>`;
+  const realmChip = (level, title) => `<span class="tw-realm is-r${level}">${esc(title || (realmsNow()[level] || REALMS[level]).name)}</span>`;
   // 宗门（2026-11-05）：本课程历届弟子（ck_sect_members；学生经 ck_sect_join 自己选，教师可读、可删＝解除选择），宗门分＝历届弟子修为之和
   const SECTS = window.ClassLive.SECTS || [];
   let sectRows = [];
@@ -8540,8 +8566,8 @@
       + `本课程这学期的班级：${(sectTerms.term_classes || []).length ? esc((sectTerms.term_classes || []).join('、')) : '还没有'}`
       + `${(sectTerms.past_classes || []).length ? `；往届的班级：${esc((sectTerms.past_classes || []).join('、'))}` : ''}。`
       + '宗主只在这学期班级的弟子里推选；云间灵田的宗门共建也只有这学期班级的同学能参与，新学期建了新班级以后共建清零重开。</p>';
-    const termTable = !sectTerms ? '' : `<details class="tw-sect-terms"><summary>宗主任期：每周一推选，连任最多两周（点开看规则和最近的任期）</summary>
-      ${termLine}<p>每周一（北京时间）推选一次，一任一周：本宗这学期班级的弟子里修为最高的担任（2026-12-03 起不再要求元婴以上）；连任最多两周，做满两周的这一轮不再当，换下一名；本宗够格的弟子都轮过一遍以后，再从头轮起。一周之内不换人，除非本周的宗主改投他宗、被解除（当场补选）。从这条规则上线的那一周算第一周。学生页的宗门榜和云间灵田的宗门页会显示宗主的境界、修为和连任第几周（学生页不显示姓名，灵田里显示道号）。</p>
+    const termTable = !sectTerms ? '' : `<details class="tw-sect-terms"><summary>宗主任期：每周一推选，连任最多两周，做过不再担任（点开看规则和最近的任期）</summary>
+      ${termLine}<p>每周一（北京时间）推选一次，一任一周：本宗这学期班级的弟子里修为最高的担任（不限境界，不再要求元婴以上）；最多连任两周，做满两周或卸任后本学期不再重复担任，按修为顺次由尚未担任过宗主的同门轮值。一周之内不换人，除非本周的宗主改投他宗、被解除（当场补选）。学生页的宗门榜和云间灵田的宗门页会显示宗主的境界、修为和连任第几周（学生页不显示姓名，灵田里显示道号）。</p>
       ${weeks.length ? `<div class="tw-scroll"><table class="tw-table compact"><thead><tr><th>哪一周（周一）</th>${SECTS.map((sect) => `<th>${esc(sect.name)}</th>`).join('')}</tr></thead><tbody>${weeks.map((week) => `<tr><td class="tw-nowrap">${esc(weekText(week))}${week === sectTerms.week ? '（本周）' : ''}</td>${SECTS.map((sect) => {
         const item = history.find((row) => row.week === week && row.sect === sect.key);
         return `<td class="tw-nowrap">${item ? `${esc(item.name || item.sid)}${String(item.class_id) === classId ? '' : `<small>（${esc(item.class_name || '别的班')}）</small>`} · 第 ${Number(item.weeks) || 1} 周` : '—'}</td>`;
@@ -8654,12 +8680,14 @@
   function renderRealms() {
     const box = $('[data-realm-rows]');
     if (!box) return;
+    const prof = realmProfile();
+    const R = realmsNow();
     const max = realmMax();
     const meetings = realmUnits().reduce((s, u) => s + u.meetings, 0);
-    const counts = realmResult ? REALMS.map((realm) => realmResult.rows.filter((row) => row.inRoster && row.realm === realm.level).length) : null;
+    const counts = realmResult ? R.map((realm) => realmResult.rows.filter((row) => row.inRoster && row.realm === realm.level).length) : null;
     const rosterN = realmResult ? realmResult.rows.filter((row) => row.inRoster).length : 0;
-    const scale = window.ClassLive.realmScale ? window.ClassLive.realmScale(max, course.slug) : null;   // 2026-12-17：各境界、小层次从多少修为起
-    $('[data-realm-legend]').innerHTML = REALMS.map((realm, i) => {
+    const scale = window.ClassLive.realmScale ? window.ClassLive.realmScale(max, course.slug, prof) : null;   // 2026-12-17：各境界、小层次从多少修为起；阶段 440：2027 新班 100% 即化神
+    $('[data-realm-legend]').innerHTML = R.map((realm, i) => {
       const n = counts ? counts[i] : null;
       const share = counts && rosterN ? Math.round((n / rosterN) * 100) : 0;
       return `<div class="tw-rm-step is-r${realm.level}" style="--h:${realm.level}">${realmChip(realm.level)}
@@ -8671,9 +8699,13 @@
     }).join('');
     const last = Number(store.get(`realm-saved:${course.slug}:${state.klass && state.klass.id}`)) || 0;
     const lastText = last ? `上次结算 <b>${esc(`${isoDay(last).slice(5)} ${clock(last).slice(0, 5)}`)}</b>` : '还没有在这台电脑上结算过';
-    $('[data-realm-summary]').innerHTML = `本班上课范围：<b>${esc(scopeText(state.klass))}</b>（在“导出与清理 → 班级”里设置） · 共 <b>${meetings}</b> 次课 · 满分 <b>${max}</b> 修为`
-      + `${realmResult && !realmResult.saved ? ` · 已上过 <b>${realmResult.units}/${realmResult.total}</b> 个${UNIT}` : ''} · ${lastText}。`
-      + `<br>每次课 100：签到 20、作答完成 35、作答正确 35、弹幕最多 10；请假的课计 ${POINTS.leave}（请假的同学之后用那次课的课堂码登录可以补交题目，作答照常计修为），没登录也没请假的课不得修为；老师点赞、猜词、猜谜、PK、辩论、经营沙盘、课后心得、匿名建议、修炼场是额外奖励（见下方规则）。${esc(realmSaved)}`;
+    $('[data-realm-summary]').innerHTML = prof === '2027'
+      ? `本班上课范围：<b>${esc(scopeText(state.klass))}</b>（在“导出与清理 → 班级”里设置） · 共 <b>${meetings}</b> 次课 · 综合满分 <b>${max}</b> 修为（2027 新学期口径：每次课综合基准 165，满 100% 即突破化神）`
+        + `${realmResult && !realmResult.saved ? ` · 已上过 <b>${realmResult.units}/${realmResult.total}</b> 个${UNIT}` : ''} · ${lastText}。`
+        + `<br>每次课课堂 100（签到 20、作答完成 35、作答正确 35、弹幕最多 10）＋ 课外修炼场／互动加分／云间灵田等拓展基准 65 ＝ 165；请假的课计 ${POINTS.leave}（请假的同学之后可用该堂课堂码补交题目），没登录也没请假的课不得课堂修为。境界按 0% 炼气 / 15% 筑基 / 35% 结丹 / 60% 元婴 / 85% 元后巅峰 / 100% 化神划定。${esc(realmSaved)}`
+      : `本班上课范围：<b>${esc(scopeText(state.klass))}</b>（在“导出与清理 → 班级”里设置） · 共 <b>${meetings}</b> 次课 · 满分 <b>${max}</b> 修为`
+        + `${realmResult && !realmResult.saved ? ` · 已上过 <b>${realmResult.units}/${realmResult.total}</b> 个${UNIT}` : ''} · ${lastText}。`
+        + `<br>每次课 100：签到 20、作答完成 35、作答正确 35、弹幕最多 10；请假的课计 ${POINTS.leave}（请假的同学之后用那次课的课堂码登录可以补交题目，作答照常计修为），没登录也没请假的课不得修为；老师点赞、猜词、猜谜、PK、辩论、经营沙盘、课后心得、匿名建议、修炼场是额外奖励（见下方规则）。${esc(realmSaved)}`;
     const countBox = $('[data-realm-count]');
     if (!realmResult) {
       if (countBox) countBox.textContent = '点“重新计算”查看本班修为。';
@@ -8892,6 +8924,24 @@
     },
     settleWithCutoff: (cutoffMs, quiet) => refreshRealms(true, Boolean(quiet), cutoffMs, true),
     refreshLive: () => refreshRealms(false, false, 0, true),
+  }) : null;
+
+  const lgtestAdmin = (!PLAIN && window.ClassLiveLinggenAdmin) ? window.ClassLiveLinggenAdmin.mount({
+    $,
+    course,
+    backend,
+    getKlass: () => state.klass,
+    patchKlass: (patch) => {
+      if (!state.klass) return;
+      state.klass = { ...state.klass, ...patch };
+      const idx = state.classes.findIndex((c) => String(c.id) === String(state.klass.id));
+      if (idx >= 0) state.classes[idx] = { ...state.classes[idx], ...patch };
+    },
+    getRoster: () => rosterOf(),
+    download,
+    safeName,
+    confirm: (opts) => (window.ClassLive && window.ClassLive.confirm ? window.ClassLive.confirm(opts) : Promise.resolve(window.confirm(opts.title || ''))),
+    alert: (opts) => (window.ClassLive && window.ClassLive.alert ? window.ClassLive.alert(opts) : (window.alert(opts.message || opts.title || ''), Promise.resolve())),
   }) : null;
 
   async function autoSettle() {

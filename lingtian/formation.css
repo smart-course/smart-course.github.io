@@ -1,0 +1,557 @@
+/* 云间灵田 · 四阶护田阵法阁与阵法状态指示样式（阶段 441，2026-12-27）
+ * 延承宣纸墨绿、青玉流金的美术体系，桌面与手机横竖屏皆清晰易点。 */
+
+/* 快捷栏「工坊 + 护阵」双按钮同排对齐（覆写 fullscreen.css 的单按钮 block 规则） */
+.game-app .field-quickbar {
+  width: min(468px, calc(100vw - var(--hud-left) - var(--hud-right)));
+}
+.game-app .field-quickbar .farm-tools-row {
+  grid-template-columns: minmax(0, 2.75fr) minmax(118px, 1.48fr);
+}
+.game-app .field-quickbar .farm-tools-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(54px, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+.game-app .field-quickbar .farm-tools-links .button {
+  gap: 4px;
+  padding: 4px 5px;
+  white-space: nowrap;
+}
+.game-app .field-quickbar .farm-tools-links .icon {
+  width: 17px;
+  height: 17px;
+}
+.farm-formation-btn {
+  position: relative;
+}
+.farm-formation-btn.has-active {
+  border-color: #c59c4a !important;
+  background: linear-gradient(145deg, #fff9e5, #efe5be) !important;
+  color: #7d5b1f !important;
+  box-shadow: inset 0 0 0 1px #e2c57c, 0 2px 8px #a57f2d22 !important;
+}
+.farm-formation-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3aa884;
+  box-shadow: 0 0 0 2px #fffdf2;
+}
+.farm-formation-btn.is-dageng .farm-formation-dot {
+  background: #d49828;
+}
+
+/* 立体灵田左上角：护田阵法实时浮标（自家启阵中 / 拜访道友护阵提示） */
+.formation-hud-chip {
+  position: absolute;
+  top: calc(var(--hud-clear-top, 64px) + 146px);
+  left: var(--hud-left, 16px);
+  z-index: 111;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(310px, calc(100vw - 32px));
+  min-height: 32px;
+  padding: 5px 11px;
+  border: 1px solid #8fc5b0;
+  border-radius: 14px;
+  background: linear-gradient(125deg, #f3fcf7e8, #fffdf0e8);
+  color: #2f6c5a;
+  font: 500 11px/1.35 var(--sans, sans-serif);
+  box-shadow: 0 4px 14px #214e3f1f;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  cursor: pointer;
+  text-align: left;
+}
+.formation-hud-chip[hidden] {
+  display: none !important;
+}
+.formation-hud-chip .icon {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  color: #2e8f75;
+}
+.formation-hud-chip strong {
+  font-family: var(--serif, serif);
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+.formation-hud-chip span {
+  color: #5b7b6c;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.formation-hud-chip.is-dageng {
+  border-color: #d6ac52;
+  background: linear-gradient(125deg, #fff8dfee, #f8ecc4ee);
+  color: #7d5816;
+  box-shadow: 0 4px 16px #a87b222b;
+}
+.formation-hud-chip.is-dageng .icon {
+  color: #b8821d;
+}
+.formation-hud-chip.is-dageng span {
+  color: #8f6b28;
+}
+.formation-hud-chip.is-visitor {
+  cursor: default;
+}
+body.game-app.game-booting .formation-hud-chip,
+body.spirit-decor-open .formation-hud-chip {
+  display: none !important;
+}
+
+/* 阵法阁主弹窗 */
+.game-dialog[data-kind="formations"] {
+  width: min(860px, calc(100vw - 28px));
+}
+.formation-shell {
+  font-family: var(--sans, sans-serif);
+  color: #4d6754;
+  display: grid;
+  gap: 14px;
+}
+.formation-shell * {
+  box-sizing: border-box;
+}
+.formation-intro {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.85;
+  color: #798771;
+}
+.formation-wallet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 15px;
+  border: 1px solid #d5dcc1;
+  border-radius: 13px;
+  background: linear-gradient(125deg, #f8faec, #fffef6);
+}
+.formation-wallet-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #6a7d5e;
+}
+.formation-wallet-left strong {
+  font-size: 20px;
+  font-weight: 600;
+  color: #7d672b;
+  font-variant-numeric: tabular-nums;
+}
+.formation-wallet-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 11px;
+  color: #7d8974;
+}
+.formation-wallet-meta b {
+  color: #466e56;
+  font-weight: 600;
+}
+
+/* 当前生效阵法横幅 */
+.formation-active-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  border: 1px solid #8ec6b2;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 0 0, #e4f7ef, transparent 68%), #fafdf7;
+}
+.formation-active-banner.is-dageng {
+  border-color: #dab35e;
+  background: radial-gradient(ellipse at 0 0, #fae9b8, transparent 68%), #fffcf0;
+}
+.formation-active-seal {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #e2f5ec;
+  border: 1px solid #96cbb8;
+  color: #257a62;
+}
+.formation-active-banner.is-dageng .formation-active-seal {
+  background: #faecc6;
+  border-color: #d6aa4d;
+  color: #9e6e18;
+}
+.formation-active-seal .icon {
+  width: 26px;
+  height: 26px;
+}
+.formation-active-info {
+  flex: 1;
+  min-width: 180px;
+}
+.formation-active-info h3 {
+  margin: 0;
+  font: 600 18px/1.4 var(--serif, serif);
+  color: #2f6552;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.formation-active-banner.is-dageng .formation-active-info h3 {
+  color: #825c16;
+}
+.formation-active-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font: 500 11px/1.4 var(--sans, sans-serif);
+  background: #d7f1e6;
+  color: #216b55;
+}
+.formation-active-banner.is-dageng .formation-active-pill {
+  background: #f5dfb0;
+  color: #7d5510;
+}
+.formation-active-info p {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #6b7d6f;
+  line-height: 1.7;
+}
+.formation-active-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* 四阶阵法卡片网格 */
+.formation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+.formation-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #d2dcc4;
+  border-radius: 15px;
+  background: linear-gradient(145deg, #fbfdf4, #f4f7e8);
+  box-shadow: inset 0 1px 0 #fff;
+  transition: border-color .16s, box-shadow .16s;
+}
+.formation-card.is-active {
+  border-color: #4ea589;
+  background: linear-gradient(145deg, #f2fcf7, #fafdf2);
+  box-shadow: 0 6px 20px #2b7a621a, inset 0 0 0 1px #9bd5c0;
+}
+.formation-card.is-dageng {
+  border-color: #dcc282;
+  background: linear-gradient(145deg, #fffdf4, #f8f1dc);
+}
+.formation-card.is-dageng.is-active {
+  border-color: #cc962e;
+  box-shadow: 0 6px 22px #b5821e24, inset 0 0 0 1px #e8c776;
+}
+.formation-card.is-locked {
+  opacity: 0.78;
+}
+.formation-card-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.formation-emblem {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #cbd9c6;
+  background: #edf6f1;
+}
+.formation-emblem svg {
+  width: 34px;
+  height: 34px;
+}
+.formation-card[data-formation="mizong"] .formation-emblem {
+  background: linear-gradient(145deg, #edf7f4, #d9ece6);
+  border-color: #b4d5ca;
+}
+.formation-card[data-formation="wuxing"] .formation-emblem {
+  background: linear-gradient(145deg, #ecf5ef, #ddebd9);
+  border-color: #a9ccb5;
+}
+.formation-card[data-formation="qingyuan"] .formation-emblem {
+  background: linear-gradient(145deg, #e5f8f1, #cceee2);
+  border-color: #87cdb4;
+}
+.formation-card[data-formation="dageng"] .formation-emblem {
+  background: linear-gradient(145deg, #fff6dd, #f5e1aa);
+  border-color: #dbb155;
+}
+.formation-card-title {
+  flex: 1;
+  min-width: 0;
+}
+.formation-tier-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.formation-tier-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  background: #e4efe6;
+  color: #447158;
+}
+.formation-card.is-dageng .formation-tier-tag {
+  background: #f5e2b1;
+  color: #8a5f12;
+}
+.formation-realm-tag {
+  font-size: 10px;
+  color: #8a927b;
+}
+.formation-card-title h3 {
+  margin: 0;
+  font: 600 18px/1.35 var(--serif, serif);
+  color: #3d5d49;
+  letter-spacing: 0.6px;
+}
+.formation-card.is-dageng .formation-card-title h3 {
+  color: #7d5714;
+}
+.formation-short {
+  margin: 2px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #3d7d67;
+}
+.formation-card.is-dageng .formation-short {
+  color: #a16f18;
+}
+.formation-quote {
+  margin: 0;
+  padding: 7px 10px;
+  border-left: 2px solid #c9d8be;
+  background: #f6f8ed;
+  border-radius: 0 8px 8px 0;
+  font: 11px/1.65 var(--serif, serif);
+  color: #7b866f;
+}
+.formation-card.is-dageng .formation-quote {
+  border-left-color: #dbb562;
+  background: #fbf4df;
+  color: #8c7036;
+}
+.formation-effects {
+  margin: 0;
+  padding: 0 0 0 16px;
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.65;
+  color: #627563;
+  flex: 1;
+}
+.formation-card-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed #d8dfca;
+}
+.formation-card-foot .button {
+  width: 100%;
+  min-height: 42px;
+  justify-content: center;
+  font-size: 12px;
+}
+.formation-card.is-dageng .button-primary {
+  background: linear-gradient(135deg, #c99432, #9f6f1b);
+  border-color: #b48224;
+  color: #fffaf0;
+}
+.formation-reason {
+  font-size: 10px;
+  color: #938a6d;
+  text-align: center;
+}
+
+/* 确认换阵 / 撤阵条 */
+.formation-confirm-box {
+  padding: 13px 15px;
+  border: 1px solid #dfc18a;
+  border-radius: 12px;
+  background: #fdf5e4;
+  color: #805f24;
+  display: grid;
+  gap: 8px;
+}
+.formation-confirm-box strong {
+  font-size: 13px;
+}
+.formation-confirm-box p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #93763c;
+}
+.formation-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 护田战报 */
+.formation-report {
+  padding: 14px 16px;
+  border: 1px solid #d5ddc8;
+  border-radius: 13px;
+  background: #f8faf0;
+  display: grid;
+  gap: 10px;
+}
+.formation-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.formation-report-head h4 {
+  margin: 0;
+  font: 600 14px/1.4 var(--serif, serif);
+  color: #4f6b52;
+}
+.formation-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.formation-kpi {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #dee5cf;
+  background: #fffef8;
+  text-align: center;
+}
+.formation-kpi b {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  color: #3f6d55;
+  font-variant-numeric: tabular-nums;
+}
+.formation-kpi small {
+  display: block;
+  font-size: 10px;
+  color: #859079;
+  margin-top: 2px;
+}
+.formation-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.formation-log li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #fffef7;
+  border: 1px solid #e4e9d8;
+  font-size: 11px;
+  color: #627462;
+}
+.formation-log time {
+  color: #9aa38e;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* 道友名片与答题弹窗中的阵法标签 */
+.farm-formation-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: #e5f4ec;
+  color: #2f755d;
+  border: 1px solid #b8dfcd;
+}
+.farm-formation-badge.is-dageng {
+  background: #fdf0cc;
+  color: #8f6012;
+  border-color: #dfb457;
+}
+.guard-wuxing-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #fde9d6;
+  color: #a64d1f;
+  border: 1px solid #e7b589;
+}
+
+@media (max-width: 760px), (max-width: 960px) and (max-height: 520px) {
+  .formation-grid {
+    grid-template-columns: 1fr;
+  }
+  .formation-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .formation-hud-chip {
+    top: calc(var(--hud-clear-top, 56px) + 140px);
+    max-width: calc(100vw - 24px);
+    font-size: 10px;
+    padding: 4px 9px;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .game-app .field-quickbar {
+    width: 150px;
+  }
+  .game-app .field-quickbar .farm-tools-row,
+  .game-app .field-quickbar .farm-tools-links {
+    display: contents;
+  }
+}

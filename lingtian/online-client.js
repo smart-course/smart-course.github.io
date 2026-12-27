@@ -2,8 +2,8 @@
 (function (global) {
   'use strict';
   const PENDING_KEY = 'yunjian-cloud-pending-action-v1';
-  const READ_METHODS = ['getUnlockInfo','getToolInfo','getToolTargets','getGrowthInfo','getQuests','getStats','getAlchemyInfo','isMature','getJourneyInfo','getCodexInfo','getDecorInfo','getResidenceInfo','getIslandInfo','getStoryInfo','getItemsInfo','getLessonsInfo'];
-  const WRITE_METHODS = ['plant','water','clear','uproot','useTonic','harvest','harvestAll','sell','sellAll','breakthrough','unlock','claimQuest','upgradeTool','startBrew','claimBrew','consumePill','claimCommission','claimAchievement','buyDecoration','equipDecoration','buyResidence','equipResidence','saveDecorLayout','buyIsland','returnIsland','placeOnIsland','stowFromIsland','saveIslandLayout','readStory'];
+  const READ_METHODS = ['getUnlockInfo','getToolInfo','getToolTargets','getGrowthInfo','getQuests','getStats','getAlchemyInfo','isMature','getJourneyInfo','getCodexInfo','getDecorInfo','getResidenceInfo','getIslandInfo','getStoryInfo','getItemsInfo','getLessonsInfo','getFormationInfo'];
+  const WRITE_METHODS = ['plant','water','clear','uproot','useTonic','harvest','harvestAll','sell','sellAll','breakthrough','unlock','claimQuest','upgradeTool','startBrew','claimBrew','consumePill','claimCommission','claimAchievement','buyDecoration','equipDecoration','buyResidence','equipResidence','saveDecorLayout','buyIsland','returnIsland','placeOnIsland','stowFromIsland','saveIslandLayout','readStory','buyFormation','dismissFormation'];
   async function create(options = {}) {
     let view, account = null, accountKey = null, accountChanged = false, authRequired = false, revision = -1, connected = true, busy = false, polling = null;
     let serverAnchor = 0, monotonicAnchor = performance.now(), lastPoll = 0, pending = null;
@@ -26,7 +26,9 @@
     const farmCache = new Map(), farmReads = new Map();
     const memory = new Map();
     const clock = { now: () => serverAnchor + Math.max(0,performance.now()-monotonicAnchor) };
-    const SG = global.createSpiritGameRuntime({Date:clock,Math:global.Math,disableWeather:true,localStorage:{getItem:k=>memory.get(k) || null,setItem:(k,v)=>memory.set(k,v)}});
+    const calNow = () => (serverAnchor ? clock.now() : Date.now());
+    const makeRuntime = () => global.createSpiritGameRuntime({Date:clock,Math:global.Math,calendarNow:calNow,disableWeather:true,localStorage:{getItem:k=>memory.get(k) || null,setItem:(k,v)=>memory.set(k,v)}});
+    let SG = makeRuntime();
     const message = (text,type='info') => options.onMessage?.(text,type);
     const changed = () => options.onChange?.();
     // 坊市被动成交提醒（2026-11-26）：我挂着的单在我不在时被别人成交了，下次进游戏、停在游戏里下一次刷新时提醒。
@@ -78,6 +80,7 @@
       if (payload.revision < revision || (payload.revision === revision && payload.serverTime < serverAnchor)) return false;
       serverAnchor = payload.serverTime; monotonicAnchor = performance.now();
       revision = payload.revision; account = payload.player;
+      if (SG.ECONOMY_2027_AT && Boolean(SG.ECONOMY_2027) !== (serverAnchor >= SG.ECONOMY_2027_AT)) SG = makeRuntime();
       if (Object.prototype.hasOwnProperty.call(payload,'pendingQuiz')) quizBridge(payload.pendingQuiz);
       memory.set(SG.STORAGE_KEY,JSON.stringify(payload.state));
       view = SG.create(); connected = true;

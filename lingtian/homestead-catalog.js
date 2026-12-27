@@ -210,8 +210,35 @@
   const sceneryMap = Object.assign(Object.create(null), Object.fromEntries(scenery.map(item => [item.id, item])));
   const residenceMap = Object.assign(Object.create(null), Object.fromEntries(residences.map(item => [item.id, item])));
   const islandMap = Object.assign(Object.create(null), Object.fromEntries(islands.map(item => [item.id, item])));
+
+  // 阶段 440（2026-12-27）：2027 新学期自动生效经济体系（北京时间 2027-02-01 00:00:00，即 2027S 起）
+  // 宅邸：听雨竹舍 5,000 / 枫庭雅院 9,500 / 望月水榭 15,500 / 星河云邸 24,000（4 套全齐 54,000，第 12 周前 1/3 活跃学生可全齐）
+  // 浮岛：翠微小屿 35,000 / 栖霞浮屿 50,000 / 揽月仙洲 72,000（均高于最贵宅邸）
+  // 小景 / 树木 / 灵宠小屋 / 冬日小景：统一微调 +25%（取整到 10），保持亲民
+  const ECONOMY_2027_AT = 1801411200000;   // 北京时间 2027-02-01 00:00:00
+  const RESIDENCE_COSTS_2027 = { bambooResidence: 5000, mapleCourtyard: 9500, moonResidence: 15500, starResidence: 24000 };
+  const ISLAND_COSTS_2027 = { verdantIsle: 35000, rosyIsle: 50000, moonIsle: 72000 };
+  const round10 = n => Math.round(n / 10) * 10;
+  const fmtPrice = n => Number(n).toLocaleString('zh-CN');
+  const scaleReq = (item, cost) => typeof item.requirement === 'string' && item.cost > 0
+    ? item.requirement.replace(fmtPrice(item.cost), fmtPrice(cost)).replace(String(item.cost), fmtPrice(cost))
+    : item.requirement;
+  const scenery2027 = scenery.map(item => {
+    const cost = item.cost > 0 ? round10(item.cost * 1.25) : 0;
+    return { ...item, cost, requirement: scaleReq(item, cost) };
+  });
+  const residences2027 = residences.map(item => ({ ...item, cost: RESIDENCE_COSTS_2027[item.id] ?? item.cost }));
+  const islands2027 = islands.map(item => ({ ...item, cost: ISLAND_COSTS_2027[item.id] ?? item.cost }));
+  const sceneryMap2027 = Object.assign(Object.create(null), Object.fromEntries(scenery2027.map(item => [item.id, item])));
+  const residenceMap2027 = Object.assign(Object.create(null), Object.fromEntries(residences2027.map(item => [item.id, item])));
+  const islandMap2027 = Object.assign(Object.create(null), Object.fromEntries(islands2027.map(item => [item.id, item])));
+  const legacyPack = freeze({ scenery, residences, islands, sceneryMap, residenceMap, islandMap });
+  const pack2027 = freeze({ scenery: scenery2027, residences: residences2027, islands: islands2027, sceneryMap: sceneryMap2027, residenceMap: residenceMap2027, islandMap: islandMap2027 });
+  const forTime = ms => (Number.isFinite(ms) && ms >= ECONOMY_2027_AT ? pack2027 : legacyPack);
+
   global.SpiritHomestead = freeze({
-    version: 1, scenery, treeSpecies, petHouses, petHouseLayout, residences, sceneryMap, residenceMap, islands, islandMap,
+    version: 1, ECONOMY_2027_AT, forTime,
+    scenery, treeSpecies, petHouses, petHouseLayout, residences, sceneryMap, residenceMap, islands, islandMap,
     residenceFootprint: { width: 4.4, depth: 4.4 },
     islandRefundRate: .5,
     getScenery: id => typeof id === 'string' && Object.hasOwn(sceneryMap, id) ? sceneryMap[id] : null,

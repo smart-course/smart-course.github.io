@@ -683,12 +683,12 @@
   const currentPlots = () => mode === 'home' ? farmDisplayPlots() : getNeighbor()?.plots || emptyVisitingPlots;
   const canSteal = p => engine.online ? p.canSteal === true : mature(p) && !p.stolen;
   const remainingYield = p => Math.max(0,(cropMap[p.cropId]?.yield || 0)-(p.stolenUnits || 0));
-  const stealPenalty = p => engine.farmRules?.penalties?.[p.cropId] || 0;
-  // 守田阵法的触发概率（阶段 373）：老师设的基础比例按灵植品阶往上加，云端给出每种灵植的数（guardChances）；云端还是旧版时用那位道友名片上的一个数
-  const guardChance = p => engine.farmRules?.guardChances?.[p?.cropId] ?? getNeighbor()?.guard ?? 0;
+  const stealPenalty = p => (engine.farmRules?.penalties?.[p.cropId] || 0) * (getNeighbor()?.formation?.id === 'wuxing' ? 2 : 1);
+  // 守田阵法的触发概率（阶段 373／441）：颠倒五行阵 100% 必触发；其余按灵植品阶递增
+  const guardChance = p => getNeighbor()?.formation?.id === 'wuxing' ? 100 : (engine.farmRules?.guardChances?.[p?.cropId] ?? getNeighbor()?.guard ?? 0);
   const guardSpan = plots => { const values = plots.map(guardChance), low = Math.min(...values), high = Math.max(...values); return !values.length ? '' : low === high ? `${low}%` : `${low}%—${high}%`; };
   const batchStealMinimum = () => (engine.online ? engine.farmRules?.batchStealMinRealm : window.SpiritGame.BATCH_STEAL_MIN_REALM) ?? 3;
-  const visitState = p => p.attemptStatus === 'pending' ? '阵法待解' : p.attemptStatus === 'success' ? '本茬已采' : p.attemptStatus ? '本茬已探访' : p.stolenUnits ? '已达保留线' : p.withered ? (p.witheredReason === 'frost' ? '冬寒冻枯' : '已收割') : !p.cropId ? '净土待播' : mature(p) ? '已成熟' : '生长中';
+  const visitState = p => p.attemptStatus === 'pending' ? '阵法待解' : p.attemptStatus === 'success' ? '本茬已采' : p.attemptStatus === 'mist' ? '迷雾退敌' : p.attemptStatus ? '本茬已探访' : p.formationBlocked === 'dageng' ? '大庚护阵' : p.stolenUnits ? '已达保留线' : p.withered ? (p.witheredReason === 'frost' ? '冬寒冻枯' : '已收割') : !p.cropId ? '净土待播' : mature(p) ? '已成熟' : '生长中';
   farmUI = window.SpiritFarmUI.create({engine,openDialog,closeDialog,dismissDialog,getNavigationRevision:()=>dialogNavigationRevision,toast,icon,esc,clockTime,visitFarm:id=>setView('neighbors',id),renderGame:()=>render(true),onHarvest:result=>{if(mode==='neighbors' && result.farmerId===neighborId)harvestBurst(result.index,result.cropId,result.qty,result.delay || 0);}});
   function harvestBurst(index, cropId, qty, delay = 0) {
     const garden = document.querySelector('.garden-card'), container = $('scene'), crop = cropMap[cropId];
@@ -1011,12 +1011,16 @@
       $('harvest-all').disabled = !stats.matureCount || farmActionsBlocked();
     } else {
       const count = n.plots.filter(canSteal).length;
-      $('garden-summary').innerHTML = `<b>${count} 块田可探访</b> · 今日剩 ${engine.getAlchemyInfo().stealAttemptsLeft} 次 · ${engine.online?'阵法触发 '+(guardSpan(n.plots.filter(canSteal)) || n.guard+'%'):'被发现概率 '+n.guard+'%'}`;
-      $('scene-note-text').textContent = engine.online ? '每田共享 1 株可采额度 · 主人至少保留 75% · 答错须赔付' : `离线练习 · 被发现最多赔 ${n.penalty} 灵石 · ${timeLeft(n.nextRefresh - engine.now())}后重种`;
-      $('harvest-all').disabled = engine.online ? !!engine.busy || (!pendingAnswer && (batchLocked || !n.plots.some(p=>canSteal(p) && engine.state.stones>=stealPenalty(p)) || !engine.getAlchemyInfo().stealAttemptsLeft)) : batchLocked || !count || !engine.getAlchemyInfo().stealAttemptsLeft;
+      const nFmt = n.formation;
+      const fmtNote = nFmt?.id === 'dageng' ? '<b>大庚剑阵护持中</b> · 暂不可偷采' : nFmt?.id === 'qingyuan' ? `<b>青元剑阵</b>（余 ${nFmt.charges}/${nFmt.maxCharges} 剑） · ${count} 田成熟` : nFmt?.id === 'wuxing' ? `<b>颠倒五行阵</b>（100% 必答题 · 赔付 ×2） · ${count} 田可探访` : nFmt?.id === 'mizong' ? `<b>小迷踪阵</b>（50% 迷雾退敌） · ${count} 田可探访` : `<b>${count} 块田可探访</b>`;
+      $('garden-summary').innerHTML = `${fmtNote} · 今日剩 ${engine.getAlchemyInfo().stealAttemptsLeft} 次${nFmt?.id === 'dageng' ? '' : ` · ${engine.online ? '阵法触发 ' + (guardSpan(n.plots.filter(canSteal)) || n.guard + '%') : '被发现概率 ' + n.guard + '%'}`}`;
+      $('scene-note-text').textContent = nFmt?.id === 'dageng' ? '对方已启四阶大庚剑阵，可赏景赏卡，暂不可偷采' : engine.online ? '每田共享 1 株可采额度 · 主人至少保留 75% · 答错须赔付' : `离线练习 · 被发现最多赔 ${n.penalty} 灵石 · ${timeLeft(n.nextRefresh - engine.now())}后重种`;
+      $('harvest-all').disabled = engine.online ? !!engine.busy || (!pendingAnswer && (nFmt?.id === 'dageng' || batchLocked || !n.plots.some(p=>canSteal(p) && engine.state.stones>=stealPenalty(p)) || !engine.getAlchemyInfo().stealAttemptsLeft)) : batchLocked || !count || !engine.getAlchemyInfo().stealAttemptsLeft;
     }
     $('scene-bottom-hint').innerHTML = mobileLayout() ? (fullscreenUI?.isActive() ? '单指环看 · 双指缩放 · 轻点照料' : '上下滑动浏览 · 双指缩放 · 轻点田块') : atHome ? '锄草 · 播种 · 分段浇水<span>·</span>滚轮缩放' : visitStudyDecor()?.displayCards.length ? '点击成熟灵草偷采<span>·</span>点书案卡框可赏鉴' : '点击成熟灵草偷采<span>·</span>每田每轮一次';
-    if (scene?.supported) scene.update(engine.state, {kind:atHome ? 'home' : 'neighbor', plots:currentPlots(), neighborId:atHome ? undefined : neighborId, selectedPlot, farmBusy:atHome && farmActionsBlocked(), farmActivity:atHome && farmOperation ? {...farmActionState(farmOperation.indices[0]),indices:farmOperation.indices} : null, decorations:atHome ? engine.getDecorInfo?.().equipped || [] : n?.decorations || [], decorationLayout:atHome ? engine.getDecorInfo?.().layout || [] : n?.decorationLayout || [], decorationThemes:atHome ? engine.getDecorInfo?.().themes || {} : n?.decorationThemes || {}, residenceId:atHome ? engine.getResidenceInfo?.().equipped || null : n?.residenceId || null, islands:atHome ? homeIslands() : n?.islands || null});
+    const currentFormation = atHome ? (engine.getFormationInfo?.(engine.now())?.active || null) : (n?.formation || null);
+    renderFormationHud(atHome, currentFormation);
+    if (scene?.supported) scene.update(engine.state, {kind:atHome ? 'home' : 'neighbor', plots:currentPlots(), neighborId:atHome ? undefined : neighborId, selectedPlot, farmBusy:atHome && farmActionsBlocked(), farmActivity:atHome && farmOperation ? {...farmActionState(farmOperation.indices[0]),indices:farmOperation.indices} : null, decorations:atHome ? engine.getDecorInfo?.().equipped || [] : n?.decorations || [], decorationLayout:atHome ? engine.getDecorInfo?.().layout || [] : n?.decorationLayout || [], decorationThemes:atHome ? engine.getDecorInfo?.().themes || {} : n?.decorationThemes || {}, residenceId:atHome ? engine.getResidenceInfo?.().equipped || null : n?.residenceId || null, islands:atHome ? homeIslands() : n?.islands || null, formation:currentFormation});
     else renderFallback();
     renderPlotDetail();
   }
@@ -1052,7 +1056,7 @@
       if(engine.online) {
         const penalty=stealPenalty(p), pending=engine.pendingChallenge, canAfford=s.stones>=penalty;
         stateName=visitState(p); stateIcon=p.attemptStatus==='pending'?'formation':ready?'harvest':'leaf';tone=ready?'gold':'rest';
-        detail=p.attemptStatus==='pending'?'阵法正在等待你的答案；收起窗口不会重置本次问道。':p.attemptStatus==='success'?'本茬已采得 1 株，留些仙缘给道友。':p.attemptStatus?'本田本茬已经探访，待田主重新种植后再来。':p.stolenUnits?'这一茬的共享可采额度已用完，余下收成由田主收获。':p.withered?(p.witheredReason==='frost'?'这株灵植受到冬寒影响，已经冻枯，等待田主清理。':'田主已经收割，留下残茬等待清理。'):!c?'道友尚未播种，稍后来看看。':ready?`${guardChance(p)}% 概率触发阵法（灵植品阶越高越容易）；答错、超时或放弃，赔 ${penalty} 灵石给田主。`:'灵植由田主或真实雨水继续照料，成熟后才能探访。';
+        detail=p.attemptStatus==='pending'?'阵法正在等待你的答案；收起窗口不会重置本次问道。':p.attemptStatus==='success'?'本茬已采得 1 株，留些仙缘给道友。':p.attemptStatus==='mist'?'本茬误入对方「小迷踪阵」白雾迷途，空手而返（未扣赔付金），待重种后再来。':p.attemptStatus?'本田本茬已经探访，待田主重新种植后再来。':p.formationBlocked==='dageng'?'此洞天已启四阶「大庚剑阵」，金丝剑幕护田，暂不可偷采；可以继续赏景与赏鉴书案卡牌。':p.stolenUnits?'这一茬的共享可采额度已用完，余下收成由田主收获。':p.withered?(p.witheredReason==='frost'?'这株灵植受到冬寒影响，已经冻枯，等待田主清理。':'田主已经收割，留下残茬等待清理。'):!c?'道友尚未播种，稍后来看看。':ready?`${guardChance(p)}% 概率触发阵法${n?.formation?.id==='wuxing'?'（颠倒五行阵必触发且赔付翻倍）':'（灵植品阶越高越容易）'}；答错、超时或放弃，赔 ${penalty} 灵石给田主。`:'灵植由田主或真实雨水继续照料，成熟后才能探访。';
         if(c && ready) {statusLabel='田中剩余收成';statusValue=`${p.remainingYield ?? remainingYield(p)} <em>株灵草</em>`;statusFoot=`本茬最多被偷 1 株 · 已被采 ${p.stolenUnits || 0} 株`;}
         else if(c && !p.withered) {statusLabel=g.canWater?(isRaining()?'雨水正在滋润':'等待田主照料'):'下一次补水';statusValue=g.canWater?(isRaining()?'自动照料中':'待浇水'):clockTime(g.remainingMs);statusFoot=`已补水 ${g.waterings} / 4 次${p.rainWaterings?' · 雨水 '+p.rainWaterings+' 次':''}`;countdown=!g.canWater;}
         if(pending)action=`<button class="button button-primary" data-farm-ui="resume">${icon('formation')}继续阵法答题</button>`;
@@ -1139,7 +1143,8 @@
   function render(full) {
     reconcileFarmOperation();
     renderTop(); renderFarmTools(); renderGarden(); journeyUI?.update(); renderJourneyEntry();
-    if (full) { renderSeeds(); renderQuests(); renderNeighbors(); if (dialogKind === 'bag') renderInventory(dialogKind); else if (dialogKind === 'tools') renderWorkshop(); }
+    if (full) { renderSeeds(); renderQuests(); renderNeighbors(); if (dialogKind === 'bag') renderInventory(dialogKind); else if (dialogKind === 'tools') renderWorkshop(); else if (dialogKind === 'formations') renderFormations(true); }
+    else if (dialogKind === 'formations') renderFormations(false);
     if (dialogKind === 'plots') renderPlotCare();
     economy?.refresh(dialogKind);
     farmUI?.refresh(dialogKind);
@@ -1335,8 +1340,8 @@
     if (!sameWindow) noteNavigation();
     setFullscreenPanel('');
     dialogKind = kind;
-    const symbols = {uproot:'hoe',tonic:'drop','sell-confirm':'gem',rich:'gem',journey:'book',arrival:'leaf',bag:'bag',alchemy:'fire',market:'gem',tools:'workshop',codex:'book',guide:'leaf',settings:'gear',about:'mountain',reset:'reset',import:'upload',plots:'grid',guard:'formation',environment:'sun','farm-directory':'users','farm-history':'book'};
-    const overlines = {uproot:'刚种下可重种 · 种子钱不退',tonic:'一块田一瓶 · 等待减半','sell-confirm':'药铺回收 · 卖出后不能撤回',rich:'灵石在手 · 每分钟更新',bag:'收获入囊 · 灵石有余',alchemy:'八方灵药 · 一炉仙缘',market:'灵植丹药 · 道藏互通',tools:'精工良器 · 耕有所得',codex:'草木有灵 · 五境药谱',guide:'一方灵田 · 四时有序',settings:'洞天小记 · 仙途常在',plots:'掌中一圃 · 轻点照料',guard:'以学问道 · 破阵采灵',environment:'晨昏往复 · 草木知时','farm-directory':'仙山有邻 · 草木有缘','farm-history':'一来一往 · 仙缘有记'};
+    const symbols = {uproot:'hoe',tonic:'drop','sell-confirm':'gem',rich:'gem',journey:'book',arrival:'leaf',bag:'bag',alchemy:'fire',market:'gem',tools:'workshop',formations:'formation',codex:'book',guide:'leaf',settings:'gear',about:'mountain',reset:'reset',import:'upload',plots:'grid',guard:'formation',environment:'sun','farm-directory':'users','farm-history':'book'};
+    const overlines = {uproot:'刚种下可重种 · 种子钱不退',tonic:'一块田一瓶 · 等待减半','sell-confirm':'药铺回收 · 卖出后不能撤回',rich:'灵石在手 · 每分钟更新',bag:'收获入囊 · 灵石有余',alchemy:'八方灵药 · 一炉仙缘',market:'灵植丹药 · 道藏互通',tools:'精工良器 · 耕有所得',formations:'凡人四阶古阵 · 灵石护圃',codex:'草木有灵 · 五境药谱',guide:'一方灵田 · 四时有序',settings:'洞天小记 · 仙途常在',plots:'掌中一圃 · 轻点照料',guard:'以学问道 · 破阵采灵',environment:'晨昏往复 · 草木知时','farm-directory':'仙山有邻 · 草木有缘','farm-history':'一来一往 · 仙缘有记'};
     $('game-dialog').dataset.kind = kind;
     $('dialog-emblem').innerHTML = icon(symbols[kind] || 'leaf');
     $('dialog-overline').textContent = kind === 'journey' ? '日有所获 · 山中有伴' : kind === 'arrival' ? '重返云间 · 仙途有记' : overlines[kind] || '云 间 灵 田';
@@ -1512,6 +1517,111 @@
     $('dialog-content').innerHTML = workshopMarkup();
     if (focusKind) $('dialog-content').querySelector(`[data-upgrade-tool="${focusKind}"]:not(:disabled)`)?.focus({preventScroll:true});
   }
+  // ---- 阶段 441：《凡人修仙传》四阶护田阵法阁 & HUD 指示 ----
+  let formationConfirm = null; // { kind: 'buy', id } | { kind: 'dismiss' } | null
+  let formationSignature = '';
+  const formationLogFormat = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  function formationEmblemSvg(id) {
+    if (id === 'mizong') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="none" stroke="#6aa393" stroke-width="1.6" stroke-dasharray="4 3"/><path d="M10 27c2.5-4.5 6.5-5.5 10.5-3.2 2.5-4.8 9.2-5.4 12.2-1.4 3.2-.8 6.3 1.4 6.3 4.6 0 3.3-2.7 5.5-6.2 5.5H15.5c-3.3 0-5.5-2.1-5.5-5.5Z" fill="#d9f0e8" stroke="#478271" stroke-width="1.6" stroke-linejoin="round"/><path d="M16 18c2.6-2.8 7.8-3.4 11.4-1.2" fill="none" stroke="#639e8d" stroke-width="1.5" stroke-linecap="round"/><circle cx="24" cy="13" r="2.2" fill="#89c4b3"/></svg>';
+    if (id === 'wuxing') return '<svg viewBox="0 0 48 48" aria-hidden="true"><polygon points="24,5 37,11 43,24 37,37 24,43 11,37 5,24 11,11" fill="#f3f8ec" stroke="#c49d46" stroke-width="1.7"/><circle cx="24" cy="24" r="11" fill="none" stroke="#4c8c7b" stroke-width="1.5"/><circle cx="24" cy="11" r="2.6" fill="#e8bf54"/><circle cx="36" cy="20" r="2.6" fill="#52b883"/><circle cx="31.5" cy="34" r="2.6" fill="#52a8db"/><circle cx="16.5" cy="34" r="2.6" fill="#e06b48"/><circle cx="12" cy="20" r="2.6" fill="#c7954c"/><circle cx="24" cy="24" r="3.4" fill="#4c8c7b"/></svg>';
+    if (id === 'qingyuan') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="none" stroke="#36a686" stroke-width="1.5" stroke-dasharray="6 3"/><path d="M24 7 27.5 16 25.6 33h-3.2L20.5 16Z" fill="#7be8c4" stroke="#1e755c" stroke-width="1.4" stroke-linejoin="round"/><path d="M18 33h12l-2 2.8h-8Z" fill="#e0b956" stroke="#8a6419" stroke-width="1.1"/><rect x="22.8" y="35.8" width="2.4" height="5.2" rx="1" fill="#215e4d"/><path d="M12 15 16.5 29M36 15 31.5 29" stroke="#47be9b" stroke-width="1.8" stroke-linecap="round" opacity=".75"/></svg>';
+    return '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 34a18 18 0 0 1 36 0Z" fill="#fbe8b0" fill-opacity=".68" stroke="#bd8622" stroke-width="1.8"/><path d="M13 34a11 11 0 0 1 22 0M24 16v18M15 24c5.5 2.4 12.5 2.4 18 0" fill="none" stroke="#d49c33" stroke-width="1.3"/><path d="M24 6 27 12 24 16 21 12Z" fill="#f7ce65" stroke="#996712" stroke-width="1.2"/><line x1="6" y1="34" x2="42" y2="34" stroke="#996712" stroke-width="2" stroke-linecap="round"/></svg>';
+  }
+  function formatFormationLeft(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    if (h >= 1) return `${h}时${String(m).padStart(2, '0')}分`;
+    return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  }
+  function renderFormationHud(atHome, active) {
+    const btn = $('open-formations-btn'), dot = $('farm-formation-dot'), chip = $('formation-hud-chip');
+    const ownActive = engine.getFormationInfo?.(engine.now())?.active || null;
+    if (btn) {
+      btn.classList.toggle('has-active', !!ownActive);
+      btn.classList.toggle('is-dageng', ownActive?.id === 'dageng');
+      btn.title = ownActive ? `护田阵法：${ownActive.name}生效中（点击打开阵法阁）` : '打开阵法阁，布置护田阵法';
+    }
+    if (dot) dot.hidden = !ownActive;
+    if (!chip) return;
+    if (!active) { chip.hidden = true; return; }
+    const leftMs = Math.max(0, (active.expiresAt || 0) - engine.now());
+    const detail = active.id === 'qingyuan' ? `余 ${active.charges}/${active.maxCharges} 剑 · ${formatFormationLeft(leftMs)}`
+      : active.id === 'dageng' ? (atHome ? `绝对护田 · 余 ${formatFormationLeft(leftMs)}` : `金丝剑幕 · 暂不可偷采`)
+      : active.id === 'wuxing' ? (atHome ? `必答题赔付×2 · 余 ${formatFormationLeft(leftMs)}` : `必答题 · 赔付 ×2`)
+      : (atHome ? `50% 迷雾退敌 · 余 ${formatFormationLeft(leftMs)}` : `50% 迷雾退敌`);
+    chip.hidden = false;
+    chip.classList.toggle('is-dageng', active.id === 'dageng');
+    chip.classList.toggle('is-visitor', !atHome);
+    chip.dataset.formationHud = atHome ? 'home' : 'visitor';
+    chip.innerHTML = `${icon('formation')}<strong>${atHome ? '' : '对方护阵 · '}${esc(active.name)}</strong><span>${esc(detail)}</span>`;
+  }
+  function describeFormationLog(entry) {
+    const crop = cropMap[entry.cropId]?.name || '灵草';
+    if (entry.kind === 'dageng') return `「大庚剑阵」威慑来客 ${entry.alias}，护下${crop}`;
+    if (entry.kind === 'qingyuan') return `「青元剑阵」斩退 ${entry.alias}，护下${crop}`;
+    if (entry.kind === 'pet_qingyuan') return `「青元剑阵」斩退 ${entry.alias}，护下${crop}`;
+    if (entry.kind === 'mist' || entry.kind === 'pet_mist') return `「小迷踪阵」白雾退敌 ${entry.alias}，护下${crop}`;
+    if (entry.kind === 'wuxing_penalty') return `「颠倒五行阵」反噬 ${entry.alias}，获双倍赔付 +${fmt(entry.penalty)} 灵石`;
+    if (entry.kind === 'pet_wuxing') return `「颠倒五行阵」挡回 ${entry.alias}，护下${crop}`;
+    return `护田阵法拦截 ${entry.alias}`;
+  }
+  function formationsMarkup() {
+    const info = engine.getFormationInfo?.(engine.now());
+    if (!info) return '<p class="dialog-intro">阵法阁暂未开放。</p>';
+    const active = info.active, stats = info.stats || {}, busy = !!(engine.online && (engine.busy || engine.pending));
+    const activeBanner = active ? `<section class="formation-active-banner${active.id === 'dageng' ? ' is-dageng' : ''}"><span class="formation-active-seal">${icon('formation')}</span><div class="formation-active-info"><h3>${esc(active.name)} <span class="formation-active-pill">${active.charges !== null ? `余 ${active.charges} / ${active.maxCharges} 剑` : '运转中'}</span></h3><p>剩余时效 <strong data-formation-active-left>${formatFormationLeft(active.remainingMs)}</strong> · 本阵已拦 <b>${fmt(active.blocked)}</b> 次${active.penaltiesEarned ? ` · 获赔 <b>+${fmt(active.penaltiesEarned)}</b> 灵石` : ''} · 立体灵田已同步显现护阵异象</p></div><div class="formation-active-actions"><button type="button" class="button button-quiet" data-formation-dismiss ${busy ? 'disabled' : ''}>收起阵盘</button></div></section>` : '';
+    let confirmBox = '';
+    if (formationConfirm?.kind === 'buy') {
+      const target = info.items.find(x => x.id === formationConfirm.id);
+      if (target) {
+        confirmBox = `<div class="formation-confirm-box" role="alert"><strong>确认改布「${esc(target.name)}」？（消耗 ${fmt(target.cost)} 灵石）</strong><p>当前生效的「${esc(active?.name || '旧阵')}」将立刻被替换，剩余时长与剑气不退${active?.id === 'dageng' ? '，且大庚剑阵将进入 24 小时温养冷却' : ''}。</p><div class="formation-confirm-actions"><button type="button" class="button button-primary" data-formation-confirm-buy="${esc(target.id)}" ${busy ? 'disabled' : ''}>确认替换并布阵</button><button type="button" class="button button-quiet" data-formation-cancel-confirm>暂不更换</button></div></div>`;
+      }
+    } else if (formationConfirm?.kind === 'dismiss' && active) {
+      confirmBox = `<div class="formation-confirm-box" role="alert"><strong>确认提前撤去「${esc(active.name)}」？</strong><p>撤阵后立体护阵特效立即消散，已花费灵石与剩余时长/剑气不退${active.id === 'dageng' ? '，大庚剑阵将进入 24 小时温养冷却' : ''}。</p><div class="formation-confirm-actions"><button type="button" class="button button-danger" data-formation-confirm-dismiss ${busy ? 'disabled' : ''}>确认撤阵</button><button type="button" class="button button-quiet" data-formation-cancel-confirm>继续护田</button></div></div>`;
+    }
+    const cards = info.items.map(item => {
+      const btnLabel = item.active && item.id === 'dageng' ? '护持中（冷却后可再启）'
+        : item.realmLocked ? `${realms[item.minRealm]?.name || ''}境界解锁`
+        : item.cooldownRemainingMs > 0 ? `冷却中 · 余 ${formatFormationLeft(item.cooldownRemainingMs)}`
+        : `${item.willReplace ? '换布此阵' : '消耗灵石布阵'} · ${fmt(item.cost)} 灵石`;
+      return `<article class="formation-card${item.active ? ' is-active' : ''}${item.id === 'dageng' ? ' is-dageng' : ''}${item.realmLocked ? ' is-locked' : ''}" data-formation="${esc(item.id)}"><div class="formation-card-head"><span class="formation-emblem">${formationEmblemSvg(item.id)}</span><div class="formation-card-title"><div class="formation-tier-row"><span class="formation-tier-tag">${esc(item.tierLabel)}古阵</span><span class="formation-realm-tag">${esc(realms[item.minRealm]?.name || '炼气')}可布</span>${item.active ? '<span class="formation-active-pill">生效中</span>' : ''}</div><h3>${esc(item.name)}</h3><p class="formation-short">${esc(item.short)}</p></div></div><blockquote class="formation-quote">${esc(item.quote)}</blockquote><ul class="formation-effects">${item.effects.map(line => `<li>${esc(line)}</li>`).join('')}</ul><div class="formation-card-foot"><button type="button" class="button ${item.canBuy ? 'button-primary' : 'button-secondary'}" data-formation-buy="${esc(item.id)}" ${!item.canBuy || busy ? 'disabled' : ''}>${icon(item.active && item.id === 'dageng' ? 'check' : item.realmLocked ? 'lock' : 'formation')}${esc(btnLabel)}</button>${item.reason ? `<small class="formation-reason">${esc(item.reason)}</small>` : ''}</div></article>`;
+    }).join('');
+    const report = `<section class="formation-report"><div class="formation-report-head"><h4>护田战报</h4><span style="font-size:11px;color:#859079">累计启阵 ${fmt(stats.bought || 0)} 次</span></div><div class="formation-kpis"><div class="formation-kpi"><b>${fmt(stats.blocked || 0)}</b><small>累计拦敌（次）</small></div><div class="formation-kpi"><b>${fmt(stats.petBlocked || 0)}</b><small>挡回灵宠（次）</small></div><div class="formation-kpi"><b>${fmt(stats.savedValue || 0)}</b><small>护住药草估值</small></div><div class="formation-kpi"><b>+${fmt(stats.penaltiesEarned || 0)}</b><small>五行反噬赔付</small></div></div>${info.log.length ? `<ul class="formation-log">${info.log.slice(0, 6).map(e => `<li><span>${esc(describeFormationLog(e))}</span><time>${esc(formationLogFormat.format(new Date(e.at)))}</time></li>`).join('')}</ul>` : '<p class="formation-intro" style="margin:0">布设护田阵法后，来客或灵宠触阵被拦的战报将记于此处。</p>'}</section>`;
+    return `<div class="formation-shell"><p class="formation-intro">取法《凡人修仙传》四阶古阵，以灵石激活护持一方药圃。同时最多运转 1 座护田阵法；布阵后，自家与来访道友的立体灵田中都会浮现对应阵法异象。</p><div class="formation-wallet-bar"><div class="formation-wallet-left">${icon('gem')}<span>现有灵石</span><strong>${fmt(engine.state.stones)}</strong></div><div class="formation-wallet-meta"><span>当前境界 <b>${esc(realms[engine.state.realm]?.name || '炼气')}</b></span><button type="button" class="text-button" data-open="bag">出售灵植 ${icon('arrow')}</button></div></div>${activeBanner}${confirmBox}<div class="formation-grid">${cards}</div>${report}</div>`;
+  }
+  function renderFormations(force = false) {
+    if (dialogKind !== 'formations' || !$('game-dialog').open) return;
+    const info = engine.getFormationInfo?.(engine.now());
+    if (!info) return;
+    const sig = JSON.stringify([engine.state.stones, engine.state.realm, info.active?.id, info.active?.charges, info.active?.blocked, info.stats, info.log.length, Object.keys(info.cooldowns || {}), formationConfirm, engine.busy, engine.pending]);
+    if (!force && sig === formationSignature) {
+      const el = $('dialog-content').querySelector('[data-formation-active-left]');
+      if (el && info.active) el.textContent = formatFormationLeft(info.active.remainingMs);
+      return;
+    }
+    formationSignature = sig;
+    const scroll = $('dialog-content').scrollTop;
+    $('dialog-content').innerHTML = formationsMarkup();
+    $('dialog-content').scrollTop = scroll;
+  }
+  function openFormations() {
+    formationConfirm = null;
+    formationSignature = '';
+    openDialog('formations', '阵法阁 · 护田古阵', formationsMarkup());
+  }
+  async function executeBuyFormation(id) {
+    formationConfirm = null;
+    const res = await engine.buyFormation(id);
+    if (res?.ok) playSound('success');
+    render(true);
+    if (dialogKind === 'formations') renderFormations(true);
+  }
+  async function executeDismissFormation() {
+    formationConfirm = null;
+    await engine.dismissFormation();
+    render(true);
+    if (dialogKind === 'formations') renderFormations(true);
+  }
   // 阶段 379：自己的浮岛（置办了哪几座、岛上摆了什么），交给三维场景画
   function homeIslands() {
     const info = engine.getIslandInfo?.();
@@ -1568,6 +1678,7 @@
     else if (kind === 'journey') journeyUI?.open('commissions');
     else if (kind === 'arrival') openArrival();
     else if (kind === 'tools') openDialog('tools','农具工坊',workshopMarkup());
+    else if (kind === 'formations') openFormations();
     else if (kind === 'home' || kind === 'neighbors') { dismissDialog(); journeyReturnWindow = null; journeyReturnPanel = null; setView(kind); }
   }
   function exportFile() {
@@ -1631,6 +1742,16 @@
     }
     if (b.dataset.farmTool) return selectTool(b.dataset.farmTool);
     if (b.dataset.upgradeTool) return engine.upgradeTool(b.dataset.upgradeTool);
+    if (b.id === 'formation-hud-chip') { if (mode === 'home') openFormations(); return; }
+    if (b.dataset.formationBuy) {
+      const id = b.dataset.formationBuy, cur = engine.getFormationInfo?.(engine.now())?.active;
+      if (cur) { formationConfirm = { kind: 'buy', id }; renderFormations(true); return; }
+      return executeBuyFormation(id);
+    }
+    if (b.dataset.formationConfirmBuy) return executeBuyFormation(b.dataset.formationConfirmBuy);
+    if (b.hasAttribute('data-formation-dismiss')) { formationConfirm = { kind: 'dismiss' }; renderFormations(true); return; }
+    if (b.hasAttribute('data-formation-confirm-dismiss')) return executeDismissFormation();
+    if (b.hasAttribute('data-formation-cancel-confirm')) { formationConfirm = null; renderFormations(true); return; }
     if (b.dataset.farmAction) { if (event.detail > 1) return; return performFarmAction(b.dataset.farmAction,Number(b.dataset.plot)); }
     if (b.dataset.visit) return setView('neighbors',b.dataset.visit);
     if (b.dataset.unlockPlot !== undefined) { if (event.detail > 1) return; return handleUnlockPlot(Number(b.dataset.unlockPlot)); }

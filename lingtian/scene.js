@@ -989,6 +989,10 @@
     mergeEnvironmentDetails(residenceBridge);
     const residenceDecor=window.createSpiritResidenceScene?.({THREE:T,parent:main,material,mergeDetails:mergeEnvironmentDetails,site:residenceSite});
     const studyDecor=window.createSpiritStudyScene?.({THREE:T,parent:main,reducedMotion:!!reduced,software:!!renderer.isSoftware,onChange(){renderer.invalidate?.();scheduleFrame();}});
+    const formationEffects=window.createSpiritFormationEffects?.({
+      THREE:T,parent:main,container,camera,software:!!renderer.isSoftware,reducedMotion:!!reduced,mobile:mobileRendering,
+      getViewport:()=>({width,height}),getPixelRatio:()=>renderPixelRatio,isMobile:()=>mobileRendering
+    });
     const homesteadLanterns=[];
     const isles=new Map();   // 阶段 379：三座浮岛（下面“浮岛”一节填进来）
     function refreshHomesteadLamps(){
@@ -1672,7 +1676,9 @@
           if(!p.cropId){caption='空田';note='待田主播种';classes='is-empty';iconName='seed';}
           else if(growth.withered){caption=p.witheredReason==='frost'?'冬寒冻枯':'已收割';note='待田主锄草';classes='is-growth is-withered';iconName='hoe';}
           else if(p.attemptStatus==='pending'){caption='待破阵';note='继续本次答题';classes='is-visited';iconName='formation';}
+          else if(p.formationBlocked==='dageng'){caption=compact?'大庚阵':'大庚护阵';note='暂不可偷';classes='is-visited';iconName='formation';}
           else if(p.stolenUnits){caption=compact?'已保护':'收成保护';note='余下归田主';classes='is-visited';iconName='lock';}
+          else if(p.attemptStatus==='mist'){caption=compact?'迷雾退':'迷踪阵退敌';note='等下一茬';classes='is-visited';iconName='wind';}
           else if(p.attemptStatus){caption=compact?'已访':'本茬已访';note='等下一茬';classes='is-visited';iconName='check';}
           else if(p.canSteal){caption=ripeMark?'':'偷采';classes='is-ripe'+(ripeMark?' is-ripe-mark':'');iconName=ripeMark?'spark':'hand';}
           else if(growth.canWater){caption=raining?'雨水照料':'待浇水';note=raining?'自动补水':'等待田主照料';classes='is-growth is-thirsty';iconName='drop';}
@@ -1910,12 +1916,12 @@
       petBarBack.style.minHeight=inspectionBack.style.minHeight;if(petView)placePetBar();   // 智慧课堂（阶段 363）：画面变了，特写重新量版式、取景
       pointerControls?.refreshMode();
       for(const part of labelParts)part.needsMeasure=true;
-      renderer.setSize(width,height,false);matureEffects?.resize();weatherEffects?.resize();updateCamera();refreshLabels(true);
+      renderer.setSize(width,height,false);matureEffects?.resize();weatherEffects?.resize();formationEffects?.resize?.();updateCamera();refreshLabels(true);
       // Canvas resizing clears its pixels. Paint a visible scene immediately;
       // a covered scene keeps its new geometry and paints on its first resumed
       // frame. Neither path advances cultivation time.
       if(canRender()&&container.clientWidth>0&&container.clientHeight>0){
-        renderer.render(scene,camera);matureEffects?.render();weatherEffects?.render();
+        renderer.render(scene,camera);formationEffects?.render?.();matureEffects?.render();weatherEffects?.render();
       }
     }
     let resizeObserver;
@@ -2516,13 +2522,14 @@
       const changedDecor=courtyardDecor?.set(editingMain?decorationEdit.layout.map(entry=>entry.id):currentView.decorations||[],editingMain?decorationEdit.layout:currentView.decorationLayout||[],currentView.decorationThemes||{});
       const changedIsles=syncIsles();
       const changedResidence=residenceDecor?.set(currentView.residenceId||null);
+      const changedFormation=formationEffects?.set(currentView.formation||null);
       const showResidence=!!residenceDecor&&!!window.SpiritHomestead?.getResidence(currentView.residenceId);
       const changedResidenceGround=residenceTerrace.visible!==showResidence;
       residenceTerrace.visible=showResidence;residenceCourt.visible=showResidence;residenceBridge.visible=showResidence;
       for(const cloud of clouds)if(cloud.residence)cloud.g.visible=showResidence;
       if(changedDecor)refreshCoveredScenery();
       if(changedDecor)petLayer?.refreshObstacles?.();   // 小景搬动、小屋安放或收起后，灵宠重新认路
-      if(changedDecor||changedResidence||changedResidenceGround||changedIsles){refreshHomesteadLamps();renderer.invalidate?.();renderer.shadowMap.needsUpdate=true;}
+      if(changedDecor||changedResidence||changedResidenceGround||changedIsles||changedFormation){refreshHomesteadLamps();renderer.invalidate?.();renderer.shadowMap.needsUpdate=true;}
       if(changedResidence&&residenceDecor?.getFramingModel)updateCamera();
       // A cloud sync replaces the array during a multi-field animation. Only an
       // actual garden change cancels the tool; fresh saved state keeps it alive.
@@ -2579,6 +2586,7 @@
       // release-1211：软件渲染（画布上逐个三角形画）布置洞天时，成熟灵植先不随风摆，不再为它每 150 毫秒整幅重画一次；
       // 布置有变化（选、挪、转、换岛）照常重画，结束布置后照旧摆动。灵宠照常走动。WebGL 不受影响。
       const softEditing=renderer.isSoftware&&!!decorationEdit;
+      if(!reduced&&!softEditing&&formationEffects?.update(t)&&renderer.isSoftware)renderer.invalidate();
       if(!reduced&&!softEditing&&matureWind?.update(t)&&renderer.isSoftware)renderer.invalidate();
       if(!reduced&&!renderer.isSoftware){
         particles.forEach(({p,base,phase,speed})=>{p.position.y=base.y+Math.sin(t*speed+phase)*.22;p.position.x=base.x+Math.sin(t*.17+phase)*.12;p.rotation.y=t*.5+phase;});
@@ -2592,6 +2600,7 @@
       if(petLayer){petLayer.update(time);if(renderer.isSoftware)renderer.invalidate?.();}   // 灵宠的走动和动作跟着这条循环（毫秒时间戳）
       if(petView)stepPetView();   // 智慧课堂（阶段 363）：灵宠特写的镜头跟着它（含进出的过渡）
       renderer.render(scene,camera);
+      formationEffects?.render?.();
       matureEffects?.render();
       weatherEffects?.render();
     }
@@ -2619,6 +2628,8 @@
       frameDecorations,
       // 阶段 379：三座浮岛现在的样子（置办没有、岛上摆了几件）——自测和排查用
       getIslands(){return [...isles.values()].map(entry=>({id:entry.def.id,owned:!!entry.owned,count:entry.decor?.getLayout?.().length||0,y:entry.root.position.y}));},
+      // 阶段 441：当前 3D 护田阵法特效状态（自测与视觉验真用）
+      getFormationVisual(){return formationEffects?.getState?.()||null;},
       getDecorationStepVector(direction){
         const a=Math.round(angle/(Math.PI/4))*Math.PI/4,c=Math.round(Math.cos(a)),s=Math.round(Math.sin(a)),step=window.SpiritGame?.DECOR_LAYOUT_RULES?.grid||.25;
         const vector=direction==='up'?{x:-s,z:-c}:direction==='down'?{x:s,z:c}:direction==='left'?{x:-c,z:s}:{x:c,z:-s};
@@ -2663,7 +2674,7 @@
       endFarmAction(){if(farmPreview)clearActions();},
       destroy(){
         if(disposed)return;disposed=true;cancelAnimationFrame(frame);frame=0;clearActions();
-        toolAnimator?.dispose();matureEffects?.dispose();matureWind?.dispose();weatherEffects?.dispose();courtyardDecor?.dispose();residenceDecor?.dispose();studyDecor?.dispose();for(const entry of isles.values())entry.decor?.dispose?.();homesteadLanterns.length=0;
+        toolAnimator?.dispose();matureEffects?.dispose();matureWind?.dispose();weatherEffects?.dispose();courtyardDecor?.dispose();residenceDecor?.dispose();studyDecor?.dispose();formationEffects?.dispose();for(const entry of isles.values())entry.decor?.dispose?.();homesteadLanterns.length=0;
         if(resizeObserver)resizeObserver.disconnect();else window.removeEventListener('resize',resize);
         visibilityObserver?.disconnect();pointerControls.destroy();container.removeEventListener('wheel',wheel);container.removeEventListener('spiritpetzoom',onPetZoom);container.removeEventListener('spiritpettap',onPetBubbleTap);
         document.removeEventListener('visibilitychange',onVisibilityChange);window.removeEventListener('pagehide',onPageHide);window.removeEventListener('pageshow',onPageShow);window.removeEventListener('blur',onWindowBlur);

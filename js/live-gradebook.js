@@ -766,6 +766,7 @@
     const detailPane = host.$('[data-rm-sub="detail"]');
     const gradePane = host.$('[data-rm-sub="grade"]');
     const analysisPane = host.$('[data-rm-sub="analysis"]');
+    const linggenPane = host.$('[data-rm-sub="linggen"]');
     const gradeRoot = host.$('[data-gb-root]');
     const analysisRoot = host.$('[data-ga-root]');
     const pasteDialog = host.$('[data-gb-paste-dialog]');
@@ -906,7 +907,7 @@
 
     // ---------------- 子页签切换 ----------------
     function setSubTab(tab) {
-      activeSub = tab === 'grade' ? 'grade' : tab === 'analysis' ? 'analysis' : 'detail';
+      activeSub = tab === 'grade' ? 'grade' : tab === 'analysis' ? 'analysis' : tab === 'linggen' ? 'linggen' : 'detail';
       if (subTabs) {
         subTabs.querySelectorAll('[data-rm-subtab]').forEach((btn) => {
           const on = btn.dataset.rmSubtab === activeSub;
@@ -917,8 +918,10 @@
       if (detailPane) detailPane.hidden = activeSub !== 'detail';
       if (gradePane) gradePane.hidden = activeSub !== 'grade';
       if (analysisPane) analysisPane.hidden = activeSub !== 'analysis';
+      if (linggenPane) linggenPane.hidden = activeSub !== 'linggen';
       if (activeSub === 'grade') renderGradePanel();
       if (activeSub === 'analysis') renderAnalysisPanel();
+      try { window.dispatchEvent(new CustomEvent('classlive:rm-subtab', { detail: { tab: activeSub } })); } catch (e) { /* 忽略 */ }
     }
 
     if (subTabs) {

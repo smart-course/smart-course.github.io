@@ -6,9 +6,17 @@
     spring: [{ cropId: 'huangjing', target: 80 }, { cropId: 'tianling', target: 60 }],
     library: [{ cropId: 'zihou', target: 100 }, { cropId: 'yueyang', target: 80 }, { cropId: 'jiuqu', target: 30 }]
   };
+  // 阶段 440（2026-12-27）：2027 新学期（2027S 起）宗门共建三期配额（共 2,500 份，移除主殿化神作物九曲灵参，避免卡死宗门静修室）
+  const requirements2027 = {
+    gate: [{ cropId: 'huangjing', target: 450 }, { cropId: 'zihou', target: 150 }],
+    spring: [{ cropId: 'huangjing', target: 240 }, { cropId: 'zihou', target: 360 }, { cropId: 'tianling', target: 200 }],
+    library: [{ cropId: 'zihou', target: 300 }, { cropId: 'tianling', target: 450 }, { cropId: 'yueyang', target: 350 }]
+  };
+  const termRank = term => { const m = /^(\d{4})([SA])$/.exec(String(term || '').trim()); return m ? Number(m[1]) * 2 + (m[2] === 'A' ? 1 : 0) : 0; };
+  const is2027Term = term => termRank(term) >= 4054;   // 2027S = 4054
   const decorationIds = { gate: 'sectGate', spring: 'sectSpring', library: 'sectLibrary' };
-  function stage(id, name, description, features) {
-    return { id, name, description, features, requirements: requirements[id].map(item => ({ ...item })), rewardDecoration: { id: decorationIds[id], name } };
+  function stage(id, name, description, features, reqMap = requirements) {
+    return { id, name, description, features, requirements: reqMap[id].map(item => ({ ...item })), rewardDecoration: { id: decorationIds[id], name } };
   }
   const list = [
     {
@@ -91,7 +99,15 @@
     }
     return value;
   }
+  const list2027 = list.map(sect => ({
+    ...sect,
+    stages: sect.stages.map(st => ({ ...st, requirements: requirements2027[st.id].map(item => ({ ...item })) }))
+  }));
   const map = Object.assign(Object.create(null), Object.fromEntries(list.map(sect => [sect.id, sect])));
+  const map2027 = Object.assign(Object.create(null), Object.fromEntries(list2027.map(sect => [sect.id, sect])));
+  freeze(list2027); freeze(map2027);
+  const forTerm = term => (is2027Term(term) ? { list: list2027, map: map2027, get: id => typeof id === 'string' && Object.hasOwn(map2027, id) ? map2027[id] : null }
+    : { list, map, get: id => typeof id === 'string' && Object.hasOwn(map, id) ? map[id] : null });
   // A catalogue is a plan, not a construction ledger. Only a server-backed
   // snapshot may turn its quantities into a real building phase. Clamp each
   // material separately so spare herbs can never stand in for missing ones.
@@ -118,8 +134,8 @@
     const label = { planned: '待开工', foundation: '地基施工', framing: '梁柱搭建', roofing: '屋面成形', finishing: '装饰收尾' }[phase];
     return { phase, label, ratio, percent, donated, target };
   }
-  global.SpiritSects = freeze({ version: 1, list, map, stageIds: ['gate', 'spring', 'library'], themeIds: list.map(sect => sect.id),
-    constructionState,
-    get(id) { return typeof id === 'string' && Object.hasOwn(map, id) ? map[id] : null; }
+  global.SpiritSects = freeze({ version: 1, list, list2027, map, map2027, stageIds: ['gate', 'spring', 'library'], themeIds: list.map(sect => sect.id),
+    constructionState, is2027Term, forTerm,
+    get(id, term) { const target = is2027Term(term) ? map2027 : map; return typeof id === 'string' && Object.hasOwn(target, id) ? target[id] : null; }
   });
 })(typeof window !== 'undefined' ? window : globalThis);

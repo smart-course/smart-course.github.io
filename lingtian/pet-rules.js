@@ -72,8 +72,14 @@
   //   ① 不限境界、免集四章印记、不耗灵石与悟玉，也不改动正在闯关章节的灵石账；
   //   ② 单独记在档案的 chestGift 里，不占原有最多两轮的四章宝箱次数（account.chest.rounds），抽中后后四只灵宠的拥有上限自动 +1（最多到全部 4 只），不影响第一、二轮正常闯关与开箱；
   //   ③ 概率与附带奖励同四章宝箱（尚未拥有后四只时：桂影兔 10%、其余三只各 30%；已拥有后四只中至少 1 只时：未结缘桂影兔 33.4%、其余未结缘均分；未抽中桂影兔时附赠小绿瓶 ×5、免手续费券 ×3、当天服丹修为翻倍）。
+  // 阶段 440（2026-12-27）：2027 新学期自动生效分界点（北京时间 2027-02-01 00:00:00，即 2027S 起）
+  //   · 瑶光鹿：按老师定稿永久保留为免费入门体验宠（deerGiftOpen 始终开放；2027 起文案改为“入门灵宠”，不再写“冬日礼物”）；
+  //   · 2026-12-24 冬夜免费「三箱藏灵契」开箱礼：仅限 2026 秋季学期（CHEST_GIFT_UNTIL = 2027-02-01 00:00:00），防止 2027 新生首日白领终极宠。
+  const ECONOMY_2027_AT = 1801411200000;   // 北京时间 2027-02-01 00:00:00
+  const isEconomy2027 = ms => Number.isFinite(ms) && ms >= ECONOMY_2027_AT;
   const CHEST_GIFT_FROM = Date.UTC(2026, 11, 24, 12, 0, 0);   // 北京时间 2026-12-24 20:00
-  const chestGiftOpen = ms => Number.isFinite(ms) && ms >= CHEST_GIFT_FROM;
+  const CHEST_GIFT_UNTIL = ECONOMY_2027_AT;                   // 北京时间 2027-02-01 00:00 截止（仅限 2026 秋老生）
+  const chestGiftOpen = ms => Number.isFinite(ms) && ms >= CHEST_GIFT_FROM && ms < CHEST_GIFT_UNTIL;
   const chestGifted = account => record(account) && record(account.chestGift);
 
   // ---------- 二、可在教师工作台调整的参数（config_json 里只写要改的项） ----------
@@ -114,6 +120,25 @@
     // 成长试炼（连续答对 5／10／15 题）开一次收的灵石和丹药
     trial: { 2: { stones: 5000, pills: { juqi: 1 } }, 3: { stones: 15000, pills: { peiyuan: 1 } }, 4: { stones: 30000, pills: { yusui: 2 } } }
   });
+  // 阶段 440（2026-12-27）：2027 新学期（2027-02-01 起）默认灵宠、汇率与集市参数，与新版灵石产出速度联动校准
+  const DEFAULTS_2027 = freeze({
+    scale: { stones: 1, jade: 1 },
+    quest: { triesPerDay: 3, storyPassPct: 60, duelHearts: 3, duelBarrierPct: 50, rerolls: [1200, 3000] },
+    chest: { maxOwned: 2, rabbitFirstPct: 10, rabbitSecondPct: 33.4, tonic: 5, feeCoupon: 3, doubleQi: true },
+    focus: { perFiveMinutes: 1, friendPer25: 1, sectPer25: 1, dailyCap: 21 },
+    exchange: { baseRate: 1200, minRate: 600, maxRate: 4800, spreadPct: 5, stepPct: 8, smoothing: 50, targetDaily: 15, dailyBuy: 5, dailySell: 0 },
+    jade: { deer: 60, cloudfox: 80, tiger: 100, moonhare: 140, sproutdeer: 150, dragon: 160, rabbit: 180 },
+    stones: { deer: 8000, cloudfox: 12000, tiger: 18000, moonhare: 22000, sproutdeer: 26000, dragon: 30000, rabbit: 36000 },
+    jadeMarket: { enabled: 1, feePct: 2, minPrice: 400, maxPrice: 6000, maxOpen: 5, maxPerListing: 100 },
+    care: { food: { cloudgrain: 500, dewfruit: 1200, spiritcake: 2200 }, water: { springwater: 200, morningdew: 500 }, fullLine: 90,
+      listlessHours: 24, dormantHours: 72, reviveStones: 1500, hydrationMinutes: 30 },
+    cardPack: { stones: 3000, daily: 3 },
+    hat: { stones: 1800 },
+    skills: { water: { stones: 15000, cooldownMinutes: 120, plots: [3, 6, 10, 25] }, steal: { stones: 28000, cooldownMinutes: 240, dailyTrips: 3, yieldPct: 50 } },
+    promo: { until: '', pct: 100, questStones: 1 },
+    trial: { 2: { stones: 4000, pills: { juqi: 1 } }, 3: { stones: 10000, pills: { peiyuan: 1 } }, 4: { stones: 20000, pills: { yusui: 2 } } }
+  });
+  const defaultsFor = ms => (isEconomy2027(ms) ? DEFAULTS_2027 : DEFAULTS);
   const WATERS = freeze([
     { id: 'springwater', name: '灵泉水', hydration: 40, purity: 0, description: '清冽的灵泉水，解渴最快。' },
     { id: 'morningdew', name: '晨露', hydration: 70, purity: 5, description: '清晨从叶尖收来的露水，喝了还带一点净化。' }
@@ -132,9 +157,10 @@
     }
     return out;
   }
-  /** 把老师改过的参数并进默认值；不认识的键、不是数字的值一律丢掉（按默认） */
-  function config(patch) {
-    const merged = mergeNumbers(DEFAULTS, record(patch) ? patch : {});
+  /** 把老师改过的参数并进默认值；不认识的键、不是数字的值一律丢掉（按默认）。ms 给了则按 2027 新学期分界点选基底默认值 */
+  function config(patch, ms) {
+    const base = defaultsFor(ms);
+    const merged = mergeNumbers(base, record(patch) ? patch : {});
     merged.scale.stones = Math.min(10, Math.max(0.1, merged.scale.stones || 1));
     merged.scale.jade = Math.min(10, Math.max(0, merged.scale.jade));
     merged.exchange.minRate = Math.max(1, Math.round(merged.exchange.minRate));
@@ -165,7 +191,7 @@
     sk.steal.yieldPct = Math.min(100, Math.max(1, Math.round(sk.steal.yieldPct)));
     // 限时活动（阶段 402）：截止日期要么空着（没有活动）、要么是真日期，写错的按默认；折扣 10%—100%；开章收不收灵石只有 0、1
     const promo = merged.promo;
-    if (promo.until !== '' && !promoEnds(promo.until)) promo.until = DEFAULTS.promo.until;
+    if (promo.until !== '' && !promoEnds(promo.until)) promo.until = base.promo.until;
     promo.pct = Math.min(100, Math.max(10, Math.round(promo.pct)));
     promo.questStones = promo.questStones ? 1 : 0;
     return merged;
@@ -1125,9 +1151,9 @@
         hat: { stones: cfg.hat.stones, owned: record(account.hat), off: record(account.hat) ? account.hat.off.slice() : [] } } : null };   // 冬日礼物（阶段 380／427）：pending 时进灵田弹礼物对话框
   }
 
-  global.SpiritPetRules = Object.freeze({ VERSION, LADDER, LADDER_MAP, CHEST_SPECIES, DEFAULTS, WATERS, WATER_MAP, REALM_NAMES, STUDY_STAGES, POWER,
+  global.SpiritPetRules = Object.freeze({ VERSION, LADDER, LADDER_MAP, CHEST_SPECIES, DEFAULTS, DEFAULTS_2027, ECONOMY_2027_AT, isEconomy2027, defaultsFor, WATERS, WATER_MAP, REALM_NAMES, STUDY_STAGES, POWER,
     DEER_GIFT_FROM, deerGiftOpen, deerGifted, giveDeer, ackDeerGift, deerGiftView,
-    CHEST_GIFT_FROM, chestGiftOpen, chestGifted, chestMaxOwned, chestGiftOdds, chestGiftView, openChestGift,
+    CHEST_GIFT_FROM, CHEST_GIFT_UNTIL, chestGiftOpen, chestGifted, chestMaxOwned, chestGiftOdds, chestGiftView, openChestGift,
     buyHat, wearHat,
     config, feeOf, summonJadeOf, summonCost, chestCost, promoAt, promoEnds, promoLabel, stonesOwed, emptyAccount, validAccount, owns, chapterPool, poolEnough, drawLineup, lineupView, ladderStatus, startQuest, rerollCard,
     mendLineup, hasStray, alignQuests, beginStage, advanceStory, answerStage, playCard, summonPet, grantPet, chestInfo, openChest, nextRate, quote, exchange,

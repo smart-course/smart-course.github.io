@@ -129,6 +129,7 @@
   }
   function maybeAutoEnterQBattle() {
     if (!hub || busy || host.hidden) return;
+    if ((hub.linggen_pending && hub.linggen_pending.length) || (window.ClassLinggenTest && window.ClassLinggenTest.isOpen())) return;
     const classes = (hub.classes || []).filter((k) => isActive(k) && !auditOnly(k) && !k.audit && k.course === 'xjp-economy');
     const liveQb = classes.flatMap((k) => (k.open || []).filter((r) => isQbChapter(r.chapter) && !r.makeup && r.submissions_open !== false && !lockedRooms.has(String(r.classroom))))[0];
     if (!liveQb) return;
@@ -642,6 +643,11 @@
     render();
     autoAttach();
     if (opts.fresh) window.scrollTo(0, 0);   // 刚登录：滚回页面顶上，“我的课堂”标题完整露在吸顶的顶栏下面（scrollIntoView 会被顶栏盖住）
+    if (Array.isArray(hub.linggen_pending) && hub.linggen_pending.length && window.ClassLinggenTest && !window.ClassLinggenTest.isOpen()) {
+      window.ClassLinggenTest.requirePending(hub, J().backend).then(() => {
+        if (hub) refresh(true);
+      });
+    }
   }
   function close() {
     clearTimeout(lockTimer);

@@ -19,6 +19,11 @@
   const winterNow = () => (typeof runtime.calendarNow === 'function' ? runtime.calendarNow() : runtime.Date && typeof runtime.Date.now === 'function' ? runtime.Date.now() : Date.now());
   const winterInfo = () => (global.SpiritWinter ? global.SpiritWinter.info(winterNow()) : null);
   const isWinterDecor = item => !!item && item.limited === 'winter';
+  // 阶段 440（2026-12-27）：2027 新学期经济体系自北京时间 2027-02-01 00:00:00（2027S 起）自动生效；
+  // 2026 秋季期末期间完全维持旧参数不变，不惊扰在读学生与既有存档；产量（yield）保持 [5,4,4,5,6] 不变确保旧档零报错平滑过渡。
+  const ECONOMY_2027_AT = 1801411200000;   // 北京时间 2027-02-01 00:00:00（2027-01-31T16:00:00Z）
+  const ECONOMY_2027 = runtime.economy2027 === true ? true : runtime.economy2027 === false ? false : winterNow() >= ECONOMY_2027_AT;
+  const homesteadForNow = homesteadCatalog && typeof homesteadCatalog.forTime === 'function' ? homesteadCatalog.forTime(ECONOMY_2027 ? ECONOMY_2027_AT : 0) : homesteadCatalog;
   let localStorage;
   try { localStorage = runtime.localStorage; } catch (_) { /* Browser storage may be denied. */ }
   const VERSION = 6;
@@ -44,7 +49,7 @@
   const NEIGHBOR_INTERVAL = 180000;
   const MAX_VALUE = 100000000;
   const MAX_INVENTORY = 2000000;
-  const PLOT_UNLOCK_COSTS = Object.freeze([0, 160, 240, 360, 520]);
+  const PLOT_UNLOCK_COSTS = Object.freeze(ECONOMY_2027 ? [0, 300, 500, 800, 1200] : [0, 160, 240, 360, 520]);
   const WATERINGS_REQUIRED = 4;
   const GROWTH_STAGES = Object.freeze(['灵种', '萌芽', '舒叶', '蕴灵', '成熟']);
   const MAX_WEATHER_SEGMENTS = 512;
@@ -68,7 +73,10 @@
     return year >= 1970 && month >= 1 && month <= 12 && date >= 1 && date <= monthDays[month - 1];
   }
   const TOOL_CAPACITIES = Object.freeze([1, 3, 5]);
-  const TOOL_DEFS = Object.freeze({
+  const TOOL_DEFS = Object.freeze(ECONOMY_2027 ? {
+    hoe: Object.freeze({ name: '锄头', costs: Object.freeze([3000, 12000]) }),
+    wateringCan: Object.freeze({ name: '浇水壶', costs: Object.freeze([4000, 16000]) })
+  } : {
     hoe: Object.freeze({ name: '锄头', costs: Object.freeze([1200, 4800]) }),
     wateringCan: Object.freeze({ name: '浇水壶', costs: Object.freeze([1600, 6400]) })
   });
@@ -82,13 +90,19 @@
   const GROWTH_MIGRATION_MESSAGE = '灵植成熟时间已缩短三分之二，按时照料需 40 分钟至 4 小时。已有生长阶段、成熟灵植和修行记录均已保留；正在等待的阶段，剩余时间已一次性缩至原来的三分之一。';
   const ALCHEMY_MIGRATION_MESSAGE = '丹炉已开启：灵草可炼成丹药或出售。每日最多服用 3 颗丹药，服丹增加修为合计不超过 30；每日最多偷采 10 次。原有资产和修为已保留，收割、偷采与直接炼化灵草不再增加修为。';
   const JOURNEY_MIGRATION_MESSAGE = '宗门委托与修行图鉴已开启，原有资产、丹炉和每日额度均已保留。各灵草的亲手采收、丹药的炼成记录从本次更新起积累，不补记无法确认的旧记录。';
-  const CROPS = Object.freeze([
+  const CROPS = Object.freeze((ECONOMY_2027 ? [
+    { id: 'huangjing', name: '黄精芝', rarity: '凡品', grade: 1, color: '#d8ad52', price: 20, growTime: 5400000, sellPrice: 10, qi: 0, minRealm: 0, yield: 5, harvestQi: 0, short: '温养灵根', description: '芝盖如金，成簇而生。炼气修士最适合栽种的一味灵药，成熟后满圃生香。' },
+    { id: 'zihou', name: '紫猴花', rarity: '灵品', grade: 2, color: '#aa88bd', price: 45, growTime: 9000000, sellPrice: 25, qi: 0, minRealm: 1, yield: 4, harvestQi: 0, short: '紫气初生', description: '筑基之后，方能养出这簇紫色灵花。灵气凝于花心，晨露映出点点金光。' },
+    { id: 'tianling', name: '天灵果', rarity: '宝品', grade: 3, color: '#dd916b', price: 80, growTime: 14400000, sellPrice: 48, qi: 0, minRealm: 2, yield: 4, harvestQi: 0, short: '聚天地灵气', description: '结丹修士以灵力温养的果木。枝间灵果丰盈透亮，果香满园。' },
+    { id: 'yueyang', name: '养魂木', rarity: '玄品', grade: 4, color: '#78a696', price: 140, growTime: 21600000, sellPrice: 72, qi: 0, minRealm: 3, yield: 5, harvestQi: 0, short: '凝神养魂', description: '元婴修士方能照料的养魂灵木。青枝成林，木心灵息悠长。' },
+    { id: 'jiuqu', name: '九曲灵参', rarity: '仙品', grade: 5, color: '#d1ad6a', price: 280, growTime: 28800000, sellPrice: 130, qi: 0, minRealm: 4, yield: 6, harvestQi: 0, short: '九曲通灵', description: '化神之境可种植的珍稀灵参。根似游龙，参叶含光，成熟时仙气盈圃。' }
+  ] : [
     { id: 'huangjing', name: '黄精芝', rarity: '凡品', grade: 1, color: '#d8ad52', price: 18, growTime: 2400000, sellPrice: 12, qi: 0, minRealm: 0, yield: 5, harvestQi: 0, short: '温养灵根', description: '芝盖如金，成簇而生。炼气修士最适合栽种的一味灵药，成熟后满圃生香。' },
     { id: 'zihou', name: '紫猴花', rarity: '灵品', grade: 2, color: '#aa88bd', price: 36, growTime: 4800000, sellPrice: 28, qi: 0, minRealm: 1, yield: 4, harvestQi: 0, short: '紫气初生', description: '筑基之后，方能养出这簇紫色灵花。灵气凝于花心，晨露映出点点金光。' },
     { id: 'tianling', name: '天灵果', rarity: '宝品', grade: 3, color: '#dd916b', price: 64, growTime: 7200000, sellPrice: 52, qi: 0, minRealm: 2, yield: 4, harvestQi: 0, short: '聚天地灵气', description: '结丹修士以灵力温养的果木。枝间灵果丰盈透亮，果香满园。' },
     { id: 'yueyang', name: '养魂木', rarity: '玄品', grade: 4, color: '#78a696', price: 100, growTime: 9600000, sellPrice: 90, qi: 0, minRealm: 3, yield: 5, harvestQi: 0, short: '凝神养魂', description: '元婴修士方能照料的养魂灵木。青枝成林，木心灵息悠长。' },
     { id: 'jiuqu', name: '九曲灵参', rarity: '仙品', grade: 5, color: '#d1ad6a', price: 240, growTime: 14400000, sellPrice: 210, qi: 0, minRealm: 4, yield: 6, harvestQi: 0, short: '九曲通灵', description: '化神之境可种植的珍稀灵参。根似游龙，参叶含光，成熟时仙气盈圃。' }
-  ].map(c => Object.freeze(Object.assign(c, { waterIntervals: Object.freeze(Array(3).fill(c.growTime / 3)) }))));
+  ]).map(c => Object.freeze(Object.assign(c, { waterIntervals: Object.freeze(Array(3).fill(c.growTime / 3)) }))));
   const PILLS = Object.freeze([
     { id: 'yangyuan', name: '养元丹', qi: 3, ingredients: { huangjing: 3 }, brewTime: 180000, cost: 8, minRealm: 0 },
     { id: 'qingling', name: '清灵丹', qi: 5, ingredients: { huangjing: 2, zihou: 1 }, brewTime: 600000, cost: 15, minRealm: 0 },
@@ -117,6 +131,130 @@
   const TONIC = Object.freeze({ name: '小绿瓶', factor: 0.5 });
   // 浇过第 stage 遍水以后要等多久才能浇下一遍：这一茬用了小绿瓶的减半（向上取整到毫秒）
   const waitMs = (crop, stage, boosted) => boosted ? Math.ceil(crop.waterIntervals[stage - 1] * TONIC.factor) : crop.waterIntervals[stage - 1];
+  // 阶段 441（2026-12-27）：《凡人修仙传》四阶护田阵法（一阶小迷踪阵、二阶颠倒五行阵、三阶青元剑阵、四阶大庚剑阵）
+  // 价格按 2027 新经济与 2026 过渡期分套定价（均已执行老师确认的 10 倍定价）；同时最多开启 1 座，换阵替换原阵且剩余时长/剑气不退。
+  const FORMATION_LOG_MAX = 15;
+  const FORMATION_EVENT_KINDS = Object.freeze(['mist', 'wuxing_penalty', 'qingyuan', 'dageng', 'pet_mist', 'pet_wuxing', 'pet_qingyuan']);
+  const FORMATIONS = Object.freeze((ECONOMY_2027 ? [
+    { id: 'mizong', name: '小迷踪阵', tier: 1, tierLabel: '一阶', minRealm: 0, cost: 1200, durationMs: 12 * 3600000, maxCharges: null, cooldownMs: 0, dodgePct: 50, petDodgePct: 50, color: '#6b9d8f',
+      short: '50% 迷雾退敌 · 12 小时',
+      quote: '「黄枫谷外门常备阵盘，白雾迷径，寻常来客难辨药圃方位。」',
+      effects: ['手动与灵宠偷采各有 50% 概率陷入白雾迷途、空手而返', '被迷雾退敌仍计对方今日偷采 1 次，且本茬不可再试该田（不扣赔付金）', '未触发迷雾的 50% 照常判定「守田阵法」修炼场答题'] },
+    { id: 'wuxing', name: '颠倒五行阵', tier: 2, tierLabel: '二阶', minRealm: 1, cost: 2600, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 0, forceQuiz: true, penaltyMultiplier: 2, petBlockPct: 80, color: '#4d8a7e',
+      short: '100% 必答题 · 赔付 ×2 · 24 小时',
+      quote: '「辛如音精研古阵改良之法，五行颠倒，擅闯者必受阵纹反噬。」',
+      effects: ['手动偷采 100% 必触发「守田阵法」修炼场答题，绝无空手白嫖机会', '破阵答错、超时或放弃，赔付灵石翻倍（10～60 灵石）尽归田主', '灵宠潜入被挡概率提至 80%（高于原品阶基础守田概率）'] },
+    { id: 'qingyuan', name: '青元剑阵', tier: 3, tierLabel: '三阶', minRealm: 2, cost: 3800, durationMs: 72 * 3600000, maxCharges: 5, cooldownMs: 0, color: '#29967a',
+      short: '100% 拦 5 次 · 最长 72 小时',
+      quote: '「青竹蜂云剑化五道游剑悬空护圃，凡有擅入者，飞剑迎面斩退。」',
+      effects: ['每阵悬 5 道青竹飞剑，100% 直接斩退手动与灵宠偷采（每拦 1 次消耗 1 道剑气）', '元婴「一键偷采」首剑即斩停整批，避免 1 次点击耗空全部剑气', '剑气耗尽或满 72 小时自动收阵，不扣来客赔付金与今日次数'] },
+    { id: 'dageng', name: '大庚剑阵', tier: 4, tierLabel: '四阶', minRealm: 3, cost: 12000, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 24 * 3600000, immune: true, color: '#c48f2e',
+      short: '24 小时绝对护田 · 阵歇冷却 24 小时',
+      quote: '「掺入庚精所炼无上剑阵，金色剑丝化穹顶笼罩药圃，万法不侵。」',
+      effects: ['24 小时内完全免疫一切手动偷采与灵宠潜入，来客可赏景赏卡但不可摘草', '阵歇或主动撤阵后须温养冷却 24 小时，防止无缝永动', '灵宠外出自动绕开大庚剑阵洞天，不白耗每日趟数'] }
+  ] : [
+    { id: 'mizong', name: '小迷踪阵', tier: 1, tierLabel: '一阶', minRealm: 0, cost: 2000, durationMs: 12 * 3600000, maxCharges: null, cooldownMs: 0, dodgePct: 50, petDodgePct: 50, color: '#6b9d8f',
+      short: '50% 迷雾退敌 · 12 小时',
+      quote: '「黄枫谷外门常备阵盘，白雾迷径，寻常来客难辨药圃方位。」',
+      effects: ['手动与灵宠偷采各有 50% 概率陷入白雾迷途、空手而返', '被迷雾退敌仍计对方今日偷采 1 次，且本茬不可再试该田（不扣赔付金）', '未触发迷雾的 50% 照常判定「守田阵法」修炼场答题'] },
+    { id: 'wuxing', name: '颠倒五行阵', tier: 2, tierLabel: '二阶', minRealm: 1, cost: 4500, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 0, forceQuiz: true, penaltyMultiplier: 2, petBlockPct: 80, color: '#4d8a7e',
+      short: '100% 必答题 · 赔付 ×2 · 24 小时',
+      quote: '「辛如音精研古阵改良之法，五行颠倒，擅闯者必受阵纹反噬。」',
+      effects: ['手动偷采 100% 必触发「守田阵法」修炼场答题，绝无空手白嫖机会', '破阵答错、超时或放弃，赔付灵石翻倍（10～60 灵石）尽归田主', '灵宠潜入被挡概率提至 80%（高于原品阶基础守田概率）'] },
+    { id: 'qingyuan', name: '青元剑阵', tier: 3, tierLabel: '三阶', minRealm: 2, cost: 6500, durationMs: 72 * 3600000, maxCharges: 5, cooldownMs: 0, color: '#29967a',
+      short: '100% 拦 5 次 · 最长 72 小时',
+      quote: '「青竹蜂云剑化五道游剑悬空护圃，凡有擅入者，飞剑迎面斩退。」',
+      effects: ['每阵悬 5 道青竹飞剑，100% 直接斩退手动与灵宠偷采（每拦 1 次消耗 1 道剑气）', '元婴「一键偷采」首剑即斩停整批，避免 1 次点击耗空全部剑气', '剑气耗尽或满 72 小时自动收阵，不扣来客赔付金与今日次数'] },
+    { id: 'dageng', name: '大庚剑阵', tier: 4, tierLabel: '四阶', minRealm: 3, cost: 20000, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 24 * 3600000, immune: true, color: '#c48f2e',
+      short: '24 小时绝对护田 · 阵歇冷却 24 小时',
+      quote: '「掺入庚精所炼无上剑阵，金色剑丝化穹顶笼罩药圃，万法不侵。」',
+      effects: ['24 小时内完全免疫一切手动偷采与灵宠潜入，来客可赏景赏卡但不可摘草', '阵歇或主动撤阵后须温养冷却 24 小时，防止无缝永动', '灵宠外出自动绕开大庚剑阵洞天，不白耗每日趟数'] }
+  ]).map(f => Object.freeze(Object.assign(f, { effects: Object.freeze(f.effects.slice()) }))));
+  const FORMATION_MAP = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(FORMATIONS.map(f => [f.id, f]))));
+  const newFormationState = () => ({
+    active: null,
+    cooldowns: {},
+    stats: { bought: 0, blocked: 0, petBlocked: 0, penaltiesEarned: 0, savedValue: 0 },
+    log: []
+  });
+  function getActiveFormation(s, now = Date.now()) {
+    const active = s && s.formation && s.formation.active;
+    if (!active || !FORMATION_MAP[active.id]) return null;
+    if (!Number.isSafeInteger(active.expiresAt) || active.expiresAt <= now) return null;
+    const def = FORMATION_MAP[active.id];
+    if (def.maxCharges !== null && (!Number.isInteger(active.charges) || active.charges <= 0)) return null;
+    return {
+      id: active.id, name: def.name, tier: def.tier, tierLabel: def.tierLabel, color: def.color,
+      startedAt: active.startedAt, expiresAt: active.expiresAt, remainingMs: Math.max(0, active.expiresAt - now),
+      charges: def.maxCharges !== null ? active.charges : null, maxCharges: def.maxCharges,
+      blocked: active.blocked || 0, petBlocked: active.petBlocked || 0,
+      penaltiesEarned: active.penaltiesEarned || 0, savedValue: active.savedValue || 0
+    };
+  }
+  function cleanFormation(raw, now) {
+    if (!isRecord(raw)) throw new Error('存档中的护田阵法资料无效。');
+    const out = newFormationState();
+    if (raw.active !== null && raw.active !== undefined) {
+      const a = raw.active, def = isRecord(a) && typeof a.id === 'string' && FORMATION_MAP[a.id];
+      if (!def || !Number.isSafeInteger(a.startedAt) || a.startedAt < 0 || a.startedAt > now + 60000
+        || !Number.isSafeInteger(a.expiresAt) || a.expiresAt < a.startedAt || a.expiresAt > a.startedAt + def.durationMs + 60000) {
+        throw new Error('存档中的当前护田阵法记录无效。');
+      }
+      let charges = null;
+      if (def.maxCharges !== null) {
+        if (!Number.isInteger(a.charges) || a.charges < 0 || a.charges > def.maxCharges) throw new Error('存档中的剑阵次数无效。');
+        charges = a.charges;
+      } else if (a.charges !== null && a.charges !== undefined) {
+        throw new Error('存档中的阵法次数无效。');
+      }
+      if (a.expiresAt > now && (charges === null || charges > 0)) {
+        out.active = {
+          id: def.id, startedAt: a.startedAt, expiresAt: a.expiresAt,
+          charges, maxCharges: def.maxCharges,
+          blocked: integer(a.blocked, 0, MAX_VALUE, 0),
+          petBlocked: integer(a.petBlocked, 0, MAX_VALUE, 0),
+          penaltiesEarned: integer(a.penaltiesEarned, 0, MAX_VALUE, 0),
+          savedValue: integer(a.savedValue, 0, MAX_VALUE, 0)
+        };
+      }
+    }
+    if (raw.cooldowns !== undefined) {
+      if (!isRecord(raw.cooldowns)) throw new Error('存档中的阵法冷却记录无效。');
+      for (const [id, until] of Object.entries(raw.cooldowns)) {
+        if (!FORMATION_MAP[id] || !Number.isSafeInteger(until) || until < 0) throw new Error('存档中的阵法冷却时间无效。');
+        if (until > now) out.cooldowns[id] = until;
+      }
+    }
+    if (raw.stats !== undefined) {
+      if (!isRecord(raw.stats)) throw new Error('存档中的阵法战报统计无效。');
+      out.stats = {
+        bought: integer(raw.stats.bought, 0, MAX_VALUE, 0),
+        blocked: integer(raw.stats.blocked, 0, MAX_VALUE, 0),
+        petBlocked: integer(raw.stats.petBlocked, 0, MAX_VALUE, 0),
+        penaltiesEarned: integer(raw.stats.penaltiesEarned, 0, MAX_VALUE, 0),
+        savedValue: integer(raw.stats.savedValue, 0, MAX_VALUE, 0)
+      };
+    }
+    if (raw.log !== undefined) {
+      if (!Array.isArray(raw.log) || raw.log.length > FORMATION_LOG_MAX) throw new Error('存档中的阵法战报记录无效。');
+      out.log = raw.log.map(entry => {
+        if (!isRecord(entry) || !Number.isSafeInteger(entry.at) || entry.at < 0
+          || typeof entry.kind !== 'string' || !FORMATION_EVENT_KINDS.includes(entry.kind)
+          || typeof entry.formationId !== 'string' || !FORMATION_MAP[entry.formationId]) {
+          throw new Error('存档中的阵法战报条目无效。');
+        }
+        return {
+          at: entry.at, kind: entry.kind, formationId: entry.formationId,
+          alias: typeof entry.alias === 'string' ? entry.alias.slice(0, 48) : '道友',
+          cropId: typeof entry.cropId === 'string' && CROP_MAP[entry.cropId] ? entry.cropId : 'huangjing',
+          saved: integer(entry.saved, 0, MAX_VALUE, 0),
+          penalty: integer(entry.penalty, 0, MAX_VALUE, 0),
+          pet: entry.pet === true
+        };
+      });
+    }
+    return out;
+  }
   const NEIGHBOR_DEFS = Object.freeze([
     { id: 'qingyao', name: '青瑶仙子', title: '青竹居 · 筑基', realm: 1, unlockedCount: 10, avatar: '瑶', color: '#ac90b6', guard: 5, penalty: 8, sentence: '山中无事，来尝一盏新茶。' },
     { id: 'yunzhou', name: '云舟散人', title: '听雨轩 · 结丹', realm: 2, unlockedCount: 15, avatar: '舟', color: '#82a8aa', guard: 18, penalty: 15, sentence: '今日云淡，正宜论道。' },
@@ -151,9 +289,9 @@
     { id: 'winter', name: '冬', festival: '围炉会', metric: 'brew', target: 5, decorationId: 'winterBanner', title: '雪夜丹心', description: '本季从丹炉领取 5 颗亲手炼成的丹药，在雪夜守候炉火。' }
   ].map(Object.freeze));
   const DECORATIONS = Object.freeze([
-    { id: 'bambooFence', name: '青竹篱', description: '一圈青竹守着药圃，风过时，山居更有生气。', cost: 360, source: '灵石置办', requirement: '花费 360 灵石置办。' },
-    { id: 'stoneLantern', name: '暖玉石灯', description: '夜里留一盏温暖的灯，照亮回到灵田的小径。', cost: 680, source: '灵石置办', requirement: '花费 680 灵石置办。' },
-    { id: 'spiritPond', name: '照影灵池', description: '池畔浮光映着灵植，为山中添一处清闲。', cost: 1280, source: '灵石置办', requirement: '花费 1,280 灵石置办。' },
+    { id: 'bambooFence', name: '青竹篱', description: '一圈青竹守着药圃，风过时，山居更有生气。', cost: ECONOMY_2027 ? 450 : 360, source: '灵石置办', requirement: `花费 ${ECONOMY_2027 ? 450 : 360} 灵石置办。` },
+    { id: 'stoneLantern', name: '暖玉石灯', description: '夜里留一盏温暖的灯，照亮回到灵田的小径。', cost: ECONOMY_2027 ? 850 : 680, source: '灵石置办', requirement: `花费 ${ECONOMY_2027 ? 850 : 680} 灵石置办。` },
+    { id: 'spiritPond', name: '照影灵池', description: '池畔浮光映着灵植，为山中添一处清闲。', cost: ECONOMY_2027 ? 1600 : 1280, source: '灵石置办', requirement: `花费 ${ECONOMY_2027 ? '1,600' : '1,280'} 灵石置办。` },
     { id: 'masterStele', name: '百草精通碑', description: '刻下长期照料灵草的心得，见证园主的熟练。', cost: 0, source: '图鉴成就', requirement: '任一灵草亲手收获 40 块田，并领取「灵植宗匠」成就。' },
     { id: 'springBanner', name: '春山百草旗', description: '新绿与桃色相映，纪念春季百草会。', cost: 0, source: '春季活动', requirement: '完成并领取春季「百草会」纪念。' },
     { id: 'summerBanner', name: '夏夜听泉旗', description: '青碧的旗面随风舒展，纪念夏季灵泉会。', cost: 0, source: '夏季活动', requirement: '完成并领取夏季「灵泉会」纪念。' },
@@ -162,7 +300,7 @@
     { id: 'sectGate', name: '同心山门', description: '共同筑起的山门，记着每位道友的一份心意。', cost: 0, source: '宗门共建', requirement: '宗门山门建成，满足个人贡献条件后领取。' },
     { id: 'sectSpring', name: '共济灵泉', description: '大家引来的泉水，在自己的洞天中留下一处纪念。', cost: 0, source: '宗门共建', requirement: '宗门灵泉建成，满足个人贡献条件后领取。' },
     { id: 'sectLibrary', name: '藏书小阁', description: '一方书阁收藏草木与丹道的见闻。', cost: 0, source: '宗门共建', requirement: '宗门藏书阁建成，满足个人贡献条件后领取。' },
-    ...(homesteadCatalog?.scenery || [])
+    ...(homesteadForNow?.scenery || [])
   ].map(Object.freeze));
   const DECORATION_MAP = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(DECORATIONS.map(item => [item.id, item]))));
   const decorationLabel = item => item.repeatable ? `${item.name} · 第 ${item.copyIndex} 棵` : item.name;
@@ -174,7 +312,7 @@
   function decorationLimitForRealm(realm) {
     return DECOR_REALM_LIMITS[Number.isInteger(realm) && realm >= 0 && realm < REALMS.length ? realm : 0];
   }
-  const RESIDENCES = Object.freeze((homesteadCatalog?.residences || []).slice());
+  const RESIDENCES = Object.freeze((homesteadForNow?.residences || []).slice());
   const RESIDENCE_MAP = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(RESIDENCES.map(item => [item.id, item]))));
   // Courtyard coordinates are shared by the renderer, editor and authoritative
   // server. Footprints include eaves/base overhang, not just the model's origin.
@@ -359,7 +497,7 @@
   // 同一件小景同时只能在一处：主岛（decorations.equipped）或某一座浮岛（islands.layouts）。
   // 阶段 391（2026-12-11 老师：“洞天中的浮岛也要能够摆放所有的场景。”）：灵宠小屋也能摆上浮岛了（原来只放主岛）。灵宠回屋睡觉走的是主岛的路，
   //   只认主岛上的小屋（scene.js 只把主岛那一层的小屋交给灵宠认路）；摆在浮岛上的小屋只作摆设，放上去时回话里写明。
-  const ISLANDS = Object.freeze((homesteadCatalog?.islands || []).slice());
+  const ISLANDS = Object.freeze((homesteadForNow?.islands || []).slice());
   const ISLAND_MAP = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(ISLANDS.map(item => [item.id, item]))));
   const ISLAND_REFUND_RATE = Number.isFinite(homesteadCatalog?.islandRefundRate) ? homesteadCatalog.islandRefundRate : .5;
   const islandRefund = island => Math.floor((island?.cost || 0) * ISLAND_REFUND_RATE);
@@ -480,22 +618,21 @@
   // 每周“坊市采购单”（2026-11-26）：按本期冻结的境界（record.realm）取一档。
   // 炼气—结丹要高一阶、自己种不了的灵植；元婴、化神坊市上没有更高阶的货，
   // 改成大批量黄精芝，向低境界道友收更合算。数量、奖励只在这里调。
-  const MARKET_ORDERS = Object.freeze([
+  const MARKET_ORDERS = Object.freeze((ECONOMY_2027 ? [
+    { cropId: 'zihou', quantity: 3, stones: 160, reason: '你的境界还种不了它，要去坊市向道友买' },
+    { cropId: 'tianling', quantity: 2, stones: 200, reason: '你的境界还种不了它，要去坊市向道友买' },
+    { cropId: 'yueyang', quantity: 2, stones: 240, reason: '你的境界还种不了它，要去坊市向道友买' },
+    { cropId: 'huangjing', quantity: 30, stones: 360, reason: '自己种要占好几块田，去坊市向道友收更划算' },
+    { cropId: 'huangjing', quantity: 30, stones: 360, reason: '自己种要占好几块田，去坊市向道友收更划算' }
+  ] : [
     { cropId: 'zihou', quantity: 3, stones: 260, reason: '你的境界还种不了它，要去坊市向道友买' },
     { cropId: 'tianling', quantity: 2, stones: 320, reason: '你的境界还种不了它，要去坊市向道友买' },
     { cropId: 'yueyang', quantity: 2, stones: 360, reason: '你的境界还种不了它，要去坊市向道友买' },
     { cropId: 'huangjing', quantity: 30, stones: 600, reason: '自己种要占好几块田，去坊市向道友收更划算' },
     { cropId: 'huangjing', quantity: 30, stones: 600, reason: '自己种要占好几块田，去坊市向道友收更划算' }
-  ].map(Object.freeze));
-  // ---------- 每日功课（2026-12-03，阶段 366） ----------
-  // 老师：“可以设计一些每日任务，确保学生每天完成后有一笔固定的收入。”
-  // 六项小事，都来自平常的玩法、不用花灵石：照料灵田（浇水或锄草共 3 块次）、收获灵植（1 块）、灵田答题（答对 2 道：护阵题、守田阵法、
-  // 道藏参悟题都算，参悟要一次答对）、静修（专注 15 分钟，可以分几段）、拜访道友（到 1 位道友的灵田看看）；第六项看情况：
-  // 老师开了灵宠、自己也有灵宠时“照料灵宠 1 次”（摸摸、陪玩、喂食、喂水都算），否则“开启 1 卷今日道藏”，本班道藏也没有启用的卡时“多照料几块田（6 块次）”。
-  // 第六项在当天第一次看功课（或领奖）时按当时的情况定下来，当天不变（slot）。每项 50 灵石，六项都领完再得全勤 300：每天共 600，对谁都一样。
-  // 学习日早上 6 点换新（同日委托，dayKey）。进度：浇水、锄草、收获取当天的委托计数（journey.daily）；答题、拜访、照料灵宠、开道藏由云函数在
-  // 那一步真的做成时记进 state.lessons（noteLesson）；静修分钟由云函数读 focus_intervals 算好传进来（ext.focusMs）。网页只显示，领奖只在云函数里（claimLesson）。
-  const LESSON_REWARD = 50, LESSON_BONUS = 300, LESSON_CAP = 99;
+  ]).map(Object.freeze));
+  // ---------- 每日功课（2026-12-03，阶段 366；2027 新学期调整为每项 30 + 全勤 120 = 300/天） ----------
+  const LESSON_REWARD = ECONOMY_2027 ? 30 : 50, LESSON_BONUS = ECONOMY_2027 ? 120 : 300, LESSON_CAP = 99;
   const LESSON_SLOTS = Object.freeze(['pet', 'pack', 'tend6']);
   const LESSON_COUNTERS = Object.freeze(['quiz', 'visit', 'pet', 'pack']);
   const LESSON_BASE = Object.freeze([
@@ -539,9 +676,9 @@
       // Fivefold daily stone rewards. Keep task IDs and saved claim markers so
       // unclaimed tasks use these amounts without replaying earlier payouts.
       definitions = [
-        { id: 'tend', name: water ? '晨露润田' : '整畦待春', description: water ? `完成 ${careTarget} 块次有效浇水。` : `用锄头清理 ${careTarget} 块已采收的枯田。`, metric: water ? 'water' : 'clear', target: careTarget, stones: 125 },
-        { id: 'garden', name: harvest ? '药圃采香' : '灵种入畦', description: harvest ? `亲手收获 ${gardenTarget} 块成熟灵田。` : `在空田中成功播种 ${gardenTarget} 次。`, metric: harvest ? 'harvest' : 'plant', target: gardenTarget, stones: harvest ? 150 : 125 },
-        { id: 'furnace', name: '丹火小成', description: '从丹炉领取 1 颗亲手炼成的丹药。购买、服用不计入。', metric: 'brew', target: 1, stones: 150 }
+        { id: 'tend', name: water ? '晨露润田' : '整畦待春', description: water ? `完成 ${careTarget} 块次有效浇水。` : `用锄头清理 ${careTarget} 块已采收的枯田。`, metric: water ? 'water' : 'clear', target: careTarget, stones: ECONOMY_2027 ? 70 : 125 },
+        { id: 'garden', name: harvest ? '药圃采香' : '灵种入畦', description: harvest ? `亲手收获 ${gardenTarget} 块成熟灵田。` : `在空田中成功播种 ${gardenTarget} 次。`, metric: harvest ? 'harvest' : 'plant', target: gardenTarget, stones: ECONOMY_2027 ? (harvest ? 80 : 70) : (harvest ? 150 : 125) },
+        { id: 'furnace', name: '丹火小成', description: '从丹炉领取 1 颗亲手炼成的丹药。购买、服用不计入。', metric: 'brew', target: 1, stones: ECONOMY_2027 ? 80 : 150 }
       ];
     } else if (period === 'weekly') {
       const deliveries = [{ cropId: 'huangjing', quantity: 10 }, { cropId: 'zihou', quantity: 4 }, { cropId: 'tianling', quantity: 2 }, { cropId: 'yueyang', quantity: 1 }];
@@ -551,9 +688,9 @@
       const order = MARKET_ORDERS[Math.max(0, Math.min(realm, MARKET_ORDERS.length - 1))], orderCrop = CROP_MAP[order.cropId];
       const marketDelivery = { cropId: order.cropId, name: orderCrop.name, quantity: order.quantity };
       definitions = [
-        { id: 'harvest', name: '一周药圃记', description: `本周亲手收获 ${harvestTarget} 块成熟灵田。`, metric: 'harvest', target: harvestTarget, stones: 70 },
-        { id: 'brew', name: '炉火有常', description: `本周从丹炉领取 ${brewTarget} 颗亲手炼成的丹药。`, metric: 'brew', target: brewTarget, stones: 90 },
-        { id: 'supply', name: '宗门药材单', description: `交付${crop.name} ×${delivery.quantity}，领取时从可用库存扣除。可种植，也可在坊市购买。`, metric: 'delivery', target: delivery.quantity, stones: 120, delivery },
+        { id: 'harvest', name: '一周药圃记', description: `本周亲手收获 ${harvestTarget} 块成熟灵田。`, metric: 'harvest', target: harvestTarget, stones: ECONOMY_2027 ? 60 : 70 },
+        { id: 'brew', name: '炉火有常', description: `本周从丹炉领取 ${brewTarget} 颗亲手炼成的丹药。`, metric: 'brew', target: brewTarget, stones: ECONOMY_2027 ? 80 : 90 },
+        { id: 'supply', name: '宗门药材单', description: `交付${crop.name} ×${delivery.quantity}，领取时从可用库存扣除。可种植，也可在坊市购买。`, metric: 'delivery', target: delivery.quantity, stones: ECONOMY_2027 ? 100 : 120, delivery },
         // 新增于原三张之后：原有编号与顺序不变，旧存档的 claimed 照常有效。
         { id: 'market', name: '坊市采购单', description: `交付${orderCrop.name} ×${order.quantity}。${order.reason}；领取时从乾坤袋扣除。`, metric: 'delivery', target: order.quantity, stones: order.stones, delivery: marketDelivery }
       ];
@@ -806,6 +943,7 @@
       quests: Object.fromEntries(QUEST_DEFS.map(q => [q.id, false])),
       lessons: newLessons(now),
       journey: newJourney(now, 0),
+      formation: newFormationState(),
       neighbors: NEIGHBOR_DEFS.map((d, i) => makeNeighbor(d, now, true, i)),
       migration: null,
       createdAt: now, lastSaved: now,
@@ -997,6 +1135,8 @@
     QUEST_DEFS.forEach(q => { state.quests[q.id] = !!(isRecord(input.quests) && input.quests[q.id] === true); });
     // 每日功课（阶段 366）：以前的存档没有这一项＝今天的功课还没开始（makeInitial 已经给了一张新的）
     if (input.lessons !== undefined) state.lessons = cleanLessons(input.lessons, now);
+    // 护田阵法（阶段 441）：旧档没有这一项＝未布阵，完全兼容
+    if (input.formation !== undefined) state.formation = cleanFormation(input.formation, now);
     // The earlier schema has no reliable species-by-species history. Begin a
     // precise record now, without guessing from current inventory or old totals.
     state.journey = input.version === VERSION ? validateJourney(input.journey, state, now) : newJourney(now, state.realm, state.createdAt);
@@ -1689,11 +1829,156 @@
       const name = theme?.stages.find(stage => stage.id === stageId)?.rewardDecoration.name || DECORATION_MAP[decorationId].name;
       return complete(`获得宗门共建纪念「${name}」，可在自己的庭院中布置。`, { decorationId, stageId, themeSectId: theme?.id || null });
     }
+    function ensureFormation() {
+      if (!isRecord(state.formation)) state.formation = newFormationState();
+      if (!isRecord(state.formation.cooldowns)) state.formation.cooldowns = {};
+      if (!isRecord(state.formation.stats)) state.formation.stats = { bought: 0, blocked: 0, petBlocked: 0, penaltiesEarned: 0, savedValue: 0 };
+      if (!Array.isArray(state.formation.log)) state.formation.log = [];
+      return state.formation;
+    }
+    function syncFormation(current = Date.now()) {
+      const f = ensureFormation();
+      let changed = false;
+      if (f.active && !getActiveFormation(state, current)) {
+        f.active = null;
+        changed = true;
+      }
+      for (const id of Object.keys(f.cooldowns)) {
+        if (!Number.isSafeInteger(f.cooldowns[id]) || f.cooldowns[id] <= current) {
+          delete f.cooldowns[id];
+          changed = true;
+        }
+      }
+      return changed;
+    }
+    function formatWaitRough(ms) {
+      const totalMin = Math.max(1, Math.ceil(ms / 60000));
+      const h = Math.floor(totalMin / 60), m = totalMin % 60;
+      return h > 0 ? (m > 0 ? `${h} 小时 ${m} 分` : `${h} 小时`) : `${m} 分钟`;
+    }
+    function getFormationInfo(now = Date.now()) {
+      const f = ensureFormation();
+      const active = getActiveFormation(state, now);
+      const cooldowns = {};
+      for (const def of FORMATIONS) {
+        const until = Number.isSafeInteger(f.cooldowns[def.id]) && f.cooldowns[def.id] > now ? f.cooldowns[def.id] : 0;
+        if (until > now) cooldowns[def.id] = { until, remainingMs: until - now };
+      }
+      const items = FORMATIONS.map(def => {
+        const isActive = active?.id === def.id;
+        const realmLocked = state.realm < def.minRealm;
+        const cd = !isActive && cooldowns[def.id] ? cooldowns[def.id] : null;
+        const dagengActiveLock = isActive && def.cooldownMs > 0;
+        const affordable = state.stones >= def.cost;
+        const canBuy = !realmLocked && !cd && !dagengActiveLock && affordable;
+        let reason = '';
+        if (realmLocked) reason = `需达到${REALMS[def.minRealm].name}境界方可布阵`;
+        else if (dagengActiveLock) reason = '大庚剑阵正在护持洞天，须待阵歇并温养冷却 24 小时后方可再启';
+        else if (cd) reason = `阵盘温养冷却中，还需 ${formatWaitRough(cd.remainingMs)}`;
+        else if (!affordable) reason = `灵石不足，还差 ${def.cost - state.stones} 灵石`;
+        return Object.assign({}, def, {
+          active: isActive, realmLocked, cooldownUntil: cd ? cd.until : 0, cooldownRemainingMs: cd ? cd.remainingMs : 0,
+          affordable, canBuy, willReplace: !!active && !dagengActiveLock, reason
+        });
+      });
+      return {
+        active,
+        cooldowns,
+        stats: Object.assign({}, f.stats),
+        log: f.log.slice(0, FORMATION_LOG_MAX),
+        items,
+        economy2027: ECONOMY_2027
+      };
+    }
+    function buyFormation(id) {
+      const now = Date.now();
+      tick();
+      syncFormation(now);
+      const def = typeof id === 'string' && FORMATION_MAP[id];
+      if (!def) return fail('请选择一座有效的护田阵法。', { code: 'formation_unknown' });
+      if (state.realm < def.minRealm) return fail(`达到${REALMS[def.minRealm].name}后，方可布置「${def.name}」。`, { code: 'formation_realm' });
+      const f = ensureFormation(), cur = getActiveFormation(state, now);
+      if (cur && cur.id === 'dageng' && def.id === 'dageng') {
+        return fail('「大庚剑阵」正在护持洞天，须待本次阵歇并冷却 24 小时后方可再启。', { code: 'formation_active' });
+      }
+      const cdUntil = f.cooldowns[def.id] || 0;
+      if (cdUntil > now && (!cur || cur.id !== def.id)) {
+        return fail(`「${def.name}」剑丝尚在温养冷却中，还需 ${formatWaitRough(cdUntil - now)}。`, { code: 'formation_cooldown', remainingMs: cdUntil - now });
+      }
+      if (state.stones < def.cost) return fail(`布置「${def.name}」需要 ${def.cost} 灵石，当前灵石不足。`, { code: 'formation_stones' });
+      state.stones -= def.cost;
+      if (cur && cur.id === 'dageng' && def.id !== 'dageng') {
+        f.cooldowns.dageng = now + FORMATION_MAP.dageng.cooldownMs;
+      }
+      const replacedId = cur ? cur.id : null;
+      const expiresAt = now + def.durationMs;
+      f.active = {
+        id: def.id, startedAt: now, expiresAt,
+        charges: def.maxCharges, maxCharges: def.maxCharges,
+        blocked: 0, petBlocked: 0, penaltiesEarned: 0, savedValue: 0
+      };
+      if (def.cooldownMs > 0) f.cooldowns[def.id] = expiresAt + def.cooldownMs;
+      f.stats.bought = Math.min(MAX_VALUE, (f.stats.bought || 0) + 1);
+      const suffix = def.maxCharges !== null ? `悬起 ${def.maxCharges} 道飞剑（最长 ${Math.round(def.durationMs / 3600000)} 小时）` : `持续 ${Math.round(def.durationMs / 3600000)} 小时`;
+      const replaceNote = replacedId ? `（已替换原「${FORMATION_MAP[replacedId].name}」）` : '';
+      return complete(`已启「${def.name}」护持灵田，${suffix}！${replaceNote}`, {
+        formationId: def.id, cost: def.cost, expiresAt, charges: def.maxCharges, replacedId
+      });
+    }
+    function dismissFormation() {
+      const now = Date.now();
+      tick();
+      syncFormation(now);
+      const f = ensureFormation(), cur = getActiveFormation(state, now);
+      if (!cur) return fail('当前洞天未开启护田阵法。', { code: 'formation_none' });
+      if (cur.id === 'dageng') f.cooldowns.dageng = now + FORMATION_MAP.dageng.cooldownMs;
+      f.active = null;
+      return complete(`已撤去「${cur.name}」阵盘（剩余时长与灵石不退）${cur.id === 'dageng' ? '，大庚剑阵进入 24 小时温养冷却' : ''}。`, { formationDismissed: cur.id });
+    }
+    // 仅供服务端偷采/灵宠拦截调用：扣剑阵次数并记入护田战报（不暴露给客户端动作白名单）
+    function recordFormationEvent(opts = {}) {
+      const now = finite(opts.at) ? Math.floor(opts.at) : Date.now();
+      const f = ensureFormation();
+      const def = typeof opts.formationId === 'string' && FORMATION_MAP[opts.formationId];
+      if (!def) return null;
+      const kind = typeof opts.kind === 'string' && FORMATION_EVENT_KINDS.includes(opts.kind) ? opts.kind : 'mist';
+      const saved = integer(opts.saved, 0, MAX_VALUE, 0);
+      const penalty = integer(opts.penalty, 0, MAX_VALUE, 0);
+      const pet = opts.pet === true;
+      const isBlock = kind !== 'wuxing_penalty';
+      if (isBlock) f.stats.blocked = Math.min(MAX_VALUE, (f.stats.blocked || 0) + 1);
+      if (pet) f.stats.petBlocked = Math.min(MAX_VALUE, (f.stats.petBlocked || 0) + 1);
+      if (penalty > 0) f.stats.penaltiesEarned = Math.min(MAX_VALUE, (f.stats.penaltiesEarned || 0) + penalty);
+      if (saved > 0) f.stats.savedValue = Math.min(MAX_VALUE, (f.stats.savedValue || 0) + saved);
+      let chargesLeft = null;
+      if (f.active && f.active.id === def.id && f.active.expiresAt > now) {
+        if (isBlock) f.active.blocked = Math.min(MAX_VALUE, (f.active.blocked || 0) + 1);
+        if (pet) f.active.petBlocked = Math.min(MAX_VALUE, (f.active.petBlocked || 0) + 1);
+        if (penalty > 0) f.active.penaltiesEarned = Math.min(MAX_VALUE, (f.active.penaltiesEarned || 0) + penalty);
+        if (saved > 0) f.active.savedValue = Math.min(MAX_VALUE, (f.active.savedValue || 0) + saved);
+        if (opts.consumeCharge === true && def.maxCharges !== null && Number.isInteger(f.active.charges)) {
+          f.active.charges = Math.max(0, f.active.charges - 1);
+          chargesLeft = f.active.charges;
+          if (f.active.charges <= 0) f.active = null;
+        } else if (def.maxCharges !== null) {
+          chargesLeft = f.active.charges;
+        }
+      }
+      f.log.unshift({
+        at: now, kind, formationId: def.id,
+        alias: typeof opts.alias === 'string' ? opts.alias.slice(0, 48) : '同窗道友',
+        cropId: typeof opts.cropId === 'string' && CROP_MAP[opts.cropId] ? opts.cropId : 'huangjing',
+        saved, penalty, pet
+      });
+      if (f.log.length > FORMATION_LOG_MAX) f.log = f.log.slice(0, FORMATION_LOG_MAX);
+      return { chargesLeft, active: getActiveFormation(state, now) };
+    }
     function tick() {
       const current = Date.now();
       let changed = refreshDaily(current);
       if (settleWeather(current)) changed = true;
       if (refreshJourney(current)) changed = true;
+      if (syncFormation(current)) changed = true;
       const intervals = Math.floor(Math.max(0, current - state.dewUpdatedAt) / DEW_INTERVAL);
       if (intervals > 0) {
         state.dew = Math.min(DEW_MAX, state.dew + intervals);
@@ -1794,6 +2079,10 @@
       getResidenceInfo,
       getIslandInfo,
       getStoryInfo,
+      getFormationInfo,
+      buyFormation,
+      dismissFormation,
+      recordFormationEvent,
       claimCommission,
       getLessonsInfo,
       claimLesson,
@@ -2129,7 +2418,7 @@
     if (loadNotice) notify(loadNotice, 'info');
     return api;
   }
-  return Object.freeze({ create, CROPS, REALMS, NEIGHBORS: NEIGHBOR_DEFS, STORAGE_KEY, DEW_MAX, DEW_INTERVAL, NEIGHBOR_INTERVAL, isMature, getGrowthInfo, canUproot, canTonic, TONIC, waterDueAt, waterPlotAt, VERSION, GROWTH_RULES_VERSION, SUPPORTED_VERSIONS, PLOT_COUNT, STARTER_PLOTS, PLOT_UNLOCK_COSTS, WATERINGS_REQUIRED, GROWTH_STAGES, TOOL_CAPACITIES, TOOL_DEFS, PILLS, PILL_MAP, DAILY_LIMITS, BATCH_STEAL_MIN_REALM, dayKey, COMMISSION_PERIODS, JOURNEY_LIMITS, JOURNEY_SEASONS, DECORATIONS, DECOR_REALM_LIMITS, decorationLimitForRealm, RESIDENCES, DECOR_LAYOUT_RULES, getDefaultDecorLayout, validateDecorLayout, coveredDecorObstacles, ISLANDS, validateIslandLayout, getDefaultIslandLayout, islandRefund, ACHIEVEMENTS, STORY_CHAPTERS, LESSON_REWARD, LESSON_BONUS, LESSON_IDS, LESSON_SLOTS, LESSON_COUNT });
+  return Object.freeze({ create, ECONOMY_2027_AT, ECONOMY_2027, CROPS, REALMS, NEIGHBORS: NEIGHBOR_DEFS, FORMATIONS, FORMATION_MAP, getActiveFormation, STORAGE_KEY, DEW_MAX, DEW_INTERVAL, NEIGHBOR_INTERVAL, isMature, getGrowthInfo, canUproot, canTonic, TONIC, waterDueAt, waterPlotAt, VERSION, GROWTH_RULES_VERSION, SUPPORTED_VERSIONS, PLOT_COUNT, STARTER_PLOTS, PLOT_UNLOCK_COSTS, WATERINGS_REQUIRED, GROWTH_STAGES, TOOL_CAPACITIES, TOOL_DEFS, PILLS, PILL_MAP, DAILY_LIMITS, BATCH_STEAL_MIN_REALM, dayKey, COMMISSION_PERIODS, JOURNEY_LIMITS, JOURNEY_SEASONS, DECORATIONS, DECOR_REALM_LIMITS, decorationLimitForRealm, RESIDENCES, DECOR_LAYOUT_RULES, getDefaultDecorLayout, validateDecorLayout, coveredDecorObstacles, ISLANDS, validateIslandLayout, getDefaultIslandLayout, islandRefund, ACHIEVEMENTS, STORY_CHAPTERS, LESSON_REWARD, LESSON_BONUS, LESSON_IDS, LESSON_SLOTS, LESSON_COUNT });
   }
   global.createSpiritGameRuntime = createSpiritGameRuntime;
   if (typeof window !== 'undefined' && global === window) global.SpiritGame = createSpiritGameRuntime(window);

@@ -692,7 +692,7 @@
     '.mq-full', '.clp-act:not([data-act-view="result"])', '.clp-tl', '.wgx-pop',
     '.lp-head', '.lp-top', '.lp-actions', '.lp-tags', '.lp-note', '.lp-methods', '.lp-units', '.lp-fb-bar', '.clp-act-head', '.clp-act-foot'].join(', ');
   const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-  const NO_BAR = `${FIELD}, button, .clp-panel, .dbr, .dm-slot, .dmq-card, .clp-stk-box, .clp-poll, .clp-pzd, .tn-note, .clp-note, [data-sn-ui], .peg-modal, .guide-modal, .reader-modal, .classroom-toolbox, .ctb-box, .rm-bar, .dm-bar, .cl-st-bar, .fim-top, .fim-bar, .fim-banner, .fim-clockbar, .fim-live-bar, .fq-foot, .fq-live, .fim-mood, .clp-fb, .mq-full, .clp-act:not([data-act-view="result"]), .clp-tl, .wgx-pop, .lp-head, .lp-top, .lp-actions, .lp-tags, .lp-fb-bar, dialog`;
+  const NO_BAR = `${FIELD}, button, .clp-panel, .dbr, .dm-slot, .dmq-card, .clp-stk-box, .clp-poll, .clp-pzd, .clt-root, .tn-note, .clp-note, [data-sn-ui], .peg-modal, .guide-modal, .reader-modal, .classroom-toolbox, .ctb-box, .rm-bar, .dm-bar, .cl-st-bar, .fim-top, .fim-bar, .fim-banner, .fim-clockbar, .fim-live-bar, .fq-foot, .fq-live, .fim-mood, .clp-fb, .mq-full, .clp-act:not([data-act-view="result"]), .clp-tl, .wgx-pop, .lp-head, .lp-top, .lp-actions, .lp-tags, .lp-fb-bar, dialog`;
   const SCOPE = 'article.kg-doc[id], article.nt-point[id], section.nt-chapter[id], .nt-wrap > section[id], section.page[id], section.page-section[id], section.fim-sec[id], section[id], article[id]';
   const DYN_SCOPE = '.clp-ex[data-sn-ex] > .clp-ex-body, .clp-hw-card[data-hw-item], .clp-act-done.is-detail[data-act-key]';
   const ALL_SCOPES = `${SCOPE}, ${DYN_SCOPE}`;
@@ -2484,7 +2484,7 @@
   const STACK = '.peg-toggle, .guide-toggle, .classroom-tools-toggle, .clp-pv-btn, .back-top, .back-to-top, .nt-top';
   const LABELED = '.peg-toggle, .guide-toggle, .classroom-tools-toggle, .clp-pv-btn';   // 带字的胶囊：手机上只剩图标时，“笔记”也收成圆钮
   const TRANSIENT = '.back-top, .back-to-top, .nt-top';   // 回到顶部：往下翻才出来
-  const NOT_STACK = '.clp-panel, .clp-toast, .toast, .ix-toast, .sn-root, script, style, link, template';
+  const NOT_STACK = '.clp-panel, .clp-toast, .toast, .ix-toast, .sn-root, .clt-root, script, style, link, template';
   // 开着时不显示按钮的弹层：大屏（抢答、闯关、PK、猜词、猜谜、时间轴、投票大屏）、弹窗（投票、请假、境界、练习场……）、法宝画面、使用说明、模态对话框。
   //   学生版测试页“测试页”上方的小卡片（.clp-pv-pop）不算：这台浏览器没登录教师工作台时它一打开页面就弹出来、一直开着，
   //   老师正是在测试版里找笔记入口——按钮照常显示，只是摆的时候让开这张卡片

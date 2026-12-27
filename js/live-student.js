@@ -3087,7 +3087,8 @@
     const P = Live.PRACTICE || { of: () => ({ cap: 10 }) };
     let el = host.querySelector(':scope > .clp-xl-state');
     if (!el) { el = document.createElement('p'); el.className = 'clp-xl-state'; host.appendChild(el); }
-    const why = { earned: '这一项以前已经得过修为。', today: '今天先答错过：隔天在修炼场“回炉巩固”再答对才计修为。', cap: `今天的修炼修为已满 ${P.of(config.course).cap} 点，明天再来。`, frozen: '本学期修为已封榜结算，仍可刷题复习，不再增加修为。' };
+    const capNow = (res && Number(res.cap)) || P.of(config.course, realmProfileOf()).cap;
+    const why = { earned: '这一项以前已经得过修为。', today: '今天先答错过：隔天在修炼场“回炉巩固”再答对才计修为。', cap: `今天的修炼修为已满 ${capNow} 点，明天再来。`, frozen: '本学期修为已封榜结算，仍可刷题复习，不再增加修为。' };
     const text = res && res.status === 'ok' && blind ? '已记下。答案在下一次课讲评，答对的计入修为。'
       : res && res.status === 'ok' ? (res.points ? `+${res.points} 修为（今日 ${res.today}/${res.cap}）` : res.correct === false ? '没答对，这题不计修为。' : why[res.reason] || '已记录。')
       : res && res.status === 'short' ? `还没写满 ${res.min} 个字，写满再递交才计修为。`
@@ -4470,7 +4471,7 @@
   panel.innerHTML = `
     <button type="button" class="clp-mini" data-cl-mini aria-label="展开课堂面板"><span data-cl-mini-ch>炼</span><i class="clp-mini-dot" data-cl-mini-dot hidden></i><i class="clp-mini-fb" data-cl-mini-fb hidden></i></button>
     <div class="clp-head">${STAR}${STAR}${STAR}
-      <div class="clp-who"><b class="clp-no" data-cl-no title="你在点名册上的编号" hidden></b><strong class="clp-name">${esc(identity.name)}</strong><button type="button" class="clp-head-fb" data-cl-head-fb hidden title="老师回复了你的匿名建议，点开看看"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="m3.8 7.2 8.2 6 8.2-6"/></svg><b data-cl-head-fb-n>1</b></button><b class="clp-realm" data-cl-realm role="button" tabindex="0" title="修为境界（点开看说明）" hidden></b>${AUDIT ? '<b class="clp-audit-tag" title="点名册外、老师允许旁听">旁听</b>' : '<b class="clp-lord" data-cl-lord title="宗主：每周一推选，本宗元婴以上、修为最高；连任最多两周" hidden><i aria-hidden="true"></i>宗主</b>'}
+      <div class="clp-who"><b class="clp-no" data-cl-no title="你在点名册上的编号" hidden></b><strong class="clp-name">${esc(identity.name)}</strong><button type="button" class="clp-head-fb" data-cl-head-fb hidden title="老师回复了你的匿名建议，点开看看"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="m3.8 7.2 8.2 6 8.2-6"/></svg><b data-cl-head-fb-n>1</b></button><b class="clp-realm" data-cl-realm role="button" tabindex="0" title="修为境界（点开看说明）" hidden></b>${AUDIT ? '<b class="clp-audit-tag" title="点名册外、老师允许旁听">旁听</b>' : '<b class="clp-lord" data-cl-lord title="宗主：每周一推选，本宗修为最高（不限境界）；最多连任两周，做过本学期不再担任" hidden><i aria-hidden="true"></i>宗主</b>'}
         <span class="clp-links">${window.ClassReadable ? '<button type="button" class="clp-link" data-cl-font aria-haspopup="true" aria-expanded="false" title="调整页面字号（标准、大、特大）">字号</button>' : ''}${PREVIEW || AUDIT || !window.ClassLeave ? '' : '<button type="button" class="clp-link" data-cl-leave title="选择请假日期、写明原因，老师在加入名单里能看到">请假</button>'}<button type="button" class="clp-link" data-cl-fold>收起</button></span></div>
       <div class="clp-sub"><span>${[identity.sid, identity.class_name, identity.group_name, identity.classroom_name].filter(Boolean).map(esc).join(' · ')}</span>${MAKEUP ? '<b class="clp-makeup" title="这次课你请过假：可以补交这次课的题目，照常计修为；弹幕、投票、小游戏等课堂活动不能补">请假补做</b>' : ''}</div>
       ${AUDIT ? '' : `<div class="clp-acts"><button type="button" class="clp-rankbtn" data-cl-rank-open title="本班修为前十名">${TROPHY}修为榜</button>${OFFLINE ? '' : `<button type="button" class="clp-lgbtn" data-cl-lingen-open title="灵根八相：八个方向看自己的长处和短处">${LINGEN_ICON}灵根</button>`}${window.ClassLivePractice && !AUDIT ? '<button type="button" class="clp-xlbtn" data-cl-practice-open title="平时做题攒修为：每天有上限">修炼场</button>' : ''}${(Live.SECTS || []).length && !AUDIT && !OFFLINE ? '<button type="button" class="clp-sectbtn" data-cl-sect-open title="宗门榜：达到「筑基」后可以拜入宗门"><span aria-hidden="true">宗</span>宗门</button>' : ''}</div>`}
@@ -7660,7 +7661,7 @@
     .catch(() => { /* 后台还没有 ck_my_roster_no 时不显示编号 */ });
 
   // ---------- 修为境界：老师在工作台按后台记录结算（签到、作答、弹幕），这里显示本人的境界称号；修为值写在“修为榜”“灵根”和“修为说明”（2026-12-17 起）里 ----------
-  const REALMS = Live.realmsFor ? Live.realmsFor(config.course) : (Live.REALMS || []);   // 门槛按课程（化神：习经 150%（2026-11-26 起）、政经 155%（2026-11-15））
+  const REALMS = Live.realmsFor ? Live.realmsFor(config.course) : (Live.REALMS || []);   // 2026 老班基线门槛（化神：习经 150%、政经 155%）
   const GIFTS = Live.GIFTS || [];
   const realmEl = panel.querySelector('[data-cl-realm]');
   const giftBox = panel.querySelector('[data-cl-gifts]');
@@ -7669,35 +7670,56 @@
   const COLORS = Live.COLORS || [];
   const colorKey = `classlive-dmcolor:${config.course}`;
   const realmKey = `classlive-realm:${config.course}:${identity.sid}`;   // 按学号分开记（同一台设备换人时不串）
-  let myRealm = PREVIEW ? { realm: 4, stage: 2, ratio: 1, updated_at: '' } : load(realmKey, null);   // 测试页：化神
+  let myRealm = PREVIEW ? { realm: 4, stage: 2, ratio: 1, updated_at: '', profile: 'legacy' } : load(realmKey, null);   // 测试页：化神
   const realmModal = document.createElement('div');
   realmModal.className = 'clp-realm-modal';
   realmModal.hidden = true;
   document.body.appendChild(realmModal);
-  const chip = (level, text) => `<b class="clp-realm is-r${level}">${esc(text || REALMS[level].name)}</b>`;
+  let realmScaleData = null;   // { at, data }
+  function realmProfileOf(data) {
+    return (data && data.profile) || (realmScaleData && realmScaleData.data && realmScaleData.data.profile) || (myRealm && myRealm.profile) || 'legacy';
+  }
+  function realmsForMe(prof) {
+    return Live.realmsFor ? Live.realmsFor(config.course, prof || realmProfileOf()) : REALMS;
+  }
+  const chip = (level, text) => `<b class="clp-realm is-r${level}">${esc(text || (realmsForMe()[level] || REALMS[level]).name)}</b>`;
   // 境界阶梯图：越往上台阶越高、材质越华贵；台阶上写解锁的法宝和弹幕特权，“你”标出本人所在境界
   // 每境解锁的弹幕字色（与 live-core.js 的 ClassLive.COLORS 同名）和边框
   const PERKS = { 0: ['霜白、月银'], 1: ['加青冥、翠竹', '可入宗门'], 2: ['加金曦、大红', '修为榜可隐名'], 3: ['加樱粉、紫霄', '紫色辉边'], 4: ['加流金、七彩', '七彩边框'] };
-  const ladderHtml = (mine, scale) => `<div class="clp-ladder" role="img" aria-label="${esc(REALMS.map((realm) => {
-    const gift = GIFTS.find((item) => item.level === realm.level);
-    return `${realm.name}（${realm.look}，${realm.min ? `${scale ? `满 ${scale[realm.level].from} 修为，` : ''}满分的 ${Math.round(realm.min * 100)}%` : '起步'}${gift ? `，解锁${gift.name}` : ''}${(PERKS[realm.level] || []).map((perk) => `，${perk}`).join('')}）`;
-  }).join(' → '))}">${REALMS.map((realm) => {
-    const gift = GIFTS.find((item) => item.level === realm.level);
-    return `<div class="clp-step is-r${realm.level}${realm.level === mine ? ' is-me' : ''}" aria-hidden="true">
-      ${realm.level === mine ? '<i class="clp-me">你</i>' : ''}${chip(realm.level)}
-      <div class="clp-stone"><b>${esc(realm.look)}</b><em>${!realm.min ? '起步' : scale ? `满 ${scale[realm.level].from}` : `${Math.round(realm.min * 100)}%`}</em>${gift ? `<span class="clp-step-gift">${GIFT_ICONS[gift.id] || ''}${esc(gift.name).replace(/^(.{2})(.{3,})$/, '$1<wbr>$2')}</span>` : ''}${(PERKS[realm.level] || []).map((perk) => `<span>${esc(perk)}</span>`).join('')}</div>
-    </div>`;
-  }).join('')}</div>`;
-  // 修炼场规则说明（分值按课程，见 live-core.js 的 ClassLive.PRACTICE）
-  function practiceRule() {
+  const ladderHtml = (mine, scale, prof) => {
+    const R = realmsForMe(prof);
+    return `<div class="clp-ladder" role="img" aria-label="${esc(R.map((realm) => {
+      const gift = GIFTS.find((item) => item.level === realm.level);
+      return `${realm.name}（${realm.look}，${realm.min ? `${scale ? `满 ${scale[realm.level].from} 修为，` : ''}满分的 ${Math.round(realm.min * 100)}%` : '起步'}${gift ? `，解锁${gift.name}` : ''}${(PERKS[realm.level] || []).map((perk) => `，${perk}`).join('')}）`;
+    }).join(' → '))}">${R.map((realm) => {
+      const gift = GIFTS.find((item) => item.level === realm.level);
+      return `<div class="clp-step is-r${realm.level}${realm.level === mine ? ' is-me' : ''}" aria-hidden="true">
+        ${realm.level === mine ? '<i class="clp-me">你</i>' : ''}${chip(realm.level)}
+        <div class="clp-stone"><b>${esc(realm.look)}</b><em>${!realm.min ? '起步' : scale ? `满 ${scale[realm.level].from}` : `${Math.round(realm.min * 100)}%`}</em>${gift ? `<span class="clp-step-gift">${GIFT_ICONS[gift.id] || ''}${esc(gift.name).replace(/^(.{2})(.{3,})$/, '$1<wbr>$2')}</span>` : ''}${(PERKS[realm.level] || []).map((perk) => `<span>${esc(perk)}</span>`).join('')}</div>
+      </div>`;
+    }).join('')}</div>`;
+  };
+  // 修炼场规则说明（分值按课程与学期口径，见 live-core.js 的 ClassLive.PRACTICE）
+  function practiceRule(prof) {
+    const p = prof || realmProfileOf();
     const P = Live.PRACTICE || { gap: 3, of: () => ({ cap: 10 }), text: () => '' };
-    const r = P.of(config.course);
-    return `题目是另写的新题，和课堂上的题不重复；老师开过的每一次课，对应的题都开放（以前的课也能复习；提前发布、还没开课的只能查看，开课后才开放、才计修为）；每题第一次答对得修为：${P.text(config.course)}（当天先答错的，隔天再答对也算）；隔 ${P.gap || 3} 天以上再答对，还能再得一次（复习巩固，每题最多两次）${config.course === 'political-economy' ? '；案例页的“课后自修”也计修为（出门测每题答对 +2、主动回忆每个概念 +1、温故答对 +2、写一段话讲给别人听 +3、课后思考写满 100 字 +5，只算一次）' : ''}；每天最多 ${r.cap} 修为（北京时间早上 6 点换新的一天）。境界按全学期满分算，平时天天练、修为攒得早的同学，能更早冲上「化神」；临时突击受每日上限所限，补不回来。`;
+    const r = P.of(config.course, p);
+    const peSelf = p === '2027'
+      ? '；案例页的“课后自修”也计修为（出门测每题答对 +1、主动回忆每个概念 +1、温故答对 +1、写一段话讲给别人听 +2，只算一次）'
+      : '；案例页的“课后自修”也计修为（出门测每题答对 +2、主动回忆每个概念 +1、温故答对 +2、写一段话讲给别人听 +3、课后思考写满 100 字 +5，只算一次）';
+    return `题目是另写的新题，和课堂上的题不重复；老师开过的每一次课，对应的题都开放（以前的课也能复习；提前发布、还没开课的只能查看，开课后才开放、才计修为）；每题第一次答对得修为：${P.text(config.course, p)}（当天先答错的，隔天再答对也算）；隔 ${P.gap || 3} 天以上再答对，还能再得一次（复习巩固，每题最多两次）${config.course === 'political-economy' ? peSelf : ''}；每天最多 ${r.cap} 修为（北京时间早上 6 点换新的一天）。境界按全学期满分算，平时天天练、修为攒得早的同学，能更早冲上「化神」；临时突击受每日上限所限，补不回来。`;
+  }
+  function realmLadderNote(prof) {
+    const p = prof || realmProfileOf();
+    const R = realmsForMe(p);
+    const hasPeak = (Live.stageBands ? Live.stageBands(3, config.course, p) : []).length > 3;
+    const peakPct = p === '2027' ? Math.round((Live.PEAK_MIN_2027 || 0.85) * 100) : 100;
+    const top = R[R.length - 1] || {};
+    return `境界按修为占全学期满分的比例定，每个境界再分初期、中期、后期${hasPeak ? `；「元婴」修为到 ${peakPct}% 以后、突破「化神」以前是「元后巅峰」` : ''}${top.min > 1 ? `；修炼场和额外奖励也计入修为，所以可以超过 100%，「${esc(top.name)}」要到 ${Math.round(top.min * 100)}%` : '；满 100% 即突破「化神」'}。每升到一个境界，解锁该境界的法宝：在面板里点一下就能祭出，只有自己看得到，不限次数；“祭上大屏”让全班看到，每件只能一次、每次课最多一件。都不加修为。`;
   }
   // 每个境界要多少修为（2026-12-17 老师：“修为说明里面标注达到相应等级需要的修为值（要注意这学期和下学期的可能不一样）”）：
   // 满分和本人修为问后台（ck_my_realm_scale：最近一次结算存下的，境界就是按它判定的），门槛用 ClassLive.realmScale 现算，班级、课程、学期不同就不同，不写死。
   // 没结算过、后台还没更新、没有网时只写占满分的百分之几
-  let realmScaleData = null;   // { at, data }
   async function loadRealmScale() {
     if (!Live.realmScale || AUDIT) return null;
     if (realmScaleData && Date.now() - realmScaleData.at < 60000) return realmScaleData.data;
@@ -7710,14 +7732,16 @@
   }
   function realmNeedHtml(data) {
     const r = myRealm;
+    const prof = realmProfileOf(data);
+    const R = realmsForMe(prof);
     if (!data || data.status !== 'ok' || !(Number(data.max) > 0)) {
-      return `<ul class="clp-need">${REALMS.map((realm) => `<li class="${r && realm.level === r.realm ? 'is-me' : ''}"><span class="clp-need-who">${chip(realm.level)}${r && realm.level === r.realm ? '<i>你在这里</i>' : ''}</span><span class="clp-need-from">${realm.min ? `满分的 ${Math.round(realm.min * 100)}%` : '起步'}</span></li>`).join('')}</ul>
+      return `<ul class="clp-need">${R.map((realm) => `<li class="${r && realm.level === r.realm ? 'is-me' : ''}"><span class="clp-need-who">${chip(realm.level)}${r && realm.level === r.realm ? '<i>你在这里</i>' : ''}</span><span class="clp-need-from">${realm.min ? `满分的 ${Math.round(realm.min * 100)}%` : '起步'}</span></li>`).join('')}</ul>
         <p class="clp-hint">${AUDIT ? '旁听不计修为，这里只写占满分的百分之几。' : data && data.status === 'none' ? '老师第一次结算修为以后，这里会写出本班这学期每个境界要多少修为。' : '暂时没有读到本班的满分，先看占满分的百分之几；过一会儿再打开一次。'}</p>`;
     }
     const max = Number(data.max);
-    const scale = Live.realmScale(max, config.course);
+    const scale = Live.realmScale(max, config.course, prof);
     const points = data.points == null ? null : Number(data.points);
-    const at = points == null ? null : Live.realmOf(points, max, config.course);   // 按结算的满分和修为再判一次：和表里的数一定对得上
+    const at = points == null ? null : Live.realmOf(points, max, config.course, prof);   // 按结算的满分和修为再判一次：和表里的数一定对得上
     const next = at ? scale[at.level + 1] : null;
     const part = data.updated_at ? Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(data.updated_at)).map((x) => [x.type, x.value])) : null;
     const when = part ? `${part.month} 月 ${part.day} 日 ${part.hour}:${part.minute}` : '';
@@ -7730,30 +7754,35 @@
       : data.freeze_scheduled_at ? `<br><small style="color:#23655f">⏱ 本学期修为将于 ${esc(fmtAt(data.freeze_scheduled_at))} 自动封榜结算。</small>` : '';
     const now = at ? `<p class="clp-realm-now">你现在 <b>${ptsText(points)}</b> 修为，${next ? `<span style="white-space:nowrap">离「${esc(next.name)}」还差 <b>${ptsText(Math.round((next.from - points) * 10) / 10)}</b>。</span>` : '已经是最高的境界。'}${when ? `<br><small>按老师最近一次结算（${esc(when)}）算${data.frozen_at ? '' : '，之后得的修为下次结算时加上'}。</small>` : ''}${freezeTag}</p>`
       : PREVIEW ? '<p class="clp-realm-now">测试页：同学们在这里看到自己现在有多少修为、离下一个境界还差多少。</p>' : '';
+    const unitMax = prof === '2027' ? (Live.REALM_UNIT_MAX_2027 || 165) : 100;
+    const foot = prof === '2027'
+      ? `本班采用 2027 新学期综合修为口径：一共算 ${Math.max(1, Math.round(max / unitMax))} 次课，每次课综合基准 ${unitMax}（课堂 100 ＋ 修炼场／互动加分／云间灵田等拓展 65），综合满分 ${max}，达到 100% 即突破「化神」。按整学期课次判定，每个班、每学期的课次不同，数值以这里显示的为准。`
+      : `本班这学期一共算 ${Math.round(max / 100)} 次课，每次课最多 100，满分 ${max}：按整学期的课次算，不是只算已经上过的课，境界也是按它判的。每个班、每学期的课次不同，数值会不一样，以这里显示的为准。`;
     return `${now}<ul class="clp-need">${scale.map((realm) => {
       const me = Boolean(at && at.level === realm.level);
       return `<li class="${me ? 'is-me' : ''}"><span class="clp-need-who">${chip(realm.level)}${me ? '<i>你在这里</i>' : ''}</span><span class="clp-need-from">${realm.min ? `满 ${realm.from} 修为起<small>满分的 ${Math.round(realm.min * 100)}%</small>` : '从 0 开始'}</span>
         <span class="clp-need-stages">${realm.stages.slice(1).map((stage) => `<span class="${me && at.stage === stage.stage ? 'is-now' : ''}">${esc(stage.stage === 3 ? stage.title : stage.name)} ${stage.from} 起</span>`).join('')}</span></li>`;
     }).join('')}</ul>
-      <p class="clp-hint">本班这学期一共算 ${Math.round(max / 100)} 次课，每次课最多 100，满分 ${max}：按整学期的课次算，不是只算已经上过的课，境界也是按它判的。每个班、每学期的课次不同，数值会不一样，以这里显示的为准。</p>`;
+      <p class="clp-hint">${foot}</p>`;
   }
   function openRealm() {
     const r = myRealm;
+    const prof = realmProfileOf();
+    const R = realmsForMe(prof);
     const level = r ? r.realm : 0;
-    const next = REALMS[level + 1];
-    const lo = REALMS[level] ? REALMS[level].min : 0;
+    const next = R[level + 1];
+    const lo = R[level] ? R[level].min : 0;
     const hi = next ? next.min : 1;
-    // 档位（2026-11-21 元后巅峰）：进度条还是按实际距离画（大家现在的进度不变），条上用刻度标出各档各占哪一段
-    const bands = r && Live.stageBands ? Live.stageBands(level, config.course) : [];
+    // 档位（2026-11-21 元后巅峰；阶段 440：2027 新班 85%–100% 元后巅峰）：进度条按实际距离画，条上用刻度标出各档各占哪一段
+    const bands = r && Live.stageBands ? Live.stageBands(level, config.course, prof) : [];
     const bandLo = bands.length ? bands[0].lo : lo;
     const bandHi = bands.length ? bands[bands.length - 1].hi : hi;
     const within = r ? Math.max(0, Math.min(1, ((Number(r.ratio) || 0) - bandLo) / (bandHi - bandLo || 1))) : 0;
     const myStage = r ? Math.max(0, Math.floor(Number(r.stage) || 0)) : 0;
-    const myTitle = r ? (Live.stageTitle ? Live.stageTitle(level, myStage) : REALMS[level].name + ((Live.STAGES || [])[myStage] || '')) : '';
+    const myTitle = r ? (Live.stageTitle ? Live.stageTitle(level, myStage) : R[level].name + ((Live.STAGES || [])[myStage] || '')) : '';
     const share = (band) => ((band.hi - band.lo) / (bandHi - bandLo || 1)) * 100;
     const ticks = bands.slice(1).map((band) => `<b style="left:${(((band.lo - bandLo) / (bandHi - bandLo || 1)) * 100).toFixed(2)}%"></b>`).join('');
     const marks = bands.length > 1 ? `<div class="clp-realm-marks" aria-hidden="true">${bands.map((band) => `<span class="${band.stage === myStage ? 'is-now' : ''}" style="width:${share(band).toFixed(2)}%">${esc(band.name)}</span>`).join('')}</div>` : '';
-    const hasPeak = (Live.stageBands ? Live.stageBands(3, config.course) : []).length > 3;
     realmModal.innerHTML = `<div class="clp-realm-card" role="dialog" aria-modal="true" aria-label="修为说明">
       <h3><span>修为境界 ${r ? chip(level, myTitle) : chip(0, '炼气')}</span><button type="button" data-realm-close aria-label="关闭">×</button></h3>
       ${r ? `<div class="clp-realm-bar" title="本境界进度" role="img" aria-label="${esc(`本境界进度约 ${Math.round(within * 100)}%，现在是${myTitle}`)}"><i style="width:${Math.round(within * 100)}%"></i>${ticks}</div>${marks}
@@ -7775,15 +7804,15 @@
         ${config.course === 'xjp-economy' ? `<li>经营沙盘（案例 06、08、09、19）：各项指标都守住红线（经营合格）时，四位代表各加 ${(Live.BIZ || {}).rep || 10} 修为，本方指标最高的角色组里在聊天室发过言的同学各加 ${(Live.BIZ || {}).top || 5} 修为。</li>` : ''}
         ${config.course === 'xjp-economy' ? `<li>分组讨论（案例 02、03、04、05、10、11、13、14）：每组聊天室里点赞最多的一位（本组发言人）加 ${(Live.DISCUSS || {}).leader || 5} 修为；本方提案被全班表决采纳的角色组，组里在聊天室发过言的同学各加 ${(Live.DISCUSS || {}).win || 5} 修为（两项可以都得）。</li>` : ''}
         <li>辩论赛：每人在本方聊天室发一次言；按两方人数分 ${(Live.DEBATE || {}).slots || 4} 个点赞名额（每方至少 1 个），本方被点赞最多的同学各加 ${(Live.DEBATE || {}).likes || 5} 修为，名额边上赞数一样的平分（每人至少 1）；辩后投票票数多的一方获胜，获胜方不加修为（按自己的判断投，不用看哪一方人多）。</li>
-        <li>修炼场：点面板上的“修炼场”平时做题。${practiceRule()}</li>
+        <li data-realm-practice-rule>修炼场：点面板上的“修炼场”平时做题。${practiceRule(prof)}</li>
         <li>匿名建议箱：在页面最后的建议箱或面板上的“建议箱”里，匿名提建议、提疑问，或者选“纯唠嗑”随便聊聊（老师看不到是谁写的），递交本身不加修为；“课程共建”被老师点赞采纳，可以加修为。</li>
         <li>课后心得：写完点“保存心得”，加 ${(Live.REFLECT || {}).points || 5} 修为（③ 至少写 ${(Live.REFLECT || {}).min || 10} 个字，每堂课一次，改了再交不重复加）。</li>
         <li>情境猜谜抢答：老师点“看玩法”或出题后，页面上方弹出“情境猜谜抢答”对话框；题目在大屏幕上一句一句出现，一出题就能抢答，每题最多猜 ${(Live.PUZZLE || {}).tries || 3} 次；每题第一个猜中的同学加 ${(Live.PUZZLE || {}).points || 1} 修为。</li>
         <li>老师点赞：说得好的弹幕，老师会在投屏上盖一枚「师赞」朱印（每堂课最多 ${(Live.LIKE || {}).limit || 20} 个赞），被赞一次额外加 ${(Live.LIKE || {}).points || 5} 修为，每次课最多算 ${(Live.LIKE || {}).perStudent || 2} 个。被赞的弹幕在“我发过的弹幕”里标着「师赞」。</li>
       </ul>
       <h4>境界与奖励</h4>
-      <div data-realm-ladder>${ladderHtml(r ? level : 0)}</div>
-      <p class="clp-hint">境界按修为占全学期满分的比例定，每个境界再分初期、中期、后期${hasPeak ? '；「元婴」修为到 100% 以后、突破「化神」以前是「元后巅峰」' : ''}${(REALMS[REALMS.length - 1] || {}).min > 1 ? `；修炼场和额外奖励也计入修为，所以可以超过 100%，「${esc(REALMS[REALMS.length - 1].name)}」要到 ${Math.round(REALMS[REALMS.length - 1].min * 100)}%` : ''}。每升到一个境界，解锁该境界的法宝：在面板里点一下就能祭出，只有自己看得到，不限次数；“祭上大屏”让全班看到，每件只能一次、每次课最多一件。都不加修为。</p>
+      <div data-realm-ladder>${ladderHtml(r ? level : 0, null, prof)}</div>
+      <p class="clp-hint" data-realm-rule-note>${realmLadderNote(prof)}</p>
       <p class="clp-hint">突破「元婴」「化神」时，课堂投屏和你自己的页面都会播放一次突破画面（每台设备各一次）。修为榜隐匿姓名只在「结丹」：到「元婴」以后照常显示姓名。面板上的“灵根”可以看自己八个方向的所长和待补。</p>
       ${PREVIEW && window.ClassLiveAscend ? '<p class="clp-hint">测试页预览突破画面：<button type="button" class="clp-rank-link" data-realm-ascend="3">突破元婴</button> <button type="button" class="clp-rank-link" data-realm-ascend="4">突破化神</button></p>' : ''}</div>`;
     realmModal.hidden = false;
@@ -7791,8 +7820,16 @@
     const need = realmModal.querySelector('[data-realm-need]');
     loadRealmScale().then((data) => {
       if (!need.isConnected) return;   // 关掉又打开过：那一次自己会填
+      const p2 = realmProfileOf(data);
       need.innerHTML = realmNeedHtml(data);
-      if (data && data.status === 'ok' && Number(data.max) > 0) realmModal.querySelector('[data-realm-ladder]').innerHTML = ladderHtml(r ? level : 0, Live.realmScale(Number(data.max), config.course));
+      if (data && data.status === 'ok' && Number(data.max) > 0) realmModal.querySelector('[data-realm-ladder]').innerHTML = ladderHtml(r ? level : 0, Live.realmScale(Number(data.max), config.course, p2), p2);
+      else if (p2 !== prof) realmModal.querySelector('[data-realm-ladder]').innerHTML = ladderHtml(r ? level : 0, null, p2);
+      if (p2 !== prof) {
+        const prEl = realmModal.querySelector('[data-realm-practice-rule]');
+        const rnEl = realmModal.querySelector('[data-realm-rule-note]');
+        if (prEl) prEl.textContent = `修炼场：点面板上的“修炼场”平时做题。${practiceRule(p2)}`;
+        if (rnEl) rnEl.innerHTML = realmLadderNote(p2);
+      }
     });
   }
   realmModal.addEventListener('click', (event) => {
@@ -8436,7 +8473,7 @@
       : `<p class="clp-rank-mine">达到「${esc(REALMS[SECT_MIN].name)}」境界后可以拜入宗门（按老师最近一次结算的境界）。你现在${mine.realm != null ? `是「${esc(REALMS[Number(mine.realm)].name)}」` : '还没有结算境界'}，继续修炼吧！</p>`;
     return `<p class="clp-rank-meta">四大宗门 · 已有 ${Number(data.classes) || 0} 个班的弟子${Number(data.sanxiu) ? ` · 散修 ${Number(data.sanxiu)} 人` : ''}</p>
       <ol class="clp-sect-list">${rows}</ol>${mineHtml}${lingtianBlock(mine)}
-      <p class="clp-rank-note">宗门分＝本课程历届弟子的修为之和（按老师最近一次结算），分高者排名在前。弟子结课以后修为仍留在宗门里，一届一届传承下去，新同学随时可以加入；散修不计入任何宗门。拜入宗门以后有一次改投他宗的机会，改投时修为随你转到新宗门。${hasLords ? '宗主每周一推选一次：本宗这学期班级的弟子里修为最高的担任（不看境界；新学期开了新班以后，往届班级的同学不再当宗主），一任一周；连任最多两周，做满两周就换下一名，都轮过一遍以后再从头轮起。' : ''}</p>`;
+      <p class="clp-rank-note">宗门分＝本课程历届弟子的修为之和（按老师最近一次结算），分高者排名在前。弟子结课以后修为仍留在宗门里，一届一届传承下去，新同学随时可以加入；散修不计入任何宗门。拜入宗门以后有一次改投他宗的机会，改投时修为随你转到新宗门。${hasLords ? '宗主每周一推选一次：本宗这学期班级的弟子里修为最高的担任（不限境界；新学期开了新班以后，往届班级的同学不再当宗主），一任一周；最多连任两周，做满或卸任后本学期不再重复担任，按修为顺次由尚未担任过的同门轮值。' : ''}</p>`;
   }
   async function openSect() {
     sectModal.innerHTML = sectShell('<p class="clp-rank-state">正在读取宗门榜……</p>');
@@ -8508,22 +8545,23 @@
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !sectModal.hidden) sectModal.hidden = true; });
   if (sectButton) sectButton.addEventListener('click', () => openSect());
   if (PREVIEW && sectButton) showSectButton({ sect: previewSect() || null });   // 测试页：按钮显示替王不凡选的宗门（不读后台）
-  // 打开页面（和每分钟刷新境界）时：已达筑基的同学读一次宗门榜，按钮显示所属宗门；既没拜入宗门也没选散修的，每天第一次自动弹出“山门大开”
-  // （这台设备每天一次，等更新说明、修为提升等弹窗关掉以后）
+  // 打开页面（和每分钟刷新境界）时：读一次宗门榜（首课经灵根测试分院的新生即使仍在炼气也能立刻显示所属宗门徽章）；
+  // 已达筑基且既没拜入宗门也没选散修的，每天第一次自动弹出“山门大开”
   let sectLoaded = false;
   async function sectInit() {
     if (sectLoaded || LOCAL_ONLY || OFFLINE || !joined || !sectButton) return;
-    if (!myRealm || (Number(myRealm.realm) || 0) < SECT_MIN) return;
     sectLoaded = true;
-    if ((Number(myRealm.realm) || 0) >= 1) loadSectRole(false);   // 宗主（2026-12-03 起不看境界，拜入宗门的同学都可能当选；拜入要到筑基）：境界旁的宗主标志
+    const realmNum = myRealm ? (Number(myRealm.realm) || 0) : 0;
+    if (realmNum >= 1) loadSectRole(false);   // 宗主（2026-12-03 起不看境界，拜入宗门的同学都可能当选；拜入要到筑基）：境界旁的宗主标志
     try {
       const data = await loadSect();
       const mine = data && data.mine;
+      if (mine && mine.sect && mine.sect !== 'sanxiu' && realmNum < 1) loadSectRole(false);
       const today = Live.today();
       if (!mine || !mine.can_join || mine.sect || load(sectGateKey, '') === today) return;
       let waited = 0;
       const tryOpen = () => {
-        const busy = gateOpen || !newsModal.hidden || !realmModal.hidden || !rankModal.hidden || !sectModal.hidden || document.querySelector('.clp-egg, .clp-pzd:not([hidden])');
+        const busy = gateOpen || !newsModal.hidden || !realmModal.hidden || !rankModal.hidden || !sectModal.hidden || document.querySelector('.clg-root:not([hidden]), .clp-egg, .clp-pzd:not([hidden]), .clt-root:not([hidden])');
         if (busy) { if ((waited += 1) < 120) setTimeout(tryOpen, 1500); return; }   // 一直有弹窗（如课上的猜谜抢答）就不打扰，下次打开页面再弹
         save(sectGateKey, today);
         openGate(true);
@@ -8691,15 +8729,16 @@
       panel.querySelector('[data-cl-mini]').setAttribute('aria-label', `展开课堂面板（境界：${REALMS[level] ? REALMS[level].name : '炼气'}）`);
     }
     // 面板材质随境界变化；头部进度条只显示“距下一境界”，不显示分数
+    const R = realmsForMe(r && r.profile);
     [0, 1, 2, 3, 4].forEach((n) => panel.classList.toggle(`is-r${n}`, n === level));
     const rise = panel.querySelector('[data-cl-rise]');
-    if (rise && REALMS[level] && !AUDIT) {
-      const next = REALMS[level + 1];
+    if (rise && R[level] && !AUDIT) {
+      const next = R[level + 1];
       const stage = Math.max(0, Math.min(2, Number(r && r.stage) || 0));
-      const lo = REALMS[level].min;
+      const lo = R[level].min;
       const within = next ? Math.max(0, Math.min(1, ((r ? Number(r.ratio) || 0 : 0) - lo) / (next.min - lo || 1))) : (stage + 1) / 3;
       rise.hidden = false;
-      rise.querySelector('[data-cl-rise-label]').textContent = next ? `距「${next.name}」` : `已达${REALMS[level].name} · ${STAGES[stage] || ''}`;
+      rise.querySelector('[data-cl-rise-label]').textContent = next ? `距「${next.name}」` : `已达${R[level].name} · ${STAGES[stage] || ''}`;
       rise.querySelector('[data-cl-rise-fill]').style.width = `${Math.round(within * 100)}%`;
     }
     paintGifts(r, level);
@@ -8756,7 +8795,7 @@
       const value = await backend.rpc('ck_my_realm', { p_classroom: Number(identity.classroom) || identity.classroom });
       const row = Array.isArray(value) ? value[0] : value;
       if (!row) { showRealm(myRealm); return; }
-      const fresh = { realm: Number(row.realm) || 0, stage: Number(row.stage) || 0, ratio: Number(row.ratio) || 0, updated_at: row.updated_at || '' };
+      const fresh = { realm: Number(row.realm) || 0, stage: Number(row.stage) || 0, ratio: Number(row.ratio) || 0, updated_at: row.updated_at || '', profile: row.profile || (myRealm && myRealm.profile) || 'legacy' };
       // 突破元婴/化神画面（2026-11-11 用户：“学生突破元婴的话在课堂页面和学生自己的页面会有类似于祭出法宝的动画和祝福语。只要在该台设备没出现过，
       //   无论是课堂页面还是学生页面，下次登陆的时候都会在各自的页面出现一次。”）：这台设备没给这位同学放过这一境界的，先放突破画面（live-ascend.js），再放法宝预览
       if (fresh.realm >= 3 && window.ClassLiveAscend && Number(load(ascendKey, 0)) < fresh.realm && !ascendBusy) {
@@ -8789,10 +8828,26 @@
   refreshRealmDone.then((previewed) => {
     if (load(newsKey, '') === NEWS_ID) return;
     const gap = previewed ? ((window.ClassLiveGifts && window.ClassLiveGifts.GIFT_MS) || 3200) + 800 : 800;
-    setTimeout(() => { if (newsModal.hidden && realmModal.hidden && !document.querySelector('.clp-pzd:not([hidden])')) openNews(); }, gap);
+    setTimeout(() => { if (newsModal.hidden && realmModal.hidden && !window.__cltAutoQueued && !document.querySelector('.clg-root:not([hidden]), .clp-pzd:not([hidden]), .clt-root:not([hidden])')) openNews(); }, gap);
   });
   if (!LOCAL_ONLY) setInterval(() => { if (!document.hidden) refreshRealm().then(() => sectInit()); }, 60000);
-  if (!LOCAL_ONLY) refreshRealmDone.then(() => sectInit());   // 宗门：已达筑基的读一次宗门榜，第一次自动弹出
+  if (!LOCAL_ONLY) refreshRealmDone.then(() => sectInit());   // 宗门：读取宗门状态与徽章，筑基未入宗时每日首次弹出山门大开
+  // 新班级首课灵根测试兜底拦截（2026-12-27 阶段 439）：防止学生直接收藏章节链接绕过首页登录页
+  if (!LOCAL_ONLY && !OFFLINE && !PREVIEW && sectButton && window.ClassLinggenTest) {
+    checkedIn.then(async () => {
+      if (!joined || !identity.classroom || window.ClassLinggenTest.isOpen()) return;
+      try {
+        let st = await backend.rpc('ck_lgtest_state', { p_classroom: Number(identity.classroom) || identity.classroom, p_sid: identity.sid || null });
+        if (Array.isArray(st)) st = st[0];
+        if (st && st.status === 'pending' && st.class_id) {
+          await window.ClassLinggenTest.open({ backend, pending: st });
+          sectLoaded = false;
+          sectCache = null;
+          sectInit();
+        }
+      } catch (e) { /* 后台尚未执行阶段 439 SQL 时静默忽略 */ }
+    });
+  }
   // 本人已经祭上大屏过的法宝：“祭上大屏”一行里打勾、不能再点（测试页不限次数；旁听没有法宝）
   if (!LOCAL_ONLY) {
     checkedIn.then(() => backend.rpc('ck_my_gifts', { p_classroom: Number(identity.classroom) || identity.classroom }))

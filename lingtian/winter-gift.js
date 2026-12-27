@@ -96,14 +96,23 @@
     const deer = ((snapshot && snapshot.ext && snapshot.ext.ladder) || []).find(item => item.speciesId === 'deer');
     return !!deer && deer.status === 'owned';
   }
+  const ECONOMY_2027_AT = 1801411200000;   // 北京时间 2027-02-01 00:00:00
+  function isStarterMode(snapshot, gift) {
+    const at = Number((snapshot && (snapshot.serverTime || snapshot.now || (snapshot.ext && snapshot.ext.now))) || (gift && gift.at) || Date.now());
+    return Number.isFinite(at) && at >= ECONOMY_2027_AT;
+  }
   function render(gift, snapshot, phase) {
     const trial = !!(snapshot && (snapshot.trial || (snapshot.ext && snapshot.ext.trial)));
+    const starter2027 = isStarterMode(snapshot, gift);
     const items = refundItems(gift.refund || {}), uid = 'wg' + Date.now().toString(36);
     if (phase === 'box') {
+      const head = starter2027 ? { eyebrow: '初 入 灵 契', title: '入门灵宠礼', sub: '等你开启' } : CLOSED_TEXT;
+      const capSpan = starter2027 ? '瑶 光 鹿 · 入 门 灵 宠' : '瑶 光 鹿 · 冬 日 礼 物';
+      const capStrong = starter2027 ? '瑶光鹿将作为入门体验灵宠免费与你结缘' : '从 12 月 11 日起，瑶光鹿送给每位同学';
       return '<section class="pq-cine pq-cine-choose is-ready wg-stage wg-stage-box">' + orbits +
-        '<header class="pq-cine-head"><span class="pq-eyebrow">' + CLOSED_TEXT.eyebrow + '</span><h2 id="' + uid + '-t" tabindex="-1"><b>' + CLOSED_TEXT.title + '</b><em>' + CLOSED_TEXT.sub + '</em></h2></header>' +
-        '<button type="button" class="pq-chest-btn wg-box-btn" data-wg="open" aria-label="拆开冬日礼物">' + closedBox() + '<span class="pq-chest-name">拆开礼物</span></button>' +
-        '<div class="pq-cine-caption"><span>瑶 光 鹿 · 冬 日 礼 物</span><strong>从 12 月 11 日起，瑶光鹿送给每位同学</strong><small>点礼盒，拆开看看</small></div></section>';
+        '<header class="pq-cine-head"><span class="pq-eyebrow">' + head.eyebrow + '</span><h2 id="' + uid + '-t" tabindex="-1"><b>' + head.title + '</b><em>' + head.sub + '</em></h2></header>' +
+        '<button type="button" class="pq-chest-btn wg-box-btn" data-wg="open" aria-label="拆开礼物">' + closedBox() + '<span class="pq-chest-name">拆开礼物</span></button>' +
+        '<div class="pq-cine-caption"><span>' + capSpan + '</span><strong>' + capStrong + '</strong><small>点礼盒，拆开看看</small></div></section>';
     }
     const granted = gift.granted !== false;
     const starter = gift.starter && (num(gift.starter.cloudgrain) || num(gift.starter.springwater))
@@ -111,11 +120,14 @@
     const list = items.length ? '<section class="wg-refund" aria-labelledby="' + uid + '-r"><h3 id="' + uid + '-r">原样退回给你的</h3><ul class="wg-refund-list">' +
       items.map(item => '<li><span class="wg-refund-pic">' + item.pic + '</span><span class="wg-refund-name">' + E(item.name) + '</span><b>' + fmt(item.value) + '</b></li>').join('') +
       '</ul><p class="wg-refund-note">灵石、草药、丹药已经放回乾坤袋，悟玉回到了静修账簿。</p></section>' : '';
-    const chapter = chapterDone(snapshot) ? '' : '<p class="pq-note">《瑶林寻踪》这一章变成了入门故事：不用缴、不用召唤，第一次走完照样给修为。</p>';
+    const chapter = chapterDone(snapshot) ? '' : '<p class="pq-note">《瑶林寻踪》这一章为入门故事：不收灵石与悟玉、不用召唤，第一次走完照样给修为。</p>';
+    const leadLine = starter2027
+      ? '瑶光鹿作为入门体验灵宠免费赠予每位同学，陪你一起照料灵田、开启修行之旅。'
+      : '从 12 月 11 日起，瑶光鹿送给每位同学；此前为它付出的灵石、草药、丹药、悟玉都原样退回。';
     return '<section class="pq-cine pq-cine-reveal wg-stage wg-stage-open">' + orbits +
-      '<header class="pq-cine-head"><span class="pq-eyebrow">冬 日 礼 物</span><h2 id="' + uid + '-t" tabindex="-1"><b>瑶光鹿</b><em>' + (granted ? '与你结缘' : '一直在你身边') + '</em></h2></header>' +
+      '<header class="pq-cine-head"><span class="pq-eyebrow">' + (starter2027 ? '入 门 灵 宠' : '冬 日 礼 物') + '</span><h2 id="' + uid + '-t" tabindex="-1"><b>瑶光鹿</b><em>' + (granted ? '与你结缘' : '一直在你身边') + '</em></h2></header>' +
       '<div class="pq-reveal-stage wg-reveal-stage"><div class="pq-reveal-casket">' + openingBox() + '</div><div class="wg-reveal-deer">' + deerArt() + '</div></div>' +
-      '<p class="pq-story-text wg-line">从 12 月 11 日起，瑶光鹿送给每位同学；此前为它付出的灵石、草药、丹药、悟玉都原样退回。</p>' +
+      '<p class="pq-story-text wg-line">' + leadLine + '</p>' +
       (granted ? '<p class="pq-note">它从幼年开始陪你，记得到灵宠小屋里喂食、喂水，常来摸摸它。' + starter + '</p>' : '<p class="pq-note">它早就和你结了缘，这份礼物是把以前为它付出的，原样还给你。</p>') +
       list + (trial ? '<p class="pq-note wg-trial">试玩身份本来就不扣东西，所以没有要退的；同学们看到的是同一份礼物，退回清单按各自当时实际交的列出来。</p>' : '') + chapter +
       '<div class="pq-actions">' + '<button type="button" class="pq-btn pq-btn-gold pq-btn-wide" data-wg="take">收下</button>' +

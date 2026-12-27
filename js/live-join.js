@@ -615,7 +615,17 @@
           if (!agreedBy(result.sid || request.sid)) {   // 还没看过说明：收起加载页，看完再往下走（2026-12-17）
             loader.close();
             if (!(await consent({ name: result.name || request.name, sid: result.sid || request.sid }))) return;
+            result = await ensureLinggen(result);
             if (directRoom) await goRoom(result, false); else if (directCode) await goDirect(result, false); else { openHub(result, { fresh: true }); resetButton(); }
+            return;
+          }
+          if (hasLinggenPending(result)) {
+            loader.close();
+            result = await ensureLinggen(result);
+            if (directRoom) { await goRoom(result, false); return; }
+            if (directCode) { await goDirect(result, false); return; }
+            openHub(result, { fresh: true });
+            resetButton();
             return;
           }
           if (directRoom) { loader.relabel('enter'); loader.now('record'); await goRoom(result, true); return; }
@@ -743,6 +753,20 @@
     openHub(hub, { notice: `${why}。请在下面选择要进入的课堂。` });
   }
   const classNameOf = (hub, course) => ((hub.classes || []).find((item) => item.course === course) || {}).class_name || '';
+
+  // 新班级首课灵根测试拦截（2026-12-27 阶段 439）：开启灵根测试且尚未完成的正式学生，首次登录后必须完成测灵与分院才能继续进入课堂
+  const hasLinggenPending = (hub) => Boolean(hub && Array.isArray(hub.linggen_pending) && hub.linggen_pending.length && window.ClassLinggenTest);
+  async function ensureLinggen(hub) {
+    if (!hasLinggenPending(hub)) return hub;
+    loader.close();
+    await window.ClassLinggenTest.requirePending(hub, backend);
+    try {
+      let fresh = await backend.rpc('ck_my_hub', { p_sid: hub.sid || null });
+      if (Array.isArray(fresh)) fresh = fresh[0];
+      if (fresh && fresh.status === 'ok') return fresh;
+    } catch (e) { /* 忽略刷新异常，回退清除当前待测 */ }
+    return { ...hub, linggen_pending: [] };
+  }
 
   // 新班级的学生入口（/?room=课堂编号）：登录以后（或这台设备已登录）用 ck_enter 直接进那个课堂。
   // 班级没启用：停在“我的课堂”，那个班的卡片上提示先输启用码；不是自己班的、课堂没了：照常显示“我的课堂”
@@ -1061,9 +1085,10 @@
     }
     if (hub && hub.status === 'ok') {
       if (!(await consent(hub))) return;   // 已登录的设备：没看过这一版说明的也先看
-      // 学生入口链接：这台设备已登录，直接进那个课堂（老师后来加进的班这台设备还没登记的，先接上）
+      // 学生入口链接：这台设备已登录，直接进那个课堂（老师后来加进的班这台设备还没登记的，先接上；有待测灵根测试先完成）
       if (directRoom) {
         if (hub.attach && window.ClassHub) hub = (await window.ClassHub.attach(hub)) || hub;
+        hub = await ensureLinggen(hub);
         await goRoom(hub, false);
         return;
       }

@@ -466,7 +466,8 @@
         trial() ? (item.owned ? '' : '<p class="pq-reward">' + icon('spark') + '完成这一章：' + (item.chest ? '留下一道印记（集齐四章开宝箱）' : '之后就能召唤') + '；试玩身份不计修为、不扣悟玉</p>') : !item.chest && item.owned ? '' : '<p class="pq-reward">' + icon('spark') + '完成这一章：' + (item.awarded ? '' : '修为 +' + fmt(item.qi) + '，') + afterText(item) + '</p>') + '</div></section>';
       html += growthSection(item);
       if (local.summoned && local.summoned.speciesId === id) html += renderSummoned(id);
-      if (item.gift && item.status !== 'owned') html += '<section class="pq-card pq-center pq-gift-note"><p>瑶光鹿是冬日礼物，已经和你结缘。这一章是入门故事：不用缴、不用召唤，' + (item.awarded ? '走一遍重温它的来历。' : '第一次走完照样给修为。') + '</p>' + (typeof options.openPets === 'function' ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
+      const deerGiftLabel = (Date.now() >= 1801411200000) ? '免费入门体验宠' : '冬日礼物';
+      if (item.gift && item.status !== 'owned') html += '<section class="pq-card pq-center pq-gift-note"><p>瑶光鹿是' + deerGiftLabel + '，已经和你结缘。这一章是入门故事：不用缴、不用召唤，' + (item.awarded ? '走一遍重温它的来历。' : '第一次走完照样给修为。') + '</p>' + (typeof options.openPets === 'function' ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
       else if (item.owned && item.status !== 'owned') html += '<section class="pq-card pq-center"><p>' + (trial() ? '它已经与你结缘了。试玩身份可以再闯这一章，不影响已经结缘的灵宠。' : num((ext().chest || {}).round) >= 2 ? '它已经与你结缘了。第二轮宝箱要四章都再完成一遍，这一章也在其中。' : '它已经与你结缘了。四章宝箱要集齐四道印记，这一章也在其中。') + '</p>' + (typeof options.openPets === 'function' && !(local.summoned && local.summoned.speciesId === id) ? btn('go-pets', '去看看它', { data: { species: id }, cls: 'pq-btn-line' }) : '') + '</section>';
       if (item.status === 'owned' && local.summoned && local.summoned.speciesId === id) {
         /* 刚召唤来：上面那张“来了”的卡片已经有“去看看它” */
@@ -682,7 +683,7 @@
       if (!r.cleared) return '';
       return '<div class="pq-cleared"><h3>' + icon('spark') + '《' + E(item.title) + '》完成</h3><p class="pq-story-text">' + E(s.finale || '') + '</p>' +
         (r.award && r.award.message ? '<p class="pq-note">' + E(r.award.message) + '</p>' : '') +
-        (item.chest ? '<p class="pq-note">已留下印记，集齐四章开宝箱。</p>' : item.gift ? '<p class="pq-note">瑶光鹿是冬日礼物，已经和你结缘，不用召唤。</p>' : '<p class="pq-note">回到本章就能召唤它' + (costText(summonOf(item)) ? '（' + costText(summonOf(item)) + '）' : '') + '。</p>') + '</div>';
+        (item.chest ? '<p class="pq-note">已留下印记，集齐四章开宝箱。</p>' : item.gift ? '<p class="pq-note">瑶光鹿是' + ((Date.now() >= 1801411200000) ? '免费入门体验宠' : '冬日礼物') + '，已经和你结缘，不用召唤。</p>' : '<p class="pq-note">回到本章就能召唤它' + (costText(summonOf(item)) ? '（' + costText(summonOf(item)) + '）' : '') + '。</p>') + '</div>';
     }
 
     // ----- 斗法关（论道） -----
