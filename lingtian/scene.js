@@ -1728,16 +1728,106 @@
         b.style.left=Math.max(halfWidth,Math.min(width-halfWidth,p.x))+'px';b.style.top=Math.max(halfHeight+7,Math.min(height-halfHeight-bottomInset,p.y))+'px';
         b.style.visibility=p.x<0||p.x>width||p.y<0||p.y>height||(inspectedPlot!==null&&i!==inspectedPlot)?'hidden':'visible';
       }
-      for(const [node,index] of actionNodes){const p=getScreenPosition(index);node.style.left=p.x+'px';node.style.top=(p.y-19)+'px';}
+      for(const [node,index] of actionNodes){
+        const p=getScreenPosition(index);
+        if(node.classList.contains('spirit-tonic-stage')){node.style.left=p.x+'px';node.style.top=p.y+'px';}
+        else if(node.dataset.action==='tonic'){node.style.left=p.x+'px';node.style.top=Math.min(height-54,p.y+54)+'px';}
+        else{node.style.left=p.x+'px';node.style.top=(p.y-19)+'px';}
+      }
+    }
+    /** 掌天瓶（小绿瓶）倾倒浇灌特效层：完全复刻学生端法宝展示的青玉金纹掌天瓶造型，悬于灵田上方揭盖倾倒掌天绿液 */
+    function playTonicStage(index){
+      if(!Number.isInteger(index)||!plotPositions[index]||disposed)return;
+      const p=getScreenPosition(index),u='zt'+Math.random().toString(36).slice(2,7);
+      const stage=document.createElement('div');
+      stage.className='spirit-tonic-stage'+(reduced?' is-reduced':'');
+      stage.setAttribute('aria-hidden','true');
+      stage.style.cssText=`left:${p.x}px;top:${p.y}px;`;
+      stage.innerHTML=`
+        <div class="tonic-fx-aura"></div>
+        <div class="tonic-fx-bottle-wrap">
+          <svg class="tonic-fx-bottle" viewBox="0 0 200 320" width="84" height="134" aria-hidden="true">
+            <defs>
+              <radialGradient id="vb${u}" cx=".38" cy=".42" r=".72">
+                <stop offset="0" stop-color="#d8fa98"/><stop offset=".30" stop-color="#86d65a"/>
+                <stop offset=".68" stop-color="#3a9a36"/><stop offset="1" stop-color="#17561e"/>
+              </radialGradient>
+              <linearGradient id="vn${u}" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#3a9a36"/><stop offset=".45" stop-color="#a8e878"/><stop offset="1" stop-color="#226b26"/>
+              </linearGradient>
+              <radialGradient id="vm${u}" cx=".5" cy=".5" r=".5">
+                <stop offset="0" stop-color="#ffffdf" stop-opacity="1"/>
+                <stop offset=".45" stop-color="#c4ff82" stop-opacity=".9"/>
+                <stop offset="1" stop-color="#58d45e" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <g class="tonic-fx-cap">
+              <path d="M80 34H120V26H80Z" fill="url(#vn${u})" stroke="#eef58a" stroke-width="2"/>
+              <path d="M80 26C80 10 120 10 120 26Z" fill="url(#vb${u})" stroke="#eef58a" stroke-width="2"/>
+              <path d="M88 21q12-7 24 0" fill="none" stroke="#f5ee90" stroke-width="1.8" stroke-linecap="round"/>
+              <circle cx="100" cy="11" r="5" fill="#c8f080" stroke="#eef58a" stroke-width="1.5"/>
+            </g>
+            <path d="M84 34V58C84 70 70 80 54 96C30 120 22 150 26 178C32 220 58 256 74 284H126C142 256 168 220 174 178C178 150 170 120 146 96C130 80 116 70 116 58V34Z" fill="url(#vb${u})" stroke="#eef58a" stroke-width="2.4"/>
+            <path d="M70 284H130L136 302C120 310 80 310 64 302Z" fill="url(#vn${u})" stroke="#eef58a" stroke-width="2.2"/>
+            <ellipse cx="100" cy="36" rx="14" ry="3.5" fill="#d8ff96" opacity=".92"/>
+            <circle class="tonic-fx-mouth-glow" cx="100" cy="33" r="18" fill="url(#vm${u})"/>
+            <g fill="none" stroke="#f3ea8a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M100 118C122 140 124 176 100 206C76 176 78 140 100 118Z" fill="rgba(240,236,130,.24)"/>
+              <path d="M100 140C110 152 110 172 100 186C90 172 90 152 100 140Z"/>
+              <circle cx="100" cy="163" r="4.2" fill="#f3ea8a"/>
+              <path d="M56 140C70 150 72 176 58 196C46 178 46 156 56 140Z"/>
+              <path d="M144 140C130 150 128 176 142 196C154 178 154 156 144 140Z"/>
+              <path d="M60 108c10-14 32-12 32 2c0 9-12 12-16 4"/>
+              <path d="M140 108c-10-14-32-12-32 2c0 9 12 12 16 4"/>
+              <path d="M44 200c10 20 22 40 36 60M156 200c-10 20-22 40-36 60"/>
+              <path d="M70 232c6-6 14-6 16 2M130 232c-6-6-14-6-16 2"/>
+              <path d="M86 46q7 6 14 0t14 0"/>
+              <circle cx="100" cy="64" r="4.5"/><circle cx="100" cy="80" r="4.5"/>
+              <path d="M62 92Q100 108 138 92"/>
+              <path d="M72 292q7-5 14 0t14 0t14 0t14 0"/>
+              <path d="M100 222C110 236 110 256 100 270C90 256 90 236 100 222Z"/>
+            </g>
+            <path d="M40 160C38 130 50 108 66 98" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" opacity=".40"/>
+          </svg>
+        </div>
+        <svg class="tonic-fx-stream" viewBox="0 0 180 180" width="180" height="180" aria-hidden="true">
+          <defs>
+            <linearGradient id="vs${u}" x1="0" y1="0" x2=".32" y2="1">
+              <stop offset="0" stop-color="#f9ffda" stop-opacity=".98"/>
+              <stop offset=".46" stop-color="#9cf564" stop-opacity=".94"/>
+              <stop offset="1" stop-color="#48c454" stop-opacity=".30"/>
+            </linearGradient>
+          </defs>
+          <ellipse class="tonic-fx-ripple r1" cx="91" cy="138" rx="18" ry="8" fill="none" stroke="#c8ff8a" stroke-width="2.2"/>
+          <ellipse class="tonic-fx-ripple r2" cx="91" cy="138" rx="18" ry="8" fill="none" stroke="#f5ea8c" stroke-width="1.8"/>
+          <path class="tonic-fx-arc-glow" d="M63 62 Q92 75 91 138" fill="none" stroke="rgba(186,252,118,.54)" stroke-width="12" stroke-linecap="round"/>
+          <path class="tonic-fx-arc" d="M63 62 Q92 75 91 138" fill="none" stroke="url(#vs${u})" stroke-width="4.6" stroke-linecap="round"/>
+          <path class="tonic-fx-arc-core" d="M63 62 Q92 75 91 138" fill="none" stroke="rgba(255,255,232,.92)" stroke-width="1.7" stroke-linecap="round"/>
+          <ellipse class="tonic-fx-bead b1" cx="76" cy="73" rx="4.2" ry="6.4" fill="#f0ffbc"/>
+          <ellipse class="tonic-fx-bead b2" cx="87" cy="94" rx="4.8" ry="7.2" fill="#a8f56a"/>
+          <ellipse class="tonic-fx-bead b3" cx="91" cy="117" rx="4.0" ry="6.0" fill="#f7ffd4"/>
+          <circle class="tonic-fx-spark s1" cx="78" cy="136" r="3.0" fill="#f6ffc2"/>
+          <circle class="tonic-fx-spark s2" cx="105" cy="132" r="2.7" fill="#a8f672"/>
+          <circle class="tonic-fx-spark s3" cx="92" cy="124" r="2.9" fill="#ffffff"/>
+          <circle class="tonic-fx-spark s4" cx="70" cy="122" r="2.5" fill="#d8ff98"/>
+        </svg>
+        <div class="tonic-fx-ground-glow"></div>
+      `;
+      container.appendChild(stage);
+      actionNodes.set(stage,index);
+      const ms=reduced?850:2850;
+      const timer=setTimeout(()=>{stage.remove();actionNodes.delete(stage);actionTimers.delete(timer);},ms);
+      actionTimers.add(timer);
     }
     function playActionNotice(kind,index,preview=false){
       if(!Number.isInteger(index)||!plotPositions[index]||disposed)return;
-      const point=getScreenPosition(index),tone=kind==='water'?'#8ccbb5':kind==='clear'?'#bca27c':kind==='unlock'?'#bfcc93':'#e6cb86';
-      const word=preview?'':{plant:'灵种入土',water:'灵泉浇灌',clear:'枯草已清',unlock:'灵田初辟',harvest:''}[kind];
+      const point=getScreenPosition(index),tone=kind==='tonic'?'#74d468':kind==='water'?'#8ccbb5':kind==='clear'?'#bca27c':kind==='unlock'?'#bfcc93':'#e6cb86';
+      const word=preview?'':{plant:'灵种入土',water:'灵泉浇灌',tonic:'掌天灵液 · 催化减半',clear:'枯草已清',unlock:'灵田初辟',harvest:''}[kind];
       if(word===undefined)return;
       const ring=document.createElement('div');ring.className='spirit-action-ripple';ring.dataset.action=kind;ring.setAttribute('aria-hidden','true');
-      ring.style.cssText=`position:absolute;left:${point.x}px;top:${point.y-19}px;--action-tone:${tone};`;
-      if(word){const label=document.createElement('span'),text=document.createElement('span');label.className='spirit-action-note';text.textContent=word;label.appendChild(fieldIcon(kind==='water'?'drop':kind==='clear'?'hoe':kind==='plant'?'seed':'leaf').svg);label.appendChild(text);ring.appendChild(label);}
+      const topY=kind==='tonic'?Math.min(height-54,point.y+54):(point.y-19);
+      ring.style.cssText=`position:absolute;left:${point.x}px;top:${topY}px;--action-tone:${tone};`;
+      if(word){const label=document.createElement('span'),text=document.createElement('span');label.className='spirit-action-note';text.textContent=word;label.appendChild(fieldIcon(kind==='tonic'?'tonic':kind==='water'?'drop':kind==='clear'?'hoe':kind==='plant'?'seed':'leaf').svg);label.appendChild(text);ring.appendChild(label);}
       if(kind==='clear'&&!reduced&&!toolAnimator?.active)for(let k=0;k<6;k++){
         const fleck=document.createElement('i'),a=k*Math.PI/3;
         fleck.style.cssText=`position:absolute;left:50%;top:50%;width:${k%2?4:6}px;height:3px;border-radius:2px;background:${k%2?'#a48d65':'#78634c'};`;
@@ -1749,14 +1839,19 @@
         if(seed.animate)seed.animate([{transform:`translate(${(k-2)*5}px,${-24-k%3*7}px) rotate(${k*37}deg)`,opacity:0},{opacity:1,offset:.2},{transform:`translate(${(k-2)*7}px,6px) rotate(${k*61}deg)`,opacity:0}],{duration:440,delay:k*12,easing:'ease-in',fill:'forwards'});
       }
       container.appendChild(ring);actionNodes.set(ring,index);
-      if(!reduced&&ring.animate)ring.animate([{transform:'translate(-50%,-50%) scale(.55)',opacity:0},{transform:'translate(-50%,-60%) scale(1)',opacity:1,offset:.22},{transform:'translate(-50%,-78%) scale(1.6)',opacity:0}],{duration:preview?500:1050,easing:'ease-out',fill:'forwards'});
-      const timer=setTimeout(()=>{ring.remove();actionNodes.delete(ring);actionTimers.delete(timer);},preview?550:reduced?700:1100);actionTimers.add(timer);
+      if(!reduced&&ring.animate){
+        const frames=kind==='tonic'
+          ?[{transform:'translate(-50%,0%) scale(.82)',opacity:0},{transform:'translate(-50%,-4%) scale(1)',opacity:1,offset:.18},{transform:'translate(-50%,-10%) scale(1.02)',opacity:1,offset:.76},{transform:'translate(-50%,-22%) scale(1.04)',opacity:0}]
+          :[{transform:'translate(-50%,-50%) scale(.55)',opacity:0},{transform:'translate(-50%,-60%) scale(1)',opacity:1,offset:.22},{transform:'translate(-50%,-78%) scale(1.6)',opacity:0}];
+        ring.animate(frames,{duration:preview?500:kind==='tonic'?1850:1050,easing:'ease-out',fill:'forwards'});
+      }
+      const timer=setTimeout(()=>{ring.remove();actionNodes.delete(ring);actionTimers.delete(timer);},preview?550:reduced?700:kind==='tonic'?1900:1100);actionTimers.add(timer);
     }
     function beginFarmAction(kind,indices,timing={}){
       if(disposed||sceneMode!=='home')return;
       clearActions();farmPreview={kind};
-      if((kind==='water'||kind==='clear')&&toolAnimator){
-        const level=currentState.tools?.[kind==='water'?'wateringCan':'hoe']||1;
+      if((kind==='water'||kind==='clear'||kind==='tonic')&&toolAnimator){
+        const level=kind==='tonic'?1:(currentState.tools?.[kind==='water'?'wateringCan':'hoe']||1);
         if(toolAnimator.playBatch(kind,indices,level,{duration:timing.duration})){
           container.dataset.toolAction=kind;toolAnimator.update(performance.now());renderer.invalidate?.();scheduleFrame();return;
         }
@@ -1767,8 +1862,9 @@
       if(disposed)return;
       const indices=[...new Set((items||[]).map(item=>typeof item==='number'?item:item?.index))].filter(index=>Number.isInteger(index)&&plotPositions[index]);
       if(!indices.length)return;
-      if((kind==='water'||kind==='clear')&&toolAnimator){
-        const level=currentState.tools?.[kind==='water'?'wateringCan':'hoe']||1;
+      if((kind==='water'||kind==='clear'||kind==='tonic')&&toolAnimator){
+        if(kind==='tonic')indices.forEach(playTonicStage);
+        const level=kind==='tonic'?1:(currentState.tools?.[kind==='water'?'wateringCan':'hoe']||1);
         if(toolAnimator.playBatch(kind,indices,level)){
           container.dataset.toolAction=kind;renderer.invalidate?.();scheduleFrame();
         }else indices.forEach(index=>playActionNotice(kind,index));

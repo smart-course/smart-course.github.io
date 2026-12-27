@@ -38,6 +38,9 @@
           wood: { roughness: .72, metalness: 0 },
           cloth: { roughness: .96, metalness: 0 },
           dark: { roughness: .83, metalness: .12 },
+          jadeGlow: { roughness: .22, metalness: .12, emissive: 0x247a32, emissiveIntensity: .26 },
+          goldRelief: { roughness: .26, metalness: .62, emissive: 0xb69530, emissiveIntensity: .22 },
+          elixirCore: { roughness: .12, metalness: .05, emissive: 0x8ef264, emissiveIntensity: .78 },
         }[kind];
         const material = new T.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, ...properties });
         material.name = '灵田农具 · ' + kind;
@@ -320,8 +323,128 @@
       return group;
     }
 
+    /** 掌天瓶（小绿瓶）：复刻学生端法宝展示的青玉金纹宝瓶造型（瓶身＋独立瓶盖便于倾倒时揭盖悬空） */
+    function makeTonicBottle() {
+      const body = baker();
+      // 1. 瓶身轮旋轮廓：外撇云纹足座 → 圆润饱满葫芦梨腹 → 纤细瓶颈 → 微撇玉口与内腔
+      const bodyProfile = lowDetail ? [
+        [0, -.46], [.195, -.46], [.220, -.425], [.176, -.365],
+        [.255, -.27], [.302, -.14], [.288, .00], [.222, .11],
+        [.140, .205], [.114, .265], [.122, .312], [.148, .345],
+        [.118, .345], [.098, .282], [0, .272],
+      ] : [
+        [0, -.46], [.192, -.46], [.216, -.442], [.224, -.420], [.196, -.392], [.175, -.365],
+        [.218, -.322], [.264, -.260], [.296, -.185], [.304, -.105], [.294, -.020],
+        [.262, .058], [.212, .125], [.158, .185], [.126, .232], [.114, .272],
+        [.119, .308], [.142, .334], [.149, .346], [.124, .346], [.104, .318],
+        [.094, .274], [0, .268],
+      ];
+      body.add(lathe(bodyProfile), 'jadeGlow', [0x1c6b31, 0x7be067], identity,
+        (x, y, z) => .12 * Math.exp(-Math.pow((y + .06) / .22, 2)) + .04 * Math.sin(Math.atan2(z, x) * 2));
+
+      // 瓶口内壁闪烁的掌天绿液液面
+      const pool = new T.CircleGeometry(.104, smallRadial);
+      pool.rotateX(-Math.PI / 2);
+      body.add(pool, 'elixirCore', [0x8df060, 0xf2ffba], transform(new T.Vector3(0, .302, 0)));
+
+      // 2. 古金圈纹：足座双环、肩颈云带、瓶口金边
+      const goldTone = [0xc9a336, 0xfff3a0];
+      body.add(ring(.214, .016), 'goldRelief', goldTone, transform(new T.Vector3(0, -.430, 0)));
+      body.add(ring(.186, .011), 'goldRelief', goldTone, transform(new T.Vector3(0, -.382, 0)));
+      body.add(ring(.164, .012), 'goldRelief', goldTone, transform(new T.Vector3(0, .180, 0)));
+      body.add(ring(.141, .013), 'goldRelief', goldTone, transform(new T.Vector3(0, .332, 0)));
+
+      // 3. 瓶颈标志性双枚金边玉珠＋瓶腹前后双面浮雕金色灵叶缠枝纹（严格对应 zhangtian-vase.webp 特征）
+      const leafCrest = (scale = 1) => {
+        const s = new T.Shape();
+        s.moveTo(0, -.12 * scale);
+        s.bezierCurveTo(-.095 * scale, -.035 * scale, -.085 * scale, .075 * scale, 0, .145 * scale);
+        s.bezierCurveTo(.085 * scale, .075 * scale, .095 * scale, -.035 * scale, 0, -.12 * scale);
+        return new T.ExtrudeGeometry(s, {
+          depth: .012, bevelEnabled: true, bevelThickness: .005, bevelSize: .005,
+          bevelSegments: 1, steps: 1, curveSegments: lowDetail ? 3 : 5,
+        });
+      };
+      const sides = lowDetail ? [1] : [1, -1];
+      for (const side of sides) {
+        const rotY = side < 0 ? Math.PI : 0;
+        // 瓶颈两枚标志性圆纹金珠
+        for (const [ny, nr] of [[.262, .120], [.206, .142]]) {
+          const ringGeo = new T.TorusGeometry(.024, .007, 4, lowDetail ? 8 : 12);
+          body.add(ringGeo, 'goldRelief', goldTone, transform(new T.Vector3(0, ny, nr * side), new T.Euler(0, rotY, 0)));
+          const dotGeo = new T.SphereGeometry(.012, 6, 5);
+          body.add(dotGeo, 'elixirCore', [0xd4ff90, 0xfffce0], transform(new T.Vector3(0, ny, (nr + .004) * side)));
+        }
+        // 瓶腹中央大金叶主纹（略向右上方舒展，呼应原图斜生叶脉）
+        body.add(leafCrest(1.08), 'goldRelief', goldTone,
+          transform(new T.Vector3(.022 * side, -.075, .290 * side), new T.Euler(-.06 * side, rotY + .08 * side, -.26 * side)));
+        // 主叶内嵌翠玉芯（让金叶呈现镂空描金质感）
+        body.add(leafCrest(.58), 'jadeGlow', [0x45b852, 0xb8f482],
+          transform(new T.Vector3(.023 * side, -.072, .301 * side), new T.Euler(-.06 * side, rotY + .08 * side, -.26 * side)));
+        // 左侧舒展副叶与上芽
+        body.add(leafCrest(.72), 'goldRelief', goldTone,
+          transform(new T.Vector3(-.115 * side, -.115, .265 * side), new T.Euler(.05 * side, rotY - .38 * side, .62 * side)));
+        body.add(leafCrest(.48), 'goldRelief', goldTone,
+          transform(new T.Vector3(-.055 * side, .055, .258 * side), new T.Euler(-.18 * side, rotY - .18 * side, .28 * side)));
+        if (!lowDetail) {
+          // 下腹金色卷云缠枝丝线
+          body.add(tube([
+            [-.175 * side, -.265, .212 * side], [-.065 * side, -.295, .258 * side],
+            [.055 * side, -.255, .274 * side], [.165 * side, -.285, .218 * side],
+          ], .009, 9, 4), 'goldRelief', goldTone);
+          body.add(tube([
+            [.145 * side, -.02, .255 * side], [.195 * side, -.12, .225 * side], [.155 * side, -.22, .232 * side],
+          ], .008, 7, 4), 'goldRelief', goldTone);
+        }
+      }
+      // 左右两侧竖向金纹，保证任意旋转角度皆典雅精致
+      if (!lowDetail) {
+        for (const sx of [1, -1]) {
+          body.add(tube([
+            [.225 * sx, .08, 0], [.296 * sx, -.06, .02 * sx], [.288 * sx, -.21, -.02 * sx], [.212 * sx, -.33, 0],
+          ], .008, 9, 4), 'goldRelief', goldTone);
+        }
+      }
+
+      const group = body.finish('掌天瓶');
+      group.userData.toolKind = 'tonic';
+
+      // 4. 独立圆顶瓶盖（动画倾倒时优雅升起浮于瓶旁，倒毕回落合盖）
+      const capBaker = baker();
+      const capProfile = lowDetail ? [
+        [.146, 0], [.146, .035], [.118, .080], [.055, .102], [0, .106],
+      ] : [
+        [.146, 0], [.150, .022], [.140, .052], [.114, .080], [.072, .098], [.028, .106], [0, .108],
+      ];
+      capBaker.add(lathe(capProfile), 'jadeGlow', [0x227838, 0x8ae870]);
+      capBaker.add(ring(.147, .012), 'goldRelief', goldTone, transform(new T.Vector3(0, .012, 0)));
+      capBaker.add(ring(.092, .008), 'goldRelief', goldTone, transform(new T.Vector3(0, .084, 0)));
+      capBaker.add(new T.SphereGeometry(.032, smallRadial, lowDetail ? 5 : 8), 'goldRelief', goldTone, transform(new T.Vector3(0, .122, 0)));
+      const cap = capBaker.finish('掌天瓶盖');
+      cap.position.set(0, .344, 0);
+      group.add(cap);
+
+      // 5. 瓶周柔润青金灵环（增强宝瓶现世仪式感，零锯齿哑光细环）
+      const auraGeo = new T.RingGeometry(.42, .455, lowDetail ? 24 : 40);
+      geometries.add(auraGeo);
+      const auraMat = new T.MeshBasicMaterial({ color: 0xccf48a, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false });
+      materials.set('tonicAura:' + Math.random().toString(36).slice(2, 6), auraMat);
+      const auraRing = new T.Mesh(auraGeo, auraMat);
+      auraRing.name = '掌天灵环';
+      auraRing.position.set(0, -.06, -.02);
+      auraRing.castShadow = false; auraRing.receiveShadow = false;
+      group.add(auraRing);
+
+      group.userData.hasTonicParts = true;
+      return { group, cap, auraRing };
+    }
+
     function get(kind, inputLevel) {
       if (disposed) throw new Error('The garden tool resources have been disposed.');
+      if (kind === 'tonic') {
+        const built = makeTonicBottle();
+        return built;
+      }
       const level = Number.isFinite(inputLevel) ? Math.max(1, Math.min(3, Math.round(inputLevel))) : 1;
       const key = kind + ':' + level;
       if (!templates.has(key)) templates.set(key, kind === 'wateringCan' ? makeWateringCan(level) : makeHoe(level));
@@ -331,6 +454,10 @@
     return {
       createWateringCan(level = 1) { return { group: get('wateringCan', level), spout: spoutPoint.clone(), spoutDirection: roseAxis.clone() }; },
       createHoe(level = 1) { const group = get('hoe', level); return { group, bladeTip: new T.Vector3().fromArray(group.userData.bladeTip) }; },
+      createTonicBottle() {
+        const built = get('tonic', 1);
+        return { group: built.group, cap: built.cap, auraRing: built.auraRing, spout: new T.Vector3(0, .355, 0), spoutDirection: new T.Vector3(0, 1, 0) };
+      },
       dispose() {
         if (disposed) return;
         disposed = true;

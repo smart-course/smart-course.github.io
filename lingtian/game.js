@@ -132,40 +132,40 @@
   // 浇过第 stage 遍水以后要等多久才能浇下一遍：这一茬用了小绿瓶的减半（向上取整到毫秒）
   const waitMs = (crop, stage, boosted) => boosted ? Math.ceil(crop.waterIntervals[stage - 1] * TONIC.factor) : crop.waterIntervals[stage - 1];
   // 阶段 441（2026-12-27）：《凡人修仙传》四阶护田阵法（一阶小迷踪阵、二阶颠倒五行阵、三阶青元剑阵、四阶大庚剑阵）
-  // 价格按 2027 新经济与 2026 过渡期分套定价（均已执行老师确认的 10 倍定价）；同时最多开启 1 座，换阵替换原阵且剩余时长/剑气不退。
+  // 价格按 2027 新经济与 2026 过渡期分套精算（按各境界防损天花板与损益层次标定）；同时最多开启 1 座，换阵替换原阵且剩余时长/剑气不退。
   const FORMATION_LOG_MAX = 15;
   const FORMATION_EVENT_KINDS = Object.freeze(['mist', 'wuxing_penalty', 'qingyuan', 'dageng', 'pet_mist', 'pet_wuxing', 'pet_qingyuan']);
   const FORMATIONS = Object.freeze((ECONOMY_2027 ? [
-    { id: 'mizong', name: '小迷踪阵', tier: 1, tierLabel: '一阶', minRealm: 0, cost: 1200, durationMs: 12 * 3600000, maxCharges: null, cooldownMs: 0, dodgePct: 50, petDodgePct: 50, color: '#6b9d8f',
+    { id: 'mizong', name: '小迷踪阵', tier: 1, tierLabel: '一阶', minRealm: 0, cost: 120, durationMs: 12 * 3600000, maxCharges: null, cooldownMs: 0, dodgePct: 50, petDodgePct: 50, color: '#6b9d8f',
       short: '50% 迷雾退敌 · 12 小时',
       quote: '「黄枫谷外门常备阵盘，白雾迷径，寻常来客难辨药圃方位。」',
       effects: ['手动与灵宠偷采各有 50% 概率陷入白雾迷途、空手而返', '被迷雾退敌仍计对方今日偷采 1 次，且本茬不可再试该田（不扣赔付金）', '未触发迷雾的 50% 照常判定「守田阵法」修炼场答题'] },
-    { id: 'wuxing', name: '颠倒五行阵', tier: 2, tierLabel: '二阶', minRealm: 1, cost: 2600, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 0, forceQuiz: true, penaltyMultiplier: 2, petBlockPct: 80, color: '#4d8a7e',
+    { id: 'wuxing', name: '颠倒五行阵', tier: 2, tierLabel: '二阶', minRealm: 1, cost: 480, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 0, forceQuiz: true, penaltyMultiplier: 2, petBlockPct: 80, color: '#4d8a7e',
       short: '100% 必答题 · 赔付 ×2 · 24 小时',
       quote: '「辛如音精研古阵改良之法，五行颠倒，擅闯者必受阵纹反噬。」',
       effects: ['手动偷采 100% 必触发「守田阵法」修炼场答题，绝无空手白嫖机会', '破阵答错、超时或放弃，赔付灵石翻倍（10～60 灵石）尽归田主', '灵宠潜入被挡概率提至 80%（高于原品阶基础守田概率）'] },
-    { id: 'qingyuan', name: '青元剑阵', tier: 3, tierLabel: '三阶', minRealm: 2, cost: 3800, durationMs: 72 * 3600000, maxCharges: 5, cooldownMs: 0, color: '#29967a',
-      short: '100% 拦 5 次 · 最长 72 小时',
-      quote: '「青竹蜂云剑化五道游剑悬空护圃，凡有擅入者，飞剑迎面斩退。」',
-      effects: ['每阵悬 5 道青竹飞剑，100% 直接斩退手动与灵宠偷采（每拦 1 次消耗 1 道剑气）', '元婴「一键偷采」首剑即斩停整批，避免 1 次点击耗空全部剑气', '剑气耗尽或满 72 小时自动收阵，不扣来客赔付金与今日次数'] },
-    { id: 'dageng', name: '大庚剑阵', tier: 4, tierLabel: '四阶', minRealm: 3, cost: 12000, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 24 * 3600000, immune: true, color: '#c48f2e',
+    { id: 'qingyuan', name: '青元剑阵', tier: 3, tierLabel: '三阶', minRealm: 2, cost: 1100, durationMs: 72 * 3600000, maxCharges: 12, cooldownMs: 0, color: '#29967a',
+      short: '100% 拦 12 次 · 最长 72 小时',
+      quote: '「青竹蜂云剑化游剑悬空护圃，十二道剑气蓄而不发，凡擅入者迎面斩退。」',
+      effects: ['每阵蓄 12 道青竹剑气，100% 直接斩退手动与灵宠偷采（每拦 1 次消耗 1 道剑气）', '元婴「一键偷采」首剑即斩停整批，避免 1 次点击耗空全部剑气', '剑气耗尽或满 72 小时自动收阵，不扣来客赔付金与今日次数'] },
+    { id: 'dageng', name: '大庚剑阵', tier: 4, tierLabel: '四阶', minRealm: 3, cost: 2800, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 24 * 3600000, immune: true, color: '#c48f2e',
       short: '24 小时绝对护田 · 阵歇冷却 24 小时',
       quote: '「掺入庚精所炼无上剑阵，金色剑丝化穹顶笼罩药圃，万法不侵。」',
       effects: ['24 小时内完全免疫一切手动偷采与灵宠潜入，来客可赏景赏卡但不可摘草', '阵歇或主动撤阵后须温养冷却 24 小时，防止无缝永动', '灵宠外出自动绕开大庚剑阵洞天，不白耗每日趟数'] }
   ] : [
-    { id: 'mizong', name: '小迷踪阵', tier: 1, tierLabel: '一阶', minRealm: 0, cost: 2000, durationMs: 12 * 3600000, maxCharges: null, cooldownMs: 0, dodgePct: 50, petDodgePct: 50, color: '#6b9d8f',
+    { id: 'mizong', name: '小迷踪阵', tier: 1, tierLabel: '一阶', minRealm: 0, cost: 180, durationMs: 12 * 3600000, maxCharges: null, cooldownMs: 0, dodgePct: 50, petDodgePct: 50, color: '#6b9d8f',
       short: '50% 迷雾退敌 · 12 小时',
       quote: '「黄枫谷外门常备阵盘，白雾迷径，寻常来客难辨药圃方位。」',
       effects: ['手动与灵宠偷采各有 50% 概率陷入白雾迷途、空手而返', '被迷雾退敌仍计对方今日偷采 1 次，且本茬不可再试该田（不扣赔付金）', '未触发迷雾的 50% 照常判定「守田阵法」修炼场答题'] },
-    { id: 'wuxing', name: '颠倒五行阵', tier: 2, tierLabel: '二阶', minRealm: 1, cost: 4500, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 0, forceQuiz: true, penaltyMultiplier: 2, petBlockPct: 80, color: '#4d8a7e',
+    { id: 'wuxing', name: '颠倒五行阵', tier: 2, tierLabel: '二阶', minRealm: 1, cost: 680, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 0, forceQuiz: true, penaltyMultiplier: 2, petBlockPct: 80, color: '#4d8a7e',
       short: '100% 必答题 · 赔付 ×2 · 24 小时',
       quote: '「辛如音精研古阵改良之法，五行颠倒，擅闯者必受阵纹反噬。」',
       effects: ['手动偷采 100% 必触发「守田阵法」修炼场答题，绝无空手白嫖机会', '破阵答错、超时或放弃，赔付灵石翻倍（10～60 灵石）尽归田主', '灵宠潜入被挡概率提至 80%（高于原品阶基础守田概率）'] },
-    { id: 'qingyuan', name: '青元剑阵', tier: 3, tierLabel: '三阶', minRealm: 2, cost: 6500, durationMs: 72 * 3600000, maxCharges: 5, cooldownMs: 0, color: '#29967a',
-      short: '100% 拦 5 次 · 最长 72 小时',
-      quote: '「青竹蜂云剑化五道游剑悬空护圃，凡有擅入者，飞剑迎面斩退。」',
-      effects: ['每阵悬 5 道青竹飞剑，100% 直接斩退手动与灵宠偷采（每拦 1 次消耗 1 道剑气）', '元婴「一键偷采」首剑即斩停整批，避免 1 次点击耗空全部剑气', '剑气耗尽或满 72 小时自动收阵，不扣来客赔付金与今日次数'] },
-    { id: 'dageng', name: '大庚剑阵', tier: 4, tierLabel: '四阶', minRealm: 3, cost: 20000, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 24 * 3600000, immune: true, color: '#c48f2e',
+    { id: 'qingyuan', name: '青元剑阵', tier: 3, tierLabel: '三阶', minRealm: 2, cost: 1600, durationMs: 72 * 3600000, maxCharges: 12, cooldownMs: 0, color: '#29967a',
+      short: '100% 拦 12 次 · 最长 72 小时',
+      quote: '「青竹蜂云剑化游剑悬空护圃，十二道剑气蓄而不发，凡擅入者迎面斩退。」',
+      effects: ['每阵蓄 12 道青竹剑气，100% 直接斩退手动与灵宠偷采（每拦 1 次消耗 1 道剑气）', '元婴「一键偷采」首剑即斩停整批，避免 1 次点击耗空全部剑气', '剑气耗尽或满 72 小时自动收阵，不扣来客赔付金与今日次数'] },
+    { id: 'dageng', name: '大庚剑阵', tier: 4, tierLabel: '四阶', minRealm: 3, cost: 4200, durationMs: 24 * 3600000, maxCharges: null, cooldownMs: 24 * 3600000, immune: true, color: '#c48f2e',
       short: '24 小时绝对护田 · 阵歇冷却 24 小时',
       quote: '「掺入庚精所炼无上剑阵，金色剑丝化穹顶笼罩药圃，万法不侵。」',
       effects: ['24 小时内完全免疫一切手动偷采与灵宠潜入，来客可赏景赏卡但不可摘草', '阵歇或主动撤阵后须温养冷却 24 小时，防止无缝永动', '灵宠外出自动绕开大庚剑阵洞天，不白耗每日趟数'] }

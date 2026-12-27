@@ -2,8 +2,8 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-  // 道具（智慧课堂 2026-12-02）：小绿瓶、免手续费券的小图标（按钮、乾坤袋里用）
-  const tonicIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2.5h4v3h-4zM10.5 5.5v2.7C7.5 9.3 5.5 11.7 5.5 15a6.5 6.5 0 0 0 13 0c0-3.3-2-5.7-5-6.8V5.5"/><path d="M9.2 16.6c1.4-2.5 4.1-3.2 5.8-2.2-.8 2.7-3.6 3.8-5.8 2.2Z"/></svg>';
+  // 道具（智慧课堂 2026-12-02；2026-12-27 掌天瓶精致彩绘图标与 3D 倾倒特效）
+  const tonicIcon = '<svg class="icon" aria-hidden="true"><use href="#i-tonic"/></svg>';
   const couponIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h14a1.5 1.5 0 0 1 1.5 1.5V10a2 2 0 0 0 0 4v2.5A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5V14a2 2 0 0 0 0-4Z"/><path d="M9.5 14.5l5-5M9.8 9.8h.01M14.2 14.2h.01"/></svg>';
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt = n => Math.floor(n).toLocaleString('zh-CN');
@@ -88,6 +88,9 @@
     $('farm-tools').hidden = mode !== 'home';
     $('hoe-level').textContent = `Lv.${hoe.level}`; $('water-level').textContent = `Lv.${can.level}`;
     $('hoe-coverage').textContent = `清理 ${hoe.capacity} 田 / 次`; $('water-coverage').textContent = `浇灌 ${can.capacity} 田 / 次`;
+    const hoeBtn = document.querySelector('[data-farm-tool="hoe"]'), waterBtn = document.querySelector('[data-farm-tool="wateringCan"]');
+    if (hoeBtn) hoeBtn.title = `锄头 Lv.${hoe.level} · 清理 ${hoe.capacity} 田 / 次`;
+    if (waterBtn) waterBtn.title = `浇水壶 Lv.${can.level} · 浇灌 ${can.capacity} 田 / 次`;
     document.querySelectorAll('[data-farm-tool]').forEach(b => {
       const active = b.dataset.farmTool === selectedTool;
       b.classList.toggle('selected',active); b.setAttribute('aria-pressed',String(active));
@@ -176,7 +179,13 @@
     if (!p || p.cropId !== target.cropId || p.stage !== target.stage || !window.SpiritGame.canTonic(p, tonicNow()) || !(engine.state.items?.tonic > 0) || farmActionsBlocked()) {
       toast('这块田的情况刚刚变了，没有用小绿瓶。请再看一眼。','info'); plotSignature = ''; render(true); return;
     }
-    try { await engine.useTonic(target.index); } catch (_) { toast('这次没有用上小绿瓶，请稍后再试。','error'); }
+    try {
+      const res = await engine.useTonic(target.index);
+      if (res && res.ok !== false) {
+        scene?.playAction?.('tonic', target.index);
+        playSound('water');
+      }
+    } catch (_) { toast('这次没有用上小绿瓶，请稍后再试。','error'); }
     plotSignature = ''; render(true);
   }
   // 2026-12-02 “全部售给药铺”先确认（用户：“全部出售草药的按钮新增一个确认环节，否则可能引发误触”）：
@@ -1340,7 +1349,7 @@
     if (!sameWindow) noteNavigation();
     setFullscreenPanel('');
     dialogKind = kind;
-    const symbols = {uproot:'hoe',tonic:'drop','sell-confirm':'gem',rich:'gem',journey:'book',arrival:'leaf',bag:'bag',alchemy:'fire',market:'gem',tools:'workshop',formations:'formation',codex:'book',guide:'leaf',settings:'gear',about:'mountain',reset:'reset',import:'upload',plots:'grid',guard:'formation',environment:'sun','farm-directory':'users','farm-history':'book'};
+    const symbols = {uproot:'hoe',tonic:'tonic','sell-confirm':'gem',rich:'gem',journey:'book',arrival:'leaf',bag:'bag',alchemy:'fire',market:'gem',tools:'workshop',formations:'formation',codex:'book',guide:'leaf',settings:'gear',about:'mountain',reset:'reset',import:'upload',plots:'grid',guard:'formation',environment:'sun','farm-directory':'users','farm-history':'book'};
     const overlines = {uproot:'刚种下可重种 · 种子钱不退',tonic:'一块田一瓶 · 等待减半','sell-confirm':'药铺回收 · 卖出后不能撤回',rich:'灵石在手 · 每分钟更新',bag:'收获入囊 · 灵石有余',alchemy:'八方灵药 · 一炉仙缘',market:'灵植丹药 · 道藏互通',tools:'精工良器 · 耕有所得',formations:'凡人四阶古阵 · 灵石护圃',codex:'草木有灵 · 五境药谱',guide:'一方灵田 · 四时有序',settings:'洞天小记 · 仙途常在',plots:'掌中一圃 · 轻点照料',guard:'以学问道 · 破阵采灵',environment:'晨昏往复 · 草木知时','farm-directory':'仙山有邻 · 草木有缘','farm-history':'一来一往 · 仙缘有记'};
     $('game-dialog').dataset.kind = kind;
     $('dialog-emblem').innerHTML = icon(symbols[kind] || 'leaf');

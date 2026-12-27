@@ -1,27 +1,52 @@
 /* 云间灵田 · 四阶护田阵法阁与阵法状态指示样式（阶段 441，2026-12-27）
  * 延承宣纸墨绿、青玉流金的美术体系，桌面与手机横竖屏皆清晰易点。 */
 
-/* 快捷栏「工坊 + 护阵」双按钮同排对齐（覆写 fullscreen.css 的单按钮 block 规则） */
+/* 快捷栏「随田 + 锄头 + 浇水壶 + 工坊 + 护阵」五枚等宽同排，与上方五株灵种精确齐列 */
 .game-app .field-quickbar {
-  width: min(468px, calc(100vw - var(--hud-left) - var(--hud-right)));
+  width: min(452px, calc(100vw - var(--hud-left) - var(--hud-right)));
 }
 .game-app .field-quickbar .farm-tools-row {
-  grid-template-columns: minmax(0, 2.75fr) minmax(118px, 1.48fr);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 5px;
+}
+.game-app .field-quickbar .farm-tools-select {
+  gap: 5px;
+}
+.game-app .field-quickbar .farm-tool {
+  gap: 5px;
+  padding: 4px 5px;
+  white-space: nowrap;
+}
+.game-app .field-quickbar .farm-tool > span {
+  align-items: center;
+  gap: 0;
+}
+.game-app .field-quickbar .farm-tool strong {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.game-app .field-quickbar .farm-tool em,
+.game-app .field-quickbar .farm-tool small {
+  display: none;
 }
 .game-app .field-quickbar .farm-tools-links {
   display: grid;
-  grid-template-columns: repeat(2, minmax(54px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
   width: 100%;
 }
 .game-app .field-quickbar .farm-tools-links .button {
-  gap: 4px;
+  gap: 5px;
   padding: 4px 5px;
   white-space: nowrap;
 }
+.game-app .field-quickbar .farm-tool > .icon,
 .game-app .field-quickbar .farm-tools-links .icon {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
 }
 .farm-formation-btn {
   position: relative;
@@ -546,6 +571,22 @@ body.spirit-decor-open .formation-hud-chip {
     padding: 4px 9px;
   }
 }
+@media (max-width: 600px) and (orientation: portrait) {
+  .game-app .field-quickbar .farm-tools-row {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 5px;
+  }
+  .game-app .field-quickbar .farm-tools-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .game-app .field-quickbar .farm-tool > .icon,
+  .game-app .field-quickbar .farm-tools-links .icon {
+    width: 21px;
+    height: 21px;
+    flex: 0 0 21px;
+  }
+}
 @media (max-height: 520px) and (orientation: landscape) {
   .game-app .field-quickbar {
     width: 150px;
@@ -554,4 +595,193 @@ body.spirit-decor-open .formation-hud-chip {
   .game-app .field-quickbar .farm-tools-links {
     display: contents;
   }
+}
+
+/* ---------- 掌天瓶（小绿瓶）倾倒浇灌特效（复刻学生端法宝展示造型，锚定灵田 3D 坐标） ---------- */
+.spirit-tonic-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 8;
+  pointer-events: none;
+  animation: tonic-stage-life 2.8s ease forwards;
+}
+.spirit-action-ripple[data-action="tonic"] {
+  z-index: 9;
+  border-color: transparent;
+  box-shadow: none;
+}
+.spirit-action-ripple[data-action="tonic"] .spirit-action-note {
+  border-color: #9ed87e;
+  background: linear-gradient(135deg, #f9ffeaFA, #e2f6d2F5);
+  color: #255a2c;
+}
+.spirit-tonic-stage .tonic-fx-aura {
+  position: absolute;
+  left: -148px;
+  top: -203px;
+  width: 146px;
+  height: 146px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(244, 255, 192, .74) 0%, rgba(160, 238, 102, .38) 38%, rgba(74, 178, 76, .12) 66%, transparent 74%);
+  animation: tonic-aura-pulse 2.8s ease-in-out forwards;
+}
+.spirit-tonic-stage .tonic-fx-bottle-wrap {
+  position: absolute;
+  left: -72px;
+  top: -124px;
+  width: 84px;
+  height: 134px;
+  /* 锚定到瓶口正中 (100/200 = 50%, 34/320 = 10.625%)，倾斜时瓶口锁定 (-30, -109) 精准接住流弧 */
+  transform-origin: 50% 10.625%;
+  filter: drop-shadow(0 6px 14px rgba(24, 72, 34, .34)) drop-shadow(0 0 18px rgba(188, 252, 114, .76));
+  animation: tonic-bottle-pour 2.8s cubic-bezier(.32, .05, .24, 1) forwards;
+}
+.spirit-tonic-stage .tonic-fx-bottle {
+  display: block;
+  overflow: visible;
+}
+.spirit-tonic-stage .tonic-fx-cap {
+  transform-origin: 100px 24px;
+  animation: tonic-cap-float 2.8s ease-in-out forwards;
+}
+.spirit-tonic-stage .tonic-fx-mouth-glow {
+  opacity: 0;
+  transform-origin: 100px 33px;
+  animation: tonic-mouth-glow 2.8s ease-in-out forwards;
+}
+.spirit-tonic-stage .tonic-fx-stream {
+  position: absolute;
+  left: -90px;
+  top: -170px;
+  overflow: visible;
+  filter: drop-shadow(0 0 8px rgba(176, 252, 108, .88));
+}
+.spirit-tonic-stage .tonic-fx-arc,
+.spirit-tonic-stage .tonic-fx-arc-glow,
+.spirit-tonic-stage .tonic-fx-arc-core {
+  stroke-dasharray: 112;
+  stroke-dashoffset: 112;
+  animation: tonic-stream-flow 2.8s ease-in-out forwards;
+}
+.spirit-tonic-stage .tonic-fx-ripple {
+  opacity: 0;
+  transform-origin: 91px 138px;
+  animation: tonic-ripple-ring 1.15s ease-out infinite;
+}
+.spirit-tonic-stage .tonic-fx-ripple.r1 { animation-delay: .52s; }
+.spirit-tonic-stage .tonic-fx-ripple.r2 { animation-delay: .96s; }
+.spirit-tonic-stage .tonic-fx-bead {
+  opacity: 0;
+  animation: tonic-bead-fall .52s ease-in infinite;
+}
+.spirit-tonic-stage .tonic-fx-bead.b1 { animation-delay: .46s; }
+.spirit-tonic-stage .tonic-fx-bead.b2 { animation-delay: .64s; }
+.spirit-tonic-stage .tonic-fx-bead.b3 { animation-delay: .82s; }
+.spirit-tonic-stage .tonic-fx-spark {
+  opacity: 0;
+  animation: tonic-spark-rise 1.0s ease-out infinite;
+}
+.spirit-tonic-stage .tonic-fx-spark.s1 { animation-delay: .54s; }
+.spirit-tonic-stage .tonic-fx-spark.s2 { animation-delay: .72s; }
+.spirit-tonic-stage .tonic-fx-spark.s3 { animation-delay: .90s; }
+.spirit-tonic-stage .tonic-fx-spark.s4 { animation-delay: 1.06s; }
+.spirit-tonic-stage .tonic-fx-ground-glow {
+  position: absolute;
+  left: -49px;
+  top: -54px;
+  width: 100px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(238, 255, 174, .72) 0%, rgba(126, 224, 96, .38) 52%, transparent 76%);
+  opacity: 0;
+  animation: tonic-ground-bloom 2.8s ease-out forwards;
+}
+.spirit-tonic-stage.is-reduced {
+  animation-duration: .85s;
+}
+.spirit-tonic-stage.is-reduced .tonic-fx-bottle-wrap {
+  animation: none;
+  transform: translate(0, 0) scale(1.02) rotate(116deg);
+}
+.spirit-tonic-stage.is-reduced .tonic-fx-cap {
+  animation: none;
+  transform: translate(-84px, -10px) rotate(-112deg);
+}
+.spirit-tonic-stage.is-reduced .tonic-fx-mouth-glow {
+  animation: none;
+  opacity: .92;
+}
+.spirit-tonic-stage.is-reduced .tonic-fx-arc,
+.spirit-tonic-stage.is-reduced .tonic-fx-arc-glow,
+.spirit-tonic-stage.is-reduced .tonic-fx-arc-core {
+  animation: none;
+  stroke-dashoffset: 0;
+}
+.spirit-tonic-stage.is-reduced .tonic-fx-ground-glow {
+  animation: none;
+  opacity: .85;
+}
+@keyframes tonic-stage-life {
+  0%   { opacity: 0; }
+  8%   { opacity: 1; }
+  86%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes tonic-aura-pulse {
+  0%   { opacity: 0; transform: scale(.55); }
+  16%  { opacity: .88; transform: scale(1.04); }
+  52%  { opacity: 1; transform: scale(1.12); }
+  82%  { opacity: .7; transform: scale(1); }
+  100% { opacity: 0; transform: scale(.75); }
+}
+@keyframes tonic-bottle-pour {
+  0%   { opacity: 0; transform: translate(-32px, -62px) scale(.46) rotate(-16deg); }
+  10%  { opacity: 1; transform: translate(-24px, -44px) scale(1) rotate(-10deg); }
+  20%  { opacity: 1; transform: translate(0px, 0px) scale(1.02) rotate(116deg); }
+  48%  { opacity: 1; transform: translate(1px, -3px) scale(1.03) rotate(120deg); }
+  76%  { opacity: 1; transform: translate(0px, 0px) scale(1.01) rotate(115deg); }
+  90%  { opacity: 1; transform: translate(-24px, -48px) scale(.96) rotate(-8deg); }
+  100% { opacity: 0; transform: translate(-30px, -74px) scale(.56) rotate(-16deg); }
+}
+@keyframes tonic-cap-float {
+  0%, 6%   { transform: translate(0px, 0px) rotate(0deg); }
+  13%      { transform: translate(-10px, -34px) rotate(-16deg); }
+  22%, 75% { transform: translate(-84px, -10px) rotate(-112deg); }
+  88%, 100%{ transform: translate(0px, 0px) rotate(0deg); }
+}
+@keyframes tonic-mouth-glow {
+  0%, 16%  { opacity: 0; transform: scale(.4); }
+  24%, 74% { opacity: .95; transform: scale(1.12); }
+  84%, 100%{ opacity: 0; transform: scale(.4); }
+}
+@keyframes tonic-stream-flow {
+  0%, 17%  { opacity: 0; stroke-dashoffset: 112; }
+  24%      { opacity: 1; stroke-dashoffset: 0; }
+  74%      { opacity: 1; stroke-dashoffset: 0; }
+  83%, 100%{ opacity: 0; stroke-dashoffset: -112; }
+}
+@keyframes tonic-ripple-ring {
+  0%   { opacity: 0; transform: scale(.35); }
+  22%  { opacity: .88; transform: scale(.85); }
+  100% { opacity: 0; transform: scale(2.15); }
+}
+@keyframes tonic-bead-fall {
+  0%   { opacity: 0; transform: translate(-6px, -10px) scale(.6); }
+  24%  { opacity: 1; transform: translate(0, 0) scale(1.06); }
+  85%  { opacity: .92; transform: translate(4px, 22px) scale(.92); }
+  100% { opacity: 0; transform: translate(5px, 30px) scale(.38); }
+}
+@keyframes tonic-spark-rise {
+  0%   { opacity: 0; transform: translateY(10px) scale(.5); }
+  30%  { opacity: 1; transform: translateY(-4px) scale(1.12); }
+  100% { opacity: 0; transform: translateY(-34px) scale(.35); }
+}
+@keyframes tonic-ground-bloom {
+  0%, 18%  { opacity: 0; transform: scale(.45); }
+  36%      { opacity: .96; transform: scale(1.06); }
+  78%      { opacity: .82; transform: scale(1.18); }
+  100%     { opacity: 0; transform: scale(1.36); }
 }

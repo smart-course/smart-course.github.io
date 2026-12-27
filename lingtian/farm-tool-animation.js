@@ -12,13 +12,14 @@
     if (!T || !parent) return { playBatch() { return false; }, update() { return false; }, clear() {}, dispose() {}, get active() { return false; } };
     const lowDetail = !!options.lowDetail, reduced = !!options.reducedMotion;
     const positions = options.plotPositions || [];
-    const YAW = .38, CAN_SCALE = 1.28, HOE_SCALE = 1.10;
+    const YAW = .38, CAN_SCALE = 1.28, HOE_SCALE = 1.10, BOTTLE_SCALE = 1.66;
+    const NOOP_RAYCAST = function () {};
     const HOE_RAISED_ANGLE = -1.30, HOE_CONTACT_ANGLE = -.62, HOE_SCRAPE_ANGLE = -.49;
     const HOE_SURFACE_OFFSET = .02;
     const root = new T.Group();
     root.name = 'spirit-farm-tool-animation'; root.visible = false; parent.add(root);
     const models = new Map(), geometries = new Set(), materials = new Set();
-    const drops = [], debris = [], rings = [];
+    const drops = [], tonicDrops = [], tonicMotes = [], debris = [], rings = [];
     const point = new T.Vector3(), offset = new T.Vector3(), nozzle = new T.Vector3();
     const direction = new T.Vector3(), tangent = new T.Vector3(), up = new T.Vector3(0, 1, 0);
     const tip = new T.Vector3(), target = new T.Vector3(), anchor = new T.Vector3();
@@ -30,7 +31,7 @@
     function material(value) { materials.add(value); return value; }
     function mesh(shape, surface, name) {
       const value = new T.Mesh(shape, surface);
-      value.name = name; value.castShadow = false; value.receiveShadow = false;
+      value.name = name; value.castShadow = false; value.receiveShadow = false; value.raycast = NOOP_RAYCAST;
       value.visible = false; root.add(value); return value;
     }
     function invoke(callback, ...args) {
@@ -48,6 +49,25 @@
         node: mesh(bead, i % 5 ? water : pearl, 'spring-droplet'),
         source: new T.Vector3(), control: new T.Vector3(), destination: new T.Vector3(),
         phase: i / count, cycle: -1, radius: .027 + (i % 4) * .005,
+      });
+      // 掌天瓶专属：温润莹亮的青金掌天绿液珠＋旋升青金灵屑
+      const elixirJade = material(new T.MeshStandardMaterial({ color: 0x9ef46a, roughness: .14, metalness: .06,
+        emissive: 0x62dc4c, emissiveIntensity: .65, transparent: true, opacity: .94, depthWrite: false }));
+      const elixirGold = material(new T.MeshBasicMaterial({ color: 0xf7ffc8, transparent: true, opacity: .96, depthWrite: false }));
+      const tCount = lowDetail ? 12 : 20;
+      for (let i = 0; i < tCount; i++) tonicDrops.push({
+        node: mesh(bead, i % 4 === 0 ? elixirGold : elixirJade, 'tonic-elixir-drop'),
+        source: new T.Vector3(), control: new T.Vector3(), destination: new T.Vector3(),
+        phase: i / tCount, cycle: -1, radius: .038 + (i % 3) * .008,
+      });
+      const moteCount = lowDetail ? 10 : 18;
+      for (let i = 0; i < moteCount; i++) tonicMotes.push({
+        node: mesh(bead, i % 3 === 0 ? elixirGold : elixirJade, 'tonic-spirit-mote'),
+        angle: (i / moteCount) * Math.PI * 2,
+        radius: .28 + (i % 5) * .16,
+        speed: .75 + (i % 4) * .22,
+        phase: fraction(i * .61803398875),
+        size: .022 + (i % 3) * .009,
       });
       const clod = geometry(new T.IcosahedronGeometry(1, 0));
       const leafShape = new T.Shape();
@@ -83,16 +103,21 @@
         if (typeof global.createSpiritFarmToolAssets !== 'function') return null;
         assets = global.createSpiritFarmToolAssets({ THREE: T, lowDetail });
       }
-      const key = `${kind}:${level}`;
+      const key = kind === 'tonic' ? 'tonic:1' : `${kind}:${level}`;
       if (!models.has(key)) {
-        const value = kind === 'water' ? assets.createWateringCan(level) : assets.createHoe(level);
-        if (!value?.group || !(kind === 'water' ? value.spout : value.bladeTip)?.isVector3) return null;
+        const value = kind === 'tonic'
+          ? (typeof assets.createTonicBottle === 'function' ? assets.createTonicBottle() : null)
+          : kind === 'water' ? assets.createWateringCan(level) : assets.createHoe(level);
+        if (!value?.group || !(kind === 'clear' ? value.bladeTip : value.spout)?.isVector3) return null;
+        value.group.traverse(o => { if (o.isMesh) o.raycast = NOOP_RAYCAST; });
         value.group.visible = false; root.add(value.group); models.set(key, value);
       }
       return models.get(key);
     }
     function hideEffects() {
       drops.forEach(drop => { drop.node.visible = false; drop.cycle = -1; });
+      tonicDrops.forEach(drop => { drop.node.visible = false; drop.cycle = -1; });
+      tonicMotes.forEach(mote => { mote.node.visible = false; });
       debris.forEach(piece => { piece.node.visible = false; });
       rings.forEach(ring => { ring.visible = false; });
       if (tuft) tuft.visible = false;
@@ -109,7 +134,7 @@
       clear(); invoke(options.onComplete, kind);
     }
     function playBatch(kind, indices, level = 1, timing = {}) {
-      if (disposed || (kind !== 'water' && kind !== 'clear') || !Array.isArray(indices)) return false;
+      if (disposed || (kind !== 'water' && kind !== 'clear' && kind !== 'tonic') || !Array.isArray(indices)) return false;
       const valid = [...new Set(indices)].filter(index => Number.isInteger(index) && positions[index]
         && [positions[index].x, positions[index].y, positions[index].z].every(Number.isFinite)).slice(0, 5);
       if (!valid.length) return false;
@@ -121,12 +146,14 @@
       // its impact together, instead of queueing five long, blocking strokes.
       const preview = Number.isFinite(timing.duration), previewDuration = Math.max(200,Math.min(900,timing.duration || 0));
       const steps = (preview ? valid.slice(0,1) : valid).map((index, order) => {
-        const duration = preview ? previewDuration : kind === 'water' ? order ? 780 : 1500 : order ? 660 : 1200;
+        const duration = preview ? previewDuration
+          : kind === 'tonic' ? 2750
+          : kind === 'water' ? (order ? 780 : 1500) : (order ? 660 : 1200);
         const step = { index, point: positions[index].clone(), start: total, duration, notified: false };
         step.point.y -= .08; total += duration; return step;
       });
       batch = { kind, level: tier, steps, linked:preview ? valid : [], total:preview ? total : reduced ? 650 : total };
-      root.visible = true; model.group.visible = true;
+      root.visible = true; model.group.visible = kind !== 'tonic';
       root.userData.kind = kind; root.userData.plotIndex = steps[0].index;
       needsPaint = true; return true;
     }
@@ -248,10 +275,79 @@
         ring.material.opacity = .28 * (1 - t / .8);
       }
     }
+    function placeTonicBottle(step, progress, order) {
+      // 3D 土壤灵液落点与旋升灵屑定位（瓶身主体由 scene.js 的高精 Retina 掌天瓶矢量层同步呈现，避免双瓶叠影）
+      model.group.visible = false;
+      anchor.copy(step.point);
+      offset.set(-.62, 1.52, .10).applyEuler(yaw);
+      nozzle.copy(anchor).add(offset);
+      direction.set(.58, -.78, -.08).applyEuler(yaw).normalize();
+    }
+    function pourTonic(step, elapsed) {
+      const start = step.duration * .18, end = step.duration * .76, flight = step.duration * .24;
+      const since = elapsed - start;
+      for (let i = 0; i < tonicDrops.length; i++) {
+        const drop = tonicDrops[i], launch = drop.phase * flight;
+        const available = Math.floor((end - start - launch) / flight);
+        const cycle = Math.min(available, Math.floor((since - launch) / flight));
+        const age = since - launch - cycle * flight;
+        if (since < launch || cycle < 0 || age < 0 || age >= flight) { drop.node.visible = false; continue; }
+        if (drop.cycle !== cycle) {
+          drop.cycle = cycle; drop.source.copy(nozzle);
+          drop.control.copy(nozzle).addScaledVector(direction, .36);
+          drop.control.y -= .08;
+          const angle = (i * 2.39996323 + cycle * .88), radius = .05 + (i % 5) * .055;
+          drop.destination.copy(step.point);
+          drop.destination.x += Math.cos(angle) * radius;
+          drop.destination.z += Math.sin(angle) * radius;
+          drop.destination.y += .04;
+        }
+        const t = age / flight, a = 1 - t;
+        drop.node.position.copy(drop.source).multiplyScalar(a * a)
+          .addScaledVector(drop.control, 2 * a * t).addScaledVector(drop.destination, t * t);
+        tangent.subVectors(drop.control, drop.source).multiplyScalar(a)
+          .addScaledVector(point.subVectors(drop.destination, drop.control), t).normalize();
+        drop.node.quaternion.setFromUnitVectors(up, tangent);
+        const size = drop.radius * Math.min(1, t * 8 + .35) * Math.min(1, (1 - t) * 7 + .20);
+        drop.node.scale.set(size, size * (1.75 + t * .65), size);
+        drop.node.visible = true;
+      }
+      // 灵液落地后：田面青金双色莲漪与旋升青金光屑（呼应法宝掌天瓶灵雾光点）
+      const splashStart = start + flight * .65;
+      const waveLife = step.duration * .28, splashCount = lowDetail ? 3 : 4;
+      for (let i = 0; i < rings.length; i++) {
+        const ring = rings[i], age = elapsed - splashStart - i * waveLife / splashCount;
+        if (i >= splashCount || age < 0 || elapsed > end + flight * 1.1) { ring.visible = false; continue; }
+        const t = fraction(age / waveLife), radius = .10 + t * .72;
+        ring.position.copy(step.point); ring.position.y += .030 + i * .004;
+        ring.scale.setScalar(radius);
+        ring.material.color.setHex(i % 2 === 0 ? 0x9cf068 : 0xf4e48e);
+        ring.material.opacity = .52 * (1 - t);
+        ring.visible = true;
+      }
+      const moteStart = start + flight * .55, moteEnd = step.duration * .96;
+      const moteEnv = elapsed > moteStart && elapsed < moteEnd ? Math.sin(((elapsed - moteStart) / (moteEnd - moteStart)) * Math.PI) : 0;
+      for (let i = 0; i < tonicMotes.length; i++) {
+        const m = tonicMotes[i];
+        if (moteEnv <= .01) { m.node.visible = false; continue; }
+        const mt = fraction(((elapsed - moteStart) / (step.duration * .46)) * m.speed + m.phase);
+        const a = m.angle + mt * 2.2;
+        const r = m.radius * (1 - mt * .35);
+        m.node.position.set(step.point.x + Math.cos(a) * r, step.point.y + .06 + mt * 1.45, step.point.z + Math.sin(a) * r);
+        const sc = m.size * Math.sin(mt * Math.PI) * Math.min(1, moteEnv * 1.5);
+        m.node.scale.setScalar(Math.max(.004, sc));
+        m.node.visible = sc > .004;
+      }
+    }
     function stillAcknowledgement(elapsed) {
       const step = batch.steps[0];
-      model.group.scale.setScalar(batch.kind === 'water' ? CAN_SCALE : HOE_SCALE);
-      if (batch.kind === 'water') {
+      model.group.scale.setScalar(batch.kind === 'tonic' ? BOTTLE_SCALE : batch.kind === 'water' ? CAN_SCALE : HOE_SCALE);
+      if (batch.kind === 'tonic') {
+        offset.set(-.82, 1.72, .14).applyEuler(yaw);
+        model.group.position.copy(step.point).add(offset); model.group.rotation.set(.08, YAW, -1.75);
+        if (model.cap) { model.cap.position.set(-.16, .54, .06); model.cap.rotation.set(.2, .5, .45); }
+        if (model.auraRing?.material) model.auraRing.material.opacity = .36;
+      } else if (batch.kind === 'water') {
         offset.set(-1.08, 1.55, .18).applyEuler(yaw);
         model.group.position.copy(step.point).add(offset); model.group.rotation.set(0, YAW, -.18);
       } else {
@@ -263,8 +359,9 @@
         const item = batch.steps[i], ring = rings[i];
         if (elapsed >= 120) impact(item);
         ring.visible = elapsed >= 120;
-        ring.position.copy(item.point); ring.position.y += .025; ring.scale.setScalar(.54);
-        ring.material.color.setHex(batch.kind === 'water' ? 0xc9ede1 : 0xd6bc82); ring.material.opacity = .20;
+        ring.position.copy(item.point); ring.position.y += .025; ring.scale.setScalar(batch.kind === 'tonic' ? .68 : .54);
+        ring.material.color.setHex(batch.kind === 'tonic' ? 0x9cf068 : batch.kind === 'water' ? 0xc9ede1 : 0xd6bc82);
+        ring.material.opacity = batch.kind === 'tonic' ? .38 : .20;
       }
     }
     function update(nowMs) {
@@ -281,9 +378,10 @@
       if (stepIndex !== order) { hideEffects(); stepIndex = order; root.userData.plotIndex = batch.steps[order].index; }
       const step = batch.steps[order], local = elapsed - step.start, progress = clamp(local / step.duration);
       // Catch a skipped render tick without repeating a plot's acknowledgement.
-      const at = batch.kind === 'water' ? .27 : .47;
+      const at = batch.kind === 'tonic' ? .22 : batch.kind === 'water' ? .27 : .47;
       for (let i = 0; i <= order; i++) if (elapsed >= batch.steps[i].start + batch.steps[i].duration * at) impact(batch.steps[i]);
-      if (batch.kind === 'water') { placeCan(step, progress, order); spray(step, local); }
+      if (batch.kind === 'tonic') { placeTonicBottle(step, progress, order); pourTonic(step, local); }
+      else if (batch.kind === 'water') { placeCan(step, progress, order); spray(step, local); }
       else { placeHoe(step, progress, order); earthFlecks(step, local); }
       return true;
     }
@@ -292,7 +390,7 @@
       clear(); disposed = true; root.removeFromParent();
       geometries.forEach(value => value.dispose()); materials.forEach(value => value.dispose());
       assets?.dispose(); assets = null; geometries.clear(); materials.clear(); models.clear();
-      drops.length = 0; debris.length = 0; rings.length = 0; tuft = null;
+      drops.length = 0; tonicDrops.length = 0; tonicMotes.length = 0; debris.length = 0; rings.length = 0; tuft = null;
     }
     return { playBatch, update, clear, dispose, get active() { return !!batch && !disposed; } };
   };
