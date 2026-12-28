@@ -8210,6 +8210,7 @@
       : (gradebook && gradebook.getFreezeState().effective ? gradebook.getFreezeState().cutoffMs : 0);
     const rooms = (await backend.fetchAll('classrooms', { course: course.slug })).filter((room) => sameClass(room, state.klass));
     const roomUnit = new Map(rooms.map((room) => [String(room.id), room.chapter]));
+    const roomCreatedAt = new Map(rooms.map((room) => [String(room.id), millis(room.created_at) || 0]));
     const reviewRoom = new Set(rooms.filter((room) => room.danmaku === 'review').map((room) => String(room.id)));   // 审核模式：只算已通过的
     // 政经另读 choices（2026-12-03 阶段 370）：全屏游戏小资料闯关题的作答，新课堂计入作答完成／正确（withTk、legacyGame）
     const kinds = CONCEPT ? ['checkins', 'homework', 'danmaku', 'choices'] : ['checkins', 'choices', 'answers', 'danmaku'];
@@ -8254,9 +8255,21 @@
       }
       docs[kind] = filtered;
     });
+    // 教师课后补结算的课堂活动奖励（如攻防战、辩论赛、沙盘、猜词、PK 等）：只要该堂课原本在封榜前开课，
+    // 即使老师在封榜之后才点“揭晓／发奖”，也按该堂课的开课时间认定，避免回溯封榜误切全队奖励；
+    // 学生个人触发类（week/mood/reflect/feedback/puzzle/rush/quest/adopt）仍严格按奖励写入时间 <= 封榜时间拦截。
+    const TEACHER_CLASS_BONUS = new Set(['qbattle', 'debate', 'biz', 'wordgame', 'pk', 'timeline', 'discuss', 'team']);
+    const bonusBeforeFreeze = (doc) => {
+      if (!freezeCutoff) return true;
+      const at = serverAt(doc);
+      if (!at || at <= freezeCutoff) return true;
+      if (!TEACHER_CLASS_BONUS.has(String(doc.kind || ''))) return false;
+      const roomAt = roomCreatedAt.get(String(doc.classroom)) || 0;
+      return Boolean(roomAt && roomAt <= freezeCutoff);
+    };
     const gameBonus = new Map();
     const gameKinds = new Map();   // 学号 → { 种类: 修为 }（2026-12-03：修为表“额外加分”悬停明细、导出用）
-    bonusRows.filter((doc) => roomUnit.has(String(doc.classroom)) && beforeFreeze(doc))
+    bonusRows.filter((doc) => roomUnit.has(String(doc.classroom)) && bonusBeforeFreeze(doc))
       .forEach((doc) => {
         const key = sidKey(doc.sid);
         gameBonus.set(key, (gameBonus.get(key) || 0) + (Number(doc.points) || 0));

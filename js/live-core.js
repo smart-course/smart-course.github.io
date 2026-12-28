@@ -4183,8 +4183,17 @@
           read('practice').filter((l) => l.course === room.course && (Number(l.class_id) || 0) === classId && Number(l.points) > 0 && beforeFreeze(ts(l))).forEach((l) => {
             addDayPts(sidKey(l.sid), l.day || dayOf(ts(l)), 'prac', Number(l.points) || 0);
           });
-          read('bonus').filter((b) => inQRooms(b) && Number(b.points) > 0 && beforeFreeze(ts(b))).forEach((b) => {
-            addDayPts(sidKey(b.sid), b.day || dayOf(ts(b)), 'game', Number(b.points) || 0);
+          const teacherClassBonus = new Set(['qbattle', 'debate', 'biz', 'wordgame', 'pk', 'timeline', 'discuss', 'team']);
+          read('bonus').filter((b) => {
+            if (!inRooms(b) || !(Number(b.points) > 0)) return false;
+            if (beforeFreeze(ts(b))) return true;
+            if (!teacherClassBonus.has(String(b.kind || ''))) return false;
+            const r = roomById.get(String(b.classroom));
+            return Boolean(r && r.created_at && beforeFreeze(r.created_at));
+          }).forEach((b) => {
+            const r = roomById.get(String(b.classroom));
+            const day = !beforeFreeze(ts(b)) && r && r.created_at ? dayOf(r.created_at) : (b.day || dayOf(ts(b)));
+            addDayPts(sidKey(b.sid), day, 'game', Number(b.points) || 0);
           });
           read('lt_awards').filter((q) => q.course === room.course && (Number(q.class_id) || 0) === classId && Number(q.points) > 0 && beforeFreeze(ts(q))).forEach((q) => {
             addDayPts(sidKey(q.sid), q.day || dayOf(ts(q)), 'lt', Number(q.points) || 0);
