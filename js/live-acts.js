@@ -43,7 +43,7 @@
   // 闯关（2026-11-26 各自计时）：老师“启动闯关”后马上开放（不再统一倒计时 5 秒），学生自己点“参与闯关”，时长从各人进场算起
   const PE = config.kind === 'concept-html';   // 政经（一个课堂一个案例）：2026-12-03 起也有小资料分析闯关、机制图闯关
   const QUEST = PE ? { delay: 0, minutes: [5, 6, 8, 10], pick: 6, points: 5 } : { delay: 0, minutes: [7, 8, 10], pick: 7, points: 5 };
-  const HERE = PE ? '本案例' : '本章';
+  const HERE = PE && config.course !== 'judicial-finance' ? '本案例' : '本章';
   const clock = (secs) => `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
   const span = (ms) => { const sec = Math.max(1, Math.round((Number(ms) || 0) / 1000)); return sec >= 60 ? `${Math.floor(sec / 60)} 分 ${sec % 60} 秒` : `${sec} 秒`; };   // 用时（闯关排名用）
   // 按钮图标（线条图，不用表情符号：各家系统上的表情符号样子不一）

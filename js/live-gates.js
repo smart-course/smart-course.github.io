@@ -322,7 +322,7 @@
       row.insertAdjacentHTML('afterbegin', `<button type="button" class="is-main" data-gate-go><span class="gate-ico">${FLAG}</span>开始${esc(NAME[t.kind])}</button><button type="button" class="is-undo" data-gate-undo hidden>${UNDO}收起，重新开始</button>`);
       row.insertAdjacentHTML('beforeend', '<span class="gate-state" data-gate-state role="status"></span>');
       row.insertAdjacentHTML('afterend', `<details class="gate-tip"><summary>说明</summary><p class="gate-note">点“开始”以前，${esc(STUDENT[t.kind])}收起，只显示“等老师开始”；点了以后马上显示。`
-        + (t.kind === 'biz' ? '点“打开经营大屏”，在大屏上一步一步主持：选角色、组内商量、代表投票、第一轮结果、突发事件、结算复盘。</p></details>'
+        + (t.kind === 'biz' ? '点“打开 2.5D 经营大屏”（或“🔊 语音讲规则”），在等距沙盘上一步一步主持：选角商量 → 四季度跨期建设与突发事件 → 全班季度理解题 → 百分制总评与修为复盘（亦支持无学生试讲推演）。</p></details>'
           : '学生在自己的页面上闯关（不计修为）；点“打开闯关大屏”，在大屏上看在闯和通关的人数，再一步一步揭晓机制图和每个箭头的道理。</p></details>'));
     } else {
       bar = document.createElement('div');
@@ -348,7 +348,7 @@
       go.disabled = busy || !room || Boolean(off);
       undo.disabled = busy || !room;
       state.dataset.tone = off || !room ? 'warn' : on ? 'on' : 'idle';
-      state.textContent = off || (!room ? `当前课堂不是本${config.kind === 'concept-html' ? '案例' : '章'}（或没有登录教师工作台）：先在工作台发布本${config.kind === 'concept-html' ? '案例' : '章'}课堂，再刷新本页。`
+      state.textContent = off || (!room ? `当前课堂不是本${config.kind === 'concept-html' && config.course !== 'judicial-finance' ? '案例' : '章'}（或没有登录教师工作台）：先在工作台发布本${config.kind === 'concept-html' && config.course !== 'judicial-finance' ? '案例' : '章'}课堂，再刷新本页。`
         : on ? `进行中 · ${hhmm(at)} 开始，学生页已显示${NAME[t.kind]}` : '未开始 · 学生页只显示“等老师开始”');
     };
     const take = (res) => { const started = (res && res.started) || {}; at = started[key] || ''; };
@@ -438,7 +438,7 @@
       c.go.disabled = Boolean(busy) || !room || can !== true || other;
       c.undo.disabled = Boolean(busy) || !room || other;
       c.state.dataset.tone = !room || can === false || other ? 'warn' : at ? 'on' : 'idle';
-      c.state.textContent = !room ? `当前课堂不是本${config.kind === 'concept-html' ? '案例' : '章'}（或没有登录教师工作台）：先在工作台发布本${config.kind === 'concept-html' ? '案例' : '章'}课堂，再刷新本页。`
+      c.state.textContent = !room ? `当前课堂不是本${config.kind === 'concept-html' && config.course !== 'judicial-finance' ? '案例' : '章'}（或没有登录教师工作台）：先在工作台发布本${config.kind === 'concept-html' && config.course !== 'judicial-finance' ? '案例' : '章'}课堂，再刷新本页。`
         : other ? `这道题属于案例 ${c.caseNo}，当前课堂是案例 ${String(room.case_no).padStart(2, '0')}：在工作台发布案例 ${c.caseNo} 的课堂以后才能开放。`
         : can === false ? `后台还没有“开放作答”：请先在云开发 SQL 编辑器执行 ${DMQ_SQL}（执行以前学生页照原样能发）。`
           : busy === c.key ? '正在处理……' : at ? `已开放 · ${hhmm(at)} 起学生可以发送` : '未开放 · 学生页这道题还不能发送';

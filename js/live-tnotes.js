@@ -30,7 +30,7 @@
   const SQL = 'tools/cloudbase-pg-20261204-试讲复原与教师备注.sql';
   const PREFIX = `classlive-tnote:${config.course}:`;
   const KEY = PREFIX + unit;
-  const COURSE_NAME = { 'xjp-economy': '习近平经济思想概论', 'political-economy': '马克思主义政治经济学' }[config.course] || config.course;
+  const COURSE_NAME = { 'xjp-economy': '习近平经济思想概论', 'political-economy': '马克思主义政治经济学', 'judicial-finance': '司法金融案例与法律文书撰写' }[config.course] || config.course;
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const textOf = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');

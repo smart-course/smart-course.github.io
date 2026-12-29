@@ -1547,7 +1547,7 @@
   });
 
   const unit = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})\.html$/) || [])[1];
-  const HERE = config.kind === 'session-html' ? '本次课' : config.kind === 'concept-html' ? '本案例' : '本章';
+  const HERE = config.kind === 'session-html' ? '本次课' : (config.kind === 'concept-html' && config.course !== 'judicial-finance') ? '本案例' : '本章';
   // 不再显示原来课堂的弹幕（当前课堂换到了别的案例／章节）：撤下流动的弹幕，清空循环和弹幕墙
   function dropRoom() {
     pool.length = 0;

@@ -24,7 +24,7 @@
   try { backend = window.ClassLive.create(config); } catch (error) { return; }
 
   const unit = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})\.html$/) || [])[1];
-  const HERE = config.kind === 'concept-html' ? '本案例' : '本章';
+  const HERE = config.kind === 'concept-html' && config.course !== 'judicial-finance' ? '本案例' : '本章';
   const ROOM_MS = 15000;
   const MIN_KEY = 'classlive-room-bar-min';
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -469,8 +469,9 @@
     const page = document.body.dataset;
     const prefixes = [`case-selfcheck:${location.pathname}:`];
     if (page.sourceId) {
-      prefixes.push(`political-economy-concept-${page.sourceId}-${page.mode || 'lecture'}-`,
-        `political-economy-case-${page.sourceId}-`, `political-economy-activities-${page.sourceId}-`);
+      const courseSlug = config.course || 'political-economy';
+      prefixes.push(`${courseSlug}-concept-${page.sourceId}-${page.mode || 'lecture'}-`,
+        `${courseSlug}-case-${page.sourceId}-`, `${courseSlug}-activities-${page.sourceId}-`);
     }
     const keys = [];
     try {

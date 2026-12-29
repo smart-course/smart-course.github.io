@@ -217,6 +217,7 @@
     /^practice:/, /^case-selfcheck:/, /^xjp-reflect:/,    // 习经章节页的练习、自测、反思草稿
     /^xjp-mechquest/, /^mq\d+$/,                          // 习经机制图闯关的进度
     /^political-economy-(activities|concept|practice)-/, // 政经章节页的作答、活动、练习
+    /^judicial-finance-(activities|concept|practice)-/,  // 司法金融案例章节页的作答、活动、练习
     /^classlive-practice-(say|recall)/,                   // 课后练习场的草稿、复习进度
     /^fim-(locked|draft):/,                               // 两门研究生课：已递交记号、没递交的草稿
     /^classlive-(liked|feedback|xl-award|roster-no|realm|sect-gate|ascend):/, /^classlive-offline-student$/,   // 这位同学的点赞、建议条数、修为缓存等

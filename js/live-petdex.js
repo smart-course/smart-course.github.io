@@ -17,7 +17,7 @@
   'use strict';
   const config = window.CLASS_LIVE_CONFIG;
   if (!config || config.provider === 'off' || config.provider === 'offline') return;
-  if (!['political-economy', 'xjp-economy'].includes(config.course) || window.ClassPetDex) return;
+  if (!['political-economy', 'xjp-economy', 'judicial-finance'].includes(config.course) || window.ClassPetDex) return;
 
   const ART_JS = '/lingtian/pet-art/pet-art.js';
   const CORE_JS = '/lingtian/lingpets/pets/pet-core.js';

@@ -50,6 +50,7 @@
   if (!Live || !config.provider || config.provider === 'off' || config.provider === 'offline') return;
   const COURSES = {
     'political-economy': { short: '政治经济学', title: '马克思主义政治经济学', review: '理论知识点总结', unitWord: '案例' },
+    'judicial-finance': { short: '司法金融', title: '司法金融案例与法律文书撰写', review: '理论知识点总结', unitWord: '章' },
     'xjp-economy': { short: '习近平经济思想概论', title: '习近平经济思想概论', review: '理论知识点总结', unitWord: '章' },
     'fin-markets': { short: '金融机构与市场', title: '金融机构与市场', review: '', unitWord: '次课' },
     'fin-ethics': { short: '金融伦理与项目实操', title: '金融伦理与项目实操', review: '', unitWord: '次课' },
@@ -69,7 +70,7 @@
   if (!HOME && !REVIEW && !GRAPH && !CLASS) return;
   const PAGE = GRAPH ? 'graph' : REVIEW ? 'review' : 'class';   // 笔记上的 page
   const titleOf = (page, c) => (page === 'graph' ? '知识图谱' : (COURSES[c] || {}).review || '');
-  const PE = course === 'political-economy';
+  const PE = course === 'political-economy' || course === 'judicial-finance';
   const PREVIEW = !HOME && Number(new URLSearchParams(location.search).get('preview')) > 0;   // 学生版测试页（老师以“王不凡”身份看）
   const OVERLAY = !HOME && /^\/teacher\//.test(location.pathname);   // 课堂完整版（投屏页）、教师端的图谱和总结：老师自己的笔记（阶段 390、396）
   const TRIAL = OVERLAY && Boolean(window.ClassTrial && window.ClassTrial.on);   // 试讲中：不连云端
@@ -93,14 +94,16 @@
   const idle = (fn, wait = 1500) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: wait }) : setTimeout(fn, 200));
   const CN = '零一二三四五六七八九';
   const cnNum = (n) => (n <= 10 ? (n === 10 ? '十' : CN[n]) : n < 20 ? `十${CN[n - 10]}` : `${CN[Math.floor(n / 10)]}十${n % 10 ? CN[n % 10] : ''}`);
-  const unitName = (u) => {
+  const unitName = (u, c) => {
     const s = String(u || '');
     if (/^mid\d\d$/.test(s)) return '期中经营模拟';
     const ls = s.match(/^ls(\d\d)$/);
     if (ls) return `第${Number(ls[1])}次课`;
     const m = s.match(/^(ch|case)(\d\d)$/);
     if (!m) return s;
-    return m[1] === 'ch' ? (Number(m[2]) === 0 ? '导论' : `第${cnNum(Number(m[2]))}章`) : `案例${m[2]}`;
+    if (m[1] === 'ch') return Number(m[2]) === 0 ? '导论' : `第${cnNum(Number(m[2]))}章`;
+    const uw = (COURSES[c || course] || {}).unitWord;
+    return uw === '章' ? `第${m[2]}章` : `案例${m[2]}`;
   };
   const unitOrder = (u) => { const m = String(u || '').match(/(\d+)/); return m ? Number(m[1]) : 999; };
 
@@ -1296,7 +1299,7 @@
   function sourceText(n, withCourse = true) {
     const s = (n.data && n.data.src) || {};
     const review = n.page !== 'class';
-    return [withCourse ? s.c || (COURSES[n.course || course] || {}).short : '', review ? titleOf(n.page, n.course || course) || s.u : s.u || unitName(n.unit), s.cs,
+    return [withCourse ? s.c || (COURSES[n.course || course] || {}).short : '', review ? titleOf(n.page, n.course || course) || s.u : s.u || unitName(n.unit, n.course || course), s.cs,
       review ? s.b : '', s.k || (review ? '' : s.b), s.k && !review ? s.b : '', s.q].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
   }
 
@@ -2130,7 +2133,7 @@
         + `<button type="button" data-sn-color-f="body" aria-pressed="${view.color === 'body'}">有批注</button><button type="button" data-sn-color-f="note" aria-pressed="${view.color === 'note'}">板块笔记</button>`
         + (CLASS && view.tab === 'page' ? `<button type="button" data-sn-color-f="memo" aria-pressed="${view.color === 'memo'}">我的备注</button>` : '')
         + `</div><div data-sn-list></div></div>
-      <footer class="sn-dr-foot"><p>导出${HOME ? '这门课的全部笔记' : ''}：划线原文、批注、出处，按${PE ? '案例' : '章'}和知识点排好</p>
+      <footer class="sn-dr-foot"><p>导出${HOME ? '这门课的全部笔记' : ''}：划线原文、批注、出处，按${(COURSES[course] || {}).unitWord || (PE ? '案例' : '章')}和知识点排好</p>
         ${HOME ? '' : `<div><label><input type="radio" name="sn-scope" value="page"${view.tab === 'page' ? ' checked' : ''}>本页</label><label><input type="radio" name="sn-scope" value="all"${view.tab === 'all' ? ' checked' : ''}>这门课全部</label></div>`}
         <div class="sn-row"><button type="button" class="sn-btn is-main" data-sn-export="word">导出 Word</button><button type="button" class="sn-btn" data-sn-export="md">导出 Markdown</button>
           <button type="button" class="sn-btn" data-sn-export="pdf">打印成 PDF</button></div>
@@ -2295,7 +2298,7 @@
       return;
     }
     const api = backend();
-    const where = n.page === 'class' ? unitName(n.unit) : titleOf(n.page, book.course);
+    const where = n.page === 'class' ? unitName(n.unit, book.course) : titleOf(n.page, book.course);
     const fallback = `这条笔记在${where}：请从“我的课堂”进入那一课，再在“我的笔记”里点它回到原文。`;
     if (!api) { toast(fallback, null, 6000); return; }
     toast('正在打开……', null, 8000);

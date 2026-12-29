@@ -129,7 +129,7 @@
     if (raw === 'legacy') return false;
     return termRank(termOf(raw)) >= 4054;   // 2027S = 2027*2 + 0 = 4054（北京时间 2027-02-01 起）
   }
-  const REALM_MIN = { 'xjp-economy': { 4: 1.50 }, 'political-economy': { 4: 1.55 } };
+  const REALM_MIN = { 'xjp-economy': { 4: 1.50 }, 'political-economy': { 4: 1.55 }, 'judicial-finance': { 4: 1.55 } };
   function realmsFor(course, profile) {
     if (isRealm2027(profile)) return REALMS_2027.map((realm) => ({ ...realm }));
     const over = REALM_MIN[course] || {};
@@ -566,8 +566,8 @@
     delay: 0, essayMin: 200, gap: 3, most: 2,
     // 2026-11-24 加思考辨析 think（先判断再说出道理，选项先遮住），分值同情境辨析
     // 2026-12-27 阶段 440：2027 新建政经班（profile='2027'）修炼场与习经对齐为 1/2/3 分、每日上限 16，避免刷题分数盖过整学期课堂；2026 老班维持 2/4/5、上限 32
-    courses: { 'political-economy': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
-    courses2027: { 'political-economy': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
+    courses: { 'political-economy': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'judicial-finance': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
+    courses2027: { 'political-economy': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'judicial-finance': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
     of(course, profile) {
       const table = isRealm2027(profile) ? this.courses2027 : this.courses;
       return table[course] || { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 };
@@ -1576,7 +1576,7 @@
                   .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 const lt = read('ltopen').some((row) => row.course === k.course && row.enabled);
                 let lgDone = null;
-                if (!audit && ['xjp-economy', 'political-economy'].includes(k.course)) {
+                if (!audit && ['xjp-economy', 'political-economy', 'judicial-finance'].includes(k.course)) {
                   const tRow = read('linggentests').find((t) => t.course === k.course && String(t.class_id) === String(k.id) && sidKey(t.sid) === sid);
                   if (tRow) lgDone = { lg_tier: tRow.lg_tier, lg_name: tRow.lg_name, assigned_sect: tRow.assigned_sect };
                   else if (k.linggen_test_enabled) {
@@ -2028,6 +2028,8 @@
           const likes = read('debatelikes');
           const games = read('bizgames');
           const votes = read('bizvotes');
+          const quizzes = read('bizquiz');
+          const STAGES = ['chat', 'vote1', 'show1', 'vote2', 'q1', 'q2', 'q3', 'q4', 'quiz1', 'quiz2', 'quiz3', 'quiz4', 'done'];
           const same = (row) => String(row.classroom) === String(classroom);
           const likeCount = (id) => likes.filter((l) => String(l.post_id) === String(id)).length;
           const gameRow = () => games.find((g) => same(g) && g.case_no === no);
@@ -2044,10 +2046,16 @@
               const r = out[String(v.round)] || (out[String(v.round)] = {});
               (r[String(v.decision)] || (r[String(v.decision)] = {}))[v.role] = v.choice;
             });
+            const quiz = {};
+            quizzes.filter((q) => same(q) && q.case_no === no).forEach((q) => {
+              const slot = quiz[String(q.q_no)] || (quiz[String(q.q_no)] = { total: 0, counts: {} });
+              slot.total += 1;
+              slot.counts[q.choice] = (slot.counts[q.choice] || 0) + 1;
+            });
             // 大屏这一步的倒计时（2026-11-28，同 cloudbase-pg.sql 的 ck_biz_game_json）：没暂停时按结束时刻算剩余秒数
             const c = g.clock;
             const clock = c ? { step: c.step, key: c.key, total: c.total, paused: Boolean(c.paused), left: c.paused ? c.left : Math.max(0, Math.ceil((Date.parse(c.ends) - Date.now()) / 1000)) } : null;
-            return { stage: g.stage || 'chat', reps, event: g.event || null, shown: g.shown || null, votes: out, clock };
+            return { stage: g.stage || 'chat', reps, event: g.event || null, shown: g.shown || null, votes: out, quiz, clock };
           };
           if (name === 'ck_biz_board' || name === 'ck_biz_control' || name === 'ck_set_biz_awards') {
             teacherOnly();
@@ -2104,20 +2112,29 @@
                 BIZ.roles.forEach((role) => { const best = ranked(role)[0]; if (best) g.reps[role] = { sid: best.sid, name: best.name, nick: best.nick }; });
               }
             } else if (action === 'stage') {
-              if (!['chat', 'vote1', 'show1', 'vote2', 'done'].includes(args.stage)) throw new Error('阶段不对');
+              if (!STAGES.includes(args.stage)) throw new Error('阶段不对');
               g.stage = args.stage;
             } else if (action === 'event') {
-              if (args.key) { g.event = { key: String(args.key).slice(0, 8), title: String(args.title || '').slice(0, 40), text: String(args.text || '').slice(0, 120) }; g.stage = 'vote2'; }
-              else { g.event = null; g.stage = 'show1'; write('bizvotes', votes.filter((v) => !(same(v) && v.case_no === no && v.round === 2))); votes.splice(0, votes.length, ...read('bizvotes')); }
+              if (args.key) {
+                g.event = { key: String(args.key).slice(0, 12), title: String(args.title || '').slice(0, 60), text: String(args.text || '').slice(0, 180) };
+                g.stage = ['vote2', 'q3'].includes(args.stage) ? args.stage : 'q3';
+              } else {
+                g.event = null;
+                g.stage = 'q2';
+                write('bizvotes', votes.filter((v) => !(same(v) && v.case_no === no && (v.round === 2 || v.round === 3))));
+                votes.splice(0, votes.length, ...read('bizvotes'));
+              }
             } else if (action === 'show') {
               g.shown = Object.keys(args).length ? args : null;
             } else if (action === 'clock') {   // 2026-11-28 大屏这一步的倒计时（同 cloudbase-pg.sql 的 ck_biz_control 'clock'）
               const left = Math.max(0, Math.min(3600, Math.round(Number(args.left) || 0)));
-              g.clock = Object.keys(args).length ? { step: Math.max(0, Math.min(5, Number(args.step) || 0)), key: String(args.key || '').slice(0, 8),
+              g.clock = Object.keys(args).length ? { step: Math.max(0, Math.min(12, Number(args.step) || 0)), key: String(args.key || '').slice(0, 12),
                 total: Math.max(0, Math.min(3600, Math.round(Number(args.total) || 0))), paused: Boolean(args.paused), left, ends: new Date(Date.now() + left * 1000).toISOString() } : null;
             } else if (action === 'reset') {
               write('bizvotes', votes.filter((v) => !(same(v) && v.case_no === no)));
               votes.splice(0, votes.length, ...read('bizvotes'));
+              write('bizquiz', quizzes.filter((q) => !(same(q) && q.case_no === no)));
+              quizzes.splice(0, quizzes.length, ...read('bizquiz'));
               Object.assign(g, { stage: 'chat', reps: {}, event: null, shown: null, clock: null });
             } else throw new Error('不支持的操作');
             write('bizgames', games);
@@ -2132,20 +2149,27 @@
               .sort((a, b) => (a.ts || 0) - (b.ts || 0))[0];
             return c ? c.choice : null;
           };
+          const myQuiz = () => {
+            const m = {};
+            quizzes.filter((q) => same(q) && q.case_no === no && q.sid === sid).forEach((q) => { m[String(q.q_no)] = q.choice; });
+            return m;
+          };
           if (name === 'ck_biz_state') {
             const game = gameJson(false);
             if (mem) {
               const g = gameRow();
-              return { status: 'joined', role: mem.side, nick: mem.nick, test: Boolean(me.test), rep: Boolean(g && g.reps && g.reps[mem.side] && g.reps[mem.side].sid === sid), want: me.test ? null : chosen(), game };
+              return { status: 'joined', role: mem.side, nick: mem.nick, test: Boolean(me.test), rep: Boolean(g && g.reps && g.reps[mem.side] && g.reps[mem.side].sid === sid),
+                want: me.test ? null : (chosen() || mem.side), my_quiz: myQuiz(), game };
             }
             const role = me.test ? null : chosen();
-            return { status: !role && !me.test ? 'pick' : 'nick', role, test: Boolean(me.test), rep: false, game };
+            return { status: !role && !me.test ? 'pick' : 'nick', role, test: Boolean(me.test), rep: false, my_quiz: myQuiz(), game };
           }
           if (name === 'ck_biz_join') {
             if (!room || !room.is_current) return { status: 'closed' };
-            const role = me.test ? (BIZ.roles.includes(params.p_role) ? params.p_role : null) : chosen();
+            const dbRole = me.test ? null : chosen();
+            const role = dbRole || (BIZ.roles.includes(params.p_role) ? params.p_role : null);
             if (mem) {
-              // 2026-11-26 组别跟着递交的角色走（同 cloudbase-pg.sql 的 ck_biz_join）：进过别的组就换过来，原来那组的代表位置让出来
+              // 2026-11-26 组别跟着递交／选取的角色走（同 cloudbase-pg.sql 的 ck_biz_join）：进过别的组就换过来，原来那组的代表位置让出来
               if (role && role !== mem.side) {
                 const old = mem.side;
                 mem.side = role;
@@ -2170,16 +2194,28 @@
           }
           if (name === 'ck_biz_vote') {
             const d = Number(params.p_decision);
-            if (!(d >= 1 && d <= 3) || !['A', 'B', 'C'].includes(params.p_choice)) return { status: 'bad' };
+            if (!(d >= 1 && d <= 4) || !['A', 'B', 'C', 'D'].includes(params.p_choice)) return { status: 'bad' };
             const g = gameRow();
             const role = g && Object.keys(g.reps || {}).find((k) => g.reps[k].sid === sid);
             if (!role) return { status: 'not_rep' };
-            const round = g.stage === 'vote1' ? 1 : g.stage === 'vote2' ? 2 : 0;
+            const roundMap = { vote1: 1, vote2: 2, q1: 1, q2: 2, q3: 3, q4: 4 };
+            const round = roundMap[g.stage] || 0;
             if (!round || !room || !room.is_current || !room.submissions_open) return { status: 'closed' };
             const rest = votes.filter((v) => !(same(v) && v.case_no === no && v.round === round && v.decision === d && v.role === role));
             rest.push({ classroom: Number(classroom) || classroom, case_no: no, round, decision: d, role, choice: params.p_choice, sid, updated_at: new Date().toISOString() });
             write('bizvotes', rest);
             return { status: 'ok', round };
+          }
+          if (name === 'ck_biz_answer') {
+            const qNo = Number(params.p_q);
+            const ch = String(params.p_choice || '');
+            if (!(qNo >= 1 && qNo <= 4) || !['A', 'B', 'C', 'D'].includes(ch)) return { status: 'bad' };
+            if (!room || !room.is_current || !room.submissions_open) return { status: 'closed' };
+            const existing = quizzes.find((q) => same(q) && q.case_no === no && Number(q.q_no) === qNo && q.sid === sid);
+            if (existing) return { status: 'already', q: qNo, choice: existing.choice };
+            quizzes.push({ classroom: Number(classroom) || classroom, case_no: no, q_no: qNo, sid, role: mem ? mem.side : null, choice: ch, created_at: new Date().toISOString() });
+            write('bizquiz', quizzes);
+            return { status: 'ok', q: qNo, choice: ch };
           }
           throw new Error(`未知的后台函数：${name}`);
         }
@@ -3889,7 +3925,7 @@
           const week = new Date(monday).toISOString().slice(0, 10), prevWeek = new Date(monday - 7 * 86400000).toISOString().slice(0, 10);
           // 2026-12-02：只在当前学期的班级里推选（规则同 ck_sect_eligible、ck_sect_term：最新建的班级在哪个学期，现在就是哪个学期；政经、习经合在一起看）
           const termAt = (at) => { const d = new Date((at ? new Date(at).getTime() : Date.now()) + 8 * 3600000), y = d.getUTCFullYear(), m = d.getUTCMonth() + 1; return m >= 2 && m <= 7 ? `${y}S` : `${m >= 8 ? y : y - 1}A`; };
-          const LT_COURSES = ['political-economy', 'xjp-economy'];
+          const LT_COURSES = ['political-economy', 'xjp-economy', 'judicial-finance'];
           const domain = read('classes').filter((row) => row.course === course || (LT_COURSES.includes(course) && LT_COURSES.includes(row.course)));
           const newest = domain.reduce((best, row) => (!best || new Date(row.created_at || 0) > new Date(best.created_at || 0) ? row : best), null);
           const sectTermNow = newest ? termAt(newest.created_at) : '';
@@ -5884,7 +5920,7 @@
             if (rm) classId = rm.class_id;
           }
           const k = classId != null ? read('classes').find((c) => String(c.id) === String(classId)) : null;
-          if (!k || !['xjp-economy', 'political-economy'].includes(k.course)) {
+          if (!k || !['xjp-economy', 'political-economy', 'judicial-finance'].includes(k.course)) {
             return { status: name === 'ck_lgtest_state' ? 'none' : 'gone' };
           }
           const closedCourses = read('courseflags');
@@ -5929,7 +5965,7 @@
           if (baseArr.length !== 8 || colArr.length !== 6 || mhArr.length !== 6) {
             return { status: 'invalid', message: '请完整回答全部测试题目后再提交' };
           }
-          const keys = k.course === 'political-economy' ? [0, 2, 1, 3, 2, 0, 3, 1] : [1, 2, 0, 3, 1, 0, 2, 3];
+          const keys = k.course === 'political-economy' ? [0, 2, 1, 3, 2, 0, 3, 1] : k.course === 'judicial-finance' ? [1, 0, 2, 1, 3, 0, 2, 1] : [1, 2, 0, 3, 1, 0, 2, 3];
           let correct = 0;
           for (let i = 0; i < 8; i += 1) {
             const pick = Number(baseArr[i]);
@@ -6945,7 +6981,7 @@
   function news(course) {
     const Live = window.ClassLive || {};
     const config = { course };
-    const FB = Live.feedbackBox ? Live.feedbackBox.texts(course === 'political-economy') : { tag: '匿名建议箱' };
+    const FB = Live.feedbackBox ? Live.feedbackBox.texts(course === 'political-economy' || course === 'judicial-finance') : { tag: '匿名建议箱' };
     const REALMS = Live.realmsFor ? Live.realmsFor(course) : (Live.REALMS || []);   // 门槛按课程（化神：习经 150%、政经 155%）
     const GIFTS = Live.GIFTS || [];
     // 修炼场规则说明（与学生页 practiceRule 相同）
@@ -6959,6 +6995,21 @@
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        ...(config.course === 'judicial-finance' ? [
+          ['四大板块 · 十六章一案到底上线', '本课程围绕上海金融法院（2024）沪 74 测试 1 号自贸区离岸区块链数字债券案，拆分为四大板块、16 个专题章节（64 个法商核心概念），完整启用学生控制台、划词批注笔记、弹幕互动、修炼场、知识图谱与理论知识点总结。', '2026-12-29'],
+          ['交互微课动画 · 内置微软晓晓全 5 幕语音讲解', '第 01、02、03、05、07、10 章顶部嵌入交互微课动画，配备微软晓晓 30 幕语音同步配音，支持 0.75×—1.5× 倍速、静音切换、时间轴拖拽、点图查法条与交互精算沙盘。', '2026-12-29'],
+        ] : []),
+        // 2026-12-29（阶段 443）：两门本科课程 8 座经营沙盘全面升级为 2.5D 四季度跨期沙盘小游戏＋普通话语音导览＋全班季度理解题；《向新之城》同步升级微缩生态浮岛、昼夜光影与互动彩蛋
+        ...(config.course === 'xjp-economy' ? [[
+          '经营游戏 ·《向新之城》2.5D 微缩玩具城立体世界、互动地标与昼夜光影升级',
+          '第八章《向新之城》中央城市世界全面重制为 2.5D 微缩立体玩具城：① 9 类建筑（Lv.1／Lv.2）、在建塔吊工地与待建生态口袋园地全部升级为三面受光立体模型与桌游铭牌，底部建设卡图标同步换装；② 三座城市中央新增专属动态可点击地标（制造城：智造云轨中心站与穿梭轻轨、创客双齿轮环岛、西岸智慧集装箱港、东湾海风绿电风车阵；商贸城：向新之眼旋转摩天轮与音乐喷泉大广场、海滨串灯烟火文创夜市、街心文创花车岛、东湾观光叮叮车站；河湾城：清澜飞檐古韵廊桥、旋转生态大水车湿地园、画舫码头与东湾亲水花海营地）；③ 顶栏支持「晴昼／晚霞／万家灯火夜景」一键切换，配公交货车、晴雨撑伞市民、双渡轮与横幅飞艇彩蛋，原六季度规则与 60＋40 百分制计分保持不变。',
+          '2026-12-29',
+        ]] : []),
+        ...(config.course === 'xjp-economy' || config.course === 'political-economy' ? [[
+          config.course === 'political-economy' ? '新增「2.5D 四季度经营沙盘」小游戏（与原全屏游戏课上二选一）' : '经营沙盘升级为《向新之城》同款 2.5D 四季度跨期小游戏',
+          `${config.course === 'political-economy' ? '案例 07、09、14、20 在保留原全屏游戏的基础上新增「经营沙盘」页（由老师课上二选一开启，未开启不影响必交作业题数）：' : '案例 06、08、09、19 的经营沙盘全面升级为 2.5D 等距微缩地图小游戏：'}① 四角色组查看私密简报、在实名聊天室商量点赞推选代表，内置普通话语音规则导览与第 1 季框选引导；② 代表共同投票推进四个季度，新建与改造项目当季立起塔吊施工、下季正式“投运！”释放效能，第 2 季发布风险预警、第 3 季抽突发事件卡检验前期布局；③ 每季结算后全班每位同学独立作答 1 道理论理解题（共 4 题，只记首次答案）。本局总评 100 分＝经营表现 60 分＋全班理解题 40 分；期末全部指标守住红线即经营合格（代表各 +10 修为、最高指标组发言同学各 +5 修为）。`,
+          '2026-12-29',
+        ]] : []),
         // 2026-12-25（阶段 435）：两门研究生课程补齐「本节课重点」「课后心得」「学习方法小锦囊」
         ...(config.course === 'fin-markets' || config.course === 'fin-ethics' ? [[
           '新增「本节课重点」「课后心得」与「学习方法小锦囊」',

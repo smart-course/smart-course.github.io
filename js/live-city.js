@@ -165,19 +165,31 @@
     const st = { card, meta, me, kind: me.kind, room: me.room || 0, scope: 'local', open: false, mine: null, frame: null, url: '', bound: false,
       inflight: new Set(), accepted: new Set(), rejected: new Map(), last: '', progress: null };
     cards.push(st);
+    const crestSvg = `<svg viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="39" rx="19" ry="5.5" fill="#17443d" opacity=".28"/><path d="M5 35l19-9 19 9-19 9Z" fill="#e9d399" stroke="#fff7dc" stroke-width="1.2"/><path d="M7 33l17-8 17 8-17 8Z" fill="#85c489"/><rect x="12" y="18" width="9" height="15" rx="1" fill="#fff6df" stroke="#1e4e46" stroke-width="1.4"/><path d="M12 18l4.5-3.5L21 18Z" fill="#df8859"/><rect x="22" y="12" width="11" height="20" rx="1" fill="#e3f3ee" stroke="#1e4e46" stroke-width="1.4"/><rect x="25" y="16" width="2.2" height="3" fill="#46969c"/><rect x="29" y="16" width="2.2" height="3" fill="#46969c"/><rect x="25" y="21" width="2.2" height="3" fill="#f0be59"/><rect x="29" y="21" width="2.2" height="3" fill="#46969c"/><circle cx="36" cy="28" r="4" fill="#f3a6bb"/></svg>`;
     card.innerHTML = `<div class="cg">
-      <p class="cg-intro">先做<b>制造城教学案例</b>：跟着引导走完六个季度、答四道题，不计分；再挑战<b>商贸城</b>和<b>河湾城</b>，各六个季度＋四道题，满分 100 分（经营 60＋知识 40）。${screen
-        ? '同学们在自己的页面上玩，完成一局成绩自动记到这堂课，可以反复挑战。' : '完成一局，成绩自动记到这堂课；可以反复挑战，老师看得到每一次的成绩。'}</p>
-      <p class="cg-mode" data-cg-mode hidden></p>
-      <div class="cg-start" data-cg-start>
-        <button type="button" class="cg-go" data-cg-go>${screen ? '打开游戏演示' : '开始游戏'}</button>
-        <span class="cg-size">${PHONE() ? '点了会铺满屏幕，把手机横过来玩' : HAND() ? '点了会铺满屏幕' : `约 ${esc(meta.size || 1)} MB`}；配音播到哪段取哪段</span>
-        <div class="cg-load" data-cg-load hidden><div class="cg-bar"><i data-cg-bar></i></div><span data-cg-load-text></span></div>
+      <div class="cg-hero">
+        <span class="cg-crest" aria-hidden="true">${crestSvg}</span>
+        <div class="cg-hero-body">
+          <div class="cg-route" aria-hidden="true">
+            <span class="cg-step"><i>01</i>制造城 · 引导教学</span><span class="cg-arrow">→</span>
+            <span class="cg-step is-ch1"><i>02</i>商贸城 · 独立挑战</span><span class="cg-arrow">→</span>
+            <span class="cg-step is-ch2"><i>03</i>河湾城 · 独立挑战</span>
+            <span class="cg-score-chip">满分 100（经营 60＋知识 40）</span>
+          </div>
+          <p class="cg-intro">先做<b>制造城教学案例</b>：跟着引导走完六个季度、答四道题，不计分；再挑战<b>商贸城</b>和<b>河湾城</b>，各六个季度＋四道题，满分 100 分（经营 60＋知识 40）。${screen
+            ? '同学们在自己的页面上玩，完成一局成绩自动记到这堂课，可以反复挑战。' : '完成一局，成绩自动记到这堂课；可以反复挑战，老师看得到每一次的成绩。'}</p>
+          <p class="cg-mode" data-cg-mode hidden></p>
+          <div class="cg-start" data-cg-start>
+            <button type="button" class="cg-go" data-cg-go>${screen ? '打开游戏演示' : '开始游戏'}</button>
+            <span class="cg-size">${PHONE() ? '点了会铺满屏幕，把手机横过来玩' : HAND() ? '点了会铺满屏幕' : `约 ${esc(meta.size || 1)} MB`}；配音播到哪段取哪段</span>
+            <div class="cg-load" data-cg-load hidden><div class="cg-bar"><i data-cg-bar></i></div><span data-cg-load-text></span></div>
+          </div>
+        </div>
       </div>
       <p class="cg-status" data-cg-status role="status" aria-live="polite"></p>
       <div class="cg-stage" data-cg-stage hidden>
         <div class="cg-tools"><button type="button" data-cg-full>全屏</button><button type="button" data-cg-close>收起游戏</button>
-          <small>进度自动保存在这台设备上。</small></div>
+          <small>进度自动保存在这台设备上 · 游戏顶栏可切换 ☀️晴昼 / 🌇晚霞 / 🌙夜景。</small></div>
         <div class="cg-box" data-cg-box><button type="button" class="cg-exit" data-cg-exit hidden>退出全屏</button></div>
       </div>
       <div class="cg-mine" data-cg-mine hidden></div>

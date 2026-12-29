@@ -25,7 +25,7 @@
   const ROOM_MS = 15000;
   const CONCEPT = config.kind === 'concept-html';
   const chapter = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})\.html$/) || [])[1];
-  const HERE = CONCEPT ? '本案例' : '本章';
+  const HERE = CONCEPT && config.course !== 'judicial-finance' ? '本案例' : '本章';
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pct = (value, total) => (total ? Math.round(value / total * 100) : 0);
   const WRONG_ALERT = 40;   // 证据—理论配对：错误率达到这一比例时标红

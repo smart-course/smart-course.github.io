@@ -263,7 +263,7 @@
       const cols = board.querySelector('.dbb-cols');
       if (!room) {
         lead.innerHTML = '';
-        cols.innerHTML = '<p class="dbb-empty" style="padding:14px 18px">当前没有开放本案例的课堂：在教师工作台发布或打开“学生可进入”后，这里显示两方聊天室。</p>';
+        cols.innerHTML = `<p class="dbb-empty" style="padding:14px 18px">当前没有开放${config.course === 'judicial-finance' ? '本章' : '本案例'}的课堂：在教师工作台发布或打开“学生可进入”后，这里显示两方聊天室。</p>`;
         board.querySelector('[data-dbb-votes]').textContent = '';
         return;
       }
@@ -367,8 +367,9 @@
     async function go(step, quiet) {
       const ui = window.ClassLive;
       if (!room) {
-        if (ui && ui.alert) await ui.alert({ eyebrow: '辩论赛', title: '当前没有开放本案例的课堂', message: '请先在教师工作台发布本课课堂，或打开“学生可进入”。', tone: 'warn', icon: 'warn' });
-        else window.alert('当前没有开放本案例的课堂：先在教师工作台发布或打开“学生可进入”。');
+        const _hereLab = config.course === 'judicial-finance' ? '本章' : '本案例';
+        if (ui && ui.alert) await ui.alert({ eyebrow: '辩论赛', title: `当前没有开放${_hereLab}的课堂`, message: '请先在教师工作台发布本课课堂，或打开“学生可进入”。', tone: 'warn', icon: 'warn' });
+        else window.alert(`当前没有开放${_hereLab}的课堂：先在教师工作台发布或打开“学生可进入”。`);
         return;
       }
       if (step.key === 'result') { await finish(); return; }

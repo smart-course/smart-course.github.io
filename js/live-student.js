@@ -1887,7 +1887,7 @@
   const learnHtml = (L) => {
     if (!L || !Array.isArray(L.points)) return '';
     const points = L.points.map((p) => `<div><dt>${esc(p.term)}</dt><dd>${esc(p.text)}${(p.formula || []).length ? `<span class="clp-ex-formula">${p.formula.map(esc).join('<br>')}</span>` : ''}`
-      + `${p.example ? `<span class="clp-ex-eg"><b>代入本案例</b>${esc(p.example)}</span>` : ''}</dd></div>`).join('');
+      + `${p.example ? `<span class="clp-ex-eg"><b>${config.course === 'judicial-finance' ? '代入SHA债券案' : '代入本案例'}</b>${esc(p.example)}</span>` : ''}</dd></div>`).join('');
     const ex = L.example;
     const example = ex ? `<div class="clp-ex-example"><p class="clp-ex-tag">${esc(ex.title || '典型题解析')}</p><p class="clp-ex-q">${esc(ex.question)}</p><p class="clp-ex-a"><b>答案</b>${esc(ex.answer)}</p>`
       + (ex.reasons || []).map((r, i) => `<p class="clp-ex-h">${'一二三四五六'[i] || i + 1}、${esc(r.head)}</p><ol>${(r.items || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`).join('')
@@ -5813,33 +5813,63 @@
     const roomId = Number(identity.classroom) || identity.classroom;
     const missing = (problem) => /PGRST202|42883|Could not find the function|未知的后台函数/.test(String((problem && problem.message) || problem));
     const call = async (name, params) => { const value = await backend.rpc(name, params); return (Array.isArray(value) ? value[0] : value) || {}; };
-    // 2026-11-26 改版：经营会上面一条步骤条，跟着老师的经营大屏走（后台阶段 chat／vote1／show1／vote2／done）
-    const STAGE = { chat: '各组在聊天室商量本组主张；老师进入“代表投票”时，每组点赞最多的同学自动当选代表', vote1: '代表投票：四位代表为三项决策投票，得票最多的方案通过',
-      show1: '第一轮结果揭晓了：看看各项指标，等老师抽突发事件卡', vote2: '突发事件来了：代表可以改投（每改一项要付调整成本）', done: '结算：看最终指标和结果' };
-    const FLOW0 = [['role', '选角色'], ['chat', '组内商量'], ['vote1', '代表投票'], ['show1', '第一轮结果'], ['event', '突发事件'], ['settle', '结算复盘']].map(([key, name]) => ({ key, name }));
+    const STAGE = {
+      chat: '各组在实名聊天室商量对策并点赞；进入第 1 季时每组点赞第 1 的同学自动当选代表',
+      q1: '第 1 季立项：请四位代表为第 1 季建设方案投票（当季施工、第 2 季投运）',
+      quiz1: '第 1 季已推进：请全班每位同学独立完成第 1 道理论理解题（只记首次作答）',
+      q2: '第 2 季预警布局：首季工程已投运，请查看下季预警并由代表投第 2 季方案',
+      quiz2: '第 2 季已推进：请全班每位同学独立完成第 2 道理论理解题（只记首次作答）',
+      q3: '第 3 季突发冲击：突发事件已触发！请代表投第 3 季方案（可应急调整前期路线）',
+      quiz3: '第 3 季已推进：请全班每位同学独立完成第 3 道理论理解题（只记首次作答）',
+      q4: '第 4 季收官冲刺：前期设施全面投运，请代表投票定下收官运行政策',
+      quiz4: '第 4 季已推进：请全班每位同学独立完成第 4 道理论理解题（只记首次作答）',
+      vote1: '代表投票：请四位代表投票定下方案',
+      show1: '阶段结果已揭晓，等待突发事件考验',
+      vote2: '突发事件后：代表可以应急调整方案',
+      done: '终局总评已揭晓：查看百分制总评（经营 60＋理解题 40）、逐季账本与教材诊断卡',
+    };
+    const FLOW0 = [['chat', '选角商量'], ['q1', '第1季·引导立项'], ['q2', '第2季·投运预警'], ['q3', '第3季·突发冲击'], ['q4', '第4季·收官冲刺'], ['settle', '总评与复盘']].map(([key, name]) => ({ key, name }));
+    const BW = window.BizWorld25D;
     sections.forEach((section) => {
       const node = section.querySelector('script[data-biz-public]');
-      const pub = node ? JSON.parse(node.textContent) : { roles: [], indicators: [], decisions: [], red: 30 };
+      const pub = node ? JSON.parse(node.textContent) : { roles: [], indicators: [], decisions: [], red: 30, world: {} };
+      const W = pub.world || {};
       const ROLE = Object.fromEntries(pub.roles.map((r) => [r.key, r.name]));
       const roomBox = section.querySelector('[data-biz-room]');
       const gameBox = section.querySelector('[data-biz-game]');
+      const pePicker = section.querySelector('[data-pe-biz-role]');
+      const PE_ROLE_KEY = `pe-biz-role:${location.pathname}:${pub.title || ''}`;
       const no = (roomBox || gameBox).dataset.case;
       const chatNo = `${no}b`;
       [roomBox, gameBox].filter(Boolean).forEach((box) => shield(box));
-      // 网站上经营会自己画三项决策（带四位代表的投票）：页面里静态的那份收起
       const staticDecs = section.querySelector('.biz-dec-static');
       if (staticDecs && gameBox) staticDecs.hidden = true;
       const FLOW = Array.isArray(pub.flow) && pub.flow.length === 6 ? pub.flow : FLOW0;
-      let autoTried = false;   // 递交角色后自动进聊天室：只自动试一次，不成再显示“进入聊天室”按钮
-      let moving = '';         // 正在换组（测试页换了角色、或者以前进错了组）
-      let myPosts = 0;         // 本人在本组聊天室发了几条（结算时告诉他加没加修为）
+      let autoTried = false;
+      let moving = '';
+      let myPosts = 0;
       let mode = '';
       let feedKey = '';
       let gameKey = '';
       let state = {};
+      let selectedPlot = (W.plots && W.plots[0] && W.plots[0].id) || 'w1';
+      const quizPick = {};     // 学生尚未确认递交的理解题暂选项 { '1': 'B' }
+      let adjustOpen = false;  // 第 3 季代表是否展开应急改投前两季
+      let speechText = '';
+      let speechPlaying = false;
       let timer = 0;
-      // 步骤卡片标题上的倒计时（2026-11-28）：老师大屏换步、暂停、加时时同步到后台（ck_biz_control 'clock'，ck_biz_state 带 game.clock，剩余秒数按后台时钟算）；
-      //   ①选角色、②本组聊天室各对应一步，③经营会对应后面四步（标题上写是哪一步）。老师还没动过大屏的计时时不显示
+      if (BW) {
+        BW.onVoiceChange((st) => {
+          speechPlaying = Boolean(st.playing);
+          speechText = st.text || '';
+          const bar = gameBox && gameBox.querySelector('[data-bzg-speech]');
+          if (bar) {
+            bar.hidden = !speechText;
+            bar.textContent = `${st.playing ? '🔊 播报中：' : '💬 导览字幕：'}${speechText}`;
+          }
+        });
+      }
+      // 步骤卡片标题上的倒计时
       const bizHeads = stepHeadsOf(section);
       let clockAt = 0;
       const paintClock = () => {
@@ -5853,11 +5883,17 @@
       };
       setInterval(paintClock, 1000);
       const say = (box, text, kind) => { const el = box && box.querySelector('[data-bz-state]'); if (el) { el.textContent = text || ''; el.dataset.state = kind || ''; } };
+      const pePickedRole = () => {
+        if (!pePicker) return '';
+        const btn = pePicker.querySelector('[data-role-pick][aria-pressed="true"]');
+        if (btn && ROLE[btn.dataset.rolePick]) return btn.dataset.rolePick;
+        try { const sv = localStorage.getItem(PE_ROLE_KEY) || ''; return ROLE[sv] ? sv : ''; } catch (e) { return ''; }
+      };
       const localRole = () => {
         const key = `${no}:biz-role`;
         const group = section.querySelector('[data-live-item="biz-role"]');
         const pressedButton = group && group.querySelector('[data-live-option][aria-pressed="true"]');
-        const value = (locked[key] && locked[key].v) || (locked[key] && pressedButton && pressedButton.dataset.liveOption);
+        const value = (locked[key] && locked[key].v) || (locked[key] && pressedButton && pressedButton.dataset.liveOption) || pePickedRole();
         return ROLE[value] ? value : '';
       };
       async function tick(force) {
@@ -5871,16 +5907,21 @@
         }
         if (state.status === 'login') { if (roomBox) roomBox.innerHTML = '<p class="debate-room-off">请回“我的课堂”重新进入本堂课后再进聊天室。</p>'; mode = 'login'; return; }
         if (roomBox) {
-          if (state.status === 'pick') showPick();
-          else if (state.status === 'nick') {
-            const role = state.role || (state.test ? localRole() : '');
+          const picked = localRole();
+          if (state.status === 'pick') {
+            if (picked && !autoTried) { autoTried = true; autoJoin(picked, state.test); return; }
+            showPick();
+          } else if (state.status === 'nick') {
+            const role = state.role || picked;
             if (!role) showPick();
             else if (!legacyJoin && !autoTried) { autoTried = true; autoJoin(role, state.test); return; }
             else showNick(role, state.test);
           } else {
-            // 2026-11-26 组别跟着递交的角色走（用户：“学生选择的是城市规划部门组，为什么进入的是新兴产业企业组的聊天室？”）：
-            // 测试页按本机递交的角色、同学按后台记的递交（want）；跟聊天室的组不一样就换过去（后台 ck_biz_join 换组）
-            const want = state.test ? localRole() : (state.want || '');
+            // 若已入组，同步政经一键选角条的高亮状态
+            if (pePicker && state.role && !pePickedRole()) {
+              pePicker.querySelectorAll('[data-role-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rolePick === state.role)));
+            }
+            const want = (state.test || pePicker) ? (picked || state.want || '') : (state.want || '');
             if (want && want !== state.role && moving !== want) { moving = want; switchTo(want); return; }
             showRoom(force);
           }
@@ -6033,87 +6074,324 @@
           || `<p class="dbr-empty">还没有发言。说说本组对三项决策的主张：${esc(pub.decisions.map((d) => d.title).join('、'))}各选哪个方案，为什么。点赞最多的同学自动当选本组代表。</p>`;
         if (atBottom || force) list.scrollTop = list.scrollHeight;
       }
-      // 经营会：代表投票（只有代表、只在投票阶段）；大家都看得到四位代表的选择、事件卡和老师揭晓的指标。
-      // 2026-11-26 改版：上面一条步骤条（同老师的经营大屏）；三项决策只在这里列一次；结算后写清本人加了多少修为
-      const stepNow = (stage, game) => (stage === 'done' ? 5 : stage === 'vote2' ? 4 : stage === 'show1' ? (game.event ? 4 : 3) : stage === 'vote1' ? 2 : state.status === 'joined' ? 1 : 0);
+      const stepNow = (stage) => {
+        if (stage === 'done') return 5;
+        if (stage === 'q4' || stage === 'quiz4') return 4;
+        if (stage === 'q3' || stage === 'quiz3' || stage === 'vote2') return 3;
+        if (stage === 'q2' || stage === 'quiz2' || stage === 'show1') return 2;
+        if (stage === 'q1' || stage === 'quiz1' || stage === 'vote1') return 1;
+        return 0;
+      };
       function renderGame(force) {
         const game = state.game || {};
-        const key = JSON.stringify([{ ...game, clock: undefined }, state.rep, state.role, state.status, myPosts]);   // 倒计时（clock）每秒另画，不算“有变化”（2026-11-28）
+        const myQuiz = state.my_quiz || {};
+        const key = JSON.stringify([{ ...game, clock: undefined }, state.rep, state.role, state.status, myPosts, myQuiz, selectedPlot, quizPick, adjustOpen]);
         if (!force && key === gameKey) return;
         gameKey = key;
         const stage = game.stage || 'chat';
-        const now = stepNow(stage, game);
+        const now = stepNow(stage);
         const reps = game.reps || {};
         const votes = game.votes || {};
-        const round = stage === 'vote2' || stage === 'done' ? 2 : 1;
-        const open = state.rep && (stage === 'vote1' || stage === 'vote2');
-        const ballot = (d, role) => {
-          const v1 = ((votes['1'] || {})[String(d + 1)] || {})[role];
-          const v2 = ((votes['2'] || {})[String(d + 1)] || {})[role];
-          return round === 2 ? v2 || v1 : v1;
-        };
         const myRole = state.role;
-        const shown = game.shown;
+        const shown = game.shown || null;
+        const curValues = (shown && Array.isArray(shown.values)) ? shown.values : pub.indicators.map(() => pub.start || 50);
+        const curBudget = (shown && shown.budget != null) ? shown.budget : (W.budgetStart || 40);
+        const plotsState = (shown && Array.isArray(shown.plotsState) && shown.plotsState.length) ? shown.plotsState : (W.plots || []);
+        const quizRevealed = (shown && shown.quizRevealed) || {};
+
+        const ballot = (decIdx, role) => {
+          const dStr = String(decIdx + 1);
+          if (decIdx === 3) return ((votes['4'] || {})['4'] || {})[role];
+          const base = ((votes[dStr] || {})[dStr] || {})[role] || ((votes['1'] || {})[dStr] || {})[role];
+          if (now >= 3 && decIdx < 2) {
+            const adj = ((votes['3'] || {})[dStr] || {})[role] || ((votes['2'] || {})[dStr] || {})[role];
+            return adj || base;
+          }
+          return base;
+        };
+
         const steps = `<ol class="bzg-steps">${FLOW.map((f, i) => `<li class="${i === now ? 'is-now' : i < now ? 'is-done' : ''}"><i>${i < now ? '✓' : '①②③④⑤⑥'[i]}</i>${esc(f.name)}</li>`).join('')}</ol>`;
-        const repsHtml = `<ul class="bzg-reps">${pub.roles.map((r) => `<li class="is-${r.key}${r.key === myRole ? ' is-mine' : ''}"><b>${esc(r.name)}组</b>${reps[r.key] ? `代表 ${esc(chatName(reps[r.key].nick))}` : stage === 'chat' ? '代表：点赞最多的同学' : '代表未定'}</li>`).join('')}</ul>`;
-        const meLine = state.rep ? `<p class="bzg-me">你是${esc(ROLE[myRole] || '')}组的代表：${open ? (stage === 'vote2' ? '突发事件后可以改投，每改一项要付调整成本；不改就按第一轮算。' : '请为三项决策各投一票（可以改选）。组员在聊天室给你出主意。')
-          : stage === 'show1' ? '第一轮投票结束了，等老师抽突发事件卡，之后可以改投。' : stage === 'done' ? '经营会结束了，谢谢你代表本组投票。' : '老师进入“代表投票”后，在这里为三项决策投票。'}</p>` : '';
-        const bars = shown && Array.isArray(shown.values) ? `<h5 class="bzg-h">${shown.round === 2 ? '最终指标' : shown.event ? '突发事件后的指标（还没算改投）' : '第一轮指标'}<small>红线 ${pub.red} 分</small></h5><div class="bzs-bars">${pub.indicators.map((ind, i) => {
-          const v = shown.values[i];
-          return `<div class="bzs-bar${v < pub.red ? ' is-low' : ''}"><div class="bzs-bar-head"><b>${esc(ind.name)}</b><small>${ind.role ? `${esc(ind.roleName)}组` : '全班共同'}</small><em>${v}</em></div>
-            <div class="bzs-track"><span style="width:${Math.max(0, Math.min(100, v))}%"></span><s style="left:${pub.red}%"></s></div></div>`;
-        }).join('')}</div>` : '';
-        // 指标怎么算（2026-11-28 用户：“经营沙盘，对最终指标是如何计算的，最好有地方能够说明一下”）：先写算法；老师大屏揭晓时带了账单（biz_sim.js 的 show
-        //   多给 start、lines：起点 → 三项决策 → 突发事件 → 按方案的规则 → 改投成本），再一行一行列出每一步让各项指标加减多少
-        const how = (() => {
-          if (!shown || !Array.isArray(shown.values)) return '';
-          const start = Number.isFinite(Number(shown.start)) && shown.start !== null ? Number(shown.start) : null;
-          const sign = (n) => (n > 0 ? `+${n}` : `−${-n}`);
-          const rule = `<p>每项指标从${start != null ? ` ${start} 分` : '同一个起点'}开始：先按三项决策通过的方案加减；抽到突发事件以后，再加减事件对所有方案的影响，`
-            + `有的事件还会因为某一项选了某个方案再多加或多减；事件后代表改投的，每改一项要付一次调整成本（扣在规定的那一项上）。`
-            + `任何一项低于 ${pub.red} 分（红线）就算经营不合格；“全班共同”那一项不属于哪一组，不参加比“本方指标最高”。</p>`;
-          const lines = Array.isArray(shown.lines) ? shown.lines : [];
-          const table = lines.length ? `<div class="bzg-bill-wrap"><table class="bzg-bill"><thead><tr><th>这一步</th>${pub.indicators.map((x) => `<th>${esc(x.name)}</th>`).join('')}</tr></thead><tbody>`
-            + (start != null ? `<tr class="is-start"><td>起点</td>${pub.indicators.map(() => `<td>${start}</td>`).join('')}</tr>` : '')
-            + lines.map((l) => `<tr><td><b>${esc(l.head)}</b>${l.text ? `<small>${esc(l.text)}</small>` : ''}</td>${pub.indicators.map((x, i) => {
-              const v = Number((l.effect || [])[i]) || 0;
-              return `<td class="${v > 0 ? 'is-up' : v < 0 ? 'is-down' : ''}">${v ? sign(v) : '·'}</td>`;
-            }).join('')}</tr>`).join('')
-            + `<tr class="is-final"><td>${shown.round === 2 ? '最终' : '现在'}</td>${shown.values.map((v) => `<td>${esc(v)}</td>`).join('')}</tr></tbody></table></div>` : '';
-          return `<details class="bzg-how"${shown.round === 2 ? ' open' : ''}><summary>这些指标是怎么算出来的</summary>${rule}${table}</details>`;
-        })();
+        const repsHtml = `<ul class="bzg-reps">${pub.roles.map((r) => `<li class="is-${r.key}${r.key === myRole ? ' is-mine' : ''}">${BW && BW.roleAvatar ? BW.roleAvatar(r.key) : ''}<b>${esc(r.name)}组</b>${reps[r.key] ? `代表 ${esc(chatName(reps[r.key].nick))}` : stage === 'chat' ? '代表：点赞第 1 当选' : '代表未定'}</li>`).join('')}</ul>`;
+
+        // 顶部指标胶囊与 2.5D 像素体素堆叠地图
+        const METRIC_ICONS = ['📈', '⚙️', '🌿', '🔬', '🏛️'];
+        const metricsHtml = `<div class="bzw-metrics" style="margin-bottom:10px">
+          <article class="bzw-metric is-budget">
+            <div class="bzw-metric-top"><span>💰 建设预算</span><small>${esc(W.budgetUnit || '预算单位')}</small></div>
+            <div class="bzw-metric-val"><b>${esc(curBudget)}</b><small style="font-size:11px;color:#8c6a1e;font-weight:800">初始 ${esc(W.budgetStart || 40)}</small></div>
+            <div class="bzw-metric-bar"><i style="width:${Math.max(0, Math.min(100, ((Number(curBudget) || 0) / Math.max(1, W.budgetStart || 40)) * 100))}%"></i></div>
+          </article>
+          ${pub.indicators.map((ind, i) => {
+            const v = curValues[i];
+            const near = v >= pub.red && v < pub.red + 6;
+            return `<article class="bzw-metric is-${ind.role || 'all'}${v < pub.red ? ' is-low' : near ? ' is-warn' : ''}">
+              <div class="bzw-metric-top"><span>${METRIC_ICONS[i % METRIC_ICONS.length]} ${esc(ind.name)}</span><small>${ind.role ? `${esc(ind.roleName)}组` : '全班共同'}</small></div>
+              <div class="bzw-metric-val"><b>${esc(v)}</b><small style="font-size:11px;color:${v < pub.red ? '#c6452d' : '#6e7d74'};font-weight:800">${v < pub.red ? '⚠ 破线' : `红线 ${pub.red}`}</small></div>
+              <div class="bzw-metric-bar"><i style="width:${Math.max(0, Math.min(100, Number(v) || 0))}%"></i><s style="left:${pub.red}%"></s></div>
+            </article>`;
+          }).join('')}
+        </div>`;
+
+        const selObj = plotsState.find((p) => p.id === selectedPlot) || plotsState[0];
+        const basePlot = selObj && ((W.plots || []).find((p) => p.id === selObj.id) || selObj);
+        const selDist = basePlot && (W.districts || []).find((d) => d.id === basePlot.district);
+        const selTag = selObj ? (selObj.status === 'building' ? '🚧 当季施工中（下季正式投运）' : selObj.upgraded ? '✅ 已建成投运' : selObj.status === 'active' ? '🏭 存量运行地块' : '🌱 待开发预留地块') : '';
+        const isShockNow = Boolean(game.event && (stage === 'q3' || stage === 'quiz3' || stage === 'vote2'));
+        const stuPins = {};
+        if (['q1', 'q2', 'q3'].includes(stage)) {
+          const dIdx = Number(stage.slice(1)) - 1;
+          const curDec = pub.decisions[dIdx];
+          if (curDec && Array.isArray(curDec.options)) {
+            curDec.options.forEach((optItem, k) => {
+              const pa = (typeof optItem === 'object' && optItem.plotAction) || null;
+              if (pa && pa.plot) {
+                stuPins[pa.plot] = stuPins[pa.plot] || [];
+                stuPins[pa.plot].push({ letter: 'ABC'[k], text: optItem.text || '', chosen: Boolean(state.rep && ballot(dIdx, myRole) === 'ABC'[k]) });
+              }
+            });
+          }
+        }
+        const mapHtml = BW && plotsState.length ? `<div class="bzg-world-card">
+          ${BW.renderMap({ hostKey: `${W.voiceKey || caseNo}:student`, world: W, plotsState, selectedPlot, shock: isShockNow, optionPins: stuPins })}
+          ${selObj ? `<div class="bzw-plot-inspector" style="margin:6px 8px 8px"><div class="bzw-inspector-lead">${BW.roleAvatar ? BW.roleAvatar(myRole || 'r1') : ''}<b>📍 ${esc(selDist ? `${selDist.title || selDist.name} · ` : '')}${esc(selObj.currentName || selObj.name)}</b><span style="color:#5c6f65">${esc(selObj.currentTag || selObj.tag || '')}</span></div><div class="bzw-inspector-right"><small class="bzw-play-tip">💡 点飞艇/货轮/小人有彩蛋</small><em>${selTag}</em></div></div>` : ''}
+        </div>` : '';
+
+        // 预警与突发事件提示
+        const forecastHtml = (now === 2 && W.forecast && W.forecast.title)
+          ? `<div class="bzw-forecast-card" style="margin-bottom:10px"><span>🔭 气象与市场台 · 下季风险预警</span><h4>${esc(W.forecast.title)}</h4><p>${esc(W.forecast.text)}</p></div>`
+          : '';
+        const eventHtml = game.event
+          ? `<div class="bzw-event-open" style="margin-bottom:10px"><span>⚡ 第 3 季突发事件</span><h4>${esc(game.event.title)}</h4><p>${esc(game.event.text)}</p></div>`
+          : '';
+
+        // 代表提示语
+        const votingStage = ['q1', 'q2', 'q3', 'q4', 'vote1', 'vote2'].includes(stage);
+        const meLine = state.rep ? `<p class="bzg-me">👑 你是<b>${esc(ROLE[myRole] || '')}组</b>的代表：${votingStage
+          ? (stage === 'q3' || stage === 'vote2' ? `请为第 3 季方案投票（也可展开应急改投前两季，每改一项 ${esc(pub.adjustName || '核心指标')} −${pub.adjustCost || 2}）。` : '请在下方为当前季度方案投票（投前可与组员在聊天室商量，可改选）。')
+          : stage.startsWith('quiz') ? '本季建设方案已锁定，请在下方完成全班理论理解题！'
+            : stage === 'done' ? '本局四季推演圆满结束，感谢你代表本组参与决策！' : '进入第 1 季后即可在此代表本组投票。'}</p>` : '';
+
+        // 全班季度理解题卡片（当前开放题 + 已答/已揭晓题）
+        const activeQuizNo = (shown && Number(shown.quizOpen)) || (stage.startsWith('quiz') ? Number(stage.slice(4)) : 0);
+        const quizList = (W.questions || []).map((q, idx) => {
+          const qNo = idx + 1;
+          const mine = myQuiz[String(qNo)] || '';
+          const rev = quizRevealed[String(qNo)] || null;
+          const isOpen = (activeQuizNo === qNo && stage !== 'done');
+          if (!isOpen && !mine && !rev && stage !== 'done') return '';
+          const staged = quizPick[String(qNo)] || '';
+          const canSubmit = isOpen && !mine && !rev;
+          return `<div class="bzw-quiz-card" style="margin-bottom:10px" data-bzg-qcard="${qNo}">
+            <div class="bzw-quiz-head">
+              <span>第 ${qNo} 季 · 理论理解检查（${esc(q.tag || '全班必答')}）</span>
+              <b>${mine ? `已交首答：${esc(mine)}${rev ? (mine === rev.letter ? ' · ✓ 回答正确' : ` · ✗ 参考答案 ${esc(rev.letter)}`) : '（待老师揭晓）'}` : canSubmit ? '每题只记第一次答案，占总评 10 分' : '未作答'}</b>
+            </div>
+            <p class="bzw-quiz-stem">${esc(q.prompt)}</p>
+            <div class="bzw-quiz-opts">
+              ${q.options.map((optText, k) => {
+                const letter = 'ABC'[k];
+                const picked = (mine || staged) === letter;
+                const isRight = rev && rev.letter === letter;
+                const isWrong = rev && mine === letter && rev.letter !== letter;
+                const cls = `bzw-quiz-opt${picked ? ' is-picked' : ''}${isRight ? ' is-right' : ''}${isWrong ? ' is-wrong' : ''}`;
+                return canSubmit
+                  ? `<button type="button" class="${cls}" data-bzg-qpick="${qNo}:${letter}" aria-pressed="${picked}"><i>${letter}</i><span>${esc(optText)}</span><b>${picked ? '已选' : ''}</b></button>`
+                  : `<div class="${cls}"><i>${letter}</i><span>${esc(optText)}</span><b>${isRight ? '✓ 正确项' : mine === letter ? '我的首答' : ''}</b></div>`;
+              }).join('')}
+            </div>
+            ${canSubmit ? `<div style="margin-top:8px;display:flex;justify-content:flex-end;align-items:center;gap:8px">
+              <small style="color:#62746a">选定后点递交，只记首次作答</small>
+              <button type="button" class="bzw-btn is-jade" style="min-height:34px;padding:0 14px" data-bzg-qsend="${qNo}"${staged ? '' : ' disabled'}>确认递交第 ${qNo} 题</button>
+            </div>` : ''}
+            ${rev ? `<div class="bzw-quiz-explain"><b>教材解析（参考答案 ${esc(rev.letter)}）：</b>${esc(rev.explain)}</div>` : ''}
+          </div>`;
+        }).filter(Boolean).join('');
+
+        // 代表投票决策区（按当前季度聚焦展示，避免一次堆叠过多；结算时完整展示四项）
+        const renderDecBlock = (decIdx, canVote, titlePrefix) => {
+          const isQ4 = decIdx === 3;
+          const dec = isQ4 ? W.q4Policy : pub.decisions[decIdx];
+          if (!dec || !Array.isArray(dec.options)) return '';
+          return `<div class="bzg-dec" style="margin-bottom:10px">
+            <h5 style="margin:0 0 6px;font-size:15px;color:#1b463f">${esc(titlePrefix || `第 ${decIdx + 1} 季 · `)}${esc(dec.title)}${dec.question ? `<small style="display:block;font-weight:400;color:#5c6e64;font-size:13px">${esc(dec.question)}</small>` : ''}</h5>
+            <div class="bzw-opt-list">
+              ${dec.options.map((optItem, k) => {
+                const c = 'ABC'[k];
+                const text = typeof optItem === 'string' ? optItem : optItem.text;
+                const pa = (typeof optItem === 'object' && optItem.plotAction) || null;
+                const tag = (typeof optItem === 'object' && optItem.tag) || '';
+                const who = pub.roles.filter((r) => ballot(decIdx, r.key) === c).map((r) => `<i class="bzw-vote-chip is-${r.key}">${esc(r.name)}</i>`).join('');
+                const mine = state.rep && ballot(decIdx, myRole) === c;
+                const passed = shown && typeof shown.plan === 'string' && shown.plan[decIdx] === c;
+                const inner = `<span class="bzw-opt-letter">${c}</span>
+                  <span class="bzw-opt-body">
+                    <b>${esc(text)}</b>
+                    <span class="bzw-opt-meta">
+                      ${pa && pa.name ? `<span class="bzw-tag">📍 ${esc(pa.name)}</span><span class="bzw-tag is-lag">预算 −${pa.cost || 0} · 工期1季</span>`
+                        : tag ? `<span class="bzw-tag">${esc(tag)}</span>` : ''}
+                      ${who}
+                      ${passed ? '<span class="bzw-tag is-pass">✓ 已选定</span>' : ''}
+                    </span>
+                  </span>`;
+                return canVote
+                  ? `<button type="button" class="bzw-opt-card${mine || passed ? ' is-chosen' : ''}" data-bz-vote="${decIdx + 1}:${c}" aria-pressed="${mine}">${inner}</button>`
+                  : `<div class="bzw-opt-card${passed ? ' is-chosen' : ''}" aria-pressed="${mine}">${inner}</div>`;
+              }).join('')}
+            </div>
+          </div>`;
+        };
+
+        let decisionsHtml = '';
+        if (stage === 'q1' || stage === 'quiz1') {
+          decisionsHtml = renderDecBlock(0, state.rep && stage === 'q1');
+        } else if (stage === 'q2' || stage === 'quiz2') {
+          decisionsHtml = renderDecBlock(1, state.rep && stage === 'q2') + renderDecBlock(0, false, '第 1 季已投运 · ');
+        } else if (stage === 'q3' || stage === 'quiz3') {
+          const adjBtn = state.rep && stage === 'q3'
+            ? `<div style="margin-bottom:8px"><button type="button" class="bzg-toolbtn" data-bzg-adj>${adjustOpen ? '收起前期路线改投' : `🔧 应急改投第 1、2 季方案（每改一项 ${esc(pub.adjustName || '核心指标')} −${pub.adjustCost || 2}）`}</button></div>`
+            : '';
+          decisionsHtml = renderDecBlock(2, state.rep && stage === 'q3')
+            + adjBtn
+            + (adjustOpen && state.rep && stage === 'q3' ? renderDecBlock(0, true, '应急调整第 1 季 · ') + renderDecBlock(1, true, '应急调整第 2 季 · ') : '');
+        } else if (stage === 'q4' || stage === 'quiz4') {
+          decisionsHtml = renderDecBlock(3, state.rep && stage === 'q4');
+        } else if (stage === 'vote1' || stage === 'vote2') {
+          decisionsHtml = [0, 1, 2].map((d) => renderDecBlock(d, Boolean(state.rep))).join('');
+        } else if (stage === 'done') {
+          decisionsHtml = `<details class="bzg-how"><summary>查看四季选定的建设与政策方案</summary><div style="margin-top:8px">${[0, 1, 2, 3].map((d) => renderDecBlock(d, false)).join('')}</div></details>`;
+        }
+
+        // 终局百分制总评、修为与教材诊断卡
         let verdict = '';
         if (shown && shown.round === 2) {
           const tops = (shown.top || []).map((k) => `${ROLE[k]}组`).join('、');
           const mine = [];
           if (shown.pass && state.rep) mine.push(`本组代表 +${BZ.rep}`);
-          if (shown.pass && (shown.top || []).includes(myRole) && myPosts > 0) mine.push(`本组指标最高、你在聊天室发过言 +${BZ.top}`);
-          verdict = `<div class="bzg-verdict is-${shown.pass ? 'pass' : 'fail'}"><b>${shown.pass ? '经营合格' : '经营不合格'}</b><p>${shown.pass ? `${esc(pub.count || '各项')}指标都守住了红线。本方指标最高：${esc(tops)}。`
-            : `有指标跌破了红线（低于 ${pub.red} 分），这次不加修为。`}</p>${shown.pass ? `<p class="bzg-mine">${mine.length ? `你这次得到：${mine.join('，')} 修为。` : '你这次没有加修为：四位代表和本方指标最高的组里发过言的同学才加。'}</p>` : ''}</div>`;
+          if (shown.pass && (shown.top || []).includes(myRole) && myPosts > 0) mine.push(`本组指标最高且在聊天室发言 +${BZ.top}`);
+          const rankTier = !shown.pass ? 'C' : Number(shown.totalScore) >= 90 ? 'S' : Number(shown.totalScore) >= 80 ? 'A' : 'B';
+          const rankTitle = rankTier === 'S' ? '卓越主理' : rankTier === 'A' ? '稳健优胜' : rankTier === 'B' ? '守线通关' : '红线预警';
+          const scoreHero = shown.totalScore != null ? `<div class="bzw-score-hero${shown.pass ? '' : ' is-fail'} is-rank-${rankTier.toLowerCase()}" style="margin-bottom:10px">
+            <div class="bzw-rank-medal is-${rankTier.toLowerCase()}"><em>RANK</em><b>${rankTier}</b><small>${rankTitle}</small></div>
+            <div class="bzw-score-ring"><b>${esc(shown.totalScore)}</b><small>总评 / 100</small></div>
+            <div>
+              <b style="font-size:16.5px;color:${shown.pass ? '#185c57' : '#c6452d'}">${shown.pass ? `🎉 经营合格 · ${esc(pub.count || '各项')}指标守住 ${pub.red} 分红线` : `⚠️ 经营未达标 · 有指标低于 ${pub.red} 分红线`}</b>
+              <div class="bzw-score-split">
+                <span>🏗️ 经营表现：<b>${esc(shown.opsScore)}</b> / 60 分</span>
+                <span>📝 全班理解题：<b>${esc(shown.quizScore)}</b> / 40 分</span>
+                ${tops ? `<span>🏆 最高指标组：<b>${esc(tops)}</b></span>` : ''}
+              </div>
+            </div>
+          </div>` : '';
+          const diags = Array.isArray(shown.diagnoses) && shown.diagnoses.length
+            ? `<div class="bzw-diag-grid" style="margin-bottom:10px">${shown.diagnoses.map((dg) => `<article class="bzw-diag-card"><small>${esc(dg.basis)}</small><b>${esc(dg.title)}</b><p>${esc(dg.text)}</p></article>`).join('')}</div>`
+            : '';
+          verdict = scoreHero + `<div class="bzg-verdict is-${shown.pass ? 'pass' : 'fail'}">
+            <b>${shown.pass ? '修为结算说明' : '本局未触发修为奖励'}</b>
+            <p class="bzg-mine">${shown.pass ? (mine.length ? `🎁 你本局获得：${mine.join('，')} 修为！` : '本局合格：四位代表各 +10 修为、最高指标组内发过言的同学各 +5 修为。') : `因有指标跌破 ${pub.red} 分红线，本局不加修为。对照下方逐季账本找找原因吧！`}</p>
+          </div>` + diags;
         }
-        gameBox.innerHTML = `<p class="bzg-stage"><b>经营会</b>${esc(STAGE[stage] || '')}</p>${steps}${repsHtml}${meLine}
-          ${game.event ? `<div class="bzs-event"><span>突发事件</span><h5>${esc(game.event.title)}</h5><p>${esc(game.event.text)}</p></div>` : ''}
+
+        const how = (() => {
+          if (!shown || !Array.isArray(shown.lines) || !shown.lines.length) return '';
+          const start = Number.isFinite(Number(shown.start)) ? Number(shown.start) : pub.start;
+          const sgn = (n) => (n > 0 ? `+${n}` : `−${Math.abs(n)}`);
+          const table = `<div class="bzg-bill-wrap"><table class="bzg-bill"><thead><tr><th>季度与事项</th>${pub.indicators.map((x) => `<th>${esc(x.name)}</th>`).join('')}</tr></thead><tbody>`
+            + `<tr class="is-start"><td>初始起点</td>${pub.indicators.map(() => `<td>${esc(start)}</td>`).join('')}</tr>`
+            + shown.lines.map((l) => `<tr><td><b>${esc(l.head)}</b>${l.text ? `<small style="display:block;color:#66786e">${esc(l.text)}</small>` : ''}</td>${pub.indicators.map((_, i) => {
+              const v = Number((l.effect || [])[i]) || 0;
+              return `<td class="${v > 0 ? 'is-up' : v < 0 ? 'is-down' : ''}">${v ? sgn(v) : '·'}</td>`;
+            }).join('')}</tr>`).join('')
+            + `<tr class="is-final"><td>${shown.round === 2 ? '第4季终局' : '当前累计'}</td>${curValues.map((v) => `<td>${esc(v)}</td>`).join('')}</tr></tbody></table></div>`;
+          return `<details class="bzg-how"${shown.round === 2 ? ' open' : ''}><summary>📊 逐季运行账本：这些指标是怎么算出来的</summary>${table}</details>`;
+        })();
+
+        gameBox.innerHTML = `<div class="bzg-topbar">
+            <p class="bzg-stage"><b>2.5D 经营沙盘</b>${esc(STAGE[stage] || '')}</p>
+            <div class="bzg-toolbar">
+              <button type="button" class="bzg-toolbtn is-voice" data-bzg-speak="rules-intro">🔊 语音讲规则</button>
+              <button type="button" class="bzg-toolbtn" data-bzg-rules>📖 规则与计分</button>
+            </div>
+          </div>
+          <div class="bzg-speech" data-bzg-speech${speechText ? '' : ' hidden'}>${speechText ? `${speechPlaying ? '🔊 播报中：' : '💬 导览字幕：'}${esc(speechText)}` : ''}</div>
+          ${steps}${metricsHtml}${mapHtml}${repsHtml}${meLine}
+          ${forecastHtml}${eventHtml}
           ${verdict}
-          ${pub.decisions.map((dec, d) => `<div class="bzg-dec"><h5>${d + 1}. ${esc(dec.title)}${dec.question ? `<small>${esc(dec.question)}</small>` : ''}</h5><div class="bzg-opts">${dec.options.map((text, k) => {
-            const c = 'ABC'[k];
-            const who = pub.roles.filter((r) => ballot(d, r.key) === c).map((r) => `<i class="bzs-chip is-${r.key}">${esc(r.name)}</i>`).join('');
-            const mine = state.rep && ballot(d, myRole) === c;
-            const passed = shown && Array.isArray(shown.values) && typeof shown.plan === 'string' && shown.plan[d] === c;
-            const inner = `<span>${c}</span><p>${esc(text)}</p><div class="bzs-who">${who}${passed ? '<b class="bzs-pass">通过</b>' : ''}</div>`;
-            return open ? `<button type="button" class="bzg-opt" data-bz-vote="${d + 1}:${c}" aria-pressed="${mine}">${inner}</button>` : `<div class="bzg-opt${passed ? ' is-pass' : ''}" aria-pressed="${mine}">${inner}</div>`;
-          }).join('')}</div></div>`).join('')}
-          ${bars}${how}
+          ${quizList}
+          ${decisionsHtml}
+          ${how}
           <p class="bzg-state" data-bz-state role="status"></p>`;
       }
       if (gameBox) {
         gameBox.addEventListener('click', async (event) => {
+          const worldOpt = event.target.closest('[data-bzw-world-opt]');
+          if (worldOpt && state.rep && state.game && /^q[1-3]$/.test(state.game.stage || '')) {
+            const qIdx = Number(state.game.stage.slice(1));
+            const voteBtn = gameBox.querySelector(`[data-bz-vote="${qIdx}:${worldOpt.dataset.bzwWorldOpt}"]`);
+            if (voteBtn && !voteBtn.disabled) {
+              event.stopPropagation();
+              if (BW && BW.playSfx) BW.playSfx('vote');
+              voteBtn.click();
+              return;
+            }
+          }
+          const plotNode = event.target.closest('[data-bzw-plot]');
+          if (plotNode) {
+            if (BW && BW.playSfx) BW.playSfx('click');
+            selectedPlot = plotNode.dataset.bzwPlot;
+            renderGame(true);
+            return;
+          }
+          if (event.target.closest('[data-bzg-speak]') && BW) {
+            BW.speak('rules-intro', { force: true, toggle: true });
+            return;
+          }
+          if (event.target.closest('[data-bzg-rules]') && BW) {
+            BW.openRules(pub);
+            return;
+          }
+          if (event.target.closest('[data-bzg-adj]')) {
+            adjustOpen = !adjustOpen;
+            renderGame(true);
+            return;
+          }
+          const qPickBtn = event.target.closest('[data-bzg-qpick]');
+          if (qPickBtn) {
+            const [qNo, letter] = qPickBtn.dataset.bzgQpick.split(':');
+            quizPick[qNo] = letter;
+            renderGame(true);
+            return;
+          }
+          const qSendBtn = event.target.closest('[data-bzg-qsend]');
+          if (qSendBtn && !qSendBtn.disabled) {
+            const qNo = Number(qSendBtn.dataset.bzgQsend);
+            const choice = quizPick[String(qNo)];
+            if (!choice) return;
+            qSendBtn.disabled = true;
+            try {
+              const res = await call('ck_biz_answer', { p_classroom: roomId, p_case: no, p_q: qNo, p_choice: choice });
+              if (res.status === 'ok' || res.status === 'already') {
+                delete quizPick[String(qNo)];
+                await tick(true);
+                say(gameBox, res.status === 'already' ? `第 ${qNo} 题已记录过你的首次作答（${res.choice}）。` : `第 ${qNo} 题首次作答（${choice}）已递交！`, '');
+              } else {
+                const why = { closed: '本堂课已关闭递交。', login: '请先重新进入本堂课。', bad: '选项无效，请重试。' };
+                say(gameBox, why[res.status] || '没有递交成功，请再试一次。', 'error');
+                qSendBtn.disabled = false;
+              }
+            } catch (problem) {
+              console.warn('[经营沙盘理解题]', problem);
+              say(gameBox, missing(problem) ? '理解题功能待老师后台执行增量 SQL 后开启。' : '网络不通，请稍后再试。', 'error');
+              qSendBtn.disabled = false;
+            }
+            return;
+          }
           const button = event.target.closest('[data-bz-vote]');
           if (!button || button.disabled) return;
           const [d, c] = button.dataset.bzVote.split(':');
           button.disabled = true;
           try {
             const res = await call('ck_biz_vote', { p_classroom: roomId, p_case: no, p_decision: Number(d), p_choice: c });
-            const why = { not_rep: '你不是本组代表，只有代表能投票。', closed: '现在不是投票时间。', bad: '没有投上，请再试一次。', login: '请回“我的课堂”重新进入本堂课。' };
+            const why = { not_rep: '你不是本组代表，只有代表能投票。', closed: '当前不在该季投票时间。', bad: '没有投上，请再试一次。', login: '请回“我的课堂”重新进入本堂课。' };
             if (res.status !== 'ok') say(gameBox, why[res.status] || '没有投上，请再试一次。', 'error');
             await tick(true);
           } catch (problem) {
@@ -6123,9 +6401,17 @@
           }
         });
       }
+      section.addEventListener('biz:role-picked', (e) => {
+        const r = e.detail && e.detail.role;
+        if (!r) return;
+        autoTried = false;
+        moving = '';
+        if (state.status === 'joined' && state.role !== r) switchTo(r);
+        else autoJoin(r, state.test);
+      });
       tick(true);
       timer = setInterval(() => { if (section.isConnected && !section.closest('[hidden]')) tick(false); }, BZ.poll);
-      document.addEventListener('classlive:submitted', () => { if (mode === 'pick' || mode === '') { mode = ''; tick(true); } });
+      document.addEventListener('classlive:submitted', () => { if (mode === 'pick' || mode === '') { mode = ''; autoTried = false; tick(true); } });
     });
   }
 
@@ -7801,7 +8087,7 @@
         <li>请假：不能来上课时，点面板上的“请假”选好日期、写明原因；请假的那次课计 ${(Live.LEAVE || {}).points || 20} 修为（相当于签到）。没有登录也没有请假的课，不得任何修为（作答、弹幕也不算）。</li>
         <li>猜词游戏：每次课得分第一的一组，两位同学各加 ${(Live.WORDGAME || {}).points || 10} 修为。</li>
         ${config.course === 'xjp-economy' || config.course === 'political-economy' ? `<li>PK 对决（时间轴排排站、擂台抢答、因果链拼图赛、数据猜猜猜；2026-12-03 起都是全班分队）：全班随机分成红、蓝两队，每人在自己页面弹出的对话框里作答，每题答对人数多的一队得 1 分，最后得分高的一队每人加 ${(Live.TIMELINE || {}).points || 1} 修为（同一堂课一天最多 5）；老师改为抽两位同学上台一对一时，获胜的同学加 ${(Live.PK || {}).points || 5} 修为。</li>` : ''}
-        ${config.course === 'xjp-economy' ? `<li>经营沙盘（案例 06、08、09、19）：各项指标都守住红线（经营合格）时，四位代表各加 ${(Live.BIZ || {}).rep || 10} 修为，本方指标最高的角色组里在聊天室发过言的同学各加 ${(Live.BIZ || {}).top || 5} 修为。</li>` : ''}
+        ${config.course === 'xjp-economy' || config.course === 'political-economy' ? `<li>经营沙盘（${config.course === 'xjp-economy' ? '案例 06、08、09、19' : '案例 07、09、14、20，与原全屏游戏课上二选一'}）：各项指标都守住红线（经营合格）时，四位代表各加 ${(Live.BIZ || {}).rep || 10} 修为，本方指标最高的角色组里在聊天室发过言的同学各加 ${(Live.BIZ || {}).top || 5} 修为。</li>` : ''}
         ${config.course === 'xjp-economy' ? `<li>分组讨论（案例 02、03、04、05、10、11、13、14）：每组聊天室里点赞最多的一位（本组发言人）加 ${(Live.DISCUSS || {}).leader || 5} 修为；本方提案被全班表决采纳的角色组，组里在聊天室发过言的同学各加 ${(Live.DISCUSS || {}).win || 5} 修为（两项可以都得）。</li>` : ''}
         <li>辩论赛：每人在本方聊天室发一次言；按两方人数分 ${(Live.DEBATE || {}).slots || 4} 个点赞名额（每方至少 1 个），本方被点赞最多的同学各加 ${(Live.DEBATE || {}).likes || 5} 修为，名额边上赞数一样的平分（每人至少 1）；辩后投票票数多的一方获胜，获胜方不加修为（按自己的判断投，不用看哪一方人多）。</li>
         <li data-realm-practice-rule>修炼场：点面板上的“修炼场”平时做题。${practiceRule(prof)}</li>
@@ -8433,7 +8719,7 @@
   }
   const sectShell = (inner) => `<div class="clp-rank-card" role="dialog" aria-modal="true" aria-label="宗门榜">
       <i class="clp-rank-stars" aria-hidden="true"></i><i class="clp-rank-stars is-b" aria-hidden="true"></i>
-      <header class="clp-rank-head"><div><span>${esc({ 'xjp-economy': '习近平经济思想概论', 'political-economy': '政治经济学' }[config.course] || '本课程')} · 历届弟子修为合计</span><h3>宗门榜</h3></div><button type="button" data-sect-close aria-label="关闭">×</button></header>
+      <header class="clp-rank-head"><div><span>${esc({ 'xjp-economy': '习近平经济思想概论', 'political-economy': '政治经济学', 'judicial-finance': '司法金融案例与法律文书撰写' }[config.course] || '本课程')} · 历届弟子修为合计</span><h3>宗门榜</h3></div><button type="button" data-sect-close aria-label="关闭">×</button></header>
       ${inner}</div>`;
   const bigNum = (value) => { const n = Number(value) || 0; return n.toLocaleString('zh-CN', { maximumFractionDigits: 1 }); };
   function sectBody(data) {
@@ -8582,7 +8868,7 @@
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261223-430-pe' : '20261223-430-xjp';   // 2026-12-23 阶段 428—430：课后心得必选各项并填写心得后递交、道藏抽到地品（SSR）与天品（UR）新增瑞光揭晓特效（两门课都换；之前是 20261223-426-*）；2026-12-23 阶段 426：灵根八相新增“日进修为”每日增加值图（两门课都换，之前是 20261223-423-*）；2026-12-23 阶段 410—423：灵田双击布景放大、修为封榜提示、首页新题图、答案解析画高光做笔记、回温展开键、PK 去外置类型规则、政经线索衔接（两门课都换，不含攻防战与圣诞树；之前是 20261217-402-*）；2026-12-17 阶段 402：课后心得加修为、笑脸提前、情境猜谜不倒计时、修为说明写数值（两门课都换）；2026-12-17 知识图谱和知识点总结可以划线做笔记（两门课都换）；2026-12-16 静修补签（两门课都换）；2026-12-11 第六批：笔记铺满右侧、游戏时自动收起，面板悬停展开，云间灵田导航栏“灵宠”（两门课都换；之前是 20261210e）；2026-12-10 第五批：右下角“笔记”按钮、方向键翻页、旁听凭课堂码（两门课都换；之前是 20261210c-pe／20261210d-xjp）；2026-12-10 第四批：习经第八章经营游戏 · 向新之城（阶段 386；只改习经，之前是 20261210c-xjp）；2026-12-10 第三批：首页“我的课堂”重新排版（阶段 385b；之前是 20261210b-*）；2026-12-10 下午上线：洞天扩建与浮岛、提示不挡题目、灵宠技能、灵契对话画面（阶段 379、382、384、381；之前是 20261210-*）；2026-12-10 上线：免课堂码登录与自动退出、我的笔记、云间灵田冬日礼物与冬日限定（阶段 377、378、380；之前是 20261209-378-*）；12-09 阶段 378：学生笔记（之前是 20261209-377-pe／20261209-377-xjp）；12-09 阶段 377：免课堂码登录、“我的课堂”、班级启用码（之前是 20261209b-*）；12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261223-430-pe' : config.course === 'judicial-finance' ? '20261229-jf' : '20261223-430-xjp';   // 2026-12-23 阶段 428—430：课后心得必选各项并填写心得后递交、道藏抽到地品（SSR）与天品（UR）新增瑞光揭晓特效（两门课都换；之前是 20261223-426-*）；2026-12-23 阶段 426：灵根八相新增“日进修为”每日增加值图（两门课都换，之前是 20261223-423-*）；2026-12-23 阶段 410—423：灵田双击布景放大、修为封榜提示、首页新题图、答案解析画高光做笔记、回温展开键、PK 去外置类型规则、政经线索衔接（两门课都换，不含攻防战与圣诞树；之前是 20261217-402-*）；2026-12-17 阶段 402：课后心得加修为、笑脸提前、情境猜谜不倒计时、修为说明写数值（两门课都换）；2026-12-17 知识图谱和知识点总结可以划线做笔记（两门课都换）；2026-12-16 静修补签（两门课都换）；2026-12-11 第六批：笔记铺满右侧、游戏时自动收起，面板悬停展开，云间灵田导航栏“灵宠”（两门课都换；之前是 20261210e）；2026-12-10 第五批：右下角“笔记”按钮、方向键翻页、旁听凭课堂码（两门课都换；之前是 20261210c-pe／20261210d-xjp）；2026-12-10 第四批：习经第八章经营游戏 · 向新之城（阶段 386；只改习经，之前是 20261210c-xjp）；2026-12-10 第三批：首页“我的课堂”重新排版（阶段 385b；之前是 20261210b-*）；2026-12-10 下午上线：洞天扩建与浮岛、提示不挡题目、灵宠技能、灵契对话画面（阶段 379、382、384、381；之前是 20261210-*）；2026-12-10 上线：免课堂码登录与自动退出、我的笔记、云间灵田冬日礼物与冬日限定（阶段 377、378、380；之前是 20261209-378-*）；12-09 阶段 378：学生笔记（之前是 20261209-377-pe／20261209-377-xjp）；12-09 阶段 377：免课堂码登录、“我的课堂”、班级启用码（之前是 20261209b-*）；12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部
