@@ -129,7 +129,7 @@
     if (raw === 'legacy') return false;
     return termRank(termOf(raw)) >= 4054;   // 2027S = 2027*2 + 0 = 4054（北京时间 2027-02-01 起）
   }
-  const REALM_MIN = { 'xjp-economy': { 4: 1.50 }, 'political-economy': { 4: 1.55 }, 'judicial-finance': { 4: 1.55 } };
+  const REALM_MIN = { 'xjp-economy': { 4: 1.50 }, 'political-economy': { 4: 1.55 }, 'fin-default': { 4: 1.55 }, 'judicial-finance': { 4: 1.55 } };
   function realmsFor(course, profile) {
     if (isRealm2027(profile)) return REALMS_2027.map((realm) => ({ ...realm }));
     const over = REALM_MIN[course] || {};
@@ -566,8 +566,8 @@
     delay: 0, essayMin: 200, gap: 3, most: 2,
     // 2026-11-24 加思考辨析 think（先判断再说出道理，选项先遮住），分值同情境辨析
     // 2026-12-27 阶段 440：2027 新建政经班（profile='2027'）修炼场与习经对齐为 1/2/3 分、每日上限 16，避免刷题分数盖过整学期课堂；2026 老班维持 2/4/5、上限 32
-    courses: { 'political-economy': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'judicial-finance': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
-    courses2027: { 'political-economy': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'judicial-finance': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
+    courses: { 'political-economy': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'fin-default': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'judicial-finance': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
+    courses2027: { 'political-economy': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'fin-default': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'judicial-finance': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
     of(course, profile) {
       const table = isRealm2027(profile) ? this.courses2027 : this.courses;
       return table[course] || { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 };
@@ -1576,7 +1576,7 @@
                   .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 const lt = read('ltopen').some((row) => row.course === k.course && row.enabled);
                 let lgDone = null;
-                if (!audit && ['xjp-economy', 'political-economy', 'judicial-finance'].includes(k.course)) {
+                if (!audit && ['xjp-economy', 'political-economy', 'fin-default', 'judicial-finance'].includes(k.course)) {
                   const tRow = read('linggentests').find((t) => t.course === k.course && String(t.class_id) === String(k.id) && sidKey(t.sid) === sid);
                   if (tRow) lgDone = { lg_tier: tRow.lg_tier, lg_name: tRow.lg_name, assigned_sect: tRow.assigned_sect };
                   else if (k.linggen_test_enabled) {
@@ -3925,7 +3925,7 @@
           const week = new Date(monday).toISOString().slice(0, 10), prevWeek = new Date(monday - 7 * 86400000).toISOString().slice(0, 10);
           // 2026-12-02：只在当前学期的班级里推选（规则同 ck_sect_eligible、ck_sect_term：最新建的班级在哪个学期，现在就是哪个学期；政经、习经合在一起看）
           const termAt = (at) => { const d = new Date((at ? new Date(at).getTime() : Date.now()) + 8 * 3600000), y = d.getUTCFullYear(), m = d.getUTCMonth() + 1; return m >= 2 && m <= 7 ? `${y}S` : `${m >= 8 ? y : y - 1}A`; };
-          const LT_COURSES = ['political-economy', 'xjp-economy', 'judicial-finance'];
+          const LT_COURSES = ['political-economy', 'fin-default', 'xjp-economy', 'judicial-finance'];
           const domain = read('classes').filter((row) => row.course === course || (LT_COURSES.includes(course) && LT_COURSES.includes(row.course)));
           const newest = domain.reduce((best, row) => (!best || new Date(row.created_at || 0) > new Date(best.created_at || 0) ? row : best), null);
           const sectTermNow = newest ? termAt(newest.created_at) : '';
@@ -5920,7 +5920,7 @@
             if (rm) classId = rm.class_id;
           }
           const k = classId != null ? read('classes').find((c) => String(c.id) === String(classId)) : null;
-          if (!k || !['xjp-economy', 'political-economy', 'judicial-finance'].includes(k.course)) {
+          if (!k || !['xjp-economy', 'political-economy', 'fin-default', 'judicial-finance'].includes(k.course)) {
             return { status: name === 'ck_lgtest_state' ? 'none' : 'gone' };
           }
           const closedCourses = read('courseflags');
@@ -5965,7 +5965,7 @@
           if (baseArr.length !== 8 || colArr.length !== 6 || mhArr.length !== 6) {
             return { status: 'invalid', message: '请完整回答全部测试题目后再提交' };
           }
-          const keys = k.course === 'political-economy' ? [0, 2, 1, 3, 2, 0, 3, 1] : k.course === 'judicial-finance' ? [1, 0, 2, 1, 3, 0, 2, 1] : [1, 2, 0, 3, 1, 0, 2, 3];
+          const keys = k.course === 'political-economy' ? [0, 2, 1, 3, 2, 0, 3, 1] : k.course === 'fin-default' ? [1, 2, 0, 3, 1, 2, 0, 3] : k.course === 'judicial-finance' ? [1, 0, 2, 1, 3, 0, 2, 1] : [1, 2, 0, 3, 1, 0, 2, 3];
           let correct = 0;
           for (let i = 0; i < 8; i += 1) {
             const pick = Number(baseArr[i]);
@@ -6981,20 +6981,23 @@
   function news(course) {
     const Live = window.ClassLive || {};
     const config = { course };
-    const FB = Live.feedbackBox ? Live.feedbackBox.texts(course === 'political-economy' || course === 'judicial-finance') : { tag: '匿名建议箱' };
+    const FB = Live.feedbackBox ? Live.feedbackBox.texts(course === 'political-economy' || course === 'fin-default' || course === 'judicial-finance') : { tag: '匿名建议箱' };
     const REALMS = Live.realmsFor ? Live.realmsFor(course) : (Live.REALMS || []);   // 门槛按课程（化神：习经 150%、政经 155%）
     const GIFTS = Live.GIFTS || [];
     // 修炼场规则说明（与学生页 practiceRule 相同）
     const practiceRule = () => {
       const P = Live.PRACTICE || { gap: 3, of: () => ({ cap: 10 }), text: () => '' };
       const r = P.of(config.course);
-      return `题目是另写的新题，和课堂上的题不重复；老师开过的每一次课，对应的题都开放（以前的课也能复习；提前发布、还没开课的只能查看，开课后才开放、才计修为）；每题第一次答对得修为：${P.text(config.course)}（当天先答错的，隔天再答对也算）；隔 ${P.gap || 3} 天以上再答对，还能再得一次（复习巩固，每题最多两次）${config.course === 'political-economy' ? '；案例页的“课后自修”也计修为（出门测每题答对 +2、主动回忆每个概念 +1、温故答对 +2、写一段话讲给别人听 +3、课后思考写满 100 字 +5，只算一次）' : ''}；每天最多 ${r.cap} 修为（北京时间早上 6 点换新的一天）。境界按全学期满分算，平时天天练、修为攒得早的同学，能更早冲上「化神」；临时突击受每日上限所限，补不回来。`;
+      return `题目是另写的新题，和课堂上的题不重复；老师开过的每一次课，对应的题都开放（以前的课也能复习；提前发布、还没开课的只能查看，开课后才开放、才计修为）；每题第一次答对得修为：${P.text(config.course)}（当天先答错的，隔天再答对也算）；隔 ${P.gap || 3} 天以上再答对，还能再得一次（复习巩固，每题最多两次）${(config.course === 'political-economy' || config.course === 'fin-default') ? '；案例页的“课后自修”也计修为（出门测每题答对 +2、主动回忆每个概念 +1、温故答对 +2、写一段话讲给别人听 +3、课后思考写满 100 字 +5，只算一次）' : ''}；每天最多 ${r.cap} 修为（北京时间早上 6 点换新的一天）。境界按全学期满分算，平时天天练、修为攒得早的同学，能更早冲上「化神」；临时突击受每日上限所限，补不回来。`;
     };
     const like = Live.LIKE || {};
     const wordgame = (Live.WORDGAME || {}).points || 10;
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
+        ...(config.course === 'fin-default' ? [
+          ['五大模块 · 十六个金融违约与债券判例专题上线', '本课程按五大模块统摄 16 个金融违约与债券违约真实司法判例（含 10 个债券违约核心专题、62 个核心概念与裁判规则），依托双视图电子卷宗、三栏规范涵摄台与五步模拟法庭开展穿透式研习，完整启用学生控制台、划词批注笔记、弹幕互动、修炼场、网状知识图谱与核心概念及裁判规则总结。', '2026-12-30'],
+        ] : []),
         ...(config.course === 'judicial-finance' ? [
           ['四大板块 · 十六章一案到底上线', '本课程围绕上海金融法院（2024）沪 74 测试 1 号自贸区离岸区块链数字债券案，拆分为四大板块、16 个专题章节（64 个法商核心概念），完整启用学生控制台、划词批注笔记、弹幕互动、修炼场、知识图谱与理论知识点总结。', '2026-12-29'],
           ['交互微课动画 · 内置微软晓晓全 5 幕语音讲解', '第 01、02、03、05、07、10 章顶部嵌入交互微课动画，配备微软晓晓 30 幕语音同步配音，支持 0.75×—1.5× 倍速、静音切换、时间轴拖拽、点图查法条与交互精算沙盘。', '2026-12-29'],

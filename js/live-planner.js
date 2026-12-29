@@ -21,7 +21,7 @@
   const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
   const SECTIONS = ['上午', '下午', '晚上'];
   const BREAKS = ['午休', '晚饭'];
-  const SHORT = { 'xjp-economy': '习经', 'political-economy': '政经', 'judicial-finance': '司金' };
+  const SHORT = { 'xjp-economy': '习经', 'political-economy': '政经', 'fin-default': '金违', 'judicial-finance': '司金' };
   // 各班的颜色（与工作台同一套暖色系：墨绿、赭红、靛蓝、金、紫、橄榄、砖红、石板蓝），深色作文字和左边条，浅色作底
   const PALETTE = [['#23655f', '#e4efeb'], ['#a4492d', '#f5e7df'], ['#3b5683', '#e5ebf5'], ['#8a6418', '#f6ecd6'],
     ['#7a4572', '#f2e6f0'], ['#55672b', '#ebf0dc'], ['#8e3434', '#f6e1e1'], ['#45606e', '#e3ecf0']];

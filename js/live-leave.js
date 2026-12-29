@@ -188,7 +188,7 @@
     }
     loadMine();
   }
-  const COURSE_NAMES = { 'xjp-economy': '习近平经济思想概论', 'political-economy': '政治经济学', 'judicial-finance': '司法金融案例与法律文书撰写' };
+  const COURSE_NAMES = { 'xjp-economy': '习近平经济思想概论', 'political-economy': '政治经济学', 'fin-default': '金融违约纠纷案例研习', 'judicial-finance': '司法金融案例与法律文书撰写' };
   const whoText = (identity) => [identity.name, identity.sid, identity.class_name, COURSE_NAMES[identity.course] || identity.course].filter(Boolean).join(' · ');
   let lastFocus = null;
   function open(options) {

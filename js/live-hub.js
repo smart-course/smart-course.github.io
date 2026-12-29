@@ -66,7 +66,7 @@
     grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',   // 阶段 385b：“复习与拓展”小标题
   };
   const svg = (name, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ICONS.book}</svg>`;
-  const TONES = { 'xjp-economy': 'rust', 'political-economy': 'teal', 'judicial-finance': 'slate', 'fin-markets': 'gold', 'fin-ethics': 'slate' };
+  const TONES = { 'xjp-economy': 'rust', 'political-economy': 'teal', 'fin-default': 'gold', 'judicial-finance': 'slate', 'fin-markets': 'gold', 'fin-ethics': 'slate' };
   const courseOf = (slug) => COURSES[slug] || { title: slug, kind: '', tone: '', icon: '', units: {} };
   const toneOf = (slug) => courseOf(slug).tone || TONES[slug] || 'teal';
   const iconOf = (slug) => { const c = courseOf(slug); return c.icon || (c.kind === 'concept-html' ? 'bulb' : c.kind === 'session-html' ? 'calendar' : 'book'); };

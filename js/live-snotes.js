@@ -50,6 +50,7 @@
   if (!Live || !config.provider || config.provider === 'off' || config.provider === 'offline') return;
   const COURSES = {
     'political-economy': { short: '政治经济学', title: '马克思主义政治经济学', review: '理论知识点总结', unitWord: '案例' },
+    'fin-default': { short: '金融违约', title: '金融违约纠纷案例研习', review: '核心概念与裁判规则总结', unitWord: '案例' },
     'judicial-finance': { short: '司法金融', title: '司法金融案例与法律文书撰写', review: '理论知识点总结', unitWord: '章' },
     'xjp-economy': { short: '习近平经济思想概论', title: '习近平经济思想概论', review: '理论知识点总结', unitWord: '章' },
     'fin-markets': { short: '金融机构与市场', title: '金融机构与市场', review: '', unitWord: '次课' },
@@ -70,7 +71,7 @@
   if (!HOME && !REVIEW && !GRAPH && !CLASS) return;
   const PAGE = GRAPH ? 'graph' : REVIEW ? 'review' : 'class';   // 笔记上的 page
   const titleOf = (page, c) => (page === 'graph' ? '知识图谱' : (COURSES[c] || {}).review || '');
-  const PE = course === 'political-economy' || course === 'judicial-finance';
+  const PE = course === 'political-economy' || course === 'fin-default' || course === 'judicial-finance';
   const PREVIEW = !HOME && Number(new URLSearchParams(location.search).get('preview')) > 0;   // 学生版测试页（老师以“王不凡”身份看）
   const OVERLAY = !HOME && /^\/teacher\//.test(location.pathname);   // 课堂完整版（投屏页）、教师端的图谱和总结：老师自己的笔记（阶段 390、396）
   const TRIAL = OVERLAY && Boolean(window.ClassTrial && window.ClassTrial.on);   // 试讲中：不连云端

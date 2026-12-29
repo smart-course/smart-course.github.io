@@ -13,7 +13,7 @@
   'use strict';
   const Live = window.ClassLive || {};
   const PRACTICE = Live.PRACTICE || { delay: 0, gap: 3, most: 2, of: () => ({ cap: 10 }), text: () => '' };
-  const COURSE = { 'xjp-economy': '习近平经济思想概论', 'political-economy': '政治经济学', 'judicial-finance': '司法金融案例与法律文书撰写' };
+  const COURSE = { 'xjp-economy': '习近平经济思想概论', 'political-economy': '政治经济学', 'fin-default': '金融违约纠纷案例研习', 'judicial-finance': '司法金融案例与法律文书撰写' };
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch (error) { return fallback; } };
   const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* 本机存不了时不记 */ } };
@@ -180,7 +180,7 @@
     emitPractice({ open: false });
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
-  const isPE = () => ctx.config.course === 'political-economy' || ctx.config.course === 'judicial-finance';
+  const isPE = () => ctx.config.course === 'political-economy' || ctx.config.course === 'fin-default' || ctx.config.course === 'judicial-finance';
   async function call(name, params) {
     const value = await ctx.backend.rpc(name, { p_classroom: Number(ctx.identity.classroom) || ctx.identity.classroom, ...params });
     return Array.isArray(value) ? value[0] : value;
