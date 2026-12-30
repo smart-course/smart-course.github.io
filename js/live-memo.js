@@ -2423,12 +2423,29 @@
         rest -= len;
       } else if (n.nodeName === 'BR') {
         const at = Array.prototype.indexOf.call(n.parentNode.childNodes, n);
-        if (rest === 0) return { node: n.parentNode, offset: at };
+        if (rest === 0) {
+          if (n.classList && n.classList.contains('mm-sub-sep') && n.previousSibling && n.previousSibling.nodeType === 1) {
+            const head = n.previousSibling;
+            return { node: head, offset: head.childNodes.length };
+          }
+          return { node: n.parentNode, offset: at };
+        }
         rest -= 1;
-        if (rest === 0) return { node: n.parentNode, offset: at + 1 };
+        if (rest === 0) {
+          if (n.classList && n.classList.contains('mm-sub-sep') && n.nextSibling && n.nextSibling.nodeType === 1) {
+            const sub = n.nextSibling;
+            if (sub.firstChild && sub.firstChild.nodeType === 3) return { node: sub.firstChild, offset: 0 };
+            return { node: sub, offset: 0 };
+          }
+          return { node: n.parentNode, offset: at + 1 };
+        }
       }
     }
     const last = el.lastChild;
+    if (last && last.nodeType === 1 && last.classList && last.classList.contains('mm-todo-sub')) {
+      const subLast = last.lastChild;
+      return { node: last, offset: last.childNodes.length - (subLast && subLast.nodeName === 'BR' ? 1 : 0) };
+    }
     return { node: el, offset: el.childNodes.length - (last && last.nodeName === 'BR' ? 1 : 0) };
   }
   // 要放光标的段落被收起或滤掉了：放到最近的看得见的段落
@@ -2509,6 +2526,7 @@
     const cls = ['mm-b', `mm-${b.t}`];
     if (b.c) cls.push('is-done');
     if (b.t === 'todo' && b.pin) cls.push('is-pinned');
+    if (b.t === 'todo' && textOf(b).includes('\n')) cls.push('has-sub');
     if (ed.hidden.has(b.id)) cls.push('is-hidden');
     if (b.date) cls.push('has-date');
     if (b.k) cls.push('has-class');
@@ -2520,7 +2538,22 @@
   }
   // 一组里没有未完成的了（都用完、收起来了）：上面出一行“＋ 写一条”，画出来的，不是内容里的一段；id＝这一组第一条（空着＝一条带标记的都没有）
   const addLine = (id) => `<div class="mm-addline" contenteditable="false" data-add="${id}" role="button" tabindex="-1">${I.plus}<span>写一条</span></div>`;
-  const innerOf = (b) => { const runs = runsOf(b.h); const last = runs.length ? runs[runs.length - 1].t : ''; return !last || last.endsWith('\n') ? `${htmlOf(runs)}<br>` : htmlOf(runs); };   // 空的、最后是换行的：末尾多画一个 <br> 占位
+  function innerOf(b) {
+    const runs = runsOf(b.h);
+    if (b.t === 'todo') {
+      const text = plain(runs);
+      const nl = text.indexOf('\n');
+      if (nl >= 0) {
+        const headRuns = sliceRuns(runs, 0, nl);
+        const subRuns = sliceRuns(runs, nl + 1, Infinity);
+        const subLast = subRuns.length ? subRuns[subRuns.length - 1].t : '';
+        const subHtml = !subLast || subLast.endsWith('\n') ? `${htmlOf(subRuns)}<br>` : htmlOf(subRuns);
+        return `<span class="mm-todo-head">${htmlOf(headRuns)}</span><br class="mm-sub-sep"><span class="mm-todo-sub${!subRuns.length ? ' is-empty' : ''}">${subHtml}</span>`;
+      }
+    }
+    const last = runs.length ? runs[runs.length - 1].t : '';
+    return !last || last.endsWith('\n') ? `${htmlOf(runs)}<br>` : htmlOf(runs);   // 空的、最后是换行的：末尾多画一个 <br> 占位
+  }
   function renderDoc() {
     if (!ed.root) return;
     ed.renders = (ed.renders || 0) + 1;
@@ -2541,8 +2574,16 @@
           const folded = tailFolded(b, s, t, e);
           const shown = tail.filter((y) => !ed.filtered.has(y.id));
           if (shown.length || (folded && !ed.search)) {
-            const bar = `<div class="mm-donebar${folded ? ' is-folded' : ''}" contenteditable="false" data-bar="${b[t].id}" role="button" tabindex="-1" aria-expanded="${!folded}">`
-              + `<span>已完成${tail.length}项</span><i>${folded ? '展开' : '收起'}</i></div>`;
+            const doneActs = !ed.readonly && !ed.search
+              ? `<div class="mm-doneacts">`
+                + `<button type="button" class="mm-doneact" data-done-after="line" data-bar-id="${b[t].id}" tabindex="-1" title="在已完成事项下方新起一行">＋ 下方换行</button>`
+                + `<button type="button" class="mm-doneact" data-done-after="hr" data-bar-id="${b[t].id}" tabindex="-1" title="在已完成事项下方插入分隔线并开启新内容">― 插入分隔线</button>`
+                + `</div>`
+              : '';
+            const bar = `<div class="mm-donerow" contenteditable="false" data-donerow="${b[t].id}">`
+              + `<div class="mm-donebar${folded ? ' is-folded' : ''}" data-bar="${b[t].id}" role="button" tabindex="-1" aria-expanded="${!folded}">`
+              + `<span>已完成${tail.length}项</span><i>${folded ? '展开' : '收起'}</i></div>`
+              + `${doneActs}</div>`;
             for (let k = i; k <= e; k += 1) {
               if (k === t) parts.push(adds && t === s && (folded || kind === 'prompt') ? addLine(b[s].id) : '', bar);
               parts.push(blockHtml(b[k], {}));
@@ -2574,18 +2615,37 @@
     const b = blockOf(id);
     if (!el || !b || b.t === 'hr') return;
     ed.rendering = true;
+    if (b.t === 'todo') el.classList.toggle('has-sub', textOf(b).includes('\n'));
     el.innerHTML = innerOf(b);
     if (ed.mo) ed.mo.takeRecords();
     ed.rendering = false;
   }
   function measureLong() {
     ed.long = new Set();
+    if (!ed.root) return;
     const els = $$('.mm-todo', ed.root).filter((el) => !el.classList.contains('is-hidden'));
     if (!els.length) return;
     const lh = parseFloat(getComputedStyle(els[0]).lineHeight) || 26;
-    // 先全部量（收起的也量得到全高），再一起改，免得每改一次就重新排一次版
-    const heights = els.map((el) => el.scrollHeight);
-    els.forEach((el, i) => { if (heights[i] > lh * LONG_LINES + 12) ed.long.add(el.dataset.id); });
+    // 先全部量（收起的也量得到全高：带子笔记的核对清单量 .mm-todo-sub，超过 2 行自动收起子笔记并完整保留标题），再一起改
+    const metrics = els.map((el) => {
+      const sub = el.classList.contains('has-sub') ? el.querySelector('.mm-todo-sub') : null;
+      if (sub) {
+        const subLh = parseFloat(getComputedStyle(sub).lineHeight) || 22.4;
+        return { sub: true, long: sub.scrollHeight > subLh * 2 + 14 };
+      }
+      return { sub: false, long: el.scrollHeight > lh * LONG_LINES + 12 };
+    });
+    els.forEach((el, i) => { if (metrics[i].long) ed.long.add(el.dataset.id); });
+    const curSel = ed.pendingSel || (document.activeElement === ed.root ? (getSel() || ed.sel) : null);
+    const activeIds = curSel ? new Set([curSel.focus && curSel.focus.id, curSel.anchor && curSel.anchor.id].filter(Boolean)) : null;
+    if (activeIds) {
+      activeIds.forEach((aid) => {
+        if (ed.long.has(aid) && !ed.expanded.has(aid)) {
+          ed.expanded.add(aid);
+          ed.autoOpen = aid;
+        }
+      });
+    }
     els.forEach((el) => el.classList.toggle('is-clamp', ed.long.has(el.dataset.id) && !ed.expanded.has(el.dataset.id)));
   }
 
@@ -2715,10 +2775,11 @@
       if (ed.long.has(b.id)) {
         const mo = control(`${b.id}:more`, () => mkBtn('mm-more', ''), used);
         mo.dataset.more = b.id;
-        const label = clamped ? '展开全部' : '收起';
+        const hasSub = b.t === 'todo' && textOf(b).includes('\n');
+        const label = hasSub ? (clamped ? '展开子笔记' : '收起子笔记') : (clamped ? '展开全部' : '收起');
         if (mo.textContent !== label) mo.textContent = label;
         mo.style.top = `${top + h - 24}px`;
-        mo.style.left = `${right - 96}px`;
+        mo.style.left = `${right - (hasSub ? 104 : 96)}px`;
       }
     });
     const geoOf = new Map(geo.map((g) => [g.el, g]));
@@ -2750,7 +2811,7 @@
     let fromDone = '';
     const st = sticky();
     Array.from(ed.root.childNodes).forEach((node) => {
-      if (node.nodeType === 1 && (node.classList.contains('mm-donebar') || node.classList.contains('mm-addline'))) return;
+      if (node.nodeType === 1 && (node.classList.contains('mm-donerow') || node.classList.contains('mm-donebar') || node.classList.contains('mm-addline'))) return;
       if (isBlockEl(node)) {
         let id = node.dataset.id;
         const old = blockOf(id);
@@ -2831,6 +2892,18 @@
       if (sel) setSel(sel, { scroll: false });
     } else {
       paintBlank();
+      next.forEach((b, i) => {
+        if (b !== before[i] && b.t === 'todo') {
+          const el = blockEl(b.id);
+          const sub = el && el.querySelector('.mm-todo-sub');
+          if (sub) {
+            const txt = textOf(b);
+            const nl = txt.indexOf('\n');
+            sub.classList.toggle('is-empty', nl < 0 || nl === txt.length - 1);
+          }
+        }
+      });
+      measureLong();
       layoutSoon();
     }
     if (kind === 'type' && sel && sel.collapsed) autoFormat(sel.focus);
@@ -2944,7 +3017,13 @@
     if (opts.mt !== undefined) { ed.memo.tags = cleanTags(opts.mt); paintTagBar(); }
     const fit = fitKind(next, ed.memo.kind);
     ed.blocks = tidyGroups(fit, 0, fit.length - 1, !sinks(ed.memo.kind));
+    if (ed.autoOpen && (!sel || (sel.focus.id !== ed.autoOpen && sel.anchor.id !== ed.autoOpen))) {
+      ed.expanded.delete(ed.autoOpen);
+      ed.autoOpen = '';
+    }
+    ed.pendingSel = sel || null;
     renderDoc();
+    ed.pendingSel = null;
     if (sel) setSel(sel, { focus: opts.focus !== false });
     ed.selBefore = getSel() || sel;
     afterChange();
@@ -3062,6 +3141,15 @@
   }
   // 在一段里回车，新出来的是什么：清单、项目符号、编号接着是同一种；正文从中间拆开还是正文
   const nextType = (t, atEnd, st) => (isList(t) ? t : st && (atEnd || isHead(t)) ? 'todo' : 'p');
+  // 核对清单末尾紧跟该组“已完成 N 项”时，若要插入或转成非清单段落（如分隔线、正文、标题），应排到已完成事项之后，避免把已完成事项拆到分隔线下方
+  function todoGroupDoneTail(blocks, i) {
+    if (i < 0 || !blocks[i] || blocks[i].t !== 'todo') return null;
+    const g = groupRange(blocks, i);
+    if (!g) return null;
+    const [s, e] = g;
+    const t = doneTail(blocks, s, e);
+    return t <= e && i >= t - 1 ? { s, t, e } : null;
+  }
   function splitAtSel() {
     let sel = getSel();
     if (!sel) return;
@@ -3085,24 +3173,86 @@
     const len = runsLen(runs);
     const off = Math.min(sel.focus.off, len);
     const goTo = (x) => { const c = caretAt(point(x.id, 0)); if (cut) commit('split', blocks, c); else setSel(c); };
-    if (isList(b.t) && len === 0 && !(st && b.t === 'todo')) { commit('split', replaceAt(blocks, i, [{ id: b.id, t: fresh, h: b.h }]), caretAt(point(b.id, 0))); return; }
-    if (b.t === 'p' && kind !== 'note' && plain(runs).trim() === '---') {
-      const nb = newBlock(fresh);
-      commit('split', replaceAt(blocks, i, [{ id: b.id, t: 'hr', h: '' }, nb]), caretAt(point(nb.id, 0)));
+    if (isList(b.t) && len === 0 && !(st && b.t === 'todo')) {
+      const tail = b.t === 'todo' ? todoGroupDoneTail(blocks, i) : null;
+      const converted = { id: b.id, t: fresh, h: b.h };
+      const next = tail && i === tail.t - 1
+        ? blocks.slice(0, i).concat(blocks.slice(i + 1, tail.e + 1), [converted], blocks.slice(tail.e + 1))
+        : replaceAt(blocks, i, [converted]);
+      commit('split', next, caretAt(point(b.id, 0)));
       return;
     }
-    if (b.t === 'todo' && b.c) {
-      // 已完成的一条里回车：新的一条放在这一组未完成的最后，光标跟过去（从中间拆开的，后半截跟着过去）
-      const [s, e] = groupRange(blocks, i);
-      let at = s;
-      for (let k = s; k <= e; k += 1) if (!blocks[k].c) at = k + 1;
-      const mid = off > 0 && off < len;
-      const last = at > s ? blocks[at - 1] : null;
-      if (!mid && last && !textOf(last)) { goTo(last); return; }   // 那里已经有一条空的
-      const nb = newBlock('todo', mid ? htmlOf(sliceRuns(runs, off, len)) : '');
-      const next = mid ? replaceAt(blocks, i, [{ ...b, h: htmlOf(sliceRuns(runs, 0, off)) }]) : blocks.slice();
-      next.splice(at, 0, nb);
-      flip(() => commit('split', next, caretAt(point(nb.id, 0))));
+    if ((b.t === 'p' || b.t === 'todo') && kind !== 'note' && plain(runs).trim() === '---') {
+      const nb = newBlock(fresh);
+      const hr = { id: b.id, t: 'hr', h: '' };
+      const tail = b.t === 'todo' ? todoGroupDoneTail(blocks, i) : null;
+      const next = tail && i < tail.t
+        ? blocks.slice(0, i).concat(blocks.slice(i + 1, tail.e + 1), [hr, nb], blocks.slice(tail.e + 1))
+        : replaceAt(blocks, i, [hr, nb]);
+      commit('split', next, caretAt(point(nb.id, 0)));
+      return;
+    }
+    // 核对清单（阶段 445）：第一次回车进入本条核对清单的子笔记（核对清单首行成为标题），在空的子笔记行再按一次回车才退出子笔记并新建下一条核对清单
+    if (b.t === 'todo') {
+      const text = plain(runs);
+      const nl = text.indexOf('\n');
+      const emitNextTodo = (keptRuns, rightRuns) => {
+        if (b.c) {
+          const [s, e] = groupRange(blocks, i);
+          let at = s;
+          for (let k = s; k <= e; k += 1) if (!blocks[k].c) at = k + 1;
+          const hasRight = rightRuns.length > 0;
+          const last = at > s ? blocks[at - 1] : null;
+          const baseBlocks = replaceAt(blocks, i, [{ ...b, h: htmlOf(keptRuns) }]);
+          if (!hasRight && last && !textOf(last)) { commit('split', baseBlocks, caretAt(point(last.id, 0))); return; }
+          const nb = newBlock('todo', htmlOf(rightRuns));
+          const next = baseBlocks.slice();
+          next.splice(at, 0, nb);
+          flip(() => commit('split', next, caretAt(point(nb.id, 0))));
+          return;
+        }
+        const nb = newBlock('todo', htmlOf(rightRuns));
+        commit('split', replaceAt(blocks, i, [{ ...b, h: htmlOf(keptRuns) }, nb]), caretAt(point(nb.id, 0)));
+      };
+      if (len === 0) {
+        emitNextTodo([], []);
+        return;
+      }
+      if (off === 0) {
+        if (b.c) { emitNextTodo(runs, []); return; }
+        const nb = newBlock('todo');
+        commit('split', blocks.slice(0, i).concat([nb], blocks.slice(i)), caretAt(point(nb.id, 0)));
+        return;
+      }
+      if (nl < 0) {
+        // 尚无子笔记：第一次按回车 → 开启子笔记区域（首行升级为核对清单标题）
+        const nextRuns = insertRuns(runs, off, [{ t: '\n' }]);
+        commit('split', replaceAt(blocks, i, [{ ...b, h: htmlOf(nextRuns) }]), caretAt(point(b.id, off + 1)));
+        return;
+      }
+      if (off < nl) {
+        const nextRuns = insertRuns(runs, off, [{ t: '\n' }]);
+        commit('split', replaceAt(blocks, i, [{ ...b, h: htmlOf(nextRuns) }]), caretAt(point(b.id, off + 1)));
+        return;
+      }
+      if (off === nl) {
+        if (len === nl + 1) { emitNextTodo(sliceRuns(runs, 0, nl), []); return; }
+        const c = caretAt(point(b.id, nl + 1));
+        if (cut) commit('split', blocks, c); else setSel(c);
+        return;
+      }
+      const lineStart = text.lastIndexOf('\n', off - 1) + 1;
+      const nextNl = text.indexOf('\n', off);
+      const lineEnd = nextNl < 0 ? len : nextNl;
+      if (lineStart === lineEnd) {
+        // 当前子笔记行为空（连续第二次按回车）：收掉末尾空行，换到下一条新的核对清单
+        const kept = sliceRuns(runs, 0, lineStart - 1);
+        const rest = lineEnd < len ? sliceRuns(runs, lineEnd + 1, len) : [];
+        emitNextTodo(kept, rest);
+        return;
+      }
+      const nextRuns = insertRuns(runs, off, [{ t: '\n' }]);
+      commit('split', replaceAt(blocks, i, [{ ...b, h: htmlOf(nextRuns) }]), caretAt(point(b.id, off + 1)));
       return;
     }
     const isTitle = i === 0 && (kind === 'prompt' || kind === 'note');
@@ -3143,7 +3293,15 @@
       commit(text ? 'merge' : 'delete', next, caretAt(point(prev.id, off)));
       return;
     }
-    if (b.t !== 'p' && b.t !== 'hr') { commit('format', replaceAt(blocks, i, [toPara(b)]), caretAt(point(b.id, 0))); return; }
+    if (b.t !== 'p' && b.t !== 'hr') {
+      const tail = b.t === 'todo' && !textOf(b) ? todoGroupDoneTail(blocks, i) : null;
+      const converted = toPara(b);
+      const next = tail && i === tail.t - 1
+        ? blocks.slice(0, i).concat(blocks.slice(i + 1, tail.e + 1), [converted], blocks.slice(tail.e + 1))
+        : replaceAt(blocks, i, [converted]);
+      commit('format', next, caretAt(point(b.id, 0)));
+      return;
+    }
     let k = i - 1;
     while (k >= 0 && ed.hidden.has(blocks[k].id)) k -= 1;
     if (k < 0) return;
@@ -3444,6 +3602,16 @@
     const titled = ed.memo.kind === 'prompt' || ed.memo.kind === 'note';   // 第一行固定是标题
     if (titled && r.j === 0) { if (type !== 'h1') hint('第一行是标题，样子不变。'); return; }
     if (ed.memo.kind === 'prompt' && !isHead(type) && type !== 'todo') { hint('prompt 清单里每一段都带标记。要写正文，可以在“更多”里换成别的类型。'); return; }
+    if (r.i === r.j && type !== 'todo') {
+      const cur = ed.blocks[r.i];
+      const tail = cur && cur.t === 'todo' && !textOf(cur) ? todoGroupDoneTail(ed.blocks, r.i) : null;
+      if (tail && r.i === tail.t - 1) {
+        const converted = { id: cur.id, t: type, h: cur.h };
+        const moved = ed.blocks.slice(0, r.i).concat(ed.blocks.slice(r.i + 1, tail.e + 1), [converted], ed.blocks.slice(tail.e + 1));
+        commit('format', moved, caretAt(point(cur.id, 0)));
+        return;
+      }
+    }
     const next = ed.blocks.map((x, n) => {
       if (n < r.i || n > r.j || x.t === 'hr' || ed.hidden.has(x.id) || x.t === type || (titled && n === 0)) return x;
       const out = { id: x.id, t: type, h: x.h };
@@ -3642,14 +3810,52 @@
     if (at == null) {
       const i = sel ? idx(sel.focus.id) : -1;
       const blank = (x) => !textOf(x) && (x.t === 'p' || (x.t === 'todo' && !x.c && sticky()));   // 光标停在一段空的上：换掉它，不留一条空的标记
+      const tail = i >= 0 && list.length && list[0].t !== 'todo' ? todoGroupDoneTail(next, i) : null;
       if (i < 0) at = next.length;
-      else if (blank(next[i]) && opts.replaceEmpty !== false) { next.splice(i, 1); at = i; }
+      else if (tail) {
+        // 光标在该组最后一条未完成（或已完成组内）插入分隔线／标题／正文时：整组“已完成 N 项”保留在上方，新内容插到已完成事项之后
+        if (!textOf(next[i]) && next[i].t === 'todo' && !next[i].c && i < tail.t && (tail.t - tail.s > 1 || opts.replaceEmpty !== false)) {
+          next.splice(i, 1);
+          at = tail.e;
+        } else {
+          at = tail.e + 1;
+        }
+      } else if (blank(next[i]) && opts.replaceEmpty !== false) { next.splice(i, 1); at = i; }
       else at = i + 1;
     }
     next.splice(at, 0, ...list);
     const target = opts.caret || list[list.length - 1];
     commit('insert', next, caretAt(point(target.id, runsLen(runsOf(target.h)))));
     if (opts.flash) flash(opts.flash);
+  }
+  // 在“已完成 N 项”下方一键换行或插入分隔线（保留已完成事项归属前一部分）
+  function insertAfterDone(firstDoneId, mode = 'line') {
+    if (!ed.memo || shut(ed.memo) || ed.readonly) return;
+    endIme();
+    syncDom('type');
+    const i = firstDoneId ? idx(firstDoneId) : -1;
+    const g = i >= 0 ? groupRange(ed.blocks, i) : null;
+    if (!g) return;
+    const [, e] = g;
+    if (mode === 'hr') {
+      const hr = newBlock('hr');
+      const after = newBlock(sticky() ? 'todo' : 'p');
+      insertBlocks([hr, after], { at: e + 1, caret: after, replaceEmpty: false });
+      return;
+    }
+    const nx = ed.blocks[e + 1];
+    if (nx && !ed.hidden.has(nx.id) && nx.t !== 'hr' && !textOf(nx)) {
+      setSel(caretAt(point(nx.id, 0)));
+      return;
+    }
+    if (ed.memo.kind === 'prompt') {
+      const hr = newBlock('hr');
+      const after = newBlock('todo');
+      insertBlocks([hr, after], { at: e + 1, caret: after, replaceEmpty: false });
+      return;
+    }
+    const after = newBlock('p');
+    insertBlocks([after], { at: e + 1, caret: after, replaceEmpty: false });
   }
   function flip(fn) {
     if (!ed.root || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { fn(); return; }
@@ -3797,6 +4003,19 @@
         if (!b) return;
         const backward = /Backward/.test(t) || t === 'deleteContent';
         if (b.t === 'hr') { event.preventDefault(); syncDom('type'); commit('delete', ed.blocks.length > 1 ? ed.blocks.filter((x) => x.id !== b.id) : [newBlock('p')], caretAt(point((visibleNear(b.id, 1) || {}).id || '', 0))); return; }
+        if (b.t === 'todo') {
+          const txt = textOf(b);
+          const nl = txt.indexOf('\n');
+          if (nl >= 0 && ((backward && sel.focus.off === nl + 1) || (!backward && sel.focus.off === nl))) {
+            event.preventDefault();
+            syncDom('type');
+            const curB = blockOf(b.id);
+            if (!curB) return;
+            const curNl = textOf(curB).indexOf('\n');
+            if (curNl >= 0) commit('delete', replaceAt(ed.blocks, idx(curB.id), [{ ...curB, h: htmlOf(deleteRuns(runsOf(curB.h), curNl, curNl + 1)) }]), caretAt(point(curB.id, curNl)));
+            return;
+          }
+        }
         if (backward && sel.focus.off === 0) { event.preventDefault(); syncDom('type'); backspaceAtStart(sel); return; }
         if (!backward && sel.focus.off >= runsLen(runsOf(b.h))) { event.preventDefault(); syncDom('type'); deleteAtEnd(sel); }
       }
@@ -3835,6 +4054,21 @@
       }
       if (mod && key === 'Enter') { event.preventDefault(); const sel = getSel(); if (sel) toggleCheck(sel.focus.id); return; }
       if (event.altKey && event.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) { event.preventDefault(); moveBlock(key === 'ArrowUp' ? -1 : 1); return; }
+      if (key === 'ArrowDown' && !mod && !event.shiftKey && !event.altKey && !ed.readonly) {
+        const sel = getSel();
+        if (sel && sel.collapsed) {
+          const i = idx(sel.focus.id);
+          const cur = ed.blocks[i];
+          const tail = cur && cur.t === 'todo' ? todoGroupDoneTail(ed.blocks, i) : null;
+          if (tail && i === tail.t - 1 && tailFolded(ed.blocks, tail.s, tail.t, tail.e)
+              && sel.focus.off >= runsLen(runsOf(cur.h))
+              && !ed.blocks.slice(tail.e + 1).some((x) => !ed.hidden.has(x.id))) {
+            event.preventDefault();
+            insertAfterDone(ed.blocks[tail.t].id, 'line');
+            return;
+          }
+        }
+      }
       if (key === 'Tab' && !mod && !event.altKey) { event.preventDefault(); insertText('\t', 'type'); }
     });
     root.addEventListener('paste', (event) => {
@@ -3868,15 +4102,26 @@
       linkDown = event.button === 0 ? { x: event.clientX, y: event.clientY, t: Date.now() } : null;
     });
     root.addEventListener('click', (event) => {
+      const doneAct = event.target.closest('[data-done-after]');
+      if (doneAct) { insertAfterDone(doneAct.dataset.barId, doneAct.dataset.doneAfter); return; }
       const bar = event.target.closest('.mm-donebar');
       if (bar) { toggleFold(bar.dataset.bar); return; }
       const add = event.target.closest('.mm-addline');
       if (add) { addOpen(add.dataset.add); return; }
-      if (event.target === root) {   // 点在正文下面的空白处：最后一组没有未完成的了，也是添一条（不然光标落到标题上，字接在标题后面）
-        const last = $$('.mm-addline', root).pop();
-        const after = last ? $$('.mm-b', root).some((el) => !el.classList.contains('is-hidden') && last.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) : true;
+      if (event.target === root) {   // 点在正文下面的空白处：若最后可见的是“已完成 N 项”，在它下方新起一行；若整组已空出“＋ 写一条”，则照旧添一条
         const s = window.getSelection();
-        if (!after && event.clientY > last.getBoundingClientRect().bottom && (!s || s.isCollapsed)) { addOpen(last.dataset.add); return; }
+        if (!s || s.isCollapsed) {
+          const lastDone = $$('.mm-donerow', root).pop();
+          const hasAfterDone = lastDone ? $$('.mm-b', root).some((el) => !el.classList.contains('is-hidden') && (lastDone.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) : true;
+          const lastAdd = $$('.mm-addline', root).pop();
+          const addBelowDone = lastAdd && lastDone && (lastDone.compareDocumentPosition(lastAdd) & Node.DOCUMENT_POSITION_FOLLOWING);
+          if (lastDone && !hasAfterDone && !addBelowDone && event.clientY > lastDone.getBoundingClientRect().bottom + 6) {
+            insertAfterDone(lastDone.dataset.donerow, 'line');
+            return;
+          }
+          const after = lastAdd ? $$('.mm-b', root).some((el) => !el.classList.contains('is-hidden') && (lastAdd.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) : true;
+          if (!after && event.clientY > lastAdd.getBoundingClientRect().bottom) { addOpen(lastAdd.dataset.add); return; }
+        }
       }
       const a = event.target.closest('a[href]');
       if (a) {
@@ -3893,10 +4138,20 @@
         }
       }
     });
-    root.addEventListener('mousedown', (event) => { if (event.target.closest('.mm-donebar, .mm-addline')) event.preventDefault(); });
+    root.addEventListener('mousedown', (event) => { if (event.target.closest('.mm-donerow, .mm-donebar, .mm-addline')) event.preventDefault(); });
     root.addEventListener('focusout', () => {
       syncDom('type');
-      setTimeout(() => { if (ed.composing && document.activeElement !== root) finishComp(ed.compData); }, 0);
+      setTimeout(() => {
+        if (ed.composing && document.activeElement !== root) finishComp(ed.compData);
+        if (ed.autoOpen && document.activeElement !== root && !(ed.ov && ed.ov.contains(document.activeElement))) {
+          const was = ed.autoOpen;
+          ed.autoOpen = '';
+          ed.expanded.delete(was);
+          const el = blockEl(was);
+          if (el && ed.long.has(was)) el.classList.add('is-clamp');
+          layoutSoon();
+        }
+      }, 0);
     });
     document.addEventListener('selectionchange', () => {
       if (!ed.root || !ed.view || ed.view.hidden || ed.composing) return;
@@ -4322,7 +4577,17 @@
   .mm-todo.is-pinned:not([data-pr]):not(.is-done) { background: rgba(168, 122, 42, .065); box-shadow: inset 3.5px 0 0 #c58f29; }
   .mm-todo.is-done { color: #8a7f74; }
   .mm-todo.is-done[data-pr] { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--pr-c) 45%, transparent); }
-  .mm-todo.is-clamp { max-height: calc(1.7em * 3 + 4px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+  .mm-todo.has-sub { padding-top: 3px; padding-bottom: 5px; padding-right: 100px; }
+  .mm-todo.has-sub[data-pr] { padding-right: 112px; }
+  .mm-todo.has-sub .mm-todo-head { font-weight: 700; color: var(--mm-ink); letter-spacing: .005em; }
+  .mm-todo.is-done.has-sub .mm-todo-head { color: #756b62; }
+  .mm-todo .mm-todo-sub { position: relative; display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; margin-top: 3px; padding: 2px 0 2px 10px;
+    border-left: 2.5px solid rgba(35, 101, 95, .24); font-size: 14px; line-height: 1.6; color: #5c5147; font-weight: 400; }
+  .mm-todo[data-pr] .mm-todo-sub { border-left-color: color-mix(in srgb, var(--pr-c) 42%, transparent); }
+  .mm-todo.is-done .mm-todo-sub { color: #8e8379; border-left-color: rgba(122, 111, 101, .28); }
+  .mm-doc:not(.is-typing) .mm-todo-sub.is-empty::after { content: "子笔记内容（再按一次回车新建下一项）"; position: absolute; left: 10px; top: 2px; color: #b5a99d; font-size: 13.5px; pointer-events: none; white-space: nowrap; }
+  .mm-todo.is-clamp:not(.has-sub) { max-height: calc(1.7em * 3 + 4px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+  .mm-todo.has-sub.is-clamp .mm-todo-sub { max-height: calc(1.6em * 2 + 4px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 48%, transparent); mask-image: linear-gradient(#000 48%, transparent); }
   .mm-hr { padding: 10px 0; min-height: 0; cursor: default; user-select: none; }
   .mm-hr hr { margin: 0; border: 0; border-top: 1.5px solid rgba(70, 51, 34, .18); }
   .mm-b.is-flash { animation: mm-flash 1.6s ease-out; border-radius: 6px; }
@@ -4335,12 +4600,19 @@
   .mm-doc b { font-weight: 750; }
   ::highlight(mm-hit) { background-color: #ffe08a; color: inherit; }
   ::highlight(mm-hit-now) { background-color: #f3b544; color: #201c18; }
-  .mm-donebar { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px 32px; padding: 3px 10px; width: fit-content; border-radius: 999px; background: #f1ebe2; color: #7a6f65;
+  .mm-donerow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 3px 32px; user-select: none; -webkit-user-select: none; }
+  .mm-donebar { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 3px 10px; width: fit-content; border-radius: 999px; background: #f1ebe2; color: #7a6f65;
     font-size: 12.5px; font-weight: 700; cursor: pointer; user-select: none; -webkit-user-select: none; }
   .mm-donebar:hover { background: #e9e0d3; color: #4f453c; }
   .mm-donebar i { font-style: normal; color: var(--mm-teal); }
   .mm-donebar::before { content: ""; width: 0; height: 0; border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transform: rotate(90deg); transition: transform .15s; }
   .mm-donebar.is-folded::before { transform: none; }
+  .mm-doneacts { display: inline-flex; align-items: center; gap: 5px; opacity: 0; transition: opacity .15s ease; }
+  .mm-donerow:hover .mm-doneacts, .mm-paper:focus-within .mm-donerow .mm-doneacts, .mm-doneacts:focus-within { opacity: 1; }
+  .mm-doneact { height: 23px; padding: 0 9px; border: 1px dashed rgba(35, 101, 95, .34); border-radius: 999px; background: #fffdf8; color: var(--mm-teal);
+    font-size: 11.5px !important; font-weight: 700; cursor: pointer; transition: background .14s, border-color .14s, color .14s; }
+  .mm-doneact:hover { border-style: solid; border-color: var(--mm-teal); background: #eef5f2; }
+  @media (hover: none), (max-width: 760px) { .mm-doneacts { opacity: 1; } }
   .mm-addline { display: flex; align-items: center; gap: 8px; width: fit-content; margin: 2px 0; padding: 2px 12px 2px 2px; border-radius: 999px; color: var(--mm-teal); font-size: 14.5px; font-weight: 600; line-height: 1.7; cursor: pointer; user-select: none; -webkit-user-select: none; }
   .mm-addline svg { width: 22px; height: 22px; box-sizing: border-box; padding: 3px; border: 1.6px dashed #b9afa4; border-radius: 50%; }
   .mm-addline:hover { background: var(--mm-hover); }
@@ -7392,8 +7664,11 @@
       m.blocks.forEach((b, idxInMemo) => {
         if (isHead(b.t)) { const ht = textOf(b).split('\n')[0].trim(); if (ht && ht !== m.title) secTitle = ht; return; }
         if (b.t === 'todo' && !b.c) {
-          const txt = textOf(b).replace(/\n+/g, ' ').trim();
-          if (txt) items.push({ id: b.id, text: txt.slice(0, 220), sec: secTitle, pr: cleanPrio(b.pr), pin: Boolean(b.pin), ord: idxInMemo });
+          const raw = textOf(b);
+          const lines = raw.split('\n');
+          const head = (lines[0] || '').trim() || lines.map((s) => s.trim()).find(Boolean) || '';
+          const sub = lines[0] && lines[0].trim() ? lines.slice(1).map((s) => s.trim()).filter(Boolean).join(' · ').slice(0, 180) : '';
+          if (head) items.push({ id: b.id, text: head.slice(0, 200), sub, sec: secTitle, pr: cleanPrio(b.pr), pin: Boolean(b.pin), ord: idxInMemo });
         }
       });
       if (items.length) {
@@ -7495,7 +7770,7 @@
             + `<div class="mm-td-list">${items.map((it) => {
               const pInfo = it.pr ? TODO_PRIOS[it.pr] : null;
               return `<div class="mm-td-card${it.pin || it.pr === 'red' || it.pr === 'amber' ? ' is-star' : ''}"${pInfo ? ` style="border-left-color:${pInfo.color}"` : ''}><button type="button" class="mm-td-ck"${it.pr ? ` data-pr="${esc(it.pr)}"` : ''} data-td-note-ck="${esc(memo.id)}|${esc(it.id)}" aria-pressed="false" title="勾为已完成（同步回原笔记）">${I.copied}</button>`
-                + `<div class="mm-td-main"><div class="mm-td-title">${esc(it.text)}</div><div class="mm-td-meta">${it.pin ? `<span class="mm-td-pinpill">${I.pinFill}<span>已置顶</span></span>` : ''}${pInfo ? `<span class="mm-td-prio is-${esc(it.pr)}"><i class="mm-pdot"></i><span>${esc(pInfo.label)}</span></span>` : ''}${it.sec ? `<span class="mm-td-due" style="cursor:default">${esc(it.sec)}</span>` : ''}<button type="button" class="mm-td-link" data-td-open-memo="${esc(memo.id)}|${esc(it.id)}"><span>打开原笔记段落</span>${I.jump}</button></div></div><div></div></div>`;
+                + `<div class="mm-td-main"><div class="mm-td-title">${esc(it.text)}</div>${it.sub ? `<p class="mm-td-sub">${esc(it.sub)}</p>` : ''}<div class="mm-td-meta">${it.pin ? `<span class="mm-td-pinpill">${I.pinFill}<span>已置顶</span></span>` : ''}${pInfo ? `<span class="mm-td-prio is-${esc(it.pr)}"><i class="mm-pdot"></i><span>${esc(pInfo.label)}</span></span>` : ''}${it.sec ? `<span class="mm-td-due" style="cursor:default">${esc(it.sec)}</span>` : ''}<button type="button" class="mm-td-link" data-td-open-memo="${esc(memo.id)}|${esc(it.id)}"><span>打开原笔记段落</span>${I.jump}</button></div></div><div></div></div>`;
             }).join('')}</div></section>`).join('')
           : '<div class="mm-td-empty"><b>各篇笔记里的核对清单都已完成</b><span>在“上课内容”或“普通笔记”里插入核对清单，未勾完的条目会自动汇总到这里。</span></div>');
     } else {
@@ -9290,7 +9565,12 @@
         const badge = todoBadgePrefix(b);
         const leadColor = b.c ? '6D6259' : pInfo ? pInfo.wordHex : b.pin ? 'A87A2A' : '';
         const leadXml = wordRuns(O, [{ t: `${b.c ? '☑ ' : '☐ '}${badge}` }], { color: leadColor, bold: Boolean(!b.c && (pInfo || b.pin)) });
-        body += wordPara(leadXml + wordRuns(O, runs, { color: b.c ? '6D6259' : '' }), { indent: hang });
+        const nl = plain(runs).indexOf('\n');
+        const bodyXml = nl >= 0
+          ? wordRuns(O, sliceRuns(runs, 0, nl), { color: b.c ? '6D6259' : '', bold: !b.c })
+            + wordRuns(O, sliceRuns(runs, nl, Infinity), { color: b.c ? '6D6259' : '5C5147', size: 22 })
+          : wordRuns(O, runs, { color: b.c ? '6D6259' : '' });
+        body += wordPara(leadXml + bodyXml, { indent: hang });
         return;
       }
       if (b.t === 'ul') { body += wordPara(wordRuns(O, [{ t: '• ' }].concat(runs)), { indent: hang }); return; }
@@ -9322,7 +9602,12 @@
         if (b.t === 'todo') {
           const pInfo = b.pr ? TODO_PRIOS[b.pr] : null;
           const badge = b.pin || pInfo ? `<strong style="color:${pInfo ? pInfo.color : '#a87a2a'}">${esc(todoBadgePrefix(b))}</strong>` : '';
-          return `<p class="mm-p-item${b.c ? ' mm-p-done' : ''}">${b.c ? '☑' : '☐'} ${badge}${inner}</p>`;
+          const rList = runsOf(b.h);
+          const nl = plain(rList).indexOf('\n');
+          const todoInner = nl >= 0
+            ? `<strong>${htmlOf(sliceRuns(rList, 0, nl))}</strong><br><span style="font-size:10.5pt;color:#555">${htmlOf(sliceRuns(rList, nl + 1, Infinity))}</span>`
+            : inner;
+          return `<p class="mm-p-item${b.c ? ' mm-p-done' : ''}">${b.c ? '☑' : '☐'} ${badge}${todoInner}</p>`;
         }
         if (b.t === 'ul') return `<p class="mm-p-item">• ${inner}</p>`;
         if (b.t === 'ol') return `<p class="mm-p-item">${n}. ${inner}</p>`;

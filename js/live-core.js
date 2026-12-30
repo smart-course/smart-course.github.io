@@ -977,7 +977,7 @@
     };
     const myCheckin = (uid, classroom, audit = false) => {
       const room = read('classrooms').find((row) => String(row.id) === String(classroom));
-      if (!room) return null;
+      if (!room || classStudentsClosed(room.class_id, room.course)) return null;
       const devices = read('devices');
       const mine = read('checkins').filter((row) => row.owner === uid && String(row.classroom) === String(classroom) && row.verified
         && Boolean(row.auditor) === audit
@@ -987,7 +987,7 @@
     const memberOk = (uid, classroom, sid, name) => {
       const me = myCheckin(uid, classroom);
       const room = read('classrooms').find((row) => String(row.id) === String(classroom));
-      if (room && studentsClosed(room.course)) return false;
+      if (room && classStudentsClosed(room.class_id, room.course)) return false;
       return Boolean(me) && sidKey(me.sid) === sidKey(sid) && nameKey(me.name) === nameKey(name);
     };
     // 请假补做（规则同 cloudbase-pg.sql 的 ck_leave_makeup / ck_makeup_open，2026-11-19）：这个学号在本班有请假，请假的日子里这个课堂上过课（别的同学正式登录过）；
@@ -1056,11 +1056,31 @@
     const teacherOnly = () => { if (!localStorage.getItem(prefix + 'teacher')) throw new Error('只有教师账号可以管理课堂'); };
     // 学生暂停登录（2026-12-02，规则同 cloudbase-pg.sql 的 ck_students_closed）：这门课的开关关着时，教师以外一律当作没登录；
     // 课程认不出来（课堂码填错）时，只有全部课程都关着才算关着
+    // 学生暂停登录（2026-12-02 课程开关 ＋ 2026-12-30 阶段 445 班级开关）：课程关着、或该门课下所有班级都关着时，课程视为暂停；单班关着时该班及对应该班的课程入口暂停
+    const courseSwitchClosed = (courseSlug) => {
+      const row = read('switches').find((r) => r.course === courseSlug);
+      const flag = read('courseflags').find((f) => f.course === courseSlug);
+      return Boolean((row && row.closed) || (flag && flag.students_closed));
+    };
     const studentsClosed = (courseSlug) => {
       if (localStorage.getItem(prefix + 'teacher')) return false;
+      const classes = read('classes');
+      if (courseSlug) {
+        if (courseSwitchClosed(courseSlug)) return true;
+        const cList = classes.filter((k) => k.course === courseSlug);
+        return cList.length > 0 && cList.every((k) => Boolean(k.students_closed));
+      }
+      if (classes.length) return classes.every((k) => Boolean(k.students_closed) || courseSwitchClosed(k.course));
       const rows = read('switches');
-      if (courseSlug) { const row = rows.find((r) => r.course === courseSlug); return Boolean(row && row.closed); }
       return rows.length > 0 && rows.every((r) => r.closed);
+    };
+    const classStudentsClosed = (classId, courseSlug = null) => {
+      if (localStorage.getItem(prefix + 'teacher')) return false;
+      if (classId != null) {
+        const k = read('classes').find((c) => String(c.id) === String(classId));
+        if (k) return Boolean(k.students_closed) || studentsClosed(k.course);
+      }
+      return studentsClosed(courseSlug);
     };
     // 班级启用码（2026-12-09 阶段 377，同后台 ck_new_join_code）：6 位，字母数字里去掉容易看错的 0 O 1 I L Q；和别的班不重复。
     // oldClass：课堂所属的班是老班级（没有启用码）——凭课堂码的 ck_join、ck_join_apply、ck_pin_forgot 只认老班级课堂的课堂码（同后台 ck_old_class）
@@ -1179,16 +1199,19 @@
             if (studentsClosed(course)) return { status: 'closed' };
             const sid = sidKey(params.p_sid || '');
             const at = (id) => Math.max(0, ...rooms.filter((r) => String(r.class_id) === String(id)).map((r) => Date.parse(r.created_at || 0) || 0));
-            const mine = read('devices').filter((d) => d.owner === uid && (!sid || d.sid === sid)).map((d) => {
+            const allDevs = read('devices').filter((d) => d.owner === uid && (!sid || d.sid === sid));
+            let hadClosedClass = false;
+            const mine = allDevs.map((d) => {
               const k = classes.find((x) => String(x.id) === String(d.class_id) && x.course === course);
               if (!k) return null;
+              if (classStudentsClosed(k.id, k.course)) { hadClosedClass = true; return null; }
               const formal = (Array.isArray(k.roster) ? k.roster : []).some((p) => sidKey(p.sid) === d.sid);
               const asks = read('requests').filter((r) => String(r.class_id) === String(k.id) && r.sid === d.sid);
               const active = !String(k.join_code || '').trim() || read('activations').some((a) => String(a.class_id) === String(k.id) && a.sid === d.sid) || asks.some((r) => ['audit', 'approved'].includes(r.status));
               return { k, sid: d.sid, member: formal || asks.some((r) => r.status === 'audit'), audit: !formal, active };
             }).filter(Boolean).sort((a, b) => Number(b.member && b.active) - Number(a.member && a.active) || Number(b.member) - Number(a.member) || Number(a.audit) - Number(b.audit)
               || Number(Boolean(wanted) && String(b.k.id) === String(wanted.class_id)) - Number(Boolean(wanted) && String(a.k.id) === String(wanted.class_id)) || at(b.k.id) - at(a.k.id) || Number(b.k.id) - Number(a.k.id))[0];
-            if (!mine) return { status: 'login' };
+            if (!mine) return { status: hadClosedClass ? 'closed' : 'login' };
             if (!mine.member) return { status: 'not_member' };
             if (!mine.active) return { status: 'need_activation', class_id: mine.k.id };
             klass = mine.k;
@@ -1247,9 +1270,13 @@
           if (asTeacher && uid !== 'teacher') return { status: 'login' };
           if (!asTeacher && studentsClosed(course)) return { status: 'closed' };
           const classes = read('classes');
-          const bound = asTeacher || read('devices').some((d) => d.owner === uid && sidKey(d.sid) === sid && classes.some((k) => String(k.id) === String(d.class_id) && k.course === course
-            && (Array.isArray(k.roster) ? k.roster : []).some((p) => sidKey(p.sid) === sid)));
-          if (!bound) return { status: 'login' };
+          if (!asTeacher) {
+            const matchedClasses = classes.filter((k) => k.course === course
+              && read('devices').some((d) => d.owner === uid && sidKey(d.sid) === sid && String(d.class_id) === String(k.id))
+              && (Array.isArray(k.roster) ? k.roster : []).some((p) => sidKey(p.sid) === sid));
+            if (!matchedClasses.length) return { status: 'login' };
+            if (matchedClasses.every((k) => classStudentsClosed(k.id, k.course))) return { status: 'closed' };
+          }
           const changes = params.p_changes == null ? [] : params.p_changes;
           if (!Array.isArray(changes)) return { status: 'invalid' };
           if (changes.length > 200) return { status: 'invalid', why: 'too_many', max_push: 200 };
@@ -1322,7 +1349,7 @@
           if (tooMany(uid)) return { status: 'too_many' };
           const code = normalizeCode(params.p_code).replace(/[^A-Z0-9]/g, '');
           const room = read('classrooms').find((row) => row.code === code && oldClass(row.class_id));   // 历史课堂的码也认，最后只给查看；新班级的课堂码当作不存在（规则同 cloudbase-pg.sql）
-          if (studentsClosed(room ? room.course : null)) return { status: 'closed' };
+          if (room ? classStudentsClosed(room.class_id, room.course) : studentsClosed(null)) return { status: 'closed' };
           if (!room) { secLog('bad_code', { owner: uid, detail: code.slice(0, 12) }); return { status: 'bad_code' }; }
           const sid = sidKey(params.p_sid);
           const nm = plain(params.p_name);
@@ -1454,6 +1481,7 @@
           if (tooMany(uid)) return { status: 'too_many' };
           const code = normalizeCode(params.p_code).replace(/[^A-Z0-9]/g, '');
           const room = read('classrooms').find((row) => row.code === code && oldClass(row.class_id));   // 新班级的课堂码当作不存在（2026-12-09 阶段 377）
+          if (room ? classStudentsClosed(room.class_id, room.course) : studentsClosed(null)) return { status: 'closed' };
           if (!room) { secLog('bad_code', { owner: uid, detail: code.slice(0, 12) }); return { status: 'bad_code' }; }
           const sid = sidKey(params.p_sid);
           const nm = plain(params.p_name);
@@ -1506,7 +1534,7 @@
           const classes = read('classes');
           const klassOf = (id) => classes.find((k) => String(k.id) === String(id));
           const rosterOf = (k) => (k && Array.isArray(k.roster) ? k.roster : []);
-          const allClosed = () => !classes.some((k) => !studentsClosed(k.course));
+          const allClosed = () => classes.length > 0 && !classes.some((k) => !classStudentsClosed(k.id, k.course));
           const auditReq = (classId, sid) => read('requests').find((r) => String(r.class_id) === String(classId) && r.sid === sid && r.status === 'audit');
           // 名下的班级：点名册上学号、姓名都对得上的，加上老师允许旁听的（同 ck_person_classes）
           const personClasses = (sid, nm) => {
@@ -1548,7 +1576,7 @@
                 const p = rosterOf(k).find((x) => sidKey(x.sid) === sid);
                 const q = p ? null : auditReq(k.id, sid);
                 if (!p && !q) return;
-                if (studentsClosed(k.course)) { closed = true; return; }
+                if (classStudentsClosed(k.id, k.course)) { closed = true; return; }
                 const audit = !p;
                 who = who || (p || q).name;
                 psid = psid || (p || q).sid;
@@ -1586,7 +1614,7 @@
                 list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: true, open, past,
                   ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit, audit_code: audit, refs: audit ? null : k.ref_scope || null, linggen_done: lgDone });
               });
-            const attach = Boolean(who) && personClasses(sid, who).some((pc) => !studentsClosed(pc.course)
+            const attach = Boolean(who) && personClasses(sid, who).some((pc) => !classStudentsClosed(pc.class_id, pc.course)
               && !devices.some((d) => String(d.class_id) === String(pc.class_id) && d.sid === sid && d.owner === uid));
             if (!list.length) return { status: closed ? 'closed' : 'login' };
             let cpShare = null;
@@ -1604,7 +1632,7 @@
             const left = devices.filter((d) => {
               if (d.owner !== uid) return true;
               const k = klassOf(d.class_id);
-              if (k && studentsClosed(k.course)) { kept += 1; return true; }
+              if (k && classStudentsClosed(k.id, k.course)) { kept += 1; return true; }
               removed += 1;
               log('logout', { course: k ? k.course : null, class_id: d.class_id, sid: d.sid, detail: '学生退出登录（这台设备以后要重新输密码）' });
               return false;
@@ -1634,7 +1662,7 @@
                 detail: room ? '旁听：课堂码对，但不是这位同学旁听的班（我的课堂）' : '旁听：课堂码不对（我的课堂）' });
               return { status: 'bad_code' };
             }
-            if (studentsClosed(room.course)) return { status: 'closed' };
+            if (classStudentsClosed(room.class_id, room.course)) return { status: 'closed' };
             if (!room.is_current) return { status: 'ended', room_name: room.name };
             if (room.entry_open === false) throw new Error('老师还没有开放这个课堂');
             const checkins = read('checkins');
@@ -1655,7 +1683,7 @@
             if (swap && !room) return { status: 'not_open' };
             if (room && purpose === 'class' && room.is_current && room.entry_open === false) throw new Error('老师还没有开放这个课堂');
             if (!room || room.class_id == null) return { status: 'gone' };
-            if (studentsClosed(room.course)) return { status: 'closed' };
+            if (classStudentsClosed(room.class_id, room.course)) return { status: 'closed' };
             const dev = deviceSid(room.class_id, params.p_sid ? sidKey(params.p_sid) : '');
             if (!dev) return { status: 'login' };
             const sid = dev.sid;
@@ -1705,7 +1733,7 @@
             // 新班级凭班级启用码申请旁听（同 ck_audit_apply；p_check＝只查申请状态）
             const code = String(params.p_join_code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
             const k = code ? classes.find((c) => String(c.join_code || '').trim() && String(c.join_code).toUpperCase() === code) : null;
-            if (studentsClosed(k ? k.course : null)) return { status: 'closed' };
+            if (k ? classStudentsClosed(k.id, k.course) : allClosed()) return { status: 'closed' };
             if (failCount() >= 20) return { status: 'too_many' };
             if (!k) { log('bad_join', { detail: `旁听申请：${code}`.slice(0, 30) }); return { status: 'bad_code' }; }
             const sid = sidKey(params.p_sid);
@@ -1732,7 +1760,7 @@
             // 在“我的课堂”给一个未启用的班输班级启用码（同 ck_activate(p_class, p_code)）
             const k = klassOf(params.p_class);
             if (!k) return { status: 'gone' };
-            if (studentsClosed(k.course)) return { status: 'closed' };
+            if (classStudentsClosed(k.id, k.course)) return { status: 'closed' };
             const dev = deviceSid(k.id, '');
             if (!dev) return { status: 'login' };
             const sid = dev.sid;
@@ -1757,13 +1785,13 @@
           if (!/^[A-Z0-9]{4,20}$/.test(sid) || nm.length < 2 || nm.length > 20 || !nameKey(nm)) return { status: 'invalid' };
           const all = personClasses(sid, nm);
           if (!all.length) {
-            const listed = classes.filter((k) => !studentsClosed(k.course) && (rosterOf(k).some((x) => sidKey(x.sid) === sid) || auditReq(k.id, sid)));
+            const listed = classes.filter((k) => !classStudentsClosed(k.id, k.course) && (rosterOf(k).some((x) => sidKey(x.sid) === sid) || auditReq(k.id, sid)));
             const detail = name === 'ck_login' ? '免课堂码登录' : '忘记密码（免课堂码）';
             if (listed.length) listed.forEach((k) => log('bad_name', { course: k.course, class_id: k.id, sid, name: nm.slice(0, 20), detail }));
             else log('bad_sid', { sid, name: nm.slice(0, 20), detail });
             return { status: 'bad_identity' };
           }
-          const cands = all.filter((pc) => !studentsClosed(pc.course));
+          const cands = all.filter((pc) => !classStudentsClosed(pc.class_id, pc.course));
           if (!cands.length) return { status: 'closed' };
           const candIds = new Set(cands.map((pc) => String(pc.class_id)));
           const inCands = (row) => candIds.has(String(row.class_id)) && row.sid === sid;
@@ -2446,19 +2474,72 @@
             };
           }
         }
-        // 课程卡片上的“学生登录”开关（2026-12-02，规则同 cloudbase-pg.sql 的 ck_course_switches／ck_set_students_closed）
+        // 课程卡片与班级卡片上的“学生登录”开关（2026-12-02 课程开关 ＋ 2026-12-30 阶段 445 班级开关）
         if (name === 'ck_course_switches') {
           teacherOnly();
-          return read('switches').map((r) => ({ course: r.course, closed: Boolean(r.closed), at: r.at }));
+          const swRows = read('switches');
+          const classes = read('classes');
+          const slugs = Array.from(new Set(swRows.map((r) => r.course).concat(classes.map((k) => k.course)).filter(Boolean)));
+          return slugs.map((slug) => {
+            const sw = swRows.find((r) => r.course === slug);
+            const cList = classes.filter((k) => k.course === slug);
+            const courseClosed = Boolean(sw && sw.closed);
+            const closedClasses = cList.filter((k) => courseClosed || Boolean(k.students_closed)).length;
+            const totalClasses = cList.length;
+            return {
+              course: slug,
+              course_closed: courseClosed,
+              total_classes: totalClasses,
+              closed_classes: closedClasses,
+              closed: courseClosed || (totalClasses > 0 && closedClasses === totalClasses),
+              at: (sw && sw.at) || new Date().toISOString(),
+            };
+          });
         }
         if (name === 'ck_set_students_closed') {
           teacherOnly();
           const slug = String(params.p_course || '');
           if (!/^[a-z0-9-]{2,40}$/.test(slug)) throw new Error('课程编号不正确');
+          const close = Boolean(params.p_closed);
+          const nowIso = new Date().toISOString();
           const rows = read('switches').filter((r) => r.course !== slug);
-          rows.push({ course: slug, closed: Boolean(params.p_closed), at: new Date().toISOString() });
+          rows.push({ course: slug, closed: close, at: nowIso });
           write('switches', rows);
-          return { course: slug, closed: Boolean(params.p_closed), tickets: 0 };
+          if (!close) {
+            const classes = read('classes');
+            const cList = classes.filter((k) => k.course === slug);
+            if (cList.length && cList.every((k) => Boolean(k.students_closed))) {
+              cList.forEach((k) => { k.students_closed = false; k.updated_at = nowIso; });
+              write('classes', classes);
+            }
+          }
+          return { course: slug, closed: close, tickets: 0 };
+        }
+        if (name === 'ck_set_class_students_closed') {
+          teacherOnly();
+          const classes = read('classes');
+          const k = classes.find((c) => String(c.id) === String(params.p_class));
+          if (!k) throw new Error('班级不存在');
+          const close = Boolean(params.p_closed);
+          const nowIso = new Date().toISOString();
+          const swRows = read('switches');
+          const sw = swRows.find((r) => r.course === k.course);
+          if (!close && sw && sw.closed) {
+            sw.closed = false;
+            sw.at = nowIso;
+            write('switches', swRows);
+            classes.filter((c) => c.course === k.course).forEach((c) => {
+              c.students_closed = String(c.id) !== String(k.id);
+              c.updated_at = nowIso;
+            });
+          } else {
+            k.students_closed = close;
+            k.updated_at = nowIso;
+          }
+          write('classes', classes);
+          const cList = classes.filter((c) => c.course === k.course);
+          const courseClosed = Boolean(sw && sw.closed) || (cList.length > 0 && cList.every((c) => Boolean(c.students_closed)));
+          return { class_id: k.id, course: k.course, closed: Boolean(k.students_closed), course_closed: courseClosed, tickets: 0 };
         }
         // 期中考查作业打分（规则同 cloudbase-pg.sql 的 ck_save_exam_score）
         if (name === 'ck_save_exam_score') {
@@ -2707,7 +2788,7 @@
         }
         // 章节页核对本人是否已登录本课堂；每天第一次打开补记一次加入
         if (name === 'ck_checkin_today') {
-          { const shut = read('classrooms').find((row) => String(row.id) === String(params.p_classroom)); if (studentsClosed(shut ? shut.course : null)) return ['login']; }
+          { const shut = read('classrooms').find((row) => String(row.id) === String(params.p_classroom)); if (shut ? classStudentsClosed(shut.class_id, shut.course) : studentsClosed(null)) return ['login']; }
           const uid = await this.ensureAnonymous();
           const open = classroomState(params.p_classroom) !== null;
           let me = myCheckin(uid, params.p_classroom);
@@ -3349,7 +3430,7 @@
           if (!uid) return no('login');
           if (!room) return no('none');
           if (!roomOk(room)) return no('unit');
-          if (studentsClosed(room.course)) return no('closed');
+          if (classStudentsClosed(room.class_id, room.course)) return no('closed');
           const record = params.p_record;
           if (name === 'ck_city_submit' && (record == null || new TextEncoder().encode(JSON.stringify(record)).length > 65536)) return no('too_large');
           const rid = name === 'ck_city_submit' ? String((record && record.record_id) || '').slice(0, 160) : '';
@@ -5541,7 +5622,7 @@
             let best = null;
             for (const d of devs) {
               const k = classes.find((c) => Number(c.id) === Number(d.class_id));
-              if (!k || studentsClosed(k.course)) continue;
+              if (!k || classStudentsClosed(k.id, k.course)) continue;
               const onRoster = Array.isArray(k.roster) && k.roster.some((p) => sidKey(p.sid) === sidKey(d.sid));
               const isAudit = !onRoster && reqs.some((q) => Number(q.class_id) === Number(k.id) && sidKey(q.sid) === sidKey(d.sid) && q.status === 'audit');
               if (!onRoster && !isAudit) continue;
@@ -5923,8 +6004,7 @@
           if (!k || !['xjp-economy', 'political-economy', 'fin-default', 'judicial-finance'].includes(k.course)) {
             return { status: name === 'ck_lgtest_state' ? 'none' : 'gone' };
           }
-          const closedCourses = read('courseflags');
-          if (closedCourses.some((f) => f.course === k.course && f.students_closed)) return { status: 'closed' };
+          if (classStudentsClosed(k.id, k.course)) return { status: 'closed' };
           const devices = read('devices');
           let dev = devices.filter((d) => d.owner === uid && String(d.class_id) === String(k.id) && (!wantSid || sidKey(d.sid) === wantSid))
             .sort((a, b) => Date.parse(b.last_at || 0) - Date.parse(a.last_at || 0))[0];

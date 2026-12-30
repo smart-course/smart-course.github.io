@@ -379,12 +379,12 @@
   // 学生登录开关（2026-12-02，用户：“教师控制端，选择课程的课程卡片上也可以设置一个开关按钮，可以一键不让学生登录”）：
   // 每张课程卡片下面一个开关。关掉＝这门课的学生不能登录，已经登录的也写不进任何数据（答题、弹幕、签到、在线、灵田……），
   // 正在玩的灵田 1 分钟内退出；教师账号和学生版测试页照常。后台 ck_course_switches 读、ck_set_students_closed 设
-  function paintSwitch(label, isClosed, enabled) {
+  function paintSwitch(label, isClosed, enabled, customNote) {
     const input = label.querySelector('input');
     input.checked = !isClosed;
     input.disabled = !enabled;
     label.classList.toggle('is-closed', isClosed);
-    label.querySelector('[data-switch-note]').textContent = isClosed ? '已暂停：学生不能登录，也写不进数据' : '开放：学生可以登录';
+    label.querySelector('[data-switch-note]').textContent = customNote || (isClosed ? '已暂停：学生不能登录，也写不进数据' : '开放：学生可以登录');
   }
   async function paintSwitches(list) {
     let rows;
@@ -395,8 +395,20 @@
       list.querySelectorAll('[data-student-switch] [data-switch-note]').forEach((note) => { note.textContent = '开关状态读不到，请刷新页面'; });
       return;
     }
-    const closed = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.course, Boolean(row.closed)]));
-    list.querySelectorAll('[data-student-switch]').forEach((label) => paintSwitch(label, closed.get(label.dataset.studentSwitch) || false, true));
+    const byCourse = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.course, row]));
+    list.querySelectorAll('[data-student-switch]').forEach((label) => {
+      const row = byCourse.get(label.dataset.studentSwitch);
+      const isClosed = Boolean(row && row.closed);
+      const total = Number((row && row.total_classes) || 0);
+      const closedCnt = Number((row && row.closed_classes) || 0);
+      let note = '';
+      if (isClosed && row && !row.course_closed && total > 0 && closedCnt >= total) {
+        note = '已暂停：本课程全部班级已关闭学生登录';
+      } else if (!isClosed && total > 1 && closedCnt > 0 && closedCnt < total) {
+        note = `部分开放：${total - closedCnt}/${total} 个班级可登录（${closedCnt} 个班已暂停）`;
+      }
+      paintSwitch(label, isClosed, true, note);
+    });
   }
   function showPicker() {
     $('[data-app]').hidden = true;
@@ -555,9 +567,15 @@
           <span class="tw-pick-foot"><span class="tw-pick-live${open ? ' is-on' : ''}">${open ? `${open} 个课堂开放中` : '暂无开放中的课堂'}</span><span class="tw-pick-go">进入<b aria-hidden="true">→</b></span></span>
         </button>
         <button type="button" class="tw-trash" data-class-delete="${esc(klass.id)}" title="删除班级" aria-label="删除班级 ${esc(klass.name)}">${TRASH_ICON}</button>
+        <label class="tw-switch tw-pick-switch tw-class-switch" data-class-student-switch="${esc(klass.id)}">
+          <input type="checkbox" disabled aria-label="${esc(klass.name)}：允许学生登录本班及课程">
+          <span class="tw-switch-track" aria-hidden="true"><i></i></span>
+          <span class="tw-switch-text"><b>学生登录</b><small data-switch-note>读取中……</small></span>
+        </label>
         ${window.ClassJoinCode ? window.ClassJoinCode.cardRow(klass) : ''}
       </div>`;
     }).join('') || '<p class="tw-empty">本课程还没有班级。先在下面新建一个班级，例如“2026秋 经济学一班”。</p>';
+    paintClassSwitches($('[data-class-list]'));
     // 班级功能上线前发布的课堂：归入某个班级后才在该班级里显示（记录不会丢失）
     const legacy = rooms.filter((room) => !room.class_id);
     $('[data-legacy]').hidden = !legacy.length;
@@ -607,7 +625,73 @@
       await showClassPicker(`删除失败：${error.message || error}`);
     }
   }
+  // “选择班级”每张班级卡片上的“学生登录”开关（2026-12-30 阶段 445）：一键决定是否让本班学生登录该班级以及对应课程（含课堂、灵田、资料与笔记同步）
+  let classPickerCourseClosed = false;
+  function paintClassSwitchItem(label, klass, courseClosed, enabled = true) {
+    if (!label) return;
+    const ownClosed = Boolean(klass && klass.students_closed);
+    const isClosed = Boolean(courseClosed || ownClosed);
+    let note = '开放：本班学生可登录本班及课程';
+    if (isClosed) {
+      note = courseClosed && !ownClosed
+        ? '已随课程暂停（拨开可单独开放本班登录）'
+        : '已暂停：本班学生不能登录本班及课程';
+    }
+    paintSwitch(label, isClosed, enabled, note);
+  }
+  async function paintClassSwitches(list) {
+    if (!list) return;
+    let courseClosed = false;
+    try {
+      const rows = await backend.rpc('ck_course_switches', {});
+      const row = (Array.isArray(rows) ? rows : []).find((r) => r && r.course === course.slug);
+      courseClosed = Boolean(row && (row.course_closed != null ? row.course_closed : row.closed));
+    } catch (error) {
+      console.warn('[班级学生登录开关] 课程开关读不到：', error);
+    }
+    classPickerCourseClosed = courseClosed;
+    list.querySelectorAll('[data-class-student-switch]').forEach((label) => {
+      const klass = state.classes.find((item) => String(item.id) === String(label.dataset.classStudentSwitch));
+      paintClassSwitchItem(label, klass, courseClosed, true);
+    });
+  }
+  $('[data-class-list]').addEventListener('change', async (event) => {
+    const input = event.target.closest('[data-class-student-switch] input');
+    if (!input) return;
+    const label = input.closest('[data-class-student-switch]');
+    const klass = state.classes.find((item) => String(item.id) === String(label.dataset.classStudentSwitch));
+    if (!klass) return;
+    const close = !input.checked;
+    const prevCourseClosed = classPickerCourseClosed;
+    const prevOwnClosed = Boolean(klass.students_closed);
+    input.disabled = true;
+    label.querySelector('[data-switch-note]').textContent = close ? '正在暂停本班学生登录……' : '正在开放本班学生登录……';
+    try {
+      let out = await backend.rpc('ck_set_class_students_closed', { p_class: Number(klass.id) || klass.id, p_closed: close });
+      if (Array.isArray(out)) out = out[0];
+      if (!close && prevCourseClosed) {
+        classPickerCourseClosed = false;
+        state.classes.forEach((item) => { item.students_closed = String(item.id) !== String(klass.id); });
+      } else {
+        klass.students_closed = Boolean(out ? out.closed : close);
+      }
+      $('[data-class-list]').querySelectorAll('[data-class-student-switch]').forEach((el) => {
+        const k = state.classes.find((item) => String(item.id) === String(el.dataset.classStudentSwitch));
+        paintClassSwitchItem(el, k, classPickerCourseClosed, true);
+      });
+      setLive(close ? `已暂停“${klass.name}”学生登录本班及课程` : `已开放“${klass.name}”学生登录本班及课程`);
+    } catch (error) {
+      console.error(error);
+      klass.students_closed = prevOwnClosed;
+      paintClassSwitchItem(label, klass, prevCourseClosed, true);
+      const msg = /ck_set_class_students_closed|42883|PGRST202/i.test(String((error && error.message) || error))
+        ? '后台尚未升级班级登录开关函数，请先执行 tools/cloudbase-pg-20261230-班级卡片学生登录开关.sql。'
+        : failReason(error);
+      setLive(`开关没有拨成：${msg}`, true);
+    }
+  });
   $('[data-class-list]').addEventListener('click', async (event) => {
+    if (event.target.closest('[data-class-student-switch]')) return;
     const trash = event.target.closest('[data-class-delete]');
     if (trash) {
       const klass = state.classes.find((item) => String(item.id) === trash.dataset.classDelete);
