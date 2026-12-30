@@ -24,6 +24,7 @@
   try { backend = window.ClassLive.create(config); } catch (error) { return; }
 
   const unit = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})\.html$/) || [])[1];
+  const PLAIN = Boolean(config.plain);
   const HERE = config.kind === 'concept-html' && config.course !== 'judicial-finance' ? '本案例' : '本章';
   const ROOM_MS = 15000;
   const MIN_KEY = 'classlive-room-bar-min';
@@ -167,7 +168,7 @@
   document.head.appendChild(style);
 
   const TRIAL = Boolean(window.ClassTrial && window.ClassTrial.on);   // 试讲中（阶段 371）
-  const RESET_TIP = '把本页题目恢复到未作答、未核对，收回已经放开给学生的解答；关掉本页的大屏，游戏和辩论流程都回到还没开始（学生的作答、聊天、投票、修为都保留，弹幕、计时不变）';
+  const RESET_TIP = `把本页题目恢复到未作答、未核对，收回已经放开给学生的解答；关掉本页的大屏，游戏和辩论流程都回到还没开始${PLAIN ? '（学生的作答、聊天、投票都保留，弹幕、计时不变）' : '（学生的作答、聊天、投票、修为都保留，弹幕、计时不变）'}`;
   const bar = document.createElement('div');
   bar.className = 'rm-bar';
   bar.setAttribute('data-ix', '');
@@ -527,7 +528,7 @@
       { kind: 'fold', head: '题目恢复初始状态', body: `恢复到未作答、未核对${here ? '；已放开给学生的解答也会一起收回（学生需等再次核对或在工作台点“发布答案”才能看）' : ''}。` },
       ...(games.length ? [{ kind: 'fold', head: '大屏与互动游戏复位', body: `本页大屏全部关闭，${games.join('、')}回到“未开始”（需老师点“开始”的，学生页重新显示“等老师开始”）。` }] : []),
       ...(here ? [] : [{ kind: 'info', head: '仅复原本机显示', body: `当前课堂不是${HERE}（或未登录教师工作台），云端游戏状态不变。` }]),
-      { kind: 'safe', head: '学生数据不受影响', body: '学生已递交的作答、聊天、投票和已加上的修为全部保留；弹幕与计时不变。' },
+      { kind: 'safe', head: '学生数据不受影响', body: PLAIN ? '学生已递交的作答、聊天和投票全部保留；弹幕与计时不变。' : '学生已递交的作答、聊天、投票和已加上的修为全部保留；弹幕与计时不变。' },
     ];
     const ok = window.ClassLive && window.ClassLive.confirm
       ? await window.ClassLive.confirm({ eyebrow: '投屏控制 · 复原', title: '复原本页到上课前状态？', tone: 'warn', icon: 'reset', items, cancelText: '先不复原', okText: '确认复原', okIcon: 'reset' })
@@ -586,7 +587,7 @@
       icon: 'play',
       items: [
         { kind: 'info', head: '8 位虚拟同学全程演练', body: '切换到本机“试讲课堂”，核对、看解答、大屏游戏、辩论、投票、停止递交、复原均可照上课流程完整走一遍。' },
-        { kind: 'safe', head: '完全不影响正式课堂与学生', body: '试讲不往云端写任何数据：不放开解答、不开局、不加修为、不发弹幕；教师备注照常保存。' },
+        { kind: 'safe', head: '完全不影响正式课堂与学生', body: PLAIN ? '试讲不往云端写任何数据：不放开解答、不开局、不发弹幕；教师备注照常保存。' : '试讲不往云端写任何数据：不放开解答、不开局、不加修为、不发弹幕；教师备注照常保存。' },
       ],
       hint: `正式课堂如有正在进行的大屏游戏请先关掉；点页面顶部“退出试讲”即可恢复（最长 ${T.MAX_HOURS || 4} 小时自动退出）。`,
       cancelText: '暂不进入',
@@ -867,8 +868,8 @@
               const people = Array.isArray(row.people) ? row.people : [];
               const score = `红队 <b>${Number(row.score_red) || 0}</b> : <b>${Number(row.score_blue) || 0}</b> 蓝队`;
               items.push({ at: String(row.created_at || row.day), html: `<small>${esc(dayText(dayOf(row)))}</small> 全班分队 · ${score}，`
-                + (row.winner === 'tie' ? `打平，两队每人修为 +1<small>（红队 ${Number(row.size_red) || 0} 人、蓝队 ${Number(row.size_blue) || 0} 人）</small>`
-                  : `${strong(`${TEAM[row.winner] || ''}获胜`)}<small>（${people.length} 人，每人修为 +1）</small>：${names(people)}`) });
+                + (row.winner === 'tie' ? `${PLAIN ? '打平' : '打平，两队每人修为 +1'}<small>（红队 ${Number(row.size_red) || 0} 人、蓝队 ${Number(row.size_blue) || 0} 人）</small>`
+                  : `${strong(`${TEAM[row.winner] || ''}获胜`)}<small>（${people.length} 人${PLAIN ? '' : '，每人修为 +1'}）</small>：${names(people)}`) });
             });
             // 结果表启用以前的全班分队：这一天没有同一类玩法的结果记录时，按加修为的记录显示
             const logged = new Set((results || []).filter((row) => (row.kind === 'timeline' ? 'timeline' : 'team') === bonusKind).map(dayOf));
@@ -927,8 +928,8 @@
     ['click', 'keydown', 'keyup'].forEach((type) => card.addEventListener(type, (event) => event.stopPropagation()));
     card.innerHTML = `<header class="rm-hw-head"><span class="rm-hw-mark" aria-hidden="true">温</span><div><span class="rm-hw-kicker">回温</span>
       <h3>把做错的题再做一遍</h3>
-      <p>学生页的这个位置是“回温”：汇集每位同学自己在课堂、修炼场和云间灵田里做错的题${worksheet ? '（课后自修的出门测、温故，等下一次课讲评以后才进来）' : ''}。重做答对了，就从清单里移走；答错了，看看答案和讲解，过一会儿再来做。回温的题不算本堂作业，不计入递交情况，也不加修为，是帮同学把易错点补牢。</p></div></header>
-      <p class="rm-hw-src">错题来自：课堂${worksheet ? '、课后自修' : ''}、修炼场、云间灵田。</p>
+      <p>学生页的这个位置是“回温”：${PLAIN ? '汇集每位同学自己在课堂里做错的选择题' : '汇集每位同学自己在课堂、修炼场和云间灵田里做错的题'}${worksheet ? '（课后自修的出门测、温故，等下一次课讲评以后才进来）' : ''}。重做答对了，就从清单里移走；答错了，看看答案和讲解，过一会儿再来做。回温的题不算本堂作业，不计入递交情况${PLAIN ? '' : '，也不加修为'}，是帮同学把易错点补牢。</p></div></header>
+      <p class="rm-hw-src">错题来自：课堂${worksheet ? '、课后自修' : ''}${PLAIN ? '' : '、修炼场、云间灵田'}。</p>
       <p class="rm-hw-note">老师的页面只作展示：每位同学看到的是自己的错题清单，内容各不相同。想看学生端的样子，可以从工作台打开“学生测试版”。</p>`;
     anchor.insertAdjacentElement('afterend', card);
   })();
@@ -947,7 +948,7 @@
     const old = document.querySelector('[data-fb-projector]');
     const page = document.getElementById(worksheet ? 'sources' : 'chapter-sources');
     if (!old && !page) return null;
-    const FB = box.texts(worksheet);
+    const FB = box.texts(worksheet, PLAIN);
     const css = document.createElement('style');
     css.textContent = box.css;
     document.head.appendChild(css);

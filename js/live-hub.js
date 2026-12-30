@@ -233,7 +233,7 @@
     }
     const chips = [room.makeup ? stateChip('is-makeup', '请假补做') : stateChip('is-live', qb && room.submissions_open ? '全屏游戏进行中' : (room.submissions_open ? '开放中' : '已结束提交'), room.submissions_open)]
       .concat(klass.audit ? [stateChip('is-audit', '旁听')] : [], room.today ? [stateChip('is-done', '今天已进入')] : []);
-    const note = room.makeup ? '这次课你请过假：可以补交这次课的题目，照常计修为。'
+    const note = room.makeup ? (courseOf(klass.course).plain ? '这次课你请过假：可以补交这次课的题目。' : '这次课你请过假：可以补交这次课的题目，照常计修为。')
       : !room.submissions_open ? '老师已结束提交：可以进去查看、写备注。'
         : qb ? '老师已开启本场攻防战：若未自动进入，请直接点击本卡片进入！'
           : room.deadline ? `递交截止：${esc(dayText(room.deadline))}` : '';
@@ -364,7 +364,7 @@
       <section class="hub-guide" data-hub-guide-box${guideOpen() ? '' : ' hidden'}>
         <h2>第一次来，先看三件事</h2>
         <ul>
-          <li><b>进课堂</b>${kit.length ? `点开老师开放的课堂就能作答${review.length ? '；知识图谱、理论知识点总结、云间灵田的入口在下面“复习与拓展”' : ''}。` : '旁听的同学每堂课要输一次这堂课的课堂码（老师在课上公布），只能看这一堂课。'}</li>
+          <li><b>进课堂</b>${kit.length ? `点开老师开放的课堂就能作答${review.length ? `；知识图谱、理论知识点总结${review.some((c) => c.includes('云间灵田')) ? '、云间灵田' : ''}的入口在下面“复习与拓展”` : ''}。` : '旁听的同学每堂课要输一次这堂课的课堂码（老师在课上公布），只能看这一堂课。'}</li>
           ${kit.length || waiting.length ? '<li><b>启用班级</b>新的班级显示“未启用”时，输一次老师在课上公布的班级启用码。</li>' : ''}
           <li><b>${kit.length ? '递交' : '答题'}</b>${kit.length ? '每道题选好或写好后，点题目下方的“递交”交给老师；每题只能递交一次，递交后不能修改。' : '旁听的答案只存在你自己的设备上，不交给老师、不计入统计。'}“我的备注”只存在你自己的设备上。</li>
         </ul>
@@ -567,7 +567,7 @@
         icon: 'logout',
         items: [
           { kind: 'fold', head: '下次需重新登录', body: '退出后，这台手机或电脑下次需要重新输入姓名、学号和个人密码才能进入。' },
-          { kind: 'safe', head: '公用电脑建议退出', body: '云端已提交的作答、修为和已同步的笔记不受影响。' },
+          { kind: 'safe', head: '公用电脑建议退出', body: classes.length > 0 && classes.every((k) => courseOf(k.course).plain) ? '云端已提交的作答和已同步的笔记不受影响。' : '云端已提交的作答、修为和已同步的笔记不受影响。' },
         ],
         cancelText: '留在本页',
         okText: '确认退出',

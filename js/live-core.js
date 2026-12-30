@@ -129,7 +129,7 @@
     if (raw === 'legacy') return false;
     return termRank(termOf(raw)) >= 4054;   // 2027S = 2027*2 + 0 = 4054（北京时间 2027-02-01 起）
   }
-  const REALM_MIN = { 'xjp-economy': { 4: 1.50 }, 'political-economy': { 4: 1.55 }, 'fin-default': { 4: 1.55 }, 'judicial-finance': { 4: 1.55 } };
+  const REALM_MIN = { 'xjp-economy': { 4: 1.50 }, 'political-economy': { 4: 1.55 }, 'judicial-finance': { 4: 1.55 } };
   function realmsFor(course, profile) {
     if (isRealm2027(profile)) return REALMS_2027.map((realm) => ({ ...realm }));
     const over = REALM_MIN[course] || {};
@@ -273,6 +273,7 @@
   let fbSeq = 0;   // 同一页上几份表单（页面最后一份、对话框一份）的单选按钮各用各的 name
   const FEEDBACK_BOX = {
     texts(worksheet, plain) {
+      const noReply = Boolean(plain) && !worksheet;
       return {
         tag: '匿名建议箱',
         title: '有建议、有疑问，或者只是想聊聊，都可以匿名告诉老师',
@@ -286,14 +287,14 @@
             placeholder: '写下你的建议，或你设计的内容、题目、问题（500 字内）' },
           { key: 'ask', name: '课程疑问', lead: '哪里不懂就问',
             desc: '这堂课哪里没听懂、没想通；或者网页、平台不会操作（比如怎么递交、在哪里看结果），都可以问。',
-            gain: plain ? '老师会在下一次课统一解答' : '老师会在下一堂课统一解答，也可能直接回复你',
+            gain: noReply ? '老师会在下一次课统一解答' : '老师会在下一堂课统一解答，也可能直接回复你',
             placeholder: '写下你的疑问：哪里没听懂，或者哪里不会操作（500 字内）' },
           // 2026-11-26 第三个标签：纯唠嗑（chat），不一定和课有关；anon＝选中后下面“匿名”那一行换成的话（不说采纳、不写修为）
           { key: 'chat', name: '纯唠嗑', lead: '想到什么说什么',
             desc: '跟老师分享生活、学习里的趣事，或者迷茫、困惑，随便聊聊；不一定和这堂课有关。',
-            gain: plain ? '老师会看到' : '老师会看到，也可能回复你',   // plain 的课程（金融两门）工作台不设回复
+            gain: noReply ? '老师会看到' : '老师会看到，也可能回复你',   // 按次上课的研究生课程工作台不设回复；概念课纯净版保留回复
             placeholder: '想聊什么就写什么：一件趣事、最近的心情，或者迷茫、困惑（500 字内）',
-            anon: `老师只看到内容和提交时间，看不到是谁写的。放心聊，老师会看到${plain ? '' : '，也可能回复你'}。` },
+            anon: `老师只看到内容和提交时间，看不到是谁写的。放心聊，老师会看到${noReply ? '' : '，也可能回复你'}。` },
         ],
       };
     },
@@ -566,8 +567,8 @@
     delay: 0, essayMin: 200, gap: 3, most: 2,
     // 2026-11-24 加思考辨析 think（先判断再说出道理，选项先遮住），分值同情境辨析
     // 2026-12-27 阶段 440：2027 新建政经班（profile='2027'）修炼场与习经对齐为 1/2/3 分、每日上限 16，避免刷题分数盖过整学期课堂；2026 老班维持 2/4/5、上限 32
-    courses: { 'political-economy': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'fin-default': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'judicial-finance': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
-    courses2027: { 'political-economy': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'fin-default': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'judicial-finance': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
+    courses: { 'political-economy': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'judicial-finance': { cap: 32, judge: 2, scene: 4, think: 4, feynman: 5 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
+    courses2027: { 'political-economy': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'judicial-finance': { cap: 16, judge: 1, scene: 2, think: 2, feynman: 3 }, 'xjp-economy': { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 } },
     of(course, profile) {
       const table = isRealm2027(profile) ? this.courses2027 : this.courses;
       return table[course] || { cap: 10, judge: 1, scene: 1, think: 1, feynman: 3 };
@@ -1604,7 +1605,7 @@
                   .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 const lt = read('ltopen').some((row) => row.course === k.course && row.enabled);
                 let lgDone = null;
-                if (!audit && ['xjp-economy', 'political-economy', 'fin-default', 'judicial-finance'].includes(k.course)) {
+                if (!audit && ['xjp-economy', 'political-economy', 'judicial-finance'].includes(k.course)) {
                   const tRow = read('linggentests').find((t) => t.course === k.course && String(t.class_id) === String(k.id) && sidKey(t.sid) === sid);
                   if (tRow) lgDone = { lg_tier: tRow.lg_tier, lg_name: tRow.lg_name, assigned_sect: tRow.assigned_sect };
                   else if (k.linggen_test_enabled) {
@@ -4006,7 +4007,7 @@
           const week = new Date(monday).toISOString().slice(0, 10), prevWeek = new Date(monday - 7 * 86400000).toISOString().slice(0, 10);
           // 2026-12-02：只在当前学期的班级里推选（规则同 ck_sect_eligible、ck_sect_term：最新建的班级在哪个学期，现在就是哪个学期；政经、习经合在一起看）
           const termAt = (at) => { const d = new Date((at ? new Date(at).getTime() : Date.now()) + 8 * 3600000), y = d.getUTCFullYear(), m = d.getUTCMonth() + 1; return m >= 2 && m <= 7 ? `${y}S` : `${m >= 8 ? y : y - 1}A`; };
-          const LT_COURSES = ['political-economy', 'fin-default', 'xjp-economy', 'judicial-finance'];
+          const LT_COURSES = ['political-economy', 'xjp-economy', 'judicial-finance'];
           const domain = read('classes').filter((row) => row.course === course || (LT_COURSES.includes(course) && LT_COURSES.includes(row.course)));
           const newest = domain.reduce((best, row) => (!best || new Date(row.created_at || 0) > new Date(best.created_at || 0) ? row : best), null);
           const sectTermNow = newest ? termAt(newest.created_at) : '';
@@ -4621,7 +4622,7 @@
           const sid = sidKey(me.sid);
           const row = read('explainbank').find((e) => e.course === room.course && e.unit === room.chapter && e.key === params.p_key);
           // 2026-11-20：解答标了 open 的（四步解析）不看境界；标了 need 的要这一组题全部递交才给
-          if (!(row && row.body && row.body.open)) {
+          if (!(row && row.body && row.body.open) && room.course !== 'fin-default') {
             const realm = read('realms').find((item) => item.course === room.course && Number(item.class_id) === (Number(room.class_id) || 0) && item.sid === sid);
             if (!realm || Number(realm.realm) < 1) return { status: 'locked', realm: realm ? Number(realm.realm) : 0, need: 1 };
           }
@@ -6001,7 +6002,7 @@
             if (rm) classId = rm.class_id;
           }
           const k = classId != null ? read('classes').find((c) => String(c.id) === String(classId)) : null;
-          if (!k || !['xjp-economy', 'political-economy', 'fin-default', 'judicial-finance'].includes(k.course)) {
+          if (!k || !['xjp-economy', 'political-economy', 'judicial-finance'].includes(k.course)) {
             return { status: name === 'ck_lgtest_state' ? 'none' : 'gone' };
           }
           if (classStudentsClosed(k.id, k.course)) return { status: 'closed' };
@@ -6045,7 +6046,7 @@
           if (baseArr.length !== 8 || colArr.length !== 6 || mhArr.length !== 6) {
             return { status: 'invalid', message: '请完整回答全部测试题目后再提交' };
           }
-          const keys = k.course === 'political-economy' ? [0, 2, 1, 3, 2, 0, 3, 1] : k.course === 'fin-default' ? [1, 2, 0, 3, 1, 2, 0, 3] : k.course === 'judicial-finance' ? [1, 0, 2, 1, 3, 0, 2, 1] : [1, 2, 0, 3, 1, 0, 2, 3];
+          const keys = k.course === 'political-economy' ? [0, 2, 1, 3, 2, 0, 3, 1] : k.course === 'judicial-finance' ? [1, 0, 2, 1, 3, 0, 2, 1] : [1, 2, 0, 3, 1, 0, 2, 3];
           let correct = 0;
           for (let i = 0; i < 8; i += 1) {
             const pick = Number(baseArr[i]);
@@ -7059,25 +7060,32 @@
   // 每条是 [小标题, 说明, 日期]；分组标题为空时按条目日期自动显示日期范围。用户：“超过20天以上的更新状态不在学生端的‘更新说明’中显示。
   // 但是在教师控制台专门设置一个新的‘更新说明’板块记录所有更新情况。”——学生页 newsList(course, 20)，工作台 newsList(course, 0)
   function news(course) {
+    if (course === 'fin-default') {
+      return [
+        { title: '最新', items: [
+          ['四大模块 · 十大金融违约与债券精品判例（纯净学术大字投屏版）上线', '本课程按四大模块（16 周排课）统摄 10 个金融违约与债券违约重磅司法判例（含 6 个债券违约核心大案、5 个双周深度大案、39 个核心概念与裁判规则），采用纯净学术互动模式，全面升级阶梯教室后排大字高清排版与双全屏互动舞台，完整配备学术互动控制台、四色划词批注笔记、实时弹幕与课堂表情、网状知识图谱及核心概念与裁判规则总结。', '2026-12-30'],
+          ['课堂解答与错题回温 · 零门槛学术复盘', '每道题独立作答递交后，经老师课堂核对或课后一键发布答案，即可直接展开查看参考答案、裁判要旨与概念讲解；课堂错题自动汇入“回温”清单供随时重做巩固，“学习方法小锦囊”全量开放查阅。', '2026-12-30'],
+          ['课后心得 · 选齐各项并填写心得后递交', '每次课的“课后心得”需将课堂感受、① 印象最深的一项、② 每一项核心概念的掌握情况（掌握了／基本懂／还没懂）全部选齐，并在 ③ 填写心得感悟后，点击“保存心得”递交给老师（支持后续修改再保存）。', '2026-12-30'],
+          ['四色划词批注笔记 · 解答区同步支持高光与导出', '正文、案例卷宗、展开后的参考答案与概念讲解、错题回温解析均支持直接拖选文字画四色高光与写批注，统一收纳在右侧“我的笔记”抽屉中，可随时检索并一键导出 Word、Markdown 或 PDF。', '2026-12-30'],
+        ] },
+      ];
+    }
     const Live = window.ClassLive || {};
     const config = { course };
-    const FB = Live.feedbackBox ? Live.feedbackBox.texts(course === 'political-economy' || course === 'fin-default' || course === 'judicial-finance') : { tag: '匿名建议箱' };
+    const FB = Live.feedbackBox ? Live.feedbackBox.texts(course === 'political-economy' || course === 'judicial-finance') : { tag: '匿名建议箱' };
     const REALMS = Live.realmsFor ? Live.realmsFor(course) : (Live.REALMS || []);   // 门槛按课程（化神：习经 150%、政经 155%）
     const GIFTS = Live.GIFTS || [];
     // 修炼场规则说明（与学生页 practiceRule 相同）
     const practiceRule = () => {
       const P = Live.PRACTICE || { gap: 3, of: () => ({ cap: 10 }), text: () => '' };
       const r = P.of(config.course);
-      return `题目是另写的新题，和课堂上的题不重复；老师开过的每一次课，对应的题都开放（以前的课也能复习；提前发布、还没开课的只能查看，开课后才开放、才计修为）；每题第一次答对得修为：${P.text(config.course)}（当天先答错的，隔天再答对也算）；隔 ${P.gap || 3} 天以上再答对，还能再得一次（复习巩固，每题最多两次）${(config.course === 'political-economy' || config.course === 'fin-default') ? '；案例页的“课后自修”也计修为（出门测每题答对 +2、主动回忆每个概念 +1、温故答对 +2、写一段话讲给别人听 +3、课后思考写满 100 字 +5，只算一次）' : ''}；每天最多 ${r.cap} 修为（北京时间早上 6 点换新的一天）。境界按全学期满分算，平时天天练、修为攒得早的同学，能更早冲上「化神」；临时突击受每日上限所限，补不回来。`;
+      return `题目是另写的新题，和课堂上的题不重复；老师开过的每一次课，对应的题都开放（以前的课也能复习；提前发布、还没开课的只能查看，开课后才开放、才计修为）；每题第一次答对得修为：${P.text(config.course)}（当天先答错的，隔天再答对也算）；隔 ${P.gap || 3} 天以上再答对，还能再得一次（复习巩固，每题最多两次）${config.course === 'political-economy' ? '；案例页的“课后自修”也计修为（出门测每题答对 +2、主动回忆每个概念 +1、温故答对 +2、写一段话讲给别人听 +3、课后思考写满 100 字 +5，只算一次）' : ''}；每天最多 ${r.cap} 修为（北京时间早上 6 点换新的一天）。境界按全学期满分算，平时天天练、修为攒得早的同学，能更早冲上「化神」；临时突击受每日上限所限，补不回来。`;
     };
     const like = Live.LIKE || {};
     const wordgame = (Live.WORDGAME || {}).points || 10;
     const leave = (Live.LEAVE || {}).points || 20;
     return [
       { title: '最新', items: [
-        ...(config.course === 'fin-default' ? [
-          ['四大模块 · 十大金融违约与债券精品判例（大字投屏版）上线', '本课程按四大模块（16 周排课）统摄 10 个金融违约与债券违约重磅司法判例（含 6 个债券违约核心大案、5 个双周深度大案、39 个核心概念与裁判规则），全面升级阶梯教室后排大字高清排版与双全屏互动舞台，完整启用学生控制台、四色划词批注笔记、弹幕互动、修炼场、网状知识图谱与核心概念及裁判规则总结。', '2026-12-30'],
-        ] : []),
         ...(config.course === 'judicial-finance' ? [
           ['四大板块 · 十六章一案到底上线', '本课程围绕上海金融法院（2024）沪 74 测试 1 号自贸区离岸区块链数字债券案，拆分为四大板块、16 个专题章节（64 个法商核心概念），完整启用学生控制台、划词批注笔记、弹幕互动、修炼场、知识图谱与理论知识点总结。', '2026-12-29'],
           ['交互微课动画 · 内置微软晓晓全 5 幕语音讲解', '第 01、02、03、05、07、10 章顶部嵌入交互微课动画，配备微软晓晓 30 幕语音同步配音，支持 0.75×—1.5× 倍速、静音切换、时间轴拖拽、点图查法条与交互精算沙盘。', '2026-12-29'],

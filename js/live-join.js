@@ -551,8 +551,9 @@
         box2.hidden = false;
         const tip = box.querySelector('[data-jl-tip]');
         tip.className = 'jl-tip';
-        tip.textContent = view ? '这一课不是本周课堂：可以查看、写备注，不能递交，也不计修为。正在打开……'
-          : makeup ? '这次课你请过假：可以补交这次课的题目，照常计修为（弹幕、投票、小游戏等课堂活动不能补）。正在打开……'
+        const isPlain = Boolean(((window.CLASS_HUB_COURSES || {})[room.course] || {}).plain || room.course === 'fin-default');
+        tip.textContent = view ? (isPlain ? '这一课不是本周课堂：可以查看、写备注，不能递交。正在打开……' : '这一课不是本周课堂：可以查看、写备注，不能递交，也不计修为。正在打开……')
+          : makeup ? (isPlain ? '这次课你请过假：可以补交这次课的题目（弹幕、投票、小游戏等课堂活动不能补）。正在打开……' : '这次课你请过假：可以补交这次课的题目，照常计修为（弹幕、投票、小游戏等课堂活动不能补）。正在打开……')
           : '正在打开课堂，打开后就可以作答、发弹幕了。';
       },
       // 登录成功（→ 我的课堂）

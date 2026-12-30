@@ -24,6 +24,7 @@
   const HIDDEN_MS = 30000;
   const ROOM_MS = 15000;
   const CONCEPT = config.kind === 'concept-html';
+  const PLAIN = Boolean(config && config.plain);
   const chapter = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})\.html$/) || [])[1];
   const HERE = CONCEPT && config.course !== 'judicial-finance' ? '本案例' : '本章';
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -703,7 +704,7 @@
     button.classList.toggle('is-on', on);
     const lbl = block.busy ? '正在处理……' : on ? '恢复递交' : block.confirm ? '确认停止？' : '停止递交';
     if (button.textContent !== lbl) button.textContent = lbl;
-    const tip = on ? '重新允许学生递交这道题' : '停止后学生不能再递交这道题，没递交的同学拿不到这道题的修为';
+    const tip = on ? '重新允许学生递交这道题' : PLAIN ? '停止后学生不能再递交这道题' : '停止后学生不能再递交这道题，没递交的同学拿不到这道题的修为';
     if (button.title !== tip) button.title = tip;
     const stoppedEl = block.box.querySelector('[data-lv-stopped]');
     if (stoppedEl && stoppedEl.hidden !== (hid || !on)) stoppedEl.hidden = hid || !on;
@@ -780,8 +781,9 @@
     button.classList.toggle('is-on', on);
     const lbl = block.revealBusy ? '正在处理……' : reveal.all ? '答案已全部发布' : on ? '学生已能看解答' : '给学生看解答';
     if (button.textContent !== lbl) button.textContent = lbl;
-    const tip = reveal.all ? (reveal.published ? '已在工作台点过“发布答案”，本课堂的解答学生都能看了（仍要先递交、普通解答要到筑基）' : '本班已经上了后面的课，这次课的解答自动放开了')
-      : on ? '这道题的解答学生已经能看（仍要先递交、普通解答要到筑基）。点一下收回'
+    const gateNote = PLAIN ? '（仍要先递交）' : '（仍要先递交、普通解答要到筑基）';
+    const tip = reveal.all ? (reveal.published ? `已在工作台点过“发布答案”，本课堂的解答学生都能看了${gateNote}` : '本班已经上了后面的课，这次课的解答自动放开了')
+      : on ? `这道题的解答学生已经能看${gateNote}。点一下收回`
         : '学生递交这道题以后，要等老师在题目上点“核对”（会自动放开；点“看解答”不放开）或点这里，才能看解答';
     if (button.title !== tip) button.title = tip;
   }

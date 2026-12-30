@@ -102,6 +102,7 @@
       if (!chosen) return;
       ctx.identity = chosen;
       box.querySelector('[data-leave-who]').textContent = whoText(chosen);
+      box.querySelector('[data-leave-note]').textContent = leaveNoteText(chosen, ((window.ClassLive && window.ClassLive.LEAVE) || {}).points || 20);
       setError('');
       loadMine();
     });
@@ -190,6 +191,11 @@
   }
   const COURSE_NAMES = { 'xjp-economy': '习近平经济思想概论', 'political-economy': '政治经济学', 'fin-default': '金融违约纠纷案例研习', 'judicial-finance': '司法金融案例与法律文书撰写' };
   const whoText = (identity) => [identity.name, identity.sid, identity.class_name, COURSE_NAMES[identity.course] || identity.course].filter(Boolean).join(' · ');
+  const isPlainCourse = (id) => Boolean((window.CLASS_LIVE_CONFIG && window.CLASS_LIVE_CONFIG.plain)
+    || (id && id.course && (((window.CLASS_HUB_COURSES || {})[id.course] || {}).plain || id.course === 'fin-default')));
+  const leaveNoteText = (id, pts) => (isPlainCourse(id)
+    ? '提交请假后，老师在加入名单的备注里能看到“请假”和你写的原因；请假的那次课后续可补交题目。还没过完的请假可以撤销。'
+    : `请假的那次课计 ${pts} 修为（相当于签到）；没有登录也没有请假的课，不得任何修为。老师在加入名单的备注里能看到“请假”和你写的原因。还没过完的请假可以撤销。`);
   let lastFocus = null;
   function open(options) {
     const choices = ((options && options.identities) || []).filter((item) => item && item.classroom && item.sid);
@@ -213,8 +219,7 @@
     box.querySelector('[data-leave-pick-list]').innerHTML = !choosing ? '' : ctx.choices.map((item, index) =>
       `<label><input type="radio" name="who" value="${index}">${esc(whoText(item))}</label>`).join('');
     box.querySelector('[data-leave-who]').textContent = ctx.identity ? whoText(ctx.identity) : '';
-    box.querySelector('[data-leave-note]').textContent = `请假的那次课计 ${points} 修为（相当于签到）；没有登录也没有请假的课，不得任何修为。`
-      + '老师在加入名单的备注里能看到“请假”和你写的原因。还没过完的请假可以撤销。';
+    box.querySelector('[data-leave-note]').textContent = leaveNoteText(ctx.identity, points);
     setError('');
     box.hidden = false;
     if (ctx.identity) loadMine();

@@ -28,6 +28,7 @@
   let backend = null;
   try { backend = window.ClassLive.create(config); } catch (error) { console.warn('[小游戏老师开始]', error.message); return; }
   const unit = config.unit || window.ClassLive.unitOf();
+  const PLAIN = Boolean(config.plain);
   const NAME = { mech: '机制图闯关', disc: '分组讨论', biz: '经营沙盘' };
   const STUDENT = {
     mech: '学生页的机制图闯关',
@@ -49,7 +50,7 @@
       tone: 'safe',
       items: [
         { kind: 'fold', head: '学生页立即收起', body: '选角色组、本组聊天室和代表投票会重新隐藏，显示“等老师开始”；之后可随时再点“开始经营沙盘”。' },
-        { kind: 'safe', head: '已有记录不受影响', body: '学生已选的角色、聊天室发言、代表投票、已发修为，以及经营台当前进度都原样保留。' },
+        { kind: 'safe', head: '已有记录不受影响', body: PLAIN ? '学生已选的角色、聊天室发言、代表投票，以及经营台当前进度都原样保留。' : '学生已选的角色、聊天室发言、代表投票、已发修为，以及经营台当前进度都原样保留。' },
       ],
       hint: '小提示：如需清空本局的流程进度、代表与投票，请使用经营台下方的“清空本局”。',
       confirm: '确认收起',
@@ -69,7 +70,7 @@
       tone: 'warn',
       items: [
         { kind: 'fold', head: '学生页立即收起', body: '学生页的机制图闯关会重新隐藏，显示“等老师开始”。' },
-        { kind: 'warn', head: '再次“开始”将重开新局', body: '下次点“开始机制图闯关”时，上一局的闯关进度、通关名单与计时会清零，全班重新计时（不计修为）。' },
+        { kind: 'warn', head: '再次“开始”将重开新局', body: PLAIN ? '下次点“开始机制图闯关”时，上一局的闯关进度、通关名单与计时会清零，全班重新计时。' : '下次点“开始机制图闯关”时，上一局的闯关进度、通关名单与计时会清零，全班重新计时（不计修为）。' },
       ],
       hint: '',
       confirm: '确认收起',
@@ -322,8 +323,8 @@
       row.insertAdjacentHTML('afterbegin', `<button type="button" class="is-main" data-gate-go><span class="gate-ico">${FLAG}</span>开始${esc(NAME[t.kind])}</button><button type="button" class="is-undo" data-gate-undo hidden>${UNDO}收起，重新开始</button>`);
       row.insertAdjacentHTML('beforeend', '<span class="gate-state" data-gate-state role="status"></span>');
       row.insertAdjacentHTML('afterend', `<details class="gate-tip"><summary>说明</summary><p class="gate-note">点“开始”以前，${esc(STUDENT[t.kind])}收起，只显示“等老师开始”；点了以后马上显示。`
-        + (t.kind === 'biz' ? '点“打开 2.5D 经营大屏”（或“🔊 语音讲规则”），在等距沙盘上一步一步主持：选角商量 → 四季度跨期建设与突发事件 → 全班季度理解题 → 百分制总评与修为复盘（亦支持无学生试讲推演）。</p></details>'
-          : '学生在自己的页面上闯关（不计修为）；点“打开闯关大屏”，在大屏上看在闯和通关的人数，再一步一步揭晓机制图和每个箭头的道理。</p></details>'));
+        + (t.kind === 'biz' ? `点“打开 2.5D 经营大屏”（或“🔊 语音讲规则”），在等距沙盘上一步一步主持：选角商量 → 四季度跨期建设与突发事件 → 全班季度理解题 → ${PLAIN ? '百分制总评复盘' : '百分制总评与修为复盘'}（亦支持无学生试讲推演）。</p></details>`
+          : `学生在自己的页面上闯关${PLAIN ? '' : '（不计修为）'}；点“打开闯关大屏”，在大屏上看在闯和通关的人数，再一步一步揭晓机制图和每个箭头的道理。</p></details>`));
     } else {
       bar = document.createElement('div');
       bar.className = 'gate-ctl';

@@ -251,6 +251,10 @@
   COLLEGE.forEach((s) => { s.set = 'college'; });
   const SETS = [{ id: 'xiuxian', name: '修仙小道友' }, { id: 'college', name: '小道友上大学' }];
   const ALL = LIST.concat(COLLEGE);
+  const IS_PLAIN = Boolean(window.CLASS_LIVE_CONFIG && window.CLASS_LIVE_CONFIG.plain);
+  const PLAIN_DROP = new Set(['chuangong', 'xiaowu', 'toucai', 'jiaoshui', 'chucao', 'fengshou', 'aoye', 'wanan']);
+  const PICK_LIST = IS_PLAIN ? COLLEGE.filter((s) => !PLAIN_DROP.has(s.key)) : ALL;
+  const PICK_SETS = IS_PLAIN ? [{ id: 'college', name: '课堂表情' }] : SETS;
   const BY_KEY = new Map(ALL.map((s) => [s.key, s]));
   const BY_CODE = new Map(ALL.map((s) => [s.code, s]));
   // 动图的地址：跟着本脚本的位置（/js/live-stickers.js → /stickers/）；拿不到（出图脚本里没有页面）就用站点根目录
@@ -260,7 +264,7 @@
   })();
   // 表情盘上次看的是哪一页（学生“发弹幕”旁的表情盘和输入框旁的表情盘共用；存不了就每次从第一页开始）
   const SET_KEY = 'cl-stk-set';
-  const lastSet = () => { let id = ''; try { id = localStorage.getItem(SET_KEY) || ''; } catch (e) { /* 存不了 */ } return SETS.some((s) => s.id === id) ? id : SETS[0].id; };
+  const lastSet = () => { let id = ''; try { id = localStorage.getItem(SET_KEY) || ''; } catch (e) { /* 存不了 */ } return PICK_SETS.some((s) => s.id === id) ? id : PICK_SETS[0].id; };
   const keepSet = (id) => { try { localStorage.setItem(SET_KEY, id); } catch (e) { /* 存不了 */ } };
   const OPEN = '〖';
   const CLOSE = '〗';
@@ -387,7 +391,7 @@
     button.className = 'stk-pick';
     button.title = '插入表情';
     button.setAttribute('aria-expanded', 'false');
-    button.appendChild(img('wule', 26, ''));
+    button.appendChild(img(IS_PLAIN ? 'youxiu' : 'wule', 26, ''));
     button.appendChild(document.createTextNode('表情'));
     const tray = document.createElement('div');
     tray.className = 'stk-tray';
@@ -443,7 +447,7 @@
     const cellsOf = new Map();
     const showSet = (id) => {
       tray.querySelectorAll('.stk-cell').forEach((cell) => cell.remove());
-      if (!cellsOf.has(id)) cellsOf.set(id, ALL.filter((s) => s.set === id).map(makeCell));
+      if (!cellsOf.has(id)) cellsOf.set(id, PICK_LIST.filter((s) => s.set === id).map(makeCell));
       cellsOf.get(id).forEach((cell) => tray.appendChild(cell));
       tray.querySelectorAll('.stk-tab').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.stkSet === id)));
       tray.scrollTop = 0;
@@ -453,21 +457,23 @@
       head.className = 'stk-tray-head';
       head.textContent = '点一个就插到光标处，可以连插几个；再点“表情”收起';
       tray.appendChild(head);
-      const tabs = document.createElement('div');
-      tabs.className = 'stk-tabs';
-      tabs.setAttribute('role', 'tablist');
-      SETS.forEach((set) => {
-        const tab = document.createElement('button');
-        tab.type = 'button';
-        tab.className = 'stk-tab';
-        tab.dataset.stkSet = set.id;
-        tab.setAttribute('role', 'tab');
-        tab.textContent = set.name;
-        tab.addEventListener('mousedown', (event) => event.preventDefault());
-        tab.addEventListener('click', () => { showSet(set.id); keepSet(set.id); });
-        tabs.appendChild(tab);
-      });
-      tray.appendChild(tabs);
+      if (PICK_SETS.length > 1) {
+        const tabs = document.createElement('div');
+        tabs.className = 'stk-tabs';
+        tabs.setAttribute('role', 'tablist');
+        PICK_SETS.forEach((set) => {
+          const tab = document.createElement('button');
+          tab.type = 'button';
+          tab.className = 'stk-tab';
+          tab.dataset.stkSet = set.id;
+          tab.setAttribute('role', 'tab');
+          tab.textContent = set.name;
+          tab.addEventListener('mousedown', (event) => event.preventDefault());
+          tab.addEventListener('click', () => { showSet(set.id); keepSet(set.id); });
+          tabs.appendChild(tab);
+        });
+        tray.appendChild(tabs);
+      }
       showSet(lastSet());
     };
     const setOpen = (open) => {
@@ -491,5 +497,5 @@
   }
 
   ensureCss();   // 正文里画成图的表情（.stk-inline）也用这份样式
-  Live.stickers = { list: ALL, sets: SETS, lastSet, keepSet, token, parts, has, only, svg, uri, img, fill, html, plain, attach };
+  Live.stickers = { list: PICK_LIST, sets: PICK_SETS, lastSet, keepSet, token, parts, has, only, svg, uri, img, fill, html, plain, attach };
 })();

@@ -41,7 +41,8 @@
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const RUSH = { chance: 0.99, delay: 5, top: 10, points: 5, secs: chapter <= 5 ? 60 : chapter === 6 ? 50 : chapter === 7 ? 40 : 30 };
   // 闯关（2026-11-26 各自计时）：老师“启动闯关”后马上开放（不再统一倒计时 5 秒），学生自己点“参与闯关”，时长从各人进场算起
-  const PE = config.kind === 'concept-html';   // 政经（一个课堂一个案例）：2026-12-03 起也有小资料分析闯关、机制图闯关
+  const PE = config.kind === 'concept-html';
+  const PLAIN = Boolean(config.plain);   // 政经（一个课堂一个案例）：2026-12-03 起也有小资料分析闯关、机制图闯关
   const QUEST = PE ? { delay: 0, minutes: [5, 6, 8, 10], pick: 6, points: 5 } : { delay: 0, minutes: [7, 8, 10], pick: 7, points: 5 };
   const HERE = PE && config.course !== 'judicial-finance' ? '本案例' : '本章';
   const clock = (secs) => `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
@@ -257,7 +258,7 @@
     const opener = document.createElement('div');
     opener.className = 'act-ctl';
     opener.innerHTML = `<div class="act-ctl-row"><button type="button" class="is-screen" data-ms-open>${SCREEN}打开闯关大屏</button>`
-      + '<span class="act-state">学生在自己的页面上闯关（不计修为）。大屏上看在闯和通关的人数，再一步一步揭晓机制图和每个箭头的道理。</span></div>';
+      + `<span class="act-state">学生在自己的页面上闯关${PLAIN ? '' : '（不计修为）'}。大屏上看在闯和通关的人数，再一步一步揭晓机制图和每个箭头的道理。</span></div>`;
     ['click', 'keydown', 'keyup'].forEach((type) => opener.addEventListener(type, (event) => event.stopPropagation()));
     el.insertAdjacentElement('beforebegin', opener);
     const stage = document.createElement('div');
@@ -455,8 +456,8 @@
         <button type="button" class="is-warn" data-act-stop hidden>${kind === 'rush' ? '结束抢答' : '结束闯关'}</button>
       </div>
       <details class="act-tip"><summary>怎么玩</summary><p class="act-note">${kind === 'rush'
-        ? `学生页先不显示这道题。点“打开抢答大屏”，在大屏上点“随机抢答”：学生页弹出 ${RUSH.delay} 秒倒计时，随后限时 ${RUSH.secs} 秒作答，每人只能交一次，前 ${RUSH.top} 位答对的同学各加 ${RUSH.points} 修为。抢答结束后再点下面的“核对”讲评。`
-        : `学生页先不显示这三道题。点“打开闯关大屏”，在大屏上选时长、点“启动闯关”：学生页出现“参与闯关”按钮，学生自己点进去，时长从各人进场算起（谁先进去都一样）。三则小资料一关一关作答——每关两问（先选讲对了的分析，再判断它对应哪个理论要点），每关递交后不能修改，到时间自动交卷。名单按答对的题数和用时排（又快又准确），三关全对加 ${QUEST.points} 修为。交卷后学生页显示完整的题目、答案和讲解。等大家都交完再点“结束闯关”。`}</p></details>
+        ? `学生页先不显示这道题。点“打开抢答大屏”，在大屏上点“随机抢答”：学生页弹出 ${RUSH.delay} 秒倒计时，随后限时 ${RUSH.secs} 秒作答，每人只能交一次，${PLAIN ? '按答对先后排名前列' : `前 ${RUSH.top} 位答对的同学各加 ${RUSH.points} 修为`}。抢答结束后再点下面的“核对”讲评。`
+        : `学生页先不显示这三道题。点“打开闯关大屏”，在大屏上选时长、点“启动闯关”：学生页出现“参与闯关”按钮，学生自己点进去，时长从各人进场算起（谁先进去都一样）。三则小资料一关一关作答——每关两问（先选讲对了的分析，再判断它对应哪个理论要点），每关递交后不能修改，到时间自动交卷。名单按答对的题数和用时排（又快又准确）${PLAIN ? '' : `，三关全对加 ${QUEST.points} 修为`}。交卷后学生页显示完整的题目、答案和讲解。等大家都交完再点“结束闯关”。`}</p></details>
       <div class="act-board" data-act-board hidden></div>`;
     const head = box.querySelector('.interaction-heading') || box.querySelector('.tk-intro') || box.firstElementChild;
     head.insertAdjacentElement('afterend', ctl);
@@ -529,14 +530,14 @@
       const secs = (ms) => `${(Math.max(0, Number(ms) || 0) / 1000).toFixed(1)} 秒`;
       if (kind === 'rush') {
         const winners = board.list.filter((row) => row.ok).sort((x, y) => x.place - y.place);
-        ui.board.innerHTML = `<h5>已交<b>${board.total}</b>人 · 答对<b>${board.right}</b>人 · 前 ${RUSH.top} 名各加 ${RUSH.points} 修为</h5>`
-          + (winners.length ? `<ol class="act-rank">${winners.slice(0, 20).map((row) => `<li class="${row.bonus > 0 ? '' : 'is-out'}"><i>${row.place}</i><span>${esc(row.name)}</span><em>${secs(row.ms)}${row.bonus > 0 ? ` · +${row.bonus}` : ''}</em></li>`).join('')}</ol>`
+        ui.board.innerHTML = `<h5>已交<b>${board.total}</b>人 · 答对<b>${board.right}</b>人${PLAIN ? '' : ` · 前 ${RUSH.top} 名各加 ${RUSH.points} 修为`}</h5>`
+          + (winners.length ? `<ol class="act-rank">${winners.slice(0, 20).map((row) => `<li class="${PLAIN || row.bonus > 0 ? '' : 'is-out'}"><i>${row.place}</i><span>${esc(row.name)}</span><em>${secs(row.ms)}${!PLAIN && row.bonus > 0 ? ` · +${row.bonus}` : ''}</em></li>`).join('')}</ol>`
             : '<p class="act-note">还没有同学答对。</p>');
       } else {
         const ids = Object.keys(board.items || {}).sort();
         const label = (id) => { const m = /^tk-(\d+)(k?)$/.exec(id); return m ? `第 ${m[1]} 关${m[2] ? '第二问' : '第一问'}` : id; };
         // 名单：答对的题数从多到少，一样多的用时从短到长（后台已排好；用时从各人点“参与闯关”算起）
-        ui.board.innerHTML = `<h5>参与<b>${board.entered || 0}</b>人 · 在闯<b>${board.working || 0}</b>人 · 已交卷<b>${board.total}</b>人 · 三关全过<b>${board.right}</b>人（各加 ${QUEST.points} 修为）</h5>`
+        ui.board.innerHTML = `<h5>参与<b>${board.entered || 0}</b>人 · 在闯<b>${board.working || 0}</b>人 · 已交卷<b>${board.total}</b>人 · 三关全过<b>${board.right}</b>人${PLAIN ? '' : `（各加 ${QUEST.points} 修为）`}</h5>`
           + (ids.length ? `<ul class="act-items">${ids.map((id) => `<li>${esc(label(id))}：答对 ${board.items[id]} 人</li>`).join('')}</ul>` : '')
           + (board.list.length ? `<ol class="act-rank" style="margin-top:10px">${board.list.slice(0, 30).map((row, i) => `<li class="${row.ok ? '' : 'is-out'}"><i>${i + 1}</i><span>${esc(row.name)}</span><em>${row.right}/${row.total} · ${span(row.ms)}</em></li>`).join('')}</ol>` : '');
       }
@@ -586,14 +587,14 @@
           tone: 'danger',
           icon: 'reset',
           items: [
-            { kind: 'warn', head: '上一局作废并撤回修为', body: `已交的卷、名次和本次加上的修为都会撤回，排名全部重新计算。` },
+            { kind: 'warn', head: PLAIN ? '上一局作废并重新排名' : '上一局作废并撤回修为', body: PLAIN ? '已交的卷和名次都会清空，排名全部重新计算。' : '已交的卷、名次和本次加上的修为都会撤回，排名全部重新计算。' },
             { kind: 'fold', head: '全班重新参加', body: `之前已经交卷的同学也会重新进入本局${kind === 'rush' ? '抢答' : '闯关'}。` },
           ],
           cancelText: '先不重开',
           okText: '确认重开一局',
           okIcon: 'reset',
         })
-        : window.confirm(`全班重新开一局？\n\n上一局作废：已经交的卷、名次和加的修为都撤回，交过的同学也要重新${kind === 'rush' ? '抢答' : '闯关'}，排名重新算。`);
+        : window.confirm(PLAIN ? `全班重新开一局？\n\n上一局作废：已交的卷和名次都会清空，排名重新算。` : `全班重新开一局？\n\n上一局作废：已经交的卷、名次和加的修为都撤回，交过的同学也要重新${kind === 'rush' ? '抢答' : '闯关'}，排名重新算。`);
       if (!ok || busy || !room) return;
       note = '';
       tab = -1;
@@ -648,13 +649,13 @@
     const rules = () => (kind === 'rush' ? [
       '学生页上这道多选题先收着，大屏上也先不显示。',
       `点“随机抢答”：${Math.round(RUSH.chance * 100)}% 触发——${RUSH.delay} 秒倒计时后，题目同时出现在大屏和学生页，限时 ${RUSH.secs} 秒。`,
-      `每人只能交一次；前 ${RUSH.top} 位答对的同学各加 ${RUSH.points} 修为。`,
+      PLAIN ? '每人只能交一次；按答对先后排名前列。' : `每人只能交一次；前 ${RUSH.top} 位答对的同学各加 ${RUSH.points} 修为。`,
       '没有触发时，题目照常开放，学生像平常一样作答。',
     ] : [
       '学生页先不显示这三则小资料。点“启动闯关”后，学生页出现“参与闯关”按钮，学生自己点进去。',
       '限时从每位同学点“参与闯关”时算起，各算各的，谁先进去都一样；到时间自动交卷。',
       '三则小资料一关一关做：每关两问（先选讲对了的分析，再判断它对应哪个理论要点），每关递交后不能修改。',
-      `按答对的题数排名，一样多的比用时（又快又准确）；三关全对加 ${QUEST.points} 修为。交卷后学生页显示完整的题目、答案和错在哪里。`,
+      PLAIN ? '按答对的题数排名，一样多的比用时（又快又准确）。交卷后学生页显示完整的题目、答案和错在哪里。' : `按答对的题数排名，一样多的比用时（又快又准确）；三关全对加 ${QUEST.points} 修为。交卷后学生页显示完整的题目、答案和错在哪里。`,
     ]);
     const levelView = (i, reveal) => {
       const L = levels[i];
@@ -706,7 +707,7 @@
             `<li class="${row.ok ? '' : 'is-out'}"><i>${i + 1}</i><span>${esc(row.name)}</span><em>${row.right}/${row.total} · ${span(row.ms)}</em></li>`).join('')}</ol>` : '';
           center = `<div class="act-stage-run"><div class="act-stage-head">${kind === 'quest' ? `<div class="act-stage-clock is-done">限时 ${Math.round((game.secs || 0) / 60)} 分钟 · 各自计时</div>${qstats}` : `<div class="act-stage-clock" data-as-clock></div>${stats}`}</div>${tabs}`
             + (kind === 'rush' ? `<div class="act-stage-q"><p class="act-stage-qtext"><small>多选</small>${esc(levels[0].prompt)}</p>${optList(levels[0], false)}</div>` : tab >= 0 && levels[tab] ? levelView(tab, false) : live) + '</div>';
-          hint = kind === 'rush' ? `前 ${RUSH.top} 位答对的同学各加 ${RUSH.points} 修为。` : '同学们点“参与闯关”自己进去，时间从各人进场算起；排名先看答对的题数，一样多的比用时。点上面的某一关，可以把这一关投到大屏上（不显示答案）。';
+          hint = kind === 'rush' ? (PLAIN ? '按答对先后实时展示英雄榜。' : `前 ${RUSH.top} 位答对的同学各加 ${RUSH.points} 修为。`) : '同学们点“参与闯关”自己进去，时间从各人进场算起；排名先看答对的题数，一样多的比用时。点上面的某一关，可以把这一关投到大屏上（不显示答案）。';
           actions = `<button type="button" data-as-extend${busy ? ' disabled' : ''}>${kind === 'rush' ? '+10 秒' : '+1 分钟'}</button><button type="button" class="is-red" data-as-stop${busy ? ' disabled' : ''}>${kind === 'rush' ? '结束抢答' : '结束闯关'}</button>`;
         } else {
           const done = `<div class="act-stage-head"><div class="act-stage-clock is-done">${kind === 'rush' ? '抢答结束' : '闯关结束'}</div>${stats}</div>`;
@@ -714,7 +715,7 @@
             const winners = (board ? board.list : []).filter((row) => row.ok).sort((x, y) => x.place - y.place).slice(0, 20);
             center = `<div class="act-stage-run">${done}<div class="act-stage-q"><p class="act-stage-qtext"><small>多选</small>${esc(levels[0].prompt)}</p>${optList(levels[0], true)}</div>`
               + (winners.length ? rankList(winners, true) : '<p class="act-stage-empty">这一次没有同学答对。</p>') + '</div>';
-            hint = `前 ${RUSH.top} 名各加 ${RUSH.points} 修为。关闭大屏后，点题目下面的“核对”逐项讲评。`;
+            hint = PLAIN ? '关闭大屏后，点题目下面的“核对”逐项讲评。' : `前 ${RUSH.top} 名各加 ${RUSH.points} 修为。关闭大屏后，点题目下面的“核对”逐项讲评。`;
             actions = `<button type="button" class="is-red" data-as-restart${busy ? ' disabled' : ''}>🔄 全班重新开一局</button>`
               + `<button type="button" data-as-start${busy ? ' disabled' : ''}>🎲 只给没交的同学再来一次</button><button type="button" class="is-go" data-as-close>关闭大屏，去讲评</button>`;
           } else {
@@ -729,7 +730,7 @@
             center = `<div class="act-stage-run">${done}${tabs}${working && at < levels.length ? `<p class="act-stage-empty">还有 ${working} 位同学在自己的时限内闯关：等他们交完卷再揭晓答案，或先看“排名”。</p>`
               : at < levels.length ? levelView(at, true) : rank}</div>`;
             hint = at < levels.length ? `第 ${at + 1} 关揭晓：看答案和每一问答对的人数；讲完点“下一关”。交了卷的同学已经在自己页面上看到完整的题目、答案和讲解。`
-              : `排名先看答对的题数，一样多的比用时（各自从“参与闯关”算起）；三关全对的同学各加 ${QUEST.points} 修为。`;
+              : (PLAIN ? '排名先看答对的题数，一样多的比用时（各自从“参与闯关”算起）。' : `排名先看答对的题数，一样多的比用时（各自从“参与闯关”算起）；三关全对的同学各加 ${QUEST.points} 修为。`);
             actions = `<button type="button" data-as-prev${at <= 0 ? ' disabled' : ''}>‹ 上一关</button><button type="button" class="is-go" data-as-next${at >= levels.length ? ' disabled' : ''}>${at >= levels.length - 1 ? '过关名单 ›' : '下一关 ›'}</button>`
               + `<button type="button" class="is-red" data-as-restart${busy ? ' disabled' : ''}>🔄 全班重新开一局</button>`
               + `<button type="button" data-as-start${busy ? ' disabled' : ''}>🚩 只给没交的同学再开放</button><button type="button" data-as-close>关闭大屏</button>`;

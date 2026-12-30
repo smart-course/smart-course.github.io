@@ -25,6 +25,7 @@
   const DB = window.ClassLive.DEBATE || { likes: 5, win: 0, top: 3 };
   const CR = window.ClassLive.chatRoom;   // 聊天室的样子和成员名单（live-core.js，三种聊天室共用）
   const unit = config.unit || window.ClassLive.unitOf();
+  const PLAIN = Boolean(config.plain);
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const SIDE = { pro: '正方', con: '反方' };
   const fmt = (s) => `${String(Math.floor(Math.max(0, s) / 60)).padStart(2, '0')}:${String(Math.max(0, s) % 60).padStart(2, '0')}`;
@@ -131,10 +132,10 @@
     //   政经（这里的数）：选论据卡 · 自由讨论 6→4 分钟，聊天室 3→2 分钟，论据卡对一对 1 分钟→30 秒，选立场、辩后投票仍各 1 分钟（一共 12→8 分半）；习经见下面 XJP_SECS
     { key: 'talk', label: '选论据卡 · 自由讨论', secs: 240, hint: '学生和同桌（或同一立场的同学）一起看论据卡，商量哪几张适用于自己的立场，选 2 张递交；再想好本方最有力的理由、对方会怎么反驳、要在聊天室里说的一句话。这一步学生可以先在聊天室输入框里写好，还不能发送' },   // 2026-11-28 说法改成“先写后发”
     // 2026-11-28 每人只能发一次言；点赞名额按两方人数分（一共 DB.slots 个，每方至少 1 个），名额边上并列的平分
-    { key: 'chat', label: '聊天室发言点赞', secs: 120, hint: `学生以实名进本方聊天室发言（每人只能发一次）、给本方的好发言点赞；按两方人数分 ${DB.slots || 4} 个点赞名额（每方至少 1 个），本方点赞最多的同学各加 ${DB.likes} 修为，并列的平分` },
+    { key: 'chat', label: '聊天室发言点赞', secs: 120, hint: `学生以实名进本方聊天室发言（每人只能发一次）、给本方的好发言点赞；按两方人数分 ${DB.slots || 4} 个点赞名额（每方至少 1 个），${PLAIN ? '本方点赞最多的同学将作为最佳辩手展示' : `本方点赞最多的同学各加 ${DB.likes} 修为，并列的平分`}` },
     { key: 'check', label: '论据卡对一对', secs: 30, hint: '进入这一步时自动放开论据卡的解答：学生页显示自己选的每张论据卡偏向哪一方、和自己的辩前票是否一致。论据卡没有对错之分，可以请选了偏向对方的卡的同学说说是怎样用的' },
     { key: 'vote', label: '辩后投票', secs: 60, hint: '听了两方的观点，全班投辩后票：现在支持哪一方' },
-    { key: 'result', label: '停止递交 · 公布结果', secs: 0, hint: `按票数公布哪一方获胜；点赞名额上的同学各加 ${DB.likes} 修为（并列的平分），获胜方不加修为` },
+    { key: 'result', label: '停止递交 · 公布结果', secs: 0, hint: PLAIN ? '按票数公布哪一方获胜，并展示本场高赞辩手' : `按票数公布哪一方获胜；点赞名额上的同学各加 ${DB.likes} 修为（并列的平分），获胜方不加修为` },
   ];
   // 习经各步用时（2026-12-03，阶段 369）老师：“辩论赛18→15分钟，选立场30秒；选论据卡和自由讨论5分钟，聊天室发言点赞2分钟，赛后投票30秒。”
   //   论据卡对一对仍 1 分钟；政经不变（同生成器 build_case_html.py 的 DEBATE_TIMES）
@@ -271,8 +272,8 @@
       // 点赞名额（2026-11-28）：一共 4 个，按两方人数分（每方至少 1 个），每方在本方里按赞数排，名额边上并列的平分（ck_debate_leaders 的 num / den）
       const quota = data && data.quota && data.quota.pro != null ? data.quota : null;
       const ptsOf = (m) => (m.den > 0 && m.num < m.den ? Math.max(1, Math.ceil(DB.likes * m.num / m.den)) : DB.likes);
-      lead.innerHTML = `<h5>点赞名额 · ${quota ? `正方 ${quota.pro} 个（${quota.n_pro} 人）、反方 ${quota.con} 个（${quota.n_con} 人）` : `各加 ${DB.likes} 修为`}</h5>${leaders.length
-        ? `<ol>${leaders.map((m, i) => `<li class="is-${esc(m.side)}"><span>${i + 1}</span><b>${esc(shown(m))}</b><small><i>${SIDE[m.side] || ''}</i>${realOf(m) ? ` · ${esc(realOf(m))}` : ''} · ${m.posts} 条发言${m.den > 0 && m.num < m.den ? ` · ${m.den} 人并列平分 ${m.num} 个名额` : ''}</small><em>♥ ${m.likes} · +${ptsOf(m)}</em></li>`).join('')}</ol>`
+      lead.innerHTML = `<h5>点赞名额 · ${quota ? `正方 ${quota.pro} 个（${quota.n_pro} 人）、反方 ${quota.con} 个（${quota.n_con} 人）` : (PLAIN ? '最佳辩手榜单' : `各加 ${DB.likes} 修为`)}</h5>${leaders.length
+        ? `<ol>${leaders.map((m, i) => `<li class="is-${esc(m.side)}"><span>${i + 1}</span><b>${esc(shown(m))}</b><small><i>${SIDE[m.side] || ''}</i>${realOf(m) ? ` · ${esc(realOf(m))}` : ''} · ${m.posts} 条发言${m.den > 0 && m.num < m.den ? ` · ${m.den} 人并列平分 ${m.num} 个名额` : ''}</small><em>♥ ${m.likes}${PLAIN ? '' : ` · +${ptsOf(m)}`}</em></li>`).join('')}</ol>`
         : `<p class="dbb-empty">还没有人被点赞。每人只能发一次言；名额按两方人数分（一共 ${DB.slots || 4} 个，每方至少 1 个），每方在本方里按点赞数排，名额边上赞数一样的平分。</p>`}`;
       // 两间聊天室只建一次，刷新时只更新变化的地方（ClassLive.chatRoom.paint；发言列表用 syncFeed，滑动位置不会被 4 秒一次的刷新打断）。
       // 2026-11-07 用户：“聊天室内容的显示要按照发布的时间顺序固定显示，然后要能够显示所有内容，可以通过上下滑动的方式”
@@ -296,7 +297,7 @@
       const t = tally();
       board.querySelector('[data-dbb-votes]').textContent = `辩后投票：正方 ${t.pro} 票 · 反方 ${t.con} 票`;
       const awarded = (data && data.awarded) || [];
-      if (awarded.length) status(`今天已给 ${awarded.length} 位同学加辩论赛修为（共 ${awarded.reduce((s, a) => s + (Number(a.points) || 0), 0)}）。`, true);
+      if (!PLAIN && awarded.length) status(`今天已给 ${awarded.length} 位同学加辩论赛修为（共 ${awarded.reduce((s, a) => s + (Number(a.points) || 0), 0)}）。`, true);
       else if (!board.querySelector('[data-dbb-status]').textContent.startsWith('隐藏')) status('');
     }
 
@@ -317,7 +318,7 @@
       const title = step ? step.label : '还没开始';
       // 2026-11-22 起点“开始”以前，学生页的辩论赛各步都收起（只显示“等老师开始”），开始以后每一步到了才开放（live-student.js setupDebateClock）
       const hint = !step ? `点“开始”以前，学生页的辩论赛各步都收起（只显示“等老师开始”），每一步到了才开放。开始：${FLOW[0].hint}（${duration(FLOW[0].secs)}）`
-        : step.key === 'result' ? (verdict && verdict.side === 'none' ? '平局：只给点赞前三加了修为，见下面“辩后投票”里的结果'
+        : step.key === 'result' ? (verdict && verdict.side === 'none' ? (PLAIN ? '平局：见下面“辩后投票”里的结果' : '平局：只给点赞前三加了修为，见下面“辩后投票”里的结果')
           : verdict && verdict.side ? `${SIDE[verdict.side]}胜（${verdict.pro} : ${verdict.con}），见下面“辩后投票”里的结果`
             : verdict && verdict.tie ? '平票：请在下面“辩后投票”里裁定' : '辩后投票已停止递交，见下面“辩后投票”里的结果') : step.hint;
       flow.innerHTML = `<div class="dbf-head"><span class="dbf-tag">辩论流程</span><div class="dbf-now"><b>${esc(title)}</b><small>${esc(hint)}</small></div><span class="dbf-clock" data-dbf-clock></span></div>
@@ -381,11 +382,11 @@
           icon: 'undo',
           items: [
             { kind: 'fold', head: '重新开放辩后投票', body: '辩后投票此前已停止递交，回到该阶段后会重新允许学生投票。' },
-            { kind: 'safe', head: '已加修为暂不动', body: '已发放的修为先保留，待再次公布结果时整份替换。' },
+            ...(PLAIN ? [] : [{ kind: 'safe', head: '已加修为暂不动', body: '已发放的修为先保留，待再次公布结果时整份替换。' }]),
           ],
           cancelText: '留在当前',
           okText: '确认回到该阶段',
-        }) : window.confirm(`辩后投票已经停止递交。回到“${step.label}”会重新开放辩后投票的递交（已加的修为先不动，再次公布结果时整份替换）。继续吗？`);
+        }) : window.confirm(PLAIN ? `辩后投票已经停止递交。回到“${step.label}”会重新开放辩后投票的递交。继续吗？` : `辩后投票已经停止递交。回到“${step.label}”会重新开放辩后投票的递交（已加的修为先不动，再次公布结果时整份替换）。继续吗？`);
         if (!ok) return;
         try { await setStop(false); } catch (error) {
           if (ui && ui.alert) await ui.alert({ eyebrow: '辩论赛', title: '没有重新开放', message: String((error && error.message) || error), tone: 'warn', icon: 'warn' });
@@ -442,6 +443,12 @@
         await load(true);
         const { pro, con } = tally();
         const side = pro > con ? 'pro' : con > pro ? 'con' : 'tie';
+        if (PLAIN) {
+          verdict = manual === null ? { cleared: true, pro, con } : { side, pro, con, list: [] };
+          renderFlow();
+          renderResult();
+          return;
+        }
         let list = await backend.rpc('ck_set_debate_winners', { p_classroom: Number(room.id) || room.id, p_case: no, p_side: manual === null ? null : 'none', p_points: DB.likes });
         list = Array.isArray(list) ? list : [];
         verdict = manual === null ? { cleared: true, pro, con } : { side, pro, con, list };
@@ -462,13 +469,13 @@
           tone: 'safe',
           icon: 'award',
           items: [
-            { kind: 'fold', head: '停止辩后投票', body: '学生不能再递交辩后投票，票多的一方获胜（获胜方不加修为）。' },
-            { kind: 'safe', head: '发放点赞名额修为', body: `点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。` },
+            { kind: 'fold', head: '停止辩后投票', body: PLAIN ? '学生不能再递交辩后投票，按票数公布哪一方获胜。' : '学生不能再递交辩后投票，票多的一方获胜（获胜方不加修为）。' },
+            ...(PLAIN ? [] : [{ kind: 'safe', head: '发放点赞名额修为', body: `点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。` }]),
           ],
           cancelText: '再等等',
           okText: '停止投票并公布',
           okIcon: 'award',
-        }) : window.confirm(`停止递交辩后票，按票数公布结果？\n· 票多的一方获胜（获胜方不加修为）；\n· 点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。`);
+        }) : window.confirm(PLAIN ? '停止递交辩后票，按票数公布结果？' : `停止递交辩后票，按票数公布结果？\n· 票多的一方获胜（获胜方不加修为）；\n· 点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。`);
         if (!ok) return;
         try { await setStop(true); } catch (error) {
           if (ui && ui.alert) await ui.alert({ eyebrow: '辩论赛', title: '停止递交没有成功', message: String((error && error.message) || error), tone: 'warn', icon: 'warn' });
@@ -486,9 +493,18 @@
       const voting = nowKey() === 'vote';
       const t = verdict && verdict.pro != null ? { pro: verdict.pro, con: verdict.con } : tally();
       const score = `<div class="dbr-score"><span class="is-pro">正方 <b>${t.pro}</b> 票</span><i>:</i><span class="is-con">反方 <b>${t.con}</b> 票</span></div>`;
-      const roll = (list) => (list && list.length
+      const roll = (list) => (!PLAIN && list && list.length
         ? `<details><summary>加修为名单（${list.length} 人）</summary><p>${list.map((a) => `${esc(reveal ? a.name : shortName(a.name))} +${a.points}`).join('、')}</p></details>` : '');
       const awards = (v) => {
+        if (PLAIN) {
+          const leaders = (data && data.leaders) || [];
+          const topText = leaders.length ? leaders.map(leaderName).join('、') : '';
+          const lines = [
+            topText ? `本场最佳辩手（高赞发言）：${topText}` : '本场暂无点赞记录',
+            '辩后投票反映全班听完双方交锋后的立场倾向',
+          ];
+          return `<ul class="dbr-awards">${lines.map((x) => `<li>${x}</li>`).join('')}</ul>`;
+        }
         const list = v.list || [];
         const top = list.filter((a) => a.top);
         const leaders = ((data && data.leaders) || []).filter((m) => top.some((a) => a.sid === m.sid));
@@ -503,20 +519,20 @@
       const wonHtml = (side) => (side === 'tie' ? '<p class="dbr-win">平票</p>' : `<p class="dbr-win is-${side}">${SIDE[side]}胜</p>`);
       let body;
       if (verdict && verdict.side) {
-        body = wonHtml(verdict.side) + awards(verdict) + '<div class="dbr-acts"><button type="button" data-dbr-decide>按票数重新公布</button><button type="button" data-dbr-undo>撤销加修为</button></div>';
+        body = wonHtml(verdict.side) + awards(verdict) + `<div class="dbr-acts"><button type="button" data-dbr-decide>按票数重新公布</button>${PLAIN ? '' : '<button type="button" data-dbr-undo>撤销加修为</button>'}</div>`;
       } else if (verdict && verdict.restored) {
         body = wonHtml(t.pro > t.con ? 'pro' : t.con > t.pro ? 'con' : 'tie')
-          + `<p class="dbr-note">今天已给 ${verdict.list.length} 位同学加辩论赛修为（点赞名额；获胜方不加修为）。</p>${roll(verdict.list)}`
-          + '<div class="dbr-acts"><button type="button" data-dbr-decide>按票数重新公布</button><button type="button" data-dbr-undo>撤销加修为</button></div>';
+          + (PLAIN ? '' : `<p class="dbr-note">今天已给 ${verdict.list.length} 位同学加辩论赛修为（点赞名额；获胜方不加修为）。</p>${roll(verdict.list)}`)
+          + `<div class="dbr-acts"><button type="button" data-dbr-decide>按票数重新公布</button>${PLAIN ? '' : '<button type="button" data-dbr-undo>撤销加修为</button>'}</div>`;
       } else if (verdict && verdict.cleared) {
-        body = '<p class="dbr-note">已撤销今天的辩论赛修为。</p><div class="dbr-acts"><button type="button" data-dbr-decide>按票数重新公布</button></div>';
+        body = `<p class="dbr-note">${PLAIN ? '已重置辩论结果公布状态。' : '已撤销今天的辩论赛修为。'}</p><div class="dbr-acts"><button type="button" data-dbr-decide>按票数重新公布</button></div>`;
       } else if (stopped) {
         body = '<p class="dbr-note">辩后投票已停止递交。</p><div class="dbr-acts"><button type="button" class="is-main" data-dbr-decide>按票数公布结果</button></div>';
       } else if (voting) {
-        body = `<p class="dbr-note">学生正在投辩后票（票数每 4 秒更新）。点下面的按钮（或上面统计里的“停止递交”）停止递交后公布结果：票多的一方获胜（不加修为），点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。</p>`
+        body = `<p class="dbr-note">学生正在投辩后票（票数每 4 秒更新）。点下面的按钮（或上面统计里的“停止递交”）停止递交后公布结果：${PLAIN ? '票多的一方获胜，并展示本场高赞辩手。' : `票多的一方获胜（不加修为），点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。`}</p>`
           + '<div class="dbr-acts"><button type="button" class="is-main" data-dbr-finish>停止递交，公布结果</button></div>';
       } else {
-        body = `<p class="dbr-note">流程走到“辩后投票”时这里显示票数；停止递交后公布结果：票多的一方获胜（不加修为），点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。</p>`;
+        body = `<p class="dbr-note">流程走到“辩后投票”时这里显示票数；停止递交后公布结果：${PLAIN ? '票多的一方获胜，并展示本场高赞辩手。' : `票多的一方获胜（不加修为），点赞名额上的同学各加 ${DB.likes} 修为（并列的平分）。`}</p>`;
       }
       result.innerHTML = `<div class="dbr-box"><span class="dbr-tag">辩论结果</span>${voting || stopped || verdict ? score : ''}${body}</div>`;
     }
@@ -524,7 +540,7 @@
       const t = event.target;
       if (t.closest('[data-dbr-finish]')) finish();
       else if (t.closest('[data-dbr-decide]')) decide();
-      else if (t.closest('[data-dbr-undo]')) {
+      else if (!PLAIN && t.closest('[data-dbr-undo]')) {
         const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '辩论赛 · 撤销修为', title: '撤销今天加的辩论赛修为？', tone: 'danger', icon: 'undo', message: '本次按点赞名额发放的辩论赛修为将被收回，之后可以重新公布结果。', cancelText: '先不撤销', okText: '确认撤销' }) : window.confirm('撤销今天加的辩论赛修为（点赞名额）？');
         if (ok) decide(null);
       }
@@ -560,7 +576,7 @@
             stopped = window.ClassLive.stopList(await backend.rpc('ck_stopped_items', { p_classroom: Number(room.id) || room.id })).includes(postKey);
           }
           // 刷新页面以后：已停止且今天已加过修为，还原结果
-          if (stopped && !verdict && Array.isArray(data.awarded) && data.awarded.length) verdict = { restored: true, list: data.awarded };
+          if (!PLAIN && stopped && !verdict && Array.isArray(data.awarded) && data.awarded.length) verdict = { restored: true, list: data.awarded };
           if (!synced) { synced = true; reconcile(); }
         } else {
           data = null;
