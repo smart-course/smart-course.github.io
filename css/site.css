@@ -147,6 +147,8 @@ body { accent-color: var(--teal); }
 .join-pin-title, .join-legacy p, .join-wait b { color: #33291c; font-size: 15px; font-weight: 600; }
 .join-pin .join-field, .join-legacy .join-field { margin-top: 10px; }
 .join-pin .join-field input { font-size: 20px; letter-spacing: .4em; }
+.join-pin .join-field input[name=class_code] { font: 700 18px/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; }
+.join-pin .join-field input[name=class_code]:placeholder-shown { font-family: var(--sans); font-size: 15px; font-weight: 400; letter-spacing: normal; text-transform: none; }
 .join-legacy .join-field input[name=legacy_code], .join-apply-body .join-field input[name=apply_code] { letter-spacing: .08em; text-transform: uppercase; }
 .join-legacy.is-code-first .join-row { grid-template-columns: minmax(0, 1fr); }
 .join .join-pin-hint { margin-top: 8px; color: #5f5443; font-size: 13px; }
