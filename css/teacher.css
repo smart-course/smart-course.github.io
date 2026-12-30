@@ -292,10 +292,11 @@ em { color: var(--muted); font-style: normal; font-size: 14px; white-space: nowr
 .tw-course-chip svg { flex: 0 0 auto; color: var(--tone); }
 .tw-class-grid { margin-top: 22px; }
 .tw-class-grid > .tw-empty { grid-column: 1 / -1; margin: 0; }
-.tw-class-grid > .tw-class-item > .tw-pick { width: 100%; height: 100%; min-height: 0; }
+.tw-class-grid > .tw-class-item > .tw-pick { width: 100%; height: 100%; min-height: 0; padding-bottom: 92px; }
 .tw-class-grid .tw-pick-now { margin-right: 42px; }   /* 给右上角的垃圾桶让位 */
 .tw-class-grid > .tw-class-item > .tw-trash { top: 31px; right: 18px; transition: transform .18s ease, background .15s, color .15s; }   /* 选择器要比后面的 .tw-class-item .tw-trash 具体 */
-.tw-class-grid > .tw-class-item:hover > .tw-pick, .tw-class-grid > .tw-class-item:hover > .tw-trash { transform: translateY(-2px); }   /* 卡片浮起时垃圾桶跟着走 */
+.tw-class-grid > .tw-class-item > .tw-class-switch { position: relative; z-index: 2; display: flex; align-items: center; min-height: 64px; box-sizing: border-box; margin: -78px 24px 14px; padding-top: 12px; border-top: 1px dashed var(--line); transition: transform .18s ease; }
+.tw-class-grid > .tw-class-item:hover > .tw-pick, .tw-class-grid > .tw-class-item:hover > .tw-trash, .tw-class-grid > .tw-class-item:hover > .tw-class-switch { transform: translateY(-2px); }   /* 卡片浮起时垃圾桶与学生登录开关一起跟着走 */
 .tw-class-when { display: flex; align-items: flex-start; gap: 7px; margin: -6px 0 12px; color: var(--muted); font-size: 13.5px; line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; }
 .tw-class-when svg { flex: 0 0 auto; margin-top: 2px; color: var(--tone); }
 .tw-pick-facts > span.is-warn { background: var(--rust-soft); color: var(--rust); font-weight: 700; }
@@ -319,14 +320,16 @@ em { color: var(--muted); font-style: normal; font-size: 14px; white-space: nowr
 .tw-fold > div { padding: 0 16px 14px; }
 @media (max-width: 640px) {
   .tw-pick { min-height: 0; padding: 20px 18px 16px; }
+  .tw-class-grid > .tw-class-item > .tw-pick { padding-bottom: 90px; }
+  .tw-class-grid > .tw-class-item > .tw-class-switch { margin: -76px 18px 12px; }
   .tw-pick-title { font-size: 21px; }
   .tw-class-grid > .tw-class-item > .tw-trash { top: 27px; right: 14px; }
   .tw-course-chip { margin: 6px 0 0; }
   .tw-new-class { padding: 20px 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tw-pick, .tw-pick-go b, .tw-class-grid > .tw-class-item > .tw-trash { transition: none; }
-  .tw-pick:hover, .tw-class-grid > .tw-class-item:hover > .tw-pick, .tw-class-grid > .tw-class-item:hover > .tw-trash { transform: none; }
+  .tw-pick, .tw-pick-go b, .tw-class-grid > .tw-class-item > .tw-trash, .tw-class-grid > .tw-class-item > .tw-class-switch { transition: none; }
+  .tw-pick:hover, .tw-class-grid > .tw-class-item:hover > .tw-pick, .tw-class-grid > .tw-class-item:hover > .tw-trash, .tw-class-grid > .tw-class-item:hover > .tw-class-switch { transform: none; }
 }
 .tw-class-item { position: relative; }
 .tw-class-item .tw-course { width: 100%; height: 100%; padding-right: 60px; }
