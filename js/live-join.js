@@ -26,6 +26,7 @@
   const errorBox = $('[data-join-error]');
   const button = form.querySelector('[type=submit]');
   const pinBox = $('[data-pin-box]');
+  const classCodeBox = $('[data-class-code-box]');
   const waitBox = $('[data-join-wait]');
   const applyFold = $('[data-apply-fold]');
   const applyState = $('[data-join-apply-state]');
@@ -100,6 +101,24 @@
   // 预填：姓名、学号沿用这台设备上次登录时填的（口令从不保存）；加入链接 ?join=课堂码（工作台的“复制加入链接”、二维码）记下来，登录通过后直达
   const params = new URLSearchParams(location.search);
   const directCode = normalize(params.get('join') || params.get('code') || '').replace(/[^A-Z0-9]/g, '');
+  const rawClassCode = normalize(params.get('cc') || params.get('class_code') || '').replace(/[^A-Z0-9]/g, '');
+  let directClassCode = /^[A-Z0-9]{6}$/.test(rawClassCode) ? rawClassCode : '';
+  const closedRedirect = params.get('closed') === '1';
+  if (closedRedirect) {
+    try {
+      const url = new URL(location.href);
+      if (url.searchParams.has('closed')) { url.searchParams.delete('closed'); history.replaceState(history.state, '', url.pathname + url.search + url.hash); }
+    } catch (error) { /* 忽略 */ }
+  }
+  const dropClassCodeParam = () => {
+    directClassCode = '';
+    try {
+      const url = new URL(location.href);
+      let dirty = false;
+      ['cc', 'class_code'].forEach((k) => { if (url.searchParams.has(k)) { url.searchParams.delete(k); dirty = true; } });
+      if (dirty) history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    } catch (error) { /* 忽略 */ }
+  };
   // 新班级的学生入口 /?room=课堂编号：用过一次就从地址里去掉（从课堂按“返回”回到首页时不会又自动进去）
   let directRoom = /^\d{1,15}$/.test(params.get('room') || '') ? Number(params.get('room')) : 0;
   const dropRoomParam = () => {
@@ -126,11 +145,15 @@
   if (IDLE) form.querySelectorAll('[data-keep-min]').forEach((el) => { el.textContent = String(IDLE.idleMinutes); });
   // 登录成功（免码登录，或老班级第一次走课堂码）：记下勾没勾，公用模式开始计时
   const markKeep = () => { if (IDLE) { IDLE.setKeep(keepBox ? keepBox.checked : true); IDLE.start(); } };
-  if (directCode || directRoom) {
+  if (directCode || directRoom || directClassCode) {
     if (directCode) field('apply_code').value = directCode;
+    else if (directClassCode) field('apply_code').value = directClassCode;
+    if (directClassCode && field('class_code') && !field('class_code').value) field('class_code').value = directClassCode;
     const note = $('[data-join-direct]');
     note.hidden = false;
-    note.textContent = '你是从老师发的课堂链接进来的：登录以后直接进入这个课堂。';
+    note.textContent = directClassCode && !directCode && !directRoom
+      ? `已填入老师分享的班级码（${directClassCode}）：填写姓名和学号点“进入课程”即可加入班级。`
+      : '你是从老师发的课堂链接进来的：登录以后直接进入这个课堂。';
   }
   const browserTip = $('[data-join-browser]');
   if (browserTip && /MicroMessenger|QQ\/|Weibo/i.test(navigator.userAgent || '')) {
@@ -171,6 +194,12 @@
   }
   field('legacy_code').addEventListener('input', () => { const input = field('legacy_code'); input.value = input.value.toUpperCase(); });
   field('apply_code').addEventListener('input', () => { const input = field('apply_code'); input.value = input.value.toUpperCase(); });
+  if (field('class_code')) {
+    field('class_code').addEventListener('input', () => {
+      const input = field('class_code');
+      input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+    });
+  }
 
   // 请假（live-leave.js）：首页也能请假，不必先进课堂。凭这台设备进过的课堂核对是本人（登录以后“我的课堂”里另有“请假”）
   const leaveBox = $('[data-join-leave]');
@@ -189,22 +218,27 @@
     });
   }
 
-  // ---------- 个人口令 ----------
-  // mode：'' 不需要 / 'set' 第一次设口令 / 'need' 换设备输口令
+  // ---------- 个人口令与新学期班级码 ----------
+  // mode：'' 不需要 / 'set' 第一次设口令 / 'class_set' 新设备输班级码并重设新密码 / 'need' 换设备输口令
   let pinMode = '';
   const PIN_TEXT = {
     set: ['第一次登录：请设置 4 位数字个人密码', '以后在这台设备上不用再输；换手机或电脑登录时要输入。不要用 0000、1234 这类或学号后四位，也不要告诉别人。忘记了可以在登录时点“忘记密码”向老师申请重设。'],
+    class_set: ['加入新课程班级：请填写班级码，并设置 4 位数字新密码', '输入老师发的 6 位班级码，同时设一个新的 4 位数字密码（以前设过的旧密码无需再记；以后在这台设备上不用再输，换设备时输这个新密码）。不要用 0000、1234 或学号后四位。'],
     reset: ['老师已同意重设密码：请设置新的 4 位数字密码', '以后在这台设备上不用再输；换手机或电脑登录时输这个新密码。不要用 0000、1234 这类或学号后四位，也不要告诉别人。'],
     need: ['这个学号在别的设备上登录过：请输入你的 4 位个人密码', '名下几个班的密码不一样的话，输哪个都行；输对后这台设备以后不用再输。忘记密码可以点下面的“忘记密码”向老师申请重设。'],
   };
   function setPinMode(mode, text) {
     pinMode = mode;
     pinBox.hidden = !mode;
-    if (!mode) return;
+    if (!mode) {
+      if (classCodeBox) classCodeBox.hidden = true;
+      return;
+    }
     const words = PIN_TEXT[text || mode];
     $('[data-pin-title]').textContent = words[0];
     $('[data-pin-hint]').textContent = words[1];
-    $('[data-pin-set]').hidden = mode !== 'set';
+    if (classCodeBox) classCodeBox.hidden = mode !== 'class_set';
+    $('[data-pin-set]').hidden = mode !== 'set' && mode !== 'class_set';
     $('[data-pin-need]').hidden = mode !== 'need';
     forgotBox.hidden = mode !== 'need';
   }
@@ -276,13 +310,14 @@
     const sid = field('sid').value.trim();
     if (name.length < 2) return showError('请填写真实姓名（与点名册一致）', field('name'));
     if (!/^[A-Za-z0-9]{4,20}$/.test(sid)) return showError('学号应为 4—20 位数字或字母', field('sid'));
-    const request = { code: '', name, sid, className: '', groupName: '', pin: null, newPin: null, byJoinCode: false };
+    const typedClassCode = field('class_code') ? normalize(field('class_code').value).replace(/[^A-Z0-9]/g, '') : '';
+    const request = { code: '', name, sid, className: '', groupName: '', pin: null, newPin: null, classCode: typedClassCode || directClassCode || null, byJoinCode: false };
     if (what === 'apply') {
-      // 一个框两用：班级启用码 6 位（新班级），课堂码 8 位（老班级：4 个字母＋4 个数字）
+      // 一个框两用：班级码 6 位（新班级），课堂码 8 位（老班级：4 个字母＋4 个数字）
       const code = normalize(field('apply_code').value).replace(/[^A-Z0-9]/g, '');
       if (!/^[A-Z0-9]{6}$|^[A-Z0-9]{8}$/.test(code)) {
         if (applyState) applyState.textContent = '';
-        return showError('请填写班级启用码（6 位）或课堂码（8 位），字母、数字都可以，不分大小写', field('apply_code'));
+        return showError('请填写班级码（6 位）或课堂码（8 位），字母、数字都可以，不分大小写', field('apply_code'));
       }
       request.code = code;
       request.byJoinCode = code.length === 6;
@@ -294,7 +329,15 @@
       if (legacy && !request.className) return showError('请填写班级', field('legacy_class'));
     }
     if (what !== 'login') return request;
-    if (pinMode === 'set') {
+    if (pinMode === 'class_set') {
+      const ccode = field('class_code') ? normalize(field('class_code').value).replace(/[^A-Z0-9]/g, '') : '';
+      if (!/^[A-Z0-9]{6}$/.test(ccode)) return showError('请填写老师发的 6 位班级码（字母或数字，不分大小写）', field('class_code'));
+      const first = field('new_pin').value;
+      if (!/^\d{4}$/.test(first)) return showError('密码是 4 位数字', field('new_pin'));
+      if (first !== field('new_pin2').value) return showError('两次输入的密码不一样，请重新输入', field('new_pin2'));
+      request.classCode = ccode;
+      request.newPin = first;
+    } else if (pinMode === 'set') {
       const first = field('new_pin').value;
       if (!/^\d{4}$/.test(first)) return showError('密码是 4 位数字', field('new_pin'));
       if (first !== field('new_pin2').value) return showError('两次输入的密码不一样，请重新输入', field('new_pin2'));
@@ -585,20 +628,27 @@
     try {
       await backend.ensureAnonymous();
       if (!quiet) { loader.done('net'); loader.now('check'); }
-      let result = await backend.rpc('ck_login', {
+      const loginPayload = {
         p_name: request.name, p_sid: request.sid, p_pin: request.pin, p_new_pin: request.newPin,
         p_auto: automated(), p_ua: uaKind(), p_env: envInfo(),
-      });
+      };
+      let result;
+      try {
+        result = await backend.rpc('ck_login', request.classCode ? { ...loginPayload, p_class_code: request.classCode } : loginPayload);
+      } catch (errTry) {
+        if (request.classCode && missingFn(errTry)) result = await backend.rpc('ck_login', loginPayload);
+        else throw errTry;
+      }
       if (Array.isArray(result)) result = result[0];
       const status = (result && result.status) || '';
       if (quiet === 'forgot') {
         if (status === 'need_pin' && result.forgot === 'pending') { watchForgot(request); return; }
         stopForgotWatch();
-        if (status === 'set_pin') {
+        if (status === 'set_pin' || status === 'need_class_pin') {
           forgotState.textContent = '';
-          setPinMode('set', 'reset');
+          setPinMode(status === 'need_class_pin' ? 'class_set' : 'set', status === 'need_class_pin' ? null : 'reset');
           showError('');
-          field('new_pin').focus();
+          field(status === 'need_class_pin' && field('class_code') && !field('class_code').value ? 'class_code' : 'new_pin').focus();
         } else if (status === 'need_pin' && result.forgot === 'rejected') {
           forgotState.textContent = '老师没有同意这次重设密码的申请。如果确实是你本人，请当面找老师。';
         }
@@ -608,6 +658,7 @@
       switch (status) {
         case 'ok':
           leaving = true;
+          dropClassCodeParam();
           save({ name: result.name || request.name, sid: result.sid || request.sid, agreed: true }, ME_STORE);
           markKeep();
           loader.done('check');
@@ -636,6 +687,17 @@
           loader.hub(result);
           setTimeout(() => { loader.close(); openHub(result, { fresh: true }); resetButton(); }, 600);
           return;
+        case 'need_class_pin':
+          setPinMode('class_set');
+          if (directClassCode && field('class_code') && !field('class_code').value) field('class_code').value = directClassCode;
+          showError('');
+          field(field('class_code') && /^[A-Z0-9]{6}$/.test(field('class_code').value.trim()) ? 'new_pin' : 'class_code').focus();
+          return;
+        case 'bad_class_code':
+          setPinMode('class_set');
+          if (directClassCode && field('class_code') && !field('class_code').value) field('class_code').value = directClassCode;
+          showError('班级码不正确：请核对老师发的 6 位班级码（不分大小写；老师更换过的话，旧码不能再用）。', field('class_code'));
+          return;
         case 'set_pin':
           setPinMode('set', result.reset ? 'reset' : null);
           showError('');
@@ -654,7 +716,7 @@
           showError('老师已同意重设这个学号的密码，但只有提出申请的那台手机或电脑能设新密码。请用那台设备登录；那台设备不在身边的话，可以在这台设备上点“忘记密码”重新申请。');
           return;
         case 'weak_pin':
-          setPinMode('set');
+          setPinMode(result.class_pin || pinMode === 'class_set' ? 'class_set' : 'set');
           clearPins();
           showError('这个密码太容易被猜到（如 0000、1234、学号后四位），请换一个。', field('new_pin'));
           return;
@@ -1064,7 +1126,7 @@
       try { const s = await backend.session(); if (s && s.anonymous) await backend.rpc('ck_logout', {}); } catch (error) { /* 后台不通也照样清本机 */ }
       await signOutLocal();
       try { const url = new URL(location.href); url.searchParams.delete('idle'); history.replaceState(history.state, '', url.pathname + url.search + url.hash); } catch (error) { /* 忽略 */ }
-      showForm({ clear: true, notice: '长时间没有操作，已自动退出登录。' });
+      showForm({ clear: true, notice: closedRedirect ? '' : '长时间没有操作，已自动退出登录。', closed: closedRedirect });
       if (keepBox && IDLE) keepBox.checked = IDLE.deviceKeep();
       return;
     }
@@ -1077,6 +1139,19 @@
       try {
         hub = await backend.rpc('ck_my_hub', { p_sid: load(ME_STORE).sid || load().sid || null });
         if (Array.isArray(hub)) hub = hub[0];
+        // 原常用信任设备跨学期无感衔接（旧班已关、新班刚导入名单），或已登录设备点击老师转发的带班级码链接 /?cc=XXXXXX 自动加入新班
+        if (hub && hub.name && hub.sid && (hub.status === 'attach' || (hub.status === 'ok' && directClassCode && (hub.attach || (hub.classes || []).some((k) => k.active === false))))) {
+          const loginArgs = {
+            p_name: hub.name, p_sid: hub.sid, p_pin: null, p_new_pin: null,
+            p_auto: automated(), p_ua: uaKind(), p_env: envInfo(),
+          };
+          let attached = await backend.rpc('ck_login', directClassCode ? { ...loginArgs, p_class_code: directClassCode } : loginArgs);
+          if (Array.isArray(attached)) attached = attached[0];
+          if (attached && attached.status === 'ok') {
+            hub = attached;
+            if (directClassCode) dropClassCodeParam();
+          }
+        }
       } catch (problem) {
         if (missingFn(problem)) setLegacy(true);
         else console.warn('[我的课堂]', problem);
@@ -1088,7 +1163,7 @@
       if (!(await consent(hub))) return;   // 已登录的设备：没看过这一版说明的也先看
       // 学生入口链接：这台设备已登录，直接进那个课堂（老师后来加进的班这台设备还没登记的，先接上；有待测灵根测试先完成）
       if (directRoom) {
-        if (hub.attach && window.ClassHub) hub = (await window.ClassHub.attach(hub)) || hub;
+        if (hub.attach && window.ClassHub) hub = (await window.ClassHub.attach(hub, directClassCode)) || hub;
         hub = await ensureLinggen(hub);
         await goRoom(hub, false);
         return;
@@ -1097,7 +1172,7 @@
       return;
     }
     if (window.ClassHub) window.ClassHub.close();   // 核对下来没登录：顶栏的“学生登录”“教师入口”显示出来（见 live-hub.js）
-    if (hub && hub.status === 'closed') commonError('closed');
+    if ((hub && hub.status === 'closed') || closedRedirect) commonError('closed');
     const first = !field('name').value ? field('name') : !field('sid').value ? field('sid') : null;
     if (early.tapped) { button.textContent = SUBMIT_TEXT; if (form.requestSubmit) form.requestSubmit(); else button.click(); return; }   // 早就点过了：现在接着登录
     if (first && (!document.activeElement || document.activeElement === document.body)) setTimeout(() => first.focus({ preventScroll: true }), 50);

@@ -1528,7 +1528,7 @@
         //   ltopen（[{course, enabled}]，代替灵田设置）。登录和口令是“这位同学”的，不看班级启用没启用；启用码在“我的课堂”里按班级输。
         // 2026-12-11 阶段 387 旁听凭课堂码（规则同 cloudbase-pg-20261211-旁听凭课堂码.sql）：旁听同学每堂课输一次这堂课的课堂码（ck_audit_unlock），
         //   “解锁过”＝他在这堂课有一条旁听的加入记录；“我的课堂”对旁听的班只给解锁过的课堂、不给复习资料（audit_code），ck_enter 没解锁返回 audit_code
-        if (['ck_login', 'ck_my_hub', 'ck_enter', 'ck_activate', 'ck_logout', 'ck_login_forgot', 'ck_audit_apply', 'ck_audit_unlock'].includes(name)) {
+        if (['ck_login', 'ck_my_hub', 'ck_enter', 'ck_activate', 'ck_logout', 'ck_login_forgot', 'ck_audit_apply', 'ck_audit_unlock', 'ck_student_page_guard'].includes(name)) {
           const uid = await this.ensureAnonymous();
           const at = new Date().toISOString();
           const now = Date.now();
@@ -1537,6 +1537,30 @@
           const rosterOf = (k) => (k && Array.isArray(k.roster) ? k.roster : []);
           const allClosed = () => classes.length > 0 && !classes.some((k) => !classStudentsClosed(k.id, k.course));
           const auditReq = (classId, sid) => read('requests').find((r) => String(r.class_id) === String(classId) && r.sid === sid && r.status === 'audit');
+          if (name === 'ck_student_page_guard') {
+            if (localStorage.getItem(prefix + 'teacher')) return { status: 'ok' };
+            const crs = String(params.p_course || '').trim();
+            if (!crs || studentsClosed(crs)) return { status: 'closed' };
+            if (params.p_classroom != null && params.p_classroom !== '') {
+              const rm = read('classrooms').find((r) => String(r.id) === String(params.p_classroom));
+              if (rm && classStudentsClosed(rm.class_id, rm.course)) return { status: 'closed' };
+            }
+            const wantSid = params.p_sid ? sidKey(params.p_sid) : '';
+            const crsClasses = classes.filter((k) => k.course === crs);
+            if (crsClasses.length) {
+              const devs = read('devices');
+              const rooms = read('classrooms');
+              const checkins = read('checkins');
+              const matched = crsClasses.filter((k) =>
+                devs.some((d) => String(d.class_id) === String(k.id) && d.owner === uid && (!wantSid || d.sid === wantSid))
+                || checkins.some((c) => c.owner === uid && c.verified && (!wantSid || sidKey(c.sid) === wantSid)
+                  && rooms.some((r) => String(r.id) === String(c.classroom) && String(r.class_id) === String(k.id)))
+                || (wantSid && (rosterOf(k).some((x) => sidKey(x.sid) === wantSid) || Boolean(auditReq(k.id, wantSid))))
+              );
+              if (matched.length && matched.every((k) => classStudentsClosed(k.id, k.course))) return { status: 'closed' };
+            }
+            return { status: 'ok' };
+          }
           // 名下的班级：点名册上学号、姓名都对得上的，加上老师允许旁听的（同 ck_person_classes）
           const personClasses = (sid, nm) => {
             if (!nameKey(nm)) return [];
@@ -1568,6 +1592,8 @@
             const opened = (roomId) => checkins.some((c) => String(c.classroom) === String(roomId) && c.verified);
             let who = null;
             let psid = null;
+            let devWho = null;
+            let devPsid = null;
             let closed = false;
             const list = [];
             const lgPending = [];
@@ -1577,6 +1603,8 @@
                 const p = rosterOf(k).find((x) => sidKey(x.sid) === sid);
                 const q = p ? null : auditReq(k.id, sid);
                 if (!p && !q) return;
+                devWho = devWho || (p || q).name;
+                devPsid = devPsid || (p || q).sid;
                 if (classStudentsClosed(k.id, k.course)) { closed = true; return; }
                 const audit = !p;
                 who = who || (p || q).name;
@@ -1605,7 +1633,7 @@
                   .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 const lt = read('ltopen').some((row) => row.course === k.course && row.enabled);
                 let lgDone = null;
-                if (!audit && ['xjp-economy', 'political-economy', 'judicial-finance'].includes(k.course)) {
+                if (!audit && ['xjp-economy', 'political-economy', 'judicial-finance', 'fin-default'].includes(k.course)) {
                   const tRow = read('linggentests').find((t) => t.course === k.course && String(t.class_id) === String(k.id) && sidKey(t.sid) === sid);
                   if (tRow) lgDone = { lg_tier: tRow.lg_tier, lg_name: tRow.lg_name, assigned_sect: tRow.assigned_sect };
                   else if (k.linggen_test_enabled) {
@@ -1615,9 +1643,13 @@
                 list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: true, open, past,
                   ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit, audit_code: audit, refs: audit ? null : k.ref_scope || null, linggen_done: lgDone });
               });
-            const attach = Boolean(who) && personClasses(sid, who).some((pc) => !classStudentsClosed(pc.class_id, pc.course)
+            const checkWho = who || devWho;
+            const attach = Boolean(checkWho) && personClasses(sid, checkWho).some((pc) => !classStudentsClosed(pc.class_id, pc.course)
               && !devices.some((d) => String(d.class_id) === String(pc.class_id) && d.sid === sid && d.owner === uid));
-            if (!list.length) return { status: closed ? 'closed' : 'login' };
+            if (!list.length) {
+              if (attach && devWho) return { status: 'attach', name: devWho, sid: devPsid || sid };
+              return { status: closed ? 'closed' : 'login' };
+            }
             let cpShare = null;
             try { cpShare = JSON.parse(localStorage.getItem(prefix + 'campus_share') || 'null'); } catch (_) {}
             const campusVisible = cpShare && typeof cpShare.student_visible === 'boolean' ? cpShare.student_visible : true;
@@ -1794,11 +1826,17 @@
           }
           const cands = all.filter((pc) => !classStudentsClosed(pc.class_id, pc.course));
           if (!cands.length) return { status: 'closed' };
+          const allIds = new Set(all.map((pc) => String(pc.class_id)));
           const candIds = new Set(cands.map((pc) => String(pc.class_id)));
+          const inAll = (row) => allIds.has(String(row.class_id)) && row.sid === sid;
           const inCands = (row) => candIds.has(String(row.class_id)) && row.sid === sid;
+          const unactNew = cands.filter((pc) => !oldClass(pc.class_id) && !isActive(pc.class_id, sid));
+          const actOpen = cands.filter((pc) => isActive(pc.class_id, sid));
+          const recentAct = read('activations').some((a) => actOpen.some((pc) => String(pc.class_id) === String(a.class_id)) && a.sid === sid && now - (Date.parse(a.at || 0) || 0) < 60 * 86400000);
           if (name === 'ck_login_forgot') {
-            if (read('devices').some((d) => inCands(d) && d.owner === uid)) return { status: 'no_need' };
-            const pins = read('pins').filter(inCands);
+            if (read('devices').some((d) => inAll(d) && d.owner === uid)) return { status: 'no_need' };
+            if (unactNew.length && !recentAct && !actOpen.length) return { status: 'no_pin' };
+            const pins = read('pins').filter(inAll);
             if (!pins.some((p) => p.pin_hash) && !pins.some((p) => !p.pin_hash && p.reset_owner && p.reset_owner !== uid)) return { status: 'no_pin' };
             const asks = read('pinreqs');
             if (asks.some((q) => inCands(q) && q.owner === uid && q.status === 'pending')) return { status: 'pending' };
@@ -1815,6 +1853,7 @@
           }
           // ck_login
           const ua = String(params.p_ua || '').trim().slice(0, 60) || null;
+          const classCode = String(params.p_class_code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
           if (params.p_auto) {
             cands.forEach((pc) => log('bot', { course: pc.course, class_id: pc.class_id, sid, name: nm.slice(0, 20), detail: ['自动控制的浏览器（免课堂码登录）', ua].filter(Boolean).join(' · ') }));
             return { status: 'bot' };
@@ -1826,61 +1865,99 @@
           const firstBy = new Map();
           devices.filter(inCands).forEach((d) => { const t = Date.parse(d.first_at || 0) || 0; firstBy.set(d.owner, Math.min(firstBy.has(d.owner) ? firstBy.get(d.owner) : Infinity, t)); });
           const new7 = Array.from(firstBy.values()).filter((t) => now - t < 7 * 86400000).length;
-          const known = devices.some((d) => inCands(d) && d.owner === uid);
+          const known = devices.some((d) => inAll(d) && d.owner === uid);
           const pins = read('pins');
           let setPin = false;
+          let forceOverwritePin = false;
           let reset = false;
           let hold = null;
+          let matchedCodeClasses = [];
           const hit = [];
           if (!known) {
             const mine = pins.filter(inCands);
             reset = mine.some((p) => !p.pin_hash && p.reset_owner === uid);
-            const withPin = mine.filter((p) => p.pin_hash);
-            const unlocked = withPin.filter((p) => !(p.locked_until && Date.parse(p.locked_until) > now));
-            const asks = read('pinreqs').filter((q) => inCands(q) && q.owner === uid);
-            const forgot = asks.some((q) => q.status === 'pending') ? 'pending' : asks.some((q) => q.status === 'rejected') ? 'rejected' : null;
-            if (reset) {
+            // 新学期的新课程（名下有未加入的新班级且无本学期近期已加入班级）：新设备必须输入班级码并重新设置 4 位新密码（防遗忘旧密码、防班外人员冒领）
+            if (!reset && unactNew.length && !recentAct) {
               const fresh = String(params.p_new_pin || '');
-              if (!/^\d{4}$/.test(fresh)) return { status: 'set_pin', reset: true };
-              if (weakPin(fresh, sid)) return { status: 'weak_pin' };
+              if (!classCode && !/^\d{4}$/.test(fresh)) return { status: 'need_class_pin' };
+              matchedCodeClasses = classCode ? unactNew.filter((pc) => String((klassOf(pc.class_id) || {}).join_code || '').trim().toUpperCase() === classCode) : [];
+              if (!matchedCodeClasses.length) {
+                if (classCode) {
+                  unactNew.forEach((pc) => log('bad_join', { course: pc.course, class_id: pc.class_id, sid, name: nm.slice(0, 20), detail: '班级码不对（新设备加入班级）' }));
+                  return { status: 'bad_class_code' };
+                }
+                return { status: 'need_class_pin' };
+              }
+              if (!/^\d{4}$/.test(fresh)) return { status: 'need_class_pin' };
+              if (weakPin(fresh, sid)) return { status: 'weak_pin', class_pin: true };
               setPin = true;
-            } else if (withPin.length) {
-              if (!unlocked.length) return { status: 'locked', until: withPin.map((p) => p.locked_until).filter(Boolean).sort()[0] || null, teacher: withPin.every((p) => (p.locks || 0) >= 3) };
-              const typed = String(params.p_pin || '');
-              if (!/^\d{4}$/.test(typed)) return { status: 'need_pin', forgot };
-              for (const p of unlocked) {
-                if (await sha256(`${p.salt}:${typed}`) === p.pin_hash) hit.push(p);
-              }
-              if (!hit.length) {
-                unlocked.forEach((p) => {
-                  const count = (p.fails || 0) + 1;
-                  const locks = p.locks || 0;
-                  const minutes = count < 10 ? 0 : locks === 0 ? 15 : locks === 1 ? 60 : 10 * 365 * 24 * 60;
-                  const until = minutes ? new Date(now + minutes * 60000).toISOString() : null;
-                  Object.assign(p, { fails: until ? 0 : count, locks: locks + (until ? 1 : 0), locked_until: until, updated_at: at });
-                  log(until ? 'locked' : 'bad_pin', { course: (klassOf(p.class_id) || {}).course, class_id: p.class_id, sid, name: nm.slice(0, 20),
-                    detail: !until ? '免课堂码登录' : locks === 0 ? '15 分钟' : locks === 1 ? '1 小时' : '须教师解锁' });
-                });
-                write('pins', pins);
-                const still = withPin.filter((p) => !(p.locked_until && Date.parse(p.locked_until) > now));
-                if (!still.length) return { status: 'locked', until: withPin.map((p) => p.locked_until).filter(Boolean).sort()[0] || null, teacher: withPin.every((p) => (p.locks || 0) >= 3) };
-                return { status: 'bad_pin', left: Math.min(...still.map((p) => 10 - (p.fails || 0))), forgot };
-              }
-              hit.forEach((p) => Object.assign(p, { fails: 0, locks: 0, updated_at: at }));
-              write('pins', pins);
-              if (new7 >= 5) hold = 'many';   // 本机模拟没有 IP，不认“同一类浏览器、同一个 IP”
+              forceOverwritePin = true;
             } else {
-              if (mine.some((p) => !p.pin_hash && p.reset_owner && p.reset_owner !== uid)) return { status: 'reset_other' };
-              // 名下有老班级（没有启用码）：第一次设口令仍要课堂码（网页改走 ck_join），和原来一样
-              if (cands.some((pc) => oldClass(pc.class_id))) return { status: 'need_code' };
-              const fresh = String(params.p_new_pin || '');
-              if (!/^\d{4}$/.test(fresh)) return { status: 'set_pin' };
-              if (weakPin(fresh, sid)) return { status: 'weak_pin' };
-              setPin = true;
+              const withPin = pins.filter((p) => (inCands(p) || inAll(p)) && p.pin_hash);
+              const unlocked = withPin.filter((p) => !(p.locked_until && Date.parse(p.locked_until) > now));
+              const asks = read('pinreqs').filter((q) => inCands(q) && q.owner === uid);
+              const forgot = asks.some((q) => q.status === 'pending') ? 'pending' : asks.some((q) => q.status === 'rejected') ? 'rejected' : null;
+              if (reset) {
+                const fresh = String(params.p_new_pin || '');
+                if (!/^\d{4}$/.test(fresh)) return { status: 'set_pin', reset: true };
+                if (weakPin(fresh, sid)) return { status: 'weak_pin' };
+                setPin = true;
+              } else if (withPin.length) {
+                if (!unlocked.length) return { status: 'locked', until: withPin.map((p) => p.locked_until).filter(Boolean).sort()[0] || null, teacher: withPin.every((p) => (p.locks || 0) >= 3) };
+                const typed = String(params.p_pin || '');
+                if (!/^\d{4}$/.test(typed)) return { status: 'need_pin', forgot };
+                for (const p of unlocked) {
+                  if (await sha256(`${p.salt}:${typed}`) === p.pin_hash) hit.push(p);
+                }
+                if (!hit.length) {
+                  const lockTargets = unlocked.filter(inCands);
+                  (lockTargets.length ? lockTargets : unlocked).forEach((p) => {
+                    const count = (p.fails || 0) + 1;
+                    const locks = p.locks || 0;
+                    const minutes = count < 10 ? 0 : locks === 0 ? 15 : locks === 1 ? 60 : 10 * 365 * 24 * 60;
+                    const until = minutes ? new Date(now + minutes * 60000).toISOString() : null;
+                    Object.assign(p, { fails: until ? 0 : count, locks: locks + (until ? 1 : 0), locked_until: until, updated_at: at });
+                    log(until ? 'locked' : 'bad_pin', { course: (klassOf(p.class_id) || {}).course, class_id: p.class_id, sid, name: nm.slice(0, 20),
+                      detail: !until ? '免课堂码登录' : locks === 0 ? '15 分钟' : locks === 1 ? '1 小时' : '须教师解锁' });
+                  });
+                  write('pins', pins);
+                  const still = withPin.filter((p) => !(p.locked_until && Date.parse(p.locked_until) > now));
+                  if (!still.length) return { status: 'locked', until: withPin.map((p) => p.locked_until).filter(Boolean).sort()[0] || null, teacher: withPin.every((p) => (p.locks || 0) >= 3) };
+                  return { status: 'bad_pin', left: Math.min(...still.map((p) => 10 - (p.fails || 0))), forgot };
+                }
+                hit.forEach((p) => Object.assign(p, { fails: 0, locks: 0, updated_at: at }));
+                write('pins', pins);
+                if (classCode && unactNew.length) {
+                  matchedCodeClasses = unactNew.filter((pc) => String((klassOf(pc.class_id) || {}).join_code || '').trim().toUpperCase() === classCode);
+                }
+                if (new7 >= 5) hold = 'many';
+              } else {
+                if (mine.some((p) => !p.pin_hash && p.reset_owner && p.reset_owner !== uid)) return { status: 'reset_other' };
+                if (cands.some((pc) => oldClass(pc.class_id))) return { status: 'need_code' };
+                const fresh = String(params.p_new_pin || '');
+                if (!/^\d{4}$/.test(fresh)) return { status: 'set_pin' };
+                if (weakPin(fresh, sid)) return { status: 'weak_pin' };
+                setPin = true;
+              }
             }
           } else {
-            devices.filter((d) => inCands(d) && d.owner === uid).forEach((d) => { d.last_at = at; if (ua) d.ua = ua; if (server != null) d.server = server; if (env) d.env = env; });
+            devices.filter((d) => inAll(d) && d.owner === uid).forEach((d) => { d.last_at = at; if (ua) d.ua = ua; if (server != null) d.server = server; if (env) d.env = env; });
             write('devices', devices);
+            if (classCode && unactNew.length) {
+              matchedCodeClasses = unactNew.filter((pc) => String((klassOf(pc.class_id) || {}).join_code || '').trim().toUpperCase() === classCode);
+            }
+            // 原信任设备跨学期接入新班级：若历史班级已有密码而新班还没有，顺带同步历史密码占位，避免他人抢设
+            const histPin = pins.find((p) => inAll(p) && p.pin_hash);
+            if (histPin) {
+              let copied = false;
+              cands.forEach((pc) => {
+                if (!pins.some((row) => String(row.class_id) === String(pc.class_id) && row.sid === sid)) {
+                  pins.push({ class_id: pc.class_id, sid, pin_hash: histPin.pin_hash, salt: histPin.salt, fails: 0, locks: 0, locked_until: null, set_at: at, updated_at: at, reset_owner: null });
+                  copied = true;
+                }
+              });
+              if (copied) write('pins', pins);
+            }
           }
           if (!hold && server) hold = 'server';
           if (hold) {
@@ -1899,19 +1976,38 @@
               return { status: dev === 'rejected' ? 'device_rejected' : 'device_pending', ...(hold === 'server' ? { reason: 'server' } : {}) };
             }
           }
+          if (matchedCodeClasses.length) {
+            const acts = read('activations');
+            let actChanged = false;
+            matchedCodeClasses.forEach((pc) => {
+              if (!acts.some((a) => String(a.class_id) === String(pc.class_id) && a.sid === sid)) {
+                acts.push({ class_id: pc.class_id, sid, at, owner: uid });
+                actChanged = true;
+                log('activate', { course: pc.course, class_id: pc.class_id, sid, name: String(pc.person_name).slice(0, 20), detail: '凭班级码加入班级' });
+              }
+            });
+            if (actChanged) write('activations', acts);
+          }
           if (setPin || (!known && hit.length)) {
             const value = setPin ? String(params.p_new_pin) : String(params.p_pin);
             const fresh0 = !cands.some((pc) => isActive(pc.class_id, sid));
             for (const pc of cands) {
               let p = pins.find((row) => String(row.class_id) === String(pc.class_id) && row.sid === sid);
               if (!setPin && hit.includes(p)) continue;
-              if (p && !((!p.pin_hash || (setPin && reset)) && (!p.reset_owner || p.reset_owner === uid))) continue;
+              if (p && !forceOverwritePin && !((!p.pin_hash || (setPin && reset)) && (!p.reset_owner || p.reset_owner === uid))) continue;
               const salt = Math.random().toString(36).slice(2);
               if (!p) { p = { class_id: pc.class_id, sid }; pins.push(p); }
               Object.assign(p, { pin_hash: await sha256(`${salt}:${value}`), salt, fails: 0, locks: 0, locked_until: null, set_at: at, updated_at: at, reset_owner: null });
               log('pin_set', { course: pc.course, class_id: pc.class_id, sid, name: nm.slice(0, 20),
-                detail: [setPin ? (reset ? '免课堂码登录：老师同意重设后设新密码' : fresh0 ? '免课堂码登录：第一次设密码，名下的班都还没启用' : '免课堂码登录')
+                detail: [setPin ? (forceOverwritePin ? '凭班级码加入新班并重设密码' : reset ? '免课堂码登录：老师同意重设后设新密码' : fresh0 ? '免课堂码登录：第一次设密码，名下的班都还没启用' : '免课堂码登录')
                   : '免课堂码登录：沿用名下其他班级的密码', ua].filter(Boolean).join(' · ') });
+            }
+            if (setPin && (forceOverwritePin || reset)) {
+              for (const p of pins) {
+                if (!inAll(p) || inCands(p)) continue;
+                const salt = Math.random().toString(36).slice(2);
+                Object.assign(p, { pin_hash: await sha256(`${salt}:${value}`), salt, fails: 0, locks: 0, locked_until: null, set_at: at, updated_at: at, reset_owner: null });
+              }
             }
             write('pins', pins);
             if (!setPin) cands.forEach((pc) => log('new_device', { course: pc.course, class_id: pc.class_id, sid, name: nm.slice(0, 20), detail: [ua, '免课堂码登录'].filter(Boolean).join(' · ') }));
@@ -2789,7 +2885,7 @@
         }
         // 章节页核对本人是否已登录本课堂；每天第一次打开补记一次加入
         if (name === 'ck_checkin_today') {
-          { const shut = read('classrooms').find((row) => String(row.id) === String(params.p_classroom)); if (shut ? classStudentsClosed(shut.class_id, shut.course) : studentsClosed(null)) return ['login']; }
+          { const shut = read('classrooms').find((row) => String(row.id) === String(params.p_classroom)); if (shut ? classStudentsClosed(shut.class_id, shut.course) : studentsClosed(null)) return ['closed']; }
           const uid = await this.ensureAnonymous();
           const open = classroomState(params.p_classroom) !== null;
           let me = myCheckin(uid, params.p_classroom);
@@ -8396,4 +8492,69 @@
   window.ClassLive.confirm = confirm;
   window.ClassLive.alert = alert;
   window.ClassLive.prompt = prompt;
+
+  // 学生书签直开章节页／知识图谱／知识点总结／考查页的班级关闭拦截（2026-12-31 阶段 446）：
+  // 当本班“学生登录”关闭（或整课关闭）时，即使本地浏览器还留着 StatiCrypt“30 天内记住”的解密缓存，
+  // 打开任何学生课程页面也会立即清除本地解密缓存与该课登录快照，并退回首页登录页。
+  (function setupClosedPageGuard() {
+    const cfg = window.CLASS_LIVE_CONFIG;
+    if (!cfg || !cfg.course || cfg.provider === 'off' || cfg.provider === 'offline') return;
+    const path = String(location.pathname || '');
+    if (!path || path === '/' || path === '/index.html' || path.startsWith('/teacher/') || path.startsWith('/lingtian/') || path.startsWith('/campus/')) return;
+    const sp = new URLSearchParams(location.search);
+    if (Number(sp.get('preview')) > 0) return;
+    const loadJson = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
+    const evictClosedCourse = (course) => {
+      try {
+        Object.keys(localStorage).forEach((k) => {
+          if (k.startsWith('staticrypt_') || k.startsWith(`classlive-student:${course}:`) || k.startsWith(`classlive-view:${course}:`)) {
+            localStorage.removeItem(k);
+          }
+        });
+        const last = loadJson('classlive-student');
+        if (last && last.course === course) localStorage.removeItem('classlive-student');
+      } catch (_) {}
+      try {
+        Object.keys(sessionStorage).forEach((k) => {
+          if (k.startsWith('staticrypt_') || k.startsWith(`classlive-ref:${course}:`)) sessionStorage.removeItem(k);
+        });
+      } catch (_) {}
+      try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
+      location.replace('/?closed=1');
+    };
+    window.ClassLive.evictClosedCourse = evictClosedCourse;
+    let api = null;
+    let lastCheck = 0;
+    const checkNow = async () => {
+      const now = Date.now();
+      if (now - lastCheck < 12000) return;
+      lastCheck = now;
+      try {
+        if (!api) api = window.ClassLive.create(cfg);
+        await api.ensureAnonymous();
+        const unit = cfg.unit || window.ClassLive.unitOf();
+        const unitId = loadJson(`classlive-student:${cfg.course}:${unit}`);
+        const viewId = loadJson(`classlive-view:${cfg.course}:${unit}`);
+        const lastId = loadJson('classlive-student');
+        const leaveIds = loadJson('classlive-leave-ids') || {};
+        const hubMe = loadJson('classlive-hub-me');
+        const room = Number(sp.get('room'))
+          || Number(unitId && unitId.classroom)
+          || Number(viewId && viewId.classroom)
+          || (lastId && lastId.course === cfg.course ? Number(lastId.classroom) : 0)
+          || Number(leaveIds[cfg.course] && leaveIds[cfg.course].classroom)
+          || 0;
+        const sid = (unitId && unitId.sid)
+          || (lastId && lastId.course === cfg.course && lastId.sid)
+          || (leaveIds[cfg.course] && leaveIds[cfg.course].sid)
+          || (hubMe && hubMe.sid)
+          || null;
+        let res = await api.rpc('ck_student_page_guard', { p_course: cfg.course, p_classroom: room || null, p_sid: sid || null });
+        if (Array.isArray(res)) res = res[0];
+        if (res && res.status === 'closed') evictClosedCourse(cfg.course);
+      } catch (_) { /* 后台尚未升级此函数或断网时不误踢 */ }
+    };
+    checkNow();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNow(); });
+  })();
 })();

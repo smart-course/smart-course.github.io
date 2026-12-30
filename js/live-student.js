@@ -6709,6 +6709,10 @@
   const checkMembership = () => (PREVIEW ? Promise.resolve('ok') : backend.rpc('ck_checkin_today', { p_classroom: Number(identity.classroom) || identity.classroom, p_sid: identity.sid }))
     .then((result) => {
       const status = Array.isArray(result) ? result[0] : result;
+      if (status === 'closed' && !PREVIEW && window.ClassLive && window.ClassLive.evictClosedCourse) {
+        window.ClassLive.evictClosedCourse(config.course);
+        return status;
+      }
       // 老师把旁听改成“加进点名册”或反过来（2026-11-05）：按后台的身份重新打开本页
       if ((status === 'audit' && !AUDIT) || (status === 'ok' && AUDIT)) {
         const flip = { ...identity, audit: status === 'audit' };

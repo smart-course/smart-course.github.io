@@ -297,7 +297,14 @@
       }
     }
     const res = now.res;
-    if (res.status !== 'ok') { say(SAY[res.status] ? res.status : 'net'); return; }
+    if (res.status !== 'ok') {
+      if (res.status === 'closed' && !PREVIEW && !TEACHER && window.ClassLive && window.ClassLive.evictClosedCourse) {
+        window.ClassLive.evictClosedCourse(C.course);
+        return;
+      }
+      say(SAY[res.status] ? res.status : 'net');
+      return;
+    }
     const list = C.all.filter((c) => res.keys[c]);
     open = { graph: res.open.graph || [], notes: res.open.notes || [] };
     if (!list.length) { say(res.audit ? 'audit' : 'none'); return; }
@@ -333,6 +340,11 @@
     checking = true;
     try {
       const res = await ask(me);
+      if (res.status === 'closed' && !PREVIEW && !TEACHER && window.ClassLive && window.ClassLive.evictClosedCourse) {
+        session.set(CACHE, null);
+        window.ClassLive.evictClosedCourse(C.course);
+        return;
+      }
       if (same(res, shown.res)) {
         shown.at = Date.now();
         session.set(CACHE, { sid: me.sid, room: me.room, at: shown.at, res });

@@ -244,16 +244,16 @@
         <span>课堂：${esc(room.name)}${note ? `<br>${note}` : ''}</span></span>
       <span class="hub-cta">${room.makeup ? '去补做' : qb ? '⚔️ 进入攻防战' : '进入课程'}<b aria-hidden="true">→</b></span></button>`;
   }
-  // 未启用的班：课程、班级名称，“未启用”，输班级启用码
+  // 未启用的班：课程、班级名称，“待输班级码”，输班级码
   function waitCard(klass) {
     const focus = options.focusClass != null && String(options.focusClass) === String(klass.class_id);
     return `<form class="hub-card is-wait${focus ? ' is-focus' : ''}" data-tone="${toneOf(klass.course)}" data-hub-activate="${esc(klass.class_id)}" novalidate>
       <span class="hub-ico is-soft" aria-hidden="true">${svg('lock')}</span>
-      <span class="hub-body"><small>${esc(courseOf(klass.course).title)}${stateChip('is-wait', '未启用')}</small>
+      <span class="hub-body"><small>${esc(courseOf(klass.course).title)}${stateChip('is-wait', '待输班级码')}</small>
         <strong>${esc(klass.class_name)}</strong>
-        <span>输入老师在课上公布的班级启用码，只输一次；启用以后才能进入这个班的课堂。</span>
-        <span class="hub-code-row"><input name="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 位班级启用码"
-          aria-label="${esc(klass.class_name)}的班级启用码"><button type="submit">启用</button></span>
+        <span>输入老师发的 6 位班级码（或直接打开老师转发的班级链接），只输一次；加入后即可进入本班课堂。</span>
+        <span class="hub-code-row"><input name="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 位班级码"
+          aria-label="${esc(klass.class_name)}的班级码"><button type="submit">加入班级</button></span>
         <span class="hub-code-msg" data-hub-code-msg role="status"></span></span></form>`;
   }
   // 旁听的班（阶段 387）：课程、班级名称，“旁听”，输这堂课的课堂码
@@ -345,7 +345,7 @@
     const direct = options.directCode && !options.notice
       ? `<div class="hub-direct"><span class="hub-direct-ico" aria-hidden="true">${svg('link', 20)}</span><div><b>你是从老师发的加入链接进来的</b><span>课堂码 ${esc(options.directCode)}</span></div>
           <button type="button" class="hub-btn is-solid" data-hub-direct>进入这个课堂 →</button></div>` : '';
-    const chip = (klass) => `<span class="hub-chip${isActive(klass) ? '' : ' is-off'}" data-tone="${toneOf(klass.course)}">${svg(isActive(klass) ? iconOf(klass.course) : 'lock', 15)}${esc(courseOf(klass.course).title)} · ${esc(klass.class_name)}${klass.audit ? '（旁听）' : ''}${isActive(klass) ? '' : '（未启用）'}</span>`;
+    const chip = (klass) => `<span class="hub-chip${isActive(klass) ? '' : ' is-off'}" data-tone="${toneOf(klass.course)}">${svg(isActive(klass) ? iconOf(klass.course) : 'lock', 15)}${esc(courseOf(klass.course).title)} · ${esc(klass.class_name)}${klass.audit ? '（旁听）' : ''}${isActive(klass) ? '' : '（待输班级码）'}</span>`;
     host.innerHTML = `
       <header class="hub-head">
         <div class="hub-me">
@@ -365,7 +365,7 @@
         <h2>第一次来，先看三件事</h2>
         <ul>
           <li><b>进课堂</b>${kit.length ? `点开老师开放的课堂就能作答${review.length ? `；知识图谱、理论知识点总结${review.some((c) => c.includes('云间灵田')) ? '、云间灵田' : ''}的入口在下面“复习与拓展”` : ''}。` : '旁听的同学每堂课要输一次这堂课的课堂码（老师在课上公布），只能看这一堂课。'}</li>
-          ${kit.length || waiting.length ? '<li><b>启用班级</b>新的班级显示“未启用”时，输一次老师在课上公布的班级启用码。</li>' : ''}
+          ${kit.length || waiting.length ? '<li><b>加入班级</b>新学期班级显示“待输班级码”时，输一次老师发的 6 位班级码（或直接打开老师转发的班级链接）。</li>' : ''}
           <li><b>${kit.length ? '递交' : '答题'}</b>${kit.length ? '每道题选好或写好后，点题目下方的“递交”交给老师；每题只能递交一次，递交后不能修改。' : '旁听的答案只存在你自己的设备上，不交给老师、不计入统计。'}“我的备注”只存在你自己的设备上。</li>
         </ul>
         <button type="button" class="hub-btn is-solid" data-hub-guide-ok>知道了</button> <button type="button" class="hub-btn is-quiet" data-hub-terms>数据使用说明</button>
@@ -376,7 +376,7 @@
       ${options.notice ? `<p class="hub-notice" role="alert">${esc(options.notice)}</p>` : ''}
       ${options.done ? `<p class="hub-notice is-good" role="status">${esc(options.done)}</p>` : ''}
       ${direct}
-      ${waiting.length ? `<section class="hub-sec"><h2 class="hub-h">未启用的班级<small>每个班输一次老师在课上公布的班级启用码；登录用的姓名、学号、密码不变</small></h2>
+      ${waiting.length ? `<section class="hub-sec"><h2 class="hub-h">待加入的班级<small>每个新班输一次老师发的 6 位班级码；加入后即可进入本班课堂</small></h2>
         <div class="hub-grid">${waiting.map(waitCard).join('')}</div></section>` : ''}
       ${auditing.length ? `<section class="hub-sec" data-hub-auditing><h2 class="hub-h">旁听的班级<small>每堂课输一次老师在课上公布的课堂码，只能看这一堂课</small></h2>
         <div class="hub-grid">${auditing.map(auditCard).join('')}</div></section>` : ''}
@@ -386,7 +386,7 @@
         ${rooms.length ? `<div class="hub-grid is-rooms">${rooms.join('')}</div>`
           : `<p class="hub-empty">${svg('clock', 22)}<span>${classes.length && !kit.length ? '旁听的同学：在上面输入这堂课的课堂码，进过的课堂会出现在这里。'
             : classes.length ? '现在没有开放的课堂。老师上课时打开课堂以后，这里会出现“进入课程”的卡片；也可以先看下面的往期课堂和复习资料。'
-            : '先在上面输入班级启用码。启用以后，老师开放的课堂会出现在这里。'}</span></p>`}
+            : '先在上面输入 6 位班级码加入班级。加入以后，老师开放的课堂会出现在这里。'}</span></p>`}
         ${past.length ? `<details class="hub-past"><summary>${svg('clock', 16)}<span>往期课堂</span><small>· ${past.length} 个 · 只能查看，不能递交</small><b class="hub-past-line" aria-hidden="true"></b><em class="hub-past-toggle" aria-hidden="true"></em></summary><ul>
         ${past.map((room) => { const unit = unitOf(room.klass.course, room.chapter, room.case_no); return `<li><button type="button" class="hub-past-row" data-tone="${toneOf(room.klass.course)}" data-hub-enter="${esc(room.classroom)}">
           <i class="hub-dot" aria-hidden="true"></i><span><b>${esc(unit.cn)}${unit.title ? ` · ${esc(unit.title)}` : ''}</b><small>${esc(courseOf(room.klass.course).title)} · ${esc(room.name)}${room.at ? ` · ${esc(dayText(room.at))}` : ''}</small></span><em>查看 →</em></button></li>`; }).join('')}
@@ -466,7 +466,7 @@
     const input = formEl.querySelector('input[name="code"]');
     const msg = formEl.querySelector('[data-hub-code-msg]');
     const code = String(input.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!/^[A-Z0-9]{6}$/.test(code)) { msg.textContent = '班级启用码是 6 位字母和数字，请核对老师在课上公布的启用码。'; input.focus(); return; }
+    if (!/^[A-Z0-9]{6}$/.test(code)) { msg.textContent = '班级码是 6 位字母和数字，请核对老师发的班级码。'; input.focus(); return; }
     const submit = formEl.querySelector('button[type="submit"]');
     submit.disabled = true;
     msg.textContent = '正在核对……';
@@ -483,12 +483,12 @@
     if (status === 'ok') {
       const klass = (res.classes || []).find((k) => String(k.class_id) === String(formEl.dataset.hubActivate));
       // 启用以后：顶上说一句，滚回页面顶上（标题、这句话和新出现的课堂卡片都看得见，不被吸顶的顶栏盖住）
-      open(res, { ...options, notice: '', focusClass: null, done: `已启用${klass ? `：${courseOf(klass.course).title} · ${klass.class_name}` : ''}。老师开放的课堂在下面“课堂”里。` });
+      open(res, { ...options, notice: '', focusClass: null, done: `已加入班级${klass ? `：${courseOf(klass.course).title} · ${klass.class_name}` : ''}。老师开放的课堂在下面“课堂”里。` });
       window.scrollTo(0, 0);
       return;
     }
     if (status === 'login') { join.showForm({ notice: '这台设备的登录已经失效：请重新登录。' }); return; }
-    msg.textContent = status === 'bad_join_code' ? '班级启用码不对：请核对老师在课上公布的启用码（不分大小写；老师换过码的话，旧码不能用）。'
+    msg.textContent = status === 'bad_join_code' ? '班级码不对：请核对老师发的 6 位班级码（不分大小写；老师换过码的话，旧码不能用）。'
       : status === 'too_many' ? '尝试次数过多，请 10 分钟后再试。' : status === 'closed' ? '这门课暂停开放，暂时不能启用。'
         : status === 'not_member' || status === 'gone' ? '你已经不在这个班的点名册上。有疑问请找老师。' : '没有成功，请检查网络后再试一次。';
     if (status === 'bad_join_code') { input.select(); input.focus(); }
@@ -539,12 +539,12 @@
     if (status === 'bad_code') { input.select(); input.focus(); }
   }
   // 老师后来把这位同学加进了别的班：这台设备还没登记那个班。再调一次 ck_login（认得这台设备，不用口令）接上，返回新的数据（没接上返回空）
-  async function attach(data) {
+  async function attach(data, classCode) {
     const join = J();
-    if (!data || !data.attach || !data.name || !data.sid || !join) return null;
+    if (!data || (!data.attach && !classCode) || !data.name || !data.sid || !join) return null;
     try {
       let res = await join.backend.rpc('ck_login', { p_name: data.name, p_sid: data.sid, p_pin: null, p_new_pin: null,
-        p_auto: join.automated(), p_ua: join.uaKind(), p_env: join.envInfo() });
+        p_auto: join.automated(), p_ua: join.uaKind(), p_env: join.envInfo(), p_class_code: classCode || null });
       if (Array.isArray(res)) res = res[0];
       return res && res.status === 'ok' ? res : null;
     } catch (problem) {
