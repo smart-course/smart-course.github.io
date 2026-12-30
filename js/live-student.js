@@ -62,6 +62,7 @@
     : PREVIEW ? { name: '王不凡', sid: 'WBF0001', class_name: '教师测试', group_name: '', classroom: previewRoom, course: config.course, chapter: config.unit || Live.unitOf(), code: '' }
       : (lastIdentity.course === config.course && lastIdentity.chapter === unit) || !(unitIdentity && unitIdentity.classroom) ? lastIdentity : unitIdentity;
   const worksheet = config.kind === 'concept-html';
+  const PLAIN = Boolean(config.plain);
   // 用历史课堂码进来“只查看”的（live-join.js 记下）：比本机保存的课堂身份新，就按只查看处理（2026-10-23；习经同一章两个案例分开上时，
   // 本周课堂是案例 03、又用上周案例 02 的码回看，就会遇到）
   const viewFlag = OFFLINE || PREVIEW ? null : load(`classlive-view:${config.course}:${unit}`, null);
@@ -76,8 +77,8 @@
   // 请假补做（2026-11-19 用户：“学生请假后，后续登陆课堂答题，还是可以获得相应的积分。”）：请假那次课的课堂停止以后，凭请假用它的课堂码登录，
   // 后台照常收这个课堂的题目、计修为（老师停止递交的题也能补）；弹幕、投票、小游戏等课堂活动不补
   const MAKEUP = !OFFLINE && !PREVIEW && joined && !AUDIT && Boolean(identity.makeup);
-  const MAKEUP_NOTE = '请假补做：这次课你请过假，可以补交这次课的题目，照常计修为；弹幕、投票、小游戏等课堂活动不能补。';
-  const AUDIT_NOTE = '你是旁听：可以看内容、做题，“递交”只在这台设备上锁定答案，不交给老师，不计入统计和修为；不能发弹幕、提匿名建议，课堂小游戏也不会抽到。';
+  const MAKEUP_NOTE = PLAIN ? '请假补做：这次课你请过假，可以补交这次课的题目；弹幕、投票、小游戏等课堂活动不能补。' : '请假补做：这次课你请过假，可以补交这次课的题目，照常计修为；弹幕、投票、小游戏等课堂活动不能补。';
+  const AUDIT_NOTE = PLAIN ? '你是旁听：可以看内容、做题，“递交”只在这台设备上锁定答案，不交给老师，不计入统计；不能发弹幕、提匿名建议，课堂小游戏也不会抽到。' : '你是旁听：可以看内容、做题，“递交”只在这台设备上锁定答案，不交给老师，不计入统计和修为；不能发弹幕、提匿名建议，课堂小游戏也不会抽到。';
   // 一章两个案例分开上（2026-10-23，习经）：本周课堂只上其中一个时，页面只显示这个案例、只收这个案例的题
   // （案例号来自登录时后台返回的课堂；只查看时取查看的课堂；学生版测试页取地址里的 case 参数）
   const activeCase = worksheet ? 0 : Number(PREVIEW ? new URLSearchParams(location.search).get('case')
@@ -1093,6 +1094,10 @@
   .clp-v2 .clp-prog { height: 6px; margin: -1px 0 0; border-radius: 3px; background: #ece4d6; overflow: hidden; }
   .clp-v2 .clp-prog i { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--clp-bar); background-size: 300% 100%; transition: width .4s; }
   .clp-v2.is-r0 .clp-prog i { background: #23655f; }
+  .clp-v2.is-plain { --clp-head-bg: linear-gradient(135deg, #1b4d48 0%, #23655f 62%, #2c776e 100%); --clp-head-ink: #fffdf8; --clp-head-sub: rgba(255,250,240,.84); --clp-link: #fff6df; --clp-border: rgba(35,101,95,.34); --clp-bar: linear-gradient(90deg, #23655f, #398a7e); }
+  .clp-v2.is-plain .clp-head .clp-link { --clp-chip-bg: rgba(255,255,255,.14); --clp-chip-line: rgba(255,255,255,.36); --clp-chip-bg-hover: rgba(255,255,255,.24); --clp-chip-line-hover: rgba(255,255,255,.65); }
+  .clp-v2.is-plain .clp-prog i { background: linear-gradient(90deg, #23655f, #398a7e); }
+  .clp-v2.is-plain .clp-mini { color: #fffdf8; border-color: #194b45; background: radial-gradient(circle at 35% 30%, #3d988c, #23655f 62%, #174640); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 18px; font-weight: 800; }
   .clp-v2 .clp-state { font-size: 12.5px; }
   .clp-v2 .clp-tools { flex-wrap: wrap; gap: 8px; margin-top: 8px; }   /* 手机上字号放大后“导出 PDF”放不下就换行，不被裁掉 */
   .clp-v2 .clp-state:not([data-state]) { display: none; }   /* 操作提示并进进度行右侧的小字；只在有新状态（如全部递交）时显示 */
@@ -1708,7 +1713,7 @@
   //   2026-11-05 起后台另记提交者（老师读不到），只用于老师点赞采纳后给作者加修为、作者下次打开页面时通知
   //   政经叫“匿名建议和提问箱”：2026-10-22 起概念小结的“提问墙”弹幕删去，没想通的问题写在这里，老师下一堂课统一解答 ----------
   const fbCards = [];
-  const FB = Live.feedbackBox ? Live.feedbackBox.texts(worksheet) : {};   // 文字、样式、卡片与投屏页共用（live-core.js；离线版没有建议箱）
+  const FB = Live.feedbackBox ? Live.feedbackBox.texts(worksheet, PLAIN) : {};   // 文字、样式、卡片与投屏页共用（live-core.js；离线版没有建议箱）
   // “上完这堂课，你感觉怎么样？”（2026-12-09 阶段 375 老师：“把匿名建议箱中的“上完这堂课，你感觉怎么样？”笑脸苦脸放到前面“课后心得”部分”）：
   //   放在课后心得那一块里（习经一章两个案例都上时只放第一个案例的，只上一个时放这个案例的）；没有课后心得的页面仍在建议箱里。每堂课一票的规则不变（setupMood）
   // 2026-12-17 老师：“放到“① 这节课，哪个知识点让你印象最深？”前面，然后这个笑脸的选项最好做得明显一些”——在标题和说明下面、① 的上面，换成两张大卡片
@@ -1827,11 +1832,11 @@
       : AUDIT ? '旁听：点“递交”只在这台设备上锁定答案，不交给老师、不计入统计' : '选好或写好后点“递交”交给老师，递交后不能修改';
   const setQ = (q, text, state) => { q.state.textContent = text; q.state.dataset.state = state || ''; };
   // ---------- 境界解锁（2026-10-22）：筑基解锁递交后的题目解答（后台 ck_my_explain 再核对境界和递交），结丹解锁“学习方法小锦囊” ----------
-  const EXPLAIN_LEVEL = 1;
-  const STUDY_LEVEL = 2;
+  const EXPLAIN_LEVEL = PLAIN ? 0 : 1;
+  const STUDY_LEVEL = PLAIN ? 0 : 2;
   const canExplain = !OFFLINE && joined && !AUDIT;   // 测试页也可展开（后台对教师账号直接给解答）；旁听没有境界，不展开
   const cachedRealm = load(`classlive-realm:${config.course}:${identity.sid}`, null);
-  let gateLevel = OFFLINE || PREVIEW ? 4 : AUDIT ? 0 : cachedRealm ? Number(cachedRealm.realm) || 0 : -1;   // -1：还不知道本人境界；旁听按炼气
+  let gateLevel = OFFLINE || PREVIEW || PLAIN ? 4 : AUDIT ? 0 : cachedRealm ? Number(cachedRealm.realm) || 0 : -1;   // -1：还不知道本人境界；旁听按炼气
   const EXPLAIN_TEXT = {
     none: '这道题是开放题，没有标准解答，请对照课堂讲评。', todo: '后台还没收到你这道题的递交：递交成功后再来看解答。',
     locked: '达到「筑基」境界才能看解答：老师结算修为后，境界会更新。', login: '请回“我的课堂”重新进入本堂课后再看解答。',
@@ -1989,7 +1994,7 @@
     q.lock();
     if (entry && entry.v !== undefined && entry.v !== null && q.restore) q.restore(entry.v);
     setQ(q, entry && entry.other ? '已在其他设备递交（每题只算第一次）'
-      : q.self && !OFFLINE ? `已递交（${(entry && entry.at) || ''}）。出门测不显示答案：答对的每题另加 2 修为，答案在下一次课讲评`
+      : q.self && !OFFLINE ? (PLAIN ? `已递交（${(entry && entry.at) || ''}）。出门测不显示答案，答案在下一次课讲评` : `已递交（${(entry && entry.at) || ''}）。出门测不显示答案：答对的每题另加 2 修为，答案在下一次课讲评`)
         : `已递交（${(entry && entry.at) || ''}），不能再修改`, 'ok');
     paintExplain(q);
   };
@@ -2005,7 +2010,7 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) loadReveals(false); });
     setInterval(() => { if (!document.hidden) loadReveals(false); }, 60000);   // 2026-11-27 老师收回答案后一分钟内收起
   }
-  if (worksheet && joined && !OFFLINE && !AUDIT) setupSelfStudy();   // 测试页也计（以王不凡记在后台，结算不计）；旁听不计
+  if (!PLAIN && worksheet && joined && !OFFLINE && !AUDIT) setupSelfStudy();   // 测试页也计（以王不凡记在后台，结算不计）；旁听不计
   if (joined && !OFFLINE && !AUDIT && backend) setupReview();   // 回温（2026-11-18）：出门测后面重做自己做错的题
   if (!worksheet && canExplain && backend) setupSteps();
   if (!worksheet && canExplain && backend) setupKpTruths();   // 2026-12-03 本节课重点的“其实……”（老师核对后才填进来）
@@ -2295,7 +2300,7 @@
         html = e ? `<b>🚩 闯关进行中</b><p>还剩 <strong data-act-left></strong>，已经递交 ${levelsDone(act)} / ${act.items.length} 关。每关递交后不能修改；时间到了自动交卷。</p>`
             + '<button type="button" class="clp-act-join" data-act-join>继续闯关</button>'
           : `<b>🚩 闯关开始了</b><p>限时 ${Math.max(1, Math.round((g.secs || 420) / 60))} 分钟，<strong>从你点“参与闯关”开始计时</strong>，各算各的，谁先进去都一样。`
-            + `三则小资料一关一关做，每关两问，每关递交后不能修改；按答对的题数和用时排名，三关全对加 ${g.points || 5} 修为。</p>`
+            + `三则小资料一关一关做，每关两问，每关递交后不能修改；${PLAIN ? '按答对的题数和用时排名。' : `按答对的题数和用时排名，三关全对加 ${g.points || 5} 修为。`}</p>`
             + `<button type="button" class="clp-act-join" data-act-join>参与闯关</button><span class="clp-act-cnote" data-act-cnote>${esc(notice)}</span>`;
       }
       if (act.card.dataset.html !== html) { act.card.innerHTML = html; act.card.dataset.html = html; }
@@ -2356,8 +2361,8 @@
       ui.title.textContent = act.kind === 'rush' ? '抢答 · 材料归纳' : '闯关 · 小资料分析';
       ui.bar.hidden = true; ui.foot.hidden = true; ui.close.hidden = true;
       ui.body.innerHTML = `<p class="clp-act-big" data-act-big></p><p class="clp-act-lead">${act.kind === 'rush'
-        ? '抢答马上开始：前 10 位答对的同学各加 5 修为。只能交一次，看清楚再交！'
-        : '闯关马上开始：三关、每关两问，两问都对才算过关；三关全过加 5 修为。只能交一次。'}</p>`;
+        ? (PLAIN ? '抢答马上开始：按答对先后排名。只能交一次，看清楚再交！' : '抢答马上开始：前 10 位答对的同学各加 5 修为。只能交一次，看清楚再交！')
+        : (PLAIN ? '闯关马上开始：三关、每关两问，两问都对才算过关。只能交一次。' : '闯关马上开始：三关、每关两问，两问都对才算过关；三关全过加 5 修为。只能交一次。')}</p>`;
     }
     function optionButtons(it, name) {
       return `<div class="clp-act-opts" data-act-group="${esc(name)}" data-act-multi="${it.type === 'multi' ? '1' : ''}">${it.options.map((o) =>
@@ -2425,15 +2430,16 @@
       if (why) html = `<div class="clp-act-result is-miss">${esc(why)}<small>这道题现在可以在页面上照常作答、递交（不参加${act.kind === 'rush' ? '抢答' : '闯关'}）。</small></div>`;
       else if (act.kind === 'rush') {
         html = !res.ok ? '<div class="clp-act-result is-miss">这次没有答对<small>多选题要选全、不多选才算对。听老师讲评。</small></div>'
-          : res.preview || res.place == null ? '<div class="clp-act-result">🎉 答对了！<small>测试页：只判对错，不计名次和修为。</small></div>'
-            : `<div class="clp-act-result">🎉 答对了！第 ${esc(res.place)} 名${res.bonus > 0 ? `，+${esc(res.bonus)} 修为` : ''}<small>${res.bonus > 0 ? '修为在老师结算后计入。' : '前 10 名加修为，这次没赶上，下次再快一点。'}</small></div>`;
+          : res.preview || res.place == null ? (PLAIN ? '<div class="clp-act-result">🎉 答对了！<small>测试页：只判对错，不计入班级统计。</small></div>' : '<div class="clp-act-result">🎉 答对了！<small>测试页：只判对错，不计名次和修为。</small></div>')
+            : PLAIN ? `<div class="clp-act-result">🎉 答对了！第 ${esc(res.place)} 名<small>下面是本道题的讲评与复盘。</small></div>`
+              : `<div class="clp-act-result">🎉 答对了！第 ${esc(res.place)} 名${res.bonus > 0 ? `，+${esc(res.bonus)} 修为` : ''}<small>${res.bonus > 0 ? '修为在老师结算后计入。' : '前 10 名加修为，这次没赶上，下次再快一点。'}</small></div>`;
       } else {
         const key = res.key || {};
         const mine = res.value || picks;
         const passed = act.items.filter((it) => String(mine[it.item] || '') === String(key[it.item]) && String(mine[`${it.item}k`] || '') === String(key[`${it.item}k`])).length;
         const used = (res.ms ? ` · 用时 ${span(res.ms)}` : '') + (res.late ? '（时间到了：只算时限内递交过的关）' : '');
         html = res.ok
-          ? `<div class="clp-act-result">🎉 三关全过！${res.bonus > 0 ? `+${esc(res.bonus)} 修为` : ''}<small>${esc(`${res.total || 6} 问全对${used}`)}。${res.preview ? '测试页：只判对错，不计修为。' : '修为在老师结算后计入。'}</small></div>`
+          ? `<div class="clp-act-result">🎉 三关全过！${!PLAIN && res.bonus > 0 ? `+${esc(res.bonus)} 修为` : ''}<small>${esc(`${res.total || 6} 问全对${used}`)}。${PLAIN ? '下面是每一关的答案和解答。' : (res.preview ? '测试页：只判对错，不计修为。' : '修为在老师结算后计入。')}</small></div>`
           : `<div class="clp-act-result is-miss">过了 ${passed} / ${act.items.length} 关<small>${esc(`${res.total || 6} 问答对 ${res.right} 问${used}`)}。每关两问都对才算过关。下面是每一关的答案和解答。</small></div>`;
         html += levelsDetail(act, res);
       }
@@ -2800,8 +2806,8 @@
   // 答对就移出清单；答错了给答案和讲解（课堂题要到筑基，同“展开解答”），这一题先锁上、过一会儿再来做。不加修为。离线版、旁听没有回温。
   // 写成函数声明：在本段之前就被调用（样式和常量都放在函数里，免得还没定义）
   function setupReview() {
-    const SRC = { class: '课堂', self: '课后自修', practice: '修炼场', lingtian: '云间灵田' };
-    const ORDER = ['class', 'self', 'practice', 'lingtian'];
+    const SRC = PLAIN ? { class: '课堂', self: '课后自修' } : { class: '课堂', self: '课后自修', practice: '修炼场', lingtian: '云间灵田' };
+    const ORDER = PLAIN ? ['class', 'self'] : ['class', 'self', 'practice', 'lingtian'];
     const STEP = 10;
     const exits = worksheet ? [document.querySelector('.clp-subm') || document.querySelector('#practice [data-xl]') || document.querySelector('[data-xl-block="exit"]')]
       : $$('section.quiz-set.is-exit').filter((el) => !el.closest('[hidden]'));   // 一章两个案例、课堂只上其中一个时，另一个案例的各节是隐藏的：回温放在看得见的最后一个出门测后面（2026-11-20 检查发现原来会放进隐藏的那一节）
@@ -2873,7 +2879,7 @@
     box.setAttribute('data-review', '');
     box.innerHTML = `<header class="clp-hw-head"><span class="clp-hw-mark" aria-hidden="true">温</span><div><span class="clp-hw-kicker">回温</span>
       <h3>把做错的题再做一遍</h3>
-      <p>这里汇集你在课堂、修炼场和云间灵田里做错的题${worksheet ? '（课后自修的出门测、温故，等下一次课讲评以后才进来）' : ''}。重做答对了，就从清单里移走；答错了，看看答案和讲解，过一会儿再来做。回温的题不算本堂作业，不计入递交情况，也不加修为，是帮你把易错点补牢。</p></div></header>
+      <p>${PLAIN ? '这里汇集你在课堂里做错的选择题' : '这里汇集你在课堂、修炼场和云间灵田里做错的题'}${worksheet ? '（课后自修的出门测、温故，等下一次课讲评以后才进来）' : ''}。重做答对了，就从清单里移走；答错了，看看答案和讲解，过一会儿再来做。回温的题不算本堂作业，不计入递交情况${PLAIN ? '' : '，也不加修为'}，是帮你把易错点补牢。</p></div></header>
       <div class="clp-hw-ctrl">
         <button type="button" class="clp-hw-toggle" data-hw-toggle aria-expanded="false"><span class="clp-hw-toggle-ico" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 5.25L7 9.25L11 5.25" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span data-hw-toggle-label>展开错题</span></button>
         <span class="clp-hw-stat" data-hw-stat>点击展开查看你的错题</span>
@@ -2954,7 +2960,7 @@
       paintBar();
       const pool = data.items.filter((item) => filter === 'all' || item.src === filter);
       if (!pool.length) {
-        list.innerHTML = `<p class="clp-hw-state">${data.items.length ? '这一类没有要回温的题。' : '目前没有要回温的题。课堂、修炼场和云间灵田里做错的题，会自动出现在这里。'}${data.preview ? '（测试页：课堂作答只在这台设备上，这里只有王不凡在修炼场和云间灵田做错的题。）' : ''}</p>`;
+        list.innerHTML = `<p class="clp-hw-state">${data.items.length ? '这一类没有要回温的题。' : (PLAIN ? '目前没有要回温的题。课堂里做错的选择题，在老师核对或发布答案后会自动出现在这里。' : '目前没有要回温的题。课堂、修炼场和云间灵田里做错的题，会自动出现在这里。')}${data.preview ? (PLAIN ? '（测试页：课堂作答只保存在这台设备上。）' : '（测试页：课堂作答只在这台设备上，这里只有王不凡在修炼场和云间灵田做错的题。）') : ''}</p>`;
         more.hidden = true;
         return;
       }
@@ -2998,7 +3004,7 @@
       if (go) go.hidden = Boolean(result.correct || result.open);
       const host = say(el, result.correct ? 'is-ok' : 'is-bad', result.correct ? '答对了！这道题已经移出回温清单。'
         : result.open ? '还是不对。看看答案和讲解，这道题还留在回温清单里，过一会儿再来做一遍。'
-          : `还是不对，再想想。达到「${(REALMS[data.need] || {}).name || '筑基'}」以后能看到课堂题的答案和讲解。`);
+          : (PLAIN ? '还是不对，再想想，待老师发布答案后可查看讲解。' : `还是不对，再想想。达到「${(REALMS[data.need] || {}).name || '筑基'}」以后能看到课堂题的答案和讲解。`));
       const lines = [];
       if (result.open && result.ok && result.ok.length) lines.push(`参考答案：${labelOf(opts, result.ok.join(','))}`);
       if (result.answer && !lines.length) lines.push(`参考答案：${result.answer}`);
@@ -3209,9 +3215,9 @@
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-label', '学生版测试页');
     pop.setAttribute('data-ix', '');
-    pop.innerHTML = `<header><b>学生版测试页</b><button type="button" data-preview-close aria-label="关闭">×</button></header>
-      <p data-preview-note>王不凡 · 化神 · 弹幕和法宝照常上投屏 · 课堂作答只在本机 · 修炼场${worksheet ? '和课后自修' : ''}以王不凡记在后台，不计入班级修为</p>
-      <div><button type="button" data-preview-clear>清空测试作答</button><button type="button" data-preview-practice>清空修炼记录</button></div>`;
+    pop.innerHTML = `<header><b>学生版测试页</b><button type="button" data-preview-close aria-label="关闭">×</button></header>`
+      + (PLAIN ? '<p data-preview-note>王不凡 · 学生版测试页 · 弹幕照常上投屏 · 课堂作答只在本机锁定，不计入班级统计</p><div><button type="button" data-preview-clear>清空测试作答</button></div>'
+        : `<p data-preview-note>王不凡 · 化神 · 弹幕和法宝照常上投屏 · 课堂作答只在本机 · 修炼场${worksheet ? '和课后自修' : ''}以王不凡记在后台，不计入班级修为</p><div><button type="button" data-preview-clear>清空测试作答</button><button type="button" data-preview-practice>清空修炼记录</button></div>`);
     shield(bar);
     shield(pop);
     const showPop = (open) => { pop.hidden = !open; bar.setAttribute('aria-expanded', String(open)); };
@@ -3236,7 +3242,8 @@
       location.reload();
     });
     // 修炼场、课后自修的测试记录在后台（王不凡 WBF0001，本课程各班）：教师账号可以删除
-    pop.querySelector('[data-preview-practice]').addEventListener('click', async (event) => {
+    const pvPracBtn = pop.querySelector('[data-preview-practice]');
+    if (pvPracBtn) pvPracBtn.addEventListener('click', async (event) => {
       const ok = window.ClassLive && window.ClassLive.confirm
         ? await window.ClassLive.confirm({
           eyebrow: '学生版测试页 · 王不凡',
@@ -3641,7 +3648,7 @@
   async function submit(q) {
     if (locked[q.key]) return;
     if (!joined) {   // 没进入本周课堂（含用历史课堂码只查看的）：点“递交”时说明原因，不再没反应
-      setQ(q, viewing ? '历史课堂只能查看，不能递交，也不计修为' : '进入本周课堂后才能递交：请先登录，从“我的课堂”进入本堂课', 'error');
+      setQ(q, viewing ? (PLAIN ? '历史课堂只能查看，不能递交' : '历史课堂只能查看，不能递交，也不计修为') : '进入本周课堂后才能递交：请先登录，从“我的课堂”进入本堂课', 'error');
       return;
     }
     if (q.stopped) { setQ(q, STOPPED, 'stopped'); return; }
@@ -4392,7 +4399,7 @@
     const viewed = viewing ? viewFlag : null;
     const pastNote = '历史课堂只能查看，';
     panel.innerHTML = (viewed
-      ? `<strong>历史课堂：只能查看</strong><div class="clp-room">你进入的是“${esc(viewed.room || '历史课堂')}”。这一课现在不是本周课堂：可以查看、写备注、导出复习，但不能递交、发弹幕，也不计修为。</div><a href="/">回“我的课堂”</a>`
+      ? `<strong>历史课堂：只能查看</strong><div class="clp-room">你进入的是“${esc(viewed.room || '历史课堂')}”。这一课现在不是本周课堂：可以查看、写备注、导出复习，${PLAIN ? '但不能递交、发弹幕。' : '但不能递交、发弹幕，也不计修为。'}</div><a href="/">回“我的课堂”</a>`
       : elsewhere
       ? `<strong>本周课堂不在这一页</strong><div class="clp-room">你已进入“${esc(identity.classroom_name)}”。本页可以写备注、导出复习，但不能递交。</div><a href="/">回“我的课堂”</a>${window.ClassLeave ? '<button type="button" class="clp-gate-leave" data-cl-leave>请假</button>' : ''}`
       : '<strong>还没有进入课堂</strong><div class="clp-room">请在首页用姓名、学号和个人密码登录，从“我的课堂”进入本堂课，才能递交作答。本页可以写备注、导出复习。</div><a href="/">去“我的课堂”</a>')
@@ -4462,36 +4469,36 @@
   }
 
   // 已进入课堂的面板：境界头部（编号、姓名、称号、学号·班级·课堂、距下一境界）→ 发弹幕（字色、法宝）→ 作答进度 → 我发过的弹幕
-  panel.classList.add('clp-v2', 'is-r0');
+  panel.classList.add('clp-v2', PLAIN ? 'is-plain' : 'is-r0');
   const STAR = '<i class="clp-star" aria-hidden="true">✦</i>';
   const TROPHY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v4.5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v1.5A3 3 0 0 0 7 10.5M17 6h3v1.5a3 3 0 0 1-3 3M12 13.5V17M8.5 20.5h7M10 17h4v3.5h-4z"/></svg>';
   // 灵根八相按钮的小八边形（2026-11-11）
   const LINGEN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 18.7 5.3 21.5 12 18.7 18.7 12 21.5 5.3 18.7 2.5 12 5.3 5.3Z"/><path d="M12 6.5 15.5 9.5 17 12.5 13.5 16 9.5 15.5 7.5 11.5Z" class="is-in"/></svg>';
   const DM_HINT = '投屏可见 · 老师能看到发送人 · 请文明发言';
   panel.innerHTML = `
-    <button type="button" class="clp-mini" data-cl-mini aria-label="展开课堂面板"><span data-cl-mini-ch>炼</span><i class="clp-mini-dot" data-cl-mini-dot hidden></i><i class="clp-mini-fb" data-cl-mini-fb hidden></i></button>
-    <div class="clp-head">${STAR}${STAR}${STAR}
-      <div class="clp-who"><b class="clp-no" data-cl-no title="你在点名册上的编号" hidden></b><strong class="clp-name">${esc(identity.name)}</strong><button type="button" class="clp-head-fb" data-cl-head-fb hidden title="老师回复了你的匿名建议，点开看看"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="m3.8 7.2 8.2 6 8.2-6"/></svg><b data-cl-head-fb-n>1</b></button><b class="clp-realm" data-cl-realm role="button" tabindex="0" title="修为境界（点开看说明）" hidden></b>${AUDIT ? '<b class="clp-audit-tag" title="点名册外、老师允许旁听">旁听</b>' : '<b class="clp-lord" data-cl-lord title="宗主：每周一推选，本宗修为最高（不限境界）；最多连任两周，做过本学期不再担任" hidden><i aria-hidden="true"></i>宗主</b>'}
+    <button type="button" class="clp-mini" data-cl-mini aria-label="展开课堂面板"><span data-cl-mini-ch>${PLAIN ? '堂' : '炼'}</span><i class="clp-mini-dot" data-cl-mini-dot hidden></i><i class="clp-mini-fb" data-cl-mini-fb hidden></i></button>
+    <div class="clp-head">${PLAIN ? '' : `${STAR}${STAR}${STAR}`}
+      <div class="clp-who"><b class="clp-no" data-cl-no title="你在点名册上的编号" hidden></b><strong class="clp-name">${esc(identity.name)}</strong><button type="button" class="clp-head-fb" data-cl-head-fb hidden title="老师回复了你的匿名建议，点开看看"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="m3.8 7.2 8.2 6 8.2-6"/></svg><b data-cl-head-fb-n>1</b></button>${PLAIN ? '' : '<b class="clp-realm" data-cl-realm role="button" tabindex="0" title="修为境界（点开看说明）" hidden></b>'}${AUDIT ? '<b class="clp-audit-tag" title="点名册外、老师允许旁听">旁听</b>' : PLAIN ? '' : '<b class="clp-lord" data-cl-lord title="宗主：每周一推选，本宗修为最高（不限境界）；最多连任两周，做过本学期不再担任" hidden><i aria-hidden="true"></i>宗主</b>'}
         <span class="clp-links">${window.ClassReadable ? '<button type="button" class="clp-link" data-cl-font aria-haspopup="true" aria-expanded="false" title="调整页面字号（标准、大、特大）">字号</button>' : ''}${PREVIEW || AUDIT || !window.ClassLeave ? '' : '<button type="button" class="clp-link" data-cl-leave title="选择请假日期、写明原因，老师在加入名单里能看到">请假</button>'}<button type="button" class="clp-link" data-cl-fold>收起</button></span></div>
-      <div class="clp-sub"><span>${[identity.sid, identity.class_name, identity.group_name, identity.classroom_name].filter(Boolean).map(esc).join(' · ')}</span>${MAKEUP ? '<b class="clp-makeup" title="这次课你请过假：可以补交这次课的题目，照常计修为；弹幕、投票、小游戏等课堂活动不能补">请假补做</b>' : ''}</div>
-      ${AUDIT ? '' : `<div class="clp-acts"><button type="button" class="clp-rankbtn" data-cl-rank-open title="本班修为前十名">${TROPHY}修为榜</button>${OFFLINE ? '' : `<button type="button" class="clp-lgbtn" data-cl-lingen-open title="灵根八相：八个方向看自己的长处和短处">${LINGEN_ICON}灵根</button>`}${window.ClassLivePractice && !AUDIT ? '<button type="button" class="clp-xlbtn" data-cl-practice-open title="平时做题攒修为：每天有上限">修炼场</button>' : ''}${(Live.SECTS || []).length && !AUDIT && !OFFLINE ? '<button type="button" class="clp-sectbtn" data-cl-sect-open title="宗门榜：达到「筑基」后可以拜入宗门"><span aria-hidden="true">宗</span>宗门</button>' : ''}</div>`}
-      <div class="clp-rise" data-cl-rise hidden><span data-cl-rise-label></span><span class="clp-rise-bar"><i data-cl-rise-fill></i></span></div>
+      <div class="clp-sub"><span>${[identity.sid, identity.class_name, identity.group_name, identity.classroom_name].filter(Boolean).map(esc).join(' · ')}</span>${MAKEUP ? `<b class="clp-makeup" title="${PLAIN ? '这次课你请过假：可以补交这次课的题目；弹幕、投票、小游戏等课堂活动不能补' : '这次课你请过假：可以补交这次课的题目，照常计修为；弹幕、投票、小游戏等课堂活动不能补'}">请假补做</b>` : ''}</div>
+      ${AUDIT || PLAIN ? '' : `<div class="clp-acts"><button type="button" class="clp-rankbtn" data-cl-rank-open title="本班修为前十名">${TROPHY}修为榜</button>${OFFLINE ? '' : `<button type="button" class="clp-lgbtn" data-cl-lingen-open title="灵根八相：八个方向看自己的长处和短处">${LINGEN_ICON}灵根</button>`}${window.ClassLivePractice && !AUDIT ? '<button type="button" class="clp-xlbtn" data-cl-practice-open title="平时做题攒修为：每天有上限">修炼场</button>' : ''}${(Live.SECTS || []).length && !AUDIT && !OFFLINE ? '<button type="button" class="clp-sectbtn" data-cl-sect-open title="宗门榜：达到「筑基」后可以拜入宗门"><span aria-hidden="true">宗</span>宗门</button>' : ''}</div>`}
+      ${PLAIN ? '' : '<div class="clp-rise" data-cl-rise hidden><span data-cl-rise-label></span><span class="clp-rise-bar"><i data-cl-rise-fill></i></span></div>'}
     </div>
     <div class="clp-body">
       ${AUDIT ? `<section class="clp-sec clp-audit"><p>${esc(AUDIT_NOTE)}</p></section>` : ''}
       <section class="clp-sec"${AUDIT ? ' hidden' : ''}>
         <div class="clp-relogin" data-cl-relogin hidden><b>请回“我的课堂”重新进入</b>：本课堂要核对身份（点名册＋个人密码），核对通过后才能递交作答、发弹幕。<a href="${joinUrl()}" data-cl-relogin-link>去“我的课堂” →</a></div>
         ${MAKEUP ? `<p class="clp-hint clp-makeup-note">${esc(MAKEUP_NOTE)}</p>` : ''}<div class="clp-dm-wrap"${MAKEUP ? ' hidden' : ''}>
-        <div class="clp-sec-head"><span class="clp-sec-title">发弹幕</span>${Live.stickers && !OFFLINE ? `<button type="button" class="clp-stk-open" data-cl-stk-open aria-expanded="false" title="表情包（修仙小道友、小道友上大学）：点一个就发到投屏上（不计修为）"><img src="${Live.stickers.uri('miaoa')}" alt="" width="24" height="24">表情</button>` : ''}</div>
+        <div class="clp-sec-head"><span class="clp-sec-title">发弹幕</span>${Live.stickers && !OFFLINE ? `<button type="button" class="clp-stk-open" data-cl-stk-open aria-expanded="false" title="${PLAIN ? '课堂互动表情包：点一个就发到投屏上' : '表情包（修仙小道友、小道友上大学）：点一个就发到投屏上（不计修为）'}"><img src="${Live.stickers.uri(PLAIN ? 'youxiu' : 'miaoa')}" alt="" width="24" height="24">表情</button>` : ''}</div>
         <form class="clp-danmaku" data-cl-danmaku>
           <span class="clp-dm-field"><input type="text" maxlength="40" placeholder="说点什么，发到投屏上…" aria-label="弹幕内容" autocomplete="off"></span>
           <button type="submit">发送</button>
         </form>
-        ${Live.stickers && !OFFLINE ? '<div class="clp-stk-box" data-cl-stk hidden><div class="clp-stk-head"><span class="clp-stk-tabs" data-cl-stk-tabs role="tablist" aria-label="表情包"></span><span>点一个就发出去 · 不计修为</span></div><div class="clp-stk-grid" data-cl-stk-grid></div></div>' : ''}
+        ${Live.stickers && !OFFLINE ? `<div class="clp-stk-box" data-cl-stk hidden><div class="clp-stk-head"><span class="clp-stk-tabs" data-cl-stk-tabs role="tablist" aria-label="表情包"></span><span>${PLAIN ? '点一个就发出去' : '点一个就发出去 · 不计修为'}</span></div><div class="clp-stk-grid" data-cl-stk-grid></div></div>` : ''}
         <div class="clp-dm-meta"><p class="clp-hint" data-cl-dm-state>${DM_HINT}</p><span data-cl-dm-len>0/40</span></div>
-        <div class="clp-colors" data-cl-colors hidden><span class="clp-label">字色</span><em data-cl-colors-note></em></div>
+        ${PLAIN ? '' : '<div class="clp-colors" data-cl-colors hidden><span class="clp-label">字色</span><em data-cl-colors-note></em></div>'}
         </div>
-        <div class="clp-gifts" data-cl-gifts hidden></div>
+        ${PLAIN ? '' : '<div class="clp-gifts" data-cl-gifts hidden></div>'}
       </section>
       <section class="clp-sec clp-progress"${questions.length ? '' : ' hidden'}>
         <div class="clp-sec-head"><span class="clp-count" data-cl-count></span><span class="clp-sec-note" data-cl-count-note>每题点下方“递交”，递交后不能修改</span></div>
@@ -4505,8 +4512,8 @@
           <ul class="clp-mydm-list" data-cl-mydm-list></ul>
           <p class="clp-hint" data-cl-mydm-state></p>
         </details>
-        <span class="clp-foot-links"><button type="button" class="clp-link" data-cl-news-open>更新说明</button><button type="button" class="clp-link clp-realm-open" data-cl-realm-open>修为说明</button></span>
-        ${PREVIEW ? '' : '<div class="clp-out"><a class="clp-link clp-hub-link" href="/" title="回到首页的“我的课堂”：开放的课堂、知识图谱、理论知识点总结、云间灵田">我的课堂</a><button type="button" class="clp-link" data-cl-switch title="退出本机的登录（换同学用这台设备时点这里）">注销登录</button></div>'}
+        <span class="clp-foot-links"><button type="button" class="clp-link" data-cl-news-open>更新说明</button>${PLAIN ? '' : '<button type="button" class="clp-link clp-realm-open" data-cl-realm-open>修为说明</button>'}</span>
+        ${PREVIEW ? '' : `<div class="clp-out"><a class="clp-link clp-hub-link" href="/" title="${PLAIN ? '回到首页的“我的课堂”：开放的课堂、知识图谱、核心概念与裁判规则总结' : '回到首页的“我的课堂”：开放的课堂、知识图谱、理论知识点总结、云间灵田'}">我的课堂</a><button type="button" class="clp-link" data-cl-switch title="退出本机的登录（换同学用这台设备时点这里）">注销登录</button></div>`}
       </div>
     </div>`;
   if (window.ClassReadable) panel.insertAdjacentHTML('beforeend', fontChoices('clp-font-pop', true));
@@ -4817,9 +4824,11 @@
     box.innerHTML = '<div class="clp-zan-seal" aria-hidden="true">师<br>赞</div><div class="clp-zan-text"></div>';
     const caption = box.querySelector('.clp-zan-text');
     caption.textContent = `老师赞了你的弹幕「${text.length > 18 ? text.slice(0, 18) + '…' : text}」${more > 1 ? `等 ${more} 条` : ''}！`;
-    const note = document.createElement('small');
-    note.textContent = `每个赞额外加 ${(Live.LIKE || {}).points || 5} 修为（每次课最多算 ${(Live.LIKE || {}).perStudent || 2} 个）`;
-    caption.appendChild(note);
+    if (!PLAIN) {
+      const note = document.createElement('small');
+      note.textContent = `每个赞额外加 ${(Live.LIKE || {}).points || 5} 修为（每次课最多算 ${(Live.LIKE || {}).perStudent || 2} 个）`;
+      caption.appendChild(note);
+    }
     document.body.appendChild(box);
     setTimeout(() => box.remove(), 3000);
   }
@@ -4858,13 +4867,15 @@
       };
       const total = Number(got.points) || 0;
       const before = Number((myRealm || {}).realm) || 0;
-      if (total > 0) await refreshRealm();
+      if (!PLAIN && total > 0) await refreshRealm();
       const after = Number((myRealm || {}).realm) || 0;
       const many = `${list.slice(0, 3).map(quote).join('、')}${list.length > 3 ? ' 等' : ''}`;
-      let text = list.length === 1
-        ? `老师删除了你发的无效弹幕${quote(list[0])}${total > 0 ? `，撤回 ${total} 修为。` : '，这条弹幕不计修为。'}`
-        : `老师删除了你发的 ${list.length} 条无效弹幕（${many}）${total > 0 ? `，共撤回 ${total} 修为。` : '，这些弹幕不计修为。'}`;
-      if (after < before) text += `你的境界回落到「${REALMS[after].name}」。`;
+      let text = PLAIN
+        ? (list.length === 1 ? `老师删除了你发的无效弹幕${quote(list[0])}。` : `老师删除了你发的 ${list.length} 条无效弹幕（${many}）。`)
+        : list.length === 1
+          ? `老师删除了你发的无效弹幕${quote(list[0])}${total > 0 ? `，撤回 ${total} 修为。` : '，这条弹幕不计修为。'}`
+          : `老师删除了你发的 ${list.length} 条无效弹幕（${many}）${total > 0 ? `，共撤回 ${total} 修为。` : '，这些弹幕不计修为。'}`;
+      if (!PLAIN && after < before) text += `你的境界回落到「${REALMS[after].name}」。`;
       egg(text, true, true);
       if (mydm.open) loadMyDanmaku(true);
     } catch (problem) { /* 后台还没有这个函数或网络中断：下次再查 */ }
@@ -5099,6 +5110,7 @@
     };
     // 一章两个案例共用一次机会：加过了（got）、删掉了（gone）两份一起改
     const paintGain = (box, gain) => (gain === 'got' || gain === 'gone' ? boxes : [box]).forEach((one) => {
+      if (PLAIN) return;
       const el = gains.get(one);
       if (!el || !GAIN[gain]) return;
       el.dataset.gain = gain;
@@ -5288,10 +5300,11 @@
           const res = (Array.isArray(value) ? value[0] : value) || {};
           if (res.status === 'ok') {
             saved = JSON.stringify(v);
-            const add = Number(res.bonus) || 0;
+            const add = PLAIN ? 0 : (Number(res.bonus) || 0);
             const done = `已交给老师（${clock(res.at)}）${add ? `，修为 +${add}` : ''}，以后可以改了再保存。`;
             say(done, 'ok');
-            if (add) { paintGain(box, 'got'); toast(`心得已递交，修为 +${add}`); }
+            if (PLAIN) toast('心得已递交');
+            else if (add) { paintGain(box, 'got'); toast(`心得已递交，修为 +${add}`); }
             else if (res.bonus === 0) {   // 这次没加：再问一次后台是为什么（新后台才返回 bonus）
               backend.rpc('ck_reflect_mine', { p_classroom: roomId, p_case: caseNo }).then((back) => {
                 const now = (Array.isArray(back) ? back[0] : back) || {};
@@ -5526,8 +5539,8 @@
         const quota = feed.quota && feed.quota.pro != null ? feed.quota : null;
         const ptsOf = (m) => (m.den > 0 && m.num < m.den ? Math.max(1, Math.ceil(DB.likes * m.num / m.den)) : DB.likes);
         const shareTip = (m) => (m.den > 0 && m.num < m.den ? `${m.den} 人赞数一样，平分 ${m.num} 个名额` : '整份名额');
-        top.innerHTML = leaders.length ? `<b>${quota ? `点赞名额 · 正方 ${quota.pro} 个、反方 ${quota.con} 个（按两方人数分，并列的平分）` : `点赞名额 · 各加 ${DB.likes} 修为`}</b>`
-          + leaders.map((m) => `<span class="is-${esc(m.side)}${m.me ? ' is-me' : ''}">${esc(nameOf(m.nick))}${m.me ? '（我）' : ''}<small>${SIDE[m.side] || ''}</small><em>♥ ${m.likes}</em><strong title="${esc(shareTip(m))}">+${ptsOf(m)}</strong></span>`).join('') : '';
+        top.innerHTML = leaders.length ? `<b>${quota ? `点赞名额 · 正方 ${quota.pro} 个、反方 ${quota.con} 个（按两方人数分，并列的平分）` : (PLAIN ? '点赞名额 · 本场高赞发言' : `点赞名额 · 各加 ${DB.likes} 修为`)}</b>`
+          + leaders.map((m) => `<span class="is-${esc(m.side)}${m.me ? ' is-me' : ''}">${esc(nameOf(m.nick))}${m.me ? '（我）' : ''}<small>${SIDE[m.side] || ''}</small><em>♥ ${m.likes}</em>${PLAIN ? '' : `<strong title="${esc(shareTip(m))}">+${ptsOf(m)}</strong>`}</span>`).join('') : '';
         box.querySelector('[data-dbr-people-title]').textContent = `成员 ${people.length || feed.members}${people.length ? ` · 在线 ${online}` : ''}`;
         box.querySelector('[data-dbr-people]').innerHTML = people.map((p) => `<li class="${p.me ? 'is-me' : ''}">
             ${avatar(nameOf(p.nick), p.online, p.nick)}<span><b>${esc(nameOf(p.nick))}${p.me ? '<small>（我）</small>' : ''}</b><small>♥ ${p.likes} · ${p.posts} 条</small></span></li>`).join('')
@@ -5538,7 +5551,7 @@
         list.innerHTML = feed.posts.map((p) => `<div class="dbr-msg${p.mine ? ' is-mine' : ''}">${avatar(nameOf(p.nick), undefined, p.nick)}<div class="dbr-msg-body">
             <div class="dbr-who"><b>${esc(nameOf(p.nick))}</b><time>${esc(clock(p.at))}</time>${undoButton(p)}</div>
             <div class="dbr-bubble"><p>${esc(p.text)}</p><button type="button" class="dbr-like" data-dbr-like="${esc(p.id)}" aria-pressed="${p.liked}"${p.mine ? ' disabled title="自己的发言不能点赞"' : ''} aria-label="点赞">♥ <em>${p.likes}</em></button></div></div></div>`).join('')
-          || `<p class="dbr-empty">还没有发言。每人只能发一次言（2—${DB.textMax} 字），说说你为什么支持本方：用上一条案例事实或本章的一个理论要点。按两方人数分 ${DB.slots || 4} 个点赞名额（每方至少 1 个），本方点赞最多的同学各加 ${DB.likes} 修为，名额边上赞数一样的平分。</p>`;
+          || `<p class="dbr-empty">还没有发言。每人只能发一次言（2—${DB.textMax} 字），说说你为什么支持本方：用上一条案例事实或本章的一个理论要点。按两方人数分 ${DB.slots || 4} 个点赞名额（每方至少 1 个），${PLAIN ? '本方被点赞最多的同学将荣登本场最佳辩手榜。' : `本方点赞最多的同学各加 ${DB.likes} 修为，名额边上赞数一样的平分。`}</p>`;
         if (atBottom || force) list.scrollTop = list.scrollHeight;
       }
       refresh();
@@ -6765,7 +6778,7 @@
   checkedIn.then(() => scheduleLikes(3000));
   // 隐藏彩蛋（2026-11-05 用户：“老师也可以进行点赞……学生下次登陆的时候弹出一条信息”）：老师在工作台点赞采纳了自己的匿名建议，
   // 打开页面时弹出（ck_my_notices 返回新加的修为，问过即记为已通知；本班哪个课堂的建议都算）
-  if (!OFFLINE && !LOCAL_ONLY && joined) checkedIn.then((status) => {
+  if (!PLAIN && !OFFLINE && !LOCAL_ONLY && joined) checkedIn.then((status) => {
     if (status !== 'ok') return;
     backend.rpc('ck_my_notices', { p_classroom: Number(identity.classroom) || identity.classroom }).then((got) => {
       const row = Array.isArray(got) ? got[0] : got;
@@ -6795,7 +6808,7 @@
   // 云间灵田起道号提醒（2026-11-23 用户：“没起道号的同学，下次登陆的时候提醒他起道号”；同日起不起道号进不了灵田，
   // 没起道号的同学道号先换成静修的道友码）：进过云间灵田、还没有自己起的道号的同学，每次登录后打开页面提醒一次（这个浏览器会话里只提醒一次）。
   // lt_alias_reminder 只读本人；后台还没有这个函数（未执行 SQL）时安静跳过
-  if (!OFFLINE && !LOCAL_ONLY && joined && !PREVIEW) checkedIn.then((status) => {
+  if (!PLAIN && !OFFLINE && !LOCAL_ONLY && joined && !PREVIEW) checkedIn.then((status) => {
     if (status !== 'ok') return;
     const room = Number(identity.classroom) || identity.classroom;
     const seenKey = `lingtian-alias-reminded:${room}`;
@@ -7043,7 +7056,7 @@
         main.innerHTML = `<p class="clp-tl-wait">全班已随机分成两队：你在<b class="is-${esc(team || 'red')}">${esc(SIDE[team] || '')}</b>（${Number(sizes[team]) || 0} 人），
           对手${esc(SIDE[team === 'red' ? 'blue' : 'red'])} ${Number(sizes[team === 'red' ? 'blue' : 'red']) || 0} 人。</p>`;
         paintPicks('none');
-        say(`老师出题后，在这里${KIND_RULE[kind]}；倒计时内可以改选。每题答对人数多的一队得 1 分，最后得分高的一队每人修为 +${T.points || 1}。`);
+        say(`老师出题后，在这里${KIND_RULE[kind]}；倒计时内可以改选。每题答对人数多的一队得 1 分，${PLAIN ? '最后得分高的一队获胜。' : `最后得分高的一队每人修为 +${T.points || 1}。`}`);
         return;
       }
       if (phase === 'over') {
@@ -7052,7 +7065,7 @@
         const mineWon = win === 'tie' || (team && win === team);
         main.innerHTML = `<div class="clp-tl-over">${win === 'red' || win === 'blue' ? `<big>🏆</big>${esc(SIDE[win])}获胜！` : win === 'tie' ? '<big>🤝</big>平局！两队并列第一' : '比赛结束'}</div>`;
         paintPicks('none');
-        say(win === 'none' ? '这一局没有揭晓过题目，不加修为。' : mineWon ? `你所在的${esc(SIDE[team] || '队伍')}每人修为 +${T.points || 1}（老师结算修为时计入）。` : `这一局${esc(SIDE[win])}赢了，下次加油！`, mineWon && win !== 'none' ? 'ok' : '');
+        say(win === 'none' ? (PLAIN ? '这一局没有揭晓过题目。' : '这一局没有揭晓过题目，不加修为。') : mineWon ? (PLAIN ? `恭喜！你所在的${esc(SIDE[team] || '队伍')}本局获胜！` : `你所在的${esc(SIDE[team] || '队伍')}每人修为 +${T.points || 1}（老师结算修为时计入）。`) : `这一局${esc(SIDE[win])}赢了，下次加油！`, mineWon && win !== 'none' ? 'ok' : '');
         return;
       }
       // 因果链：题面前面写已经接好的链（起点 → …），太长时只留最后三环
@@ -7385,7 +7398,7 @@
       triesEl.title = `每题最多猜 ${tries} 次，还能猜 ${left} 次`;
     }
     function resultLine() {
-      if (round.mine === 'won') return [`恭喜！你第一个猜中，修为 +${round.points || P.points}（老师结算修为时计入）。`, 'ok'];
+      if (round.mine === 'won') return [PLAIN ? '恭喜！你第一个猜中谜底！' : `恭喜！你第一个猜中，修为 +${round.points || P.points}（老师结算修为时计入）。`, 'ok'];
       if (round.mine === 'right') return ['你猜对了！不过已经有同学抢先一步。', 'ok'];
       return null;
     }
@@ -7414,7 +7427,7 @@
         // 先看玩法（2026-11-26；2026-12-27 升级自动全屏＋10 秒防切屏罚时）
         const html = ['老师在大屏出一个小情境（汤面），猜它背后是哪个概念；可以问能用“是／不是／无关”回答的问题。',
           '题目在大屏幕上一句一句出现，问句最后才出来；老师一出题就能抢答，猜到就写，不用等。',
-          `每题最多猜 ${P.tries} 次，第一个猜中的同学加 ${P.points} 修为。`,
+          PLAIN ? `每题最多猜 ${P.tries} 次，比拼谁第一个猜中谜底。` : `每题最多猜 ${P.tries} 次，第一个猜中的同学加 ${P.points} 修为。`,
           `猜谜全程开启全屏模式：出题后若切换页面、切换窗口、退出全屏或离开重进，每触发一次，本题抢答自动增加 ${PENALTY / 1000} 秒罚时。`].map((line) => `<li>${esc(line)}</li>`).join('');
         if (rulesEl.dataset.html !== html) { rulesEl.innerHTML = html; rulesEl.dataset.html = html; }
         say('老师正在讲玩法，请保持全屏，马上出题。');
@@ -7441,7 +7454,7 @@
       const line = resultLine();
       if (line) say(line[0] + '　等老师揭晓汤底吧。', line[1]);
       else if (usedOf() >= triesOf()) say(`${triesOf()} 次机会已经用完，等老师揭晓谜底吧。`);
-      else if (!busy) say(`${round.won ? '已经有同学猜中了，你也可以试试' : `第一个猜中的同学加 ${round.points || P.points} 修为`}；每题最多猜 ${triesOf()} 次${usedOf() ? `，还剩 ${triesOf() - usedOf()} 次` : ''}。`);
+      else if (!busy) say(`${round.won ? '已经有同学猜中了，你也可以试试' : (PLAIN ? '比拼谁第一个猜中谜底' : `第一个猜中的同学加 ${round.points || P.points} 修为`)}；每题最多猜 ${triesOf()} 次${usedOf() ? `，还剩 ${triesOf() - usedOf()} 次` : ''}。`);
     }
     function apply(data) {
       if (!data || data.status !== 'open') {
@@ -7549,7 +7562,7 @@
         const result = await backend.rpc('ck_puzzle_guess', { p_classroom: room, p_round: Number(target) || target, p_text: text });
         const data = Array.isArray(result) ? result[0] : result;
         const status = data && data.status;
-        if (mine !== asked) { if (status === 'won') toast(`${label || '上一题'}你第一个猜中，修为 +${data.points || P.points}`); return; }
+        if (mine !== asked) { if (status === 'won') toast(PLAIN ? `${label || '上一题'}你第一个猜中！` : `${label || '上一题'}你第一个猜中，修为 +${data.points || P.points}`); return; }
         busy = false;
         holdUntil = Date.now() + 6000;
         if (status === 'won' || status === 'right') {
@@ -8861,14 +8874,17 @@
   panel.querySelectorAll('[data-cl-practice-open]').forEach((button) => button.addEventListener('click', () => {
     if (window.ClassLivePractice) window.ClassLivePractice.open({ backend, identity, config });
   }));
-  realmEl.addEventListener('click', openRealm);
-  panel.querySelector('[data-cl-realm-open]').addEventListener('click', openRealm);
-  realmEl.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openRealm(); } });
+  if (realmEl) {
+    realmEl.addEventListener('click', openRealm);
+    realmEl.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openRealm(); } });
+  }
+  const realmOpenBtn = panel.querySelector('[data-cl-realm-open]');
+  if (realmOpenBtn) realmOpenBtn.addEventListener('click', openRealm);
 
   // ---------- 版本更新说明：每台设备进入课堂后自动弹出一次（NEWS_ID 改了会再弹一次），面板底部“更新说明”可以再看 ----------
   // 内容按课程筛选（course 为空的两门课都显示）；每条是 [小标题, 说明]
   // 版本号按课程分开：只有本课程有新内容时才改，免得另一门课的同学被重复打扰
-  const NEWS_ID = config.course === 'political-economy' ? '20261230-443-pe' : config.course === 'fin-default' ? '20261230-fdc' : config.course === 'judicial-finance' ? '20261229-jf' : '20261230-443-xjp';   // 2026-12-30 阶段 443：两门本科课 8 座 2.5D 四季度经营沙盘升级＋习经第八章《向新之城》2.5D 微缩玩具城与互动地标升级（两门课都换；之前是 20261223-430-*）；2026-12-23 阶段 428—430：课后心得必选各项并填写心得后递交、道藏抽到地品（SSR）与天品（UR）新增瑞光揭晓特效（两门课都换；之前是 20261223-426-*）；2026-12-23 阶段 426：灵根八相新增“日进修为”每日增加值图（两门课都换，之前是 20261223-423-*）；2026-12-23 阶段 410—423：灵田双击布景放大、修为封榜提示、首页新题图、答案解析画高光做笔记、回温展开键、PK 去外置类型规则、政经线索衔接（两门课都换，不含攻防战与圣诞树；之前是 20261217-402-*）；2026-12-17 阶段 402：课后心得加修为、笑脸提前、情境猜谜不倒计时、修为说明写数值（两门课都换）；2026-12-17 知识图谱和知识点总结可以划线做笔记（两门课都换）；2026-12-16 静修补签（两门课都换）；2026-12-11 第六批：笔记铺满右侧、游戏时自动收起，面板悬停展开，云间灵田导航栏“灵宠”（两门课都换；之前是 20261210e）；2026-12-10 第五批：右下角“笔记”按钮、方向键翻页、旁听凭课堂码（两门课都换；之前是 20261210c-pe／20261210d-xjp）；2026-12-10 第四批：习经第八章经营游戏 · 向新之城（阶段 386；只改习经，之前是 20261210c-xjp）；2026-12-10 第三批：首页“我的课堂”重新排版（阶段 385b；之前是 20261210b-*）；2026-12-10 下午上线：洞天扩建与浮岛、提示不挡题目、灵宠技能、灵契对话画面（阶段 379、382、384、381；之前是 20261210-*）；2026-12-10 上线：免课堂码登录与自动退出、我的笔记、云间灵田冬日礼物与冬日限定（阶段 377、378、380；之前是 20261209-378-*）；12-09 阶段 378：学生笔记（之前是 20261209-377-pe／20261209-377-xjp）；12-09 阶段 377：免课堂码登录、“我的课堂”、班级启用码（之前是 20261209b-*）；12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
+  const NEWS_ID = config.course === 'political-economy' ? '20261230-443-pe' : config.course === 'fin-default' ? '20261230-fdc-plain' : config.course === 'judicial-finance' ? '20261229-jf' : '20261230-443-xjp';   // 2026-12-30 阶段 443：两门本科课 8 座 2.5D 四季度经营沙盘升级＋习经第八章《向新之城》2.5D 微缩玩具城与互动地标升级（两门课都换；之前是 20261223-430-*）；2026-12-23 阶段 428—430：课后心得必选各项并填写心得后递交、道藏抽到地品（SSR）与天品（UR）新增瑞光揭晓特效（两门课都换；之前是 20261223-426-*）；2026-12-23 阶段 426：灵根八相新增“日进修为”每日增加值图（两门课都换，之前是 20261223-423-*）；2026-12-23 阶段 410—423：灵田双击布景放大、修为封榜提示、首页新题图、答案解析画高光做笔记、回温展开键、PK 去外置类型规则、政经线索衔接（两门课都换，不含攻防战与圣诞树；之前是 20261217-402-*）；2026-12-17 阶段 402：课后心得加修为、笑脸提前、情境猜谜不倒计时、修为说明写数值（两门课都换）；2026-12-17 知识图谱和知识点总结可以划线做笔记（两门课都换）；2026-12-16 静修补签（两门课都换）；2026-12-11 第六批：笔记铺满右侧、游戏时自动收起，面板悬停展开，云间灵田导航栏“灵宠”（两门课都换；之前是 20261210e）；2026-12-10 第五批：右下角“笔记”按钮、方向键翻页、旁听凭课堂码（两门课都换；之前是 20261210c-pe／20261210d-xjp）；2026-12-10 第四批：习经第八章经营游戏 · 向新之城（阶段 386；只改习经，之前是 20261210c-xjp）；2026-12-10 第三批：首页“我的课堂”重新排版（阶段 385b；之前是 20261210b-*）；2026-12-10 下午上线：洞天扩建与浮岛、提示不挡题目、灵宠技能、灵契对话画面（阶段 379、382、384、381；之前是 20261210-*）；2026-12-10 上线：免课堂码登录与自动退出、我的笔记、云间灵田冬日礼物与冬日限定（阶段 377、378、380；之前是 20261209-378-*）；12-09 阶段 378：学生笔记（之前是 20261209-377-pe／20261209-377-xjp）；12-09 阶段 377：免课堂码登录、“我的课堂”、班级启用码（之前是 20261209b-*）；12-09 中午：静修考试计划、灵田七件事、法宝笑脸修炼场辩论用时（阶段 373—375；之前是 20261209-*）；12-09：灵宠头像居中（阶段 372；之前是 20261204-*）；12-04：灵田音乐每日功课灵宠走动、习经全班分队四步台阶、政经全屏游戏（阶段 363 后续—370；之前是 20261203b-*）；12-03 晚：灵田导航图标与灵宠页面换新、笑脸每堂课一次、习经时间轴、政经案例08 问2（阶段 362 后一半—365；之前是 20261203-graph-*）；知识图谱（“复习资料”里，在理论知识点总结前面；之前是 20261203-pets-*）；2026-12-03 上线：灵宠板块、静修悟玉新规则、宗门共建按学期、手机横屏（阶段 359；之前是 20261202-355-*）；2026-12-02 阶段 355：修炼场补题、全部售给药铺先确认（之前是 20261201-354-*）；2026-12-01 阶段 354：云间灵田种地收获也抽题、护阵五重（之前是 20261201-353-*）；2026-12-01 阶段 353：每天的刷新改到早上 6 点（之前是 20261130-351-*）；2026-11-30 阶段 351：弹幕表情新添“小道友上大学”24 个动图（之前是 20261129-348-*）；2026-11-29 阶段 348：课后心得先选印象最深、灵田一田收成和新诗句、习经抢答闯关老师开放以后才显示（之前是 20261128-346-*）；2026-11-28 阶段 346：突破画面换新（之前是 20261128-345-*）；2026-11-28 阶段 345：辩论赛每人一次发言、点赞名额、步骤卡片倒计时（习经还有经营沙盘指标怎么算）   // 2026-11-27 阶段 342：聊天室撤回、字数提示、辩论先写后发与只显示姓、表情放大、情境猜谜新样子（习经：弹幕小问题等老师开放）（之前是 20261126-338-*）；2026-11-26 阶段 338：闯关规则、经营沙盘、线索并进题目、情境猜谜 8 题（之前是 20261126-reflect-*，阶段 337：辩论赛五步、课后心得、政经深度思考递交与情境猜谜一页（之前是 20261126-wordgame-*：猜词游戏大屏；再之前 20261126-reveal-*）   // 两门课各自有新内容时才改自己的
   const newsRangeText = () => (Live.newsRange ? Live.newsRange(newsSections().flatMap((section) => section.items.map((item) => item[2]))) : '');
   const newsKey = `classlive-news:${config.course}`;
   // 2026-11-06 起条目放在 live-core.js（Live.news），带日期；学生页只显示最近 NEWS_DAYS（20）天的，工作台“更新说明”看全部
@@ -8927,10 +8943,10 @@
     const box = document.createElement('div');
     box.className = 'clp-egg';
     box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-label', warn ? '弹幕提醒' : '修为提升');
+    box.setAttribute('aria-label', warn ? '弹幕提醒' : (PLAIN ? '课堂提醒' : '修为提升'));
     box.innerHTML = warn
-      ? '<div class="clp-egg-card is-warn"><span class="clp-egg-burst" aria-hidden="true">!</span><p></p><small>发有内容的弹幕才有修为，同一句只算一次</small><button type="button">知道了</button></div>'
-      : '<div class="clp-egg-card"><span class="clp-egg-burst" aria-hidden="true">✦</span><p></p><small>老师结算修为后计入境界</small><button type="button">收下</button></div>';
+      ? `<div class="clp-egg-card is-warn"><span class="clp-egg-burst" aria-hidden="true">!</span><p></p><small>${PLAIN ? '请围绕本课判例与规则理性发言' : '发有内容的弹幕才有修为，同一句只算一次'}</small><button type="button">知道了</button></div>`
+      : `<div class="clp-egg-card"><span class="clp-egg-burst" aria-hidden="true">✦</span><p></p><small>${PLAIN ? '课堂互动提醒' : '老师结算修为后计入境界'}</small><button type="button">知道了</button></div>`;
     box.querySelector('p').textContent = text;
     shield(box);
     let timer = 0;
@@ -9004,6 +9020,7 @@
       + (screen ? `<div class="clp-gift-screen"><span title="全班在大屏上看到；每件只能一次，每次课最多一件">祭上大屏（每件一次）</span>${screen}</div>` : '');
   }
   function showRealm(r) {
+    if (PLAIN) { applyRealmGates(4); return; }
     const level = r ? Math.max(0, Math.min(REALMS.length - 1, Number(r.realm) || 0)) : 0;
     if (!PREVIEW) applyRealmGates(level);
     realmEl.className = `clp-realm is-r${level}`;
@@ -9062,7 +9079,7 @@
     const color = Live.colorFor(level, load(colorKey, null));
     return color ? color.id : null;
   }
-  colorBox.addEventListener('click', (event) => {
+  if (colorBox) colorBox.addEventListener('click', (event) => {
     const button = event.target.closest('[data-color]');
     if (!button || button.disabled) return;
     save(colorKey, button.dataset.color);
@@ -9075,7 +9092,7 @@
   const ascendKey = `classlive-ascend:me:${config.course}:${identity.sid}`;   // 这台设备给这位同学放过的最高突破境界
   let ascendBusy = false;
   async function refreshRealm() {
-    if (LOCAL_ONLY) return false;   // 测试页按化神；旁听没有境界
+    if (PLAIN || LOCAL_ONLY) return false;   // 测试页按化神；旁听没有境界
     let previewed = false;
     try {
       const value = await backend.rpc('ck_my_realm', { p_classroom: Number(identity.classroom) || identity.classroom });
@@ -9116,10 +9133,10 @@
     const gap = previewed ? ((window.ClassLiveGifts && window.ClassLiveGifts.GIFT_MS) || 3200) + 800 : 800;
     setTimeout(() => { if (newsModal.hidden && realmModal.hidden && !window.__cltAutoQueued && !document.querySelector('.clg-root:not([hidden]), .clp-pzd:not([hidden]), .clt-root:not([hidden])')) openNews(); }, gap);
   });
-  if (!LOCAL_ONLY) setInterval(() => { if (!document.hidden) refreshRealm().then(() => sectInit()); }, 60000);
-  if (!LOCAL_ONLY) refreshRealmDone.then(() => sectInit());   // 宗门：读取宗门状态与徽章，筑基未入宗时每日首次弹出山门大开
+  if (!PLAIN && !LOCAL_ONLY) setInterval(() => { if (!document.hidden) refreshRealm().then(() => sectInit()); }, 60000);
+  if (!PLAIN && !LOCAL_ONLY) refreshRealmDone.then(() => sectInit());   // 宗门：读取宗门状态与徽章，筑基未入宗时每日首次弹出山门大开
   // 新班级首课灵根测试兜底拦截（2026-12-27 阶段 439）：防止学生直接收藏章节链接绕过首页登录页
-  if (!LOCAL_ONLY && !OFFLINE && !PREVIEW && sectButton && window.ClassLinggenTest) {
+  if (!PLAIN && !LOCAL_ONLY && !OFFLINE && !PREVIEW && sectButton && window.ClassLinggenTest) {
     checkedIn.then(async () => {
       if (!joined || !identity.classroom || window.ClassLinggenTest.isOpen()) return;
       try {
@@ -9135,12 +9152,12 @@
     });
   }
   // 本人已经祭上大屏过的法宝：“祭上大屏”一行里打勾、不能再点（测试页不限次数；旁听没有法宝）
-  if (!LOCAL_ONLY) {
+  if (!PLAIN && !LOCAL_ONLY) {
     checkedIn.then(() => backend.rpc('ck_my_gifts', { p_classroom: Number(identity.classroom) || identity.classroom }))
       .then((value) => { usedGifts = new Set(Live.stopList ? Live.stopList(value) : []); showRealm(myRealm); })
       .catch(() => { /* 后台还没有这项功能时忽略 */ });
   }
-  giftBox.addEventListener('click', async (event) => {
+  if (giftBox) giftBox.addEventListener('click', async (event) => {
     const own = event.target.closest('[data-gift]');
     if (own) { if (!own.disabled) playOwnGift(GIFTS.find((item) => item.id === own.dataset.gift)); return; }
     const button = event.target.closest('[data-gift-screen]');
@@ -9256,7 +9273,7 @@
           }
           mine = want;
           // 隐藏彩蛋（2026-11-05 用户：“学生点笑脸能够自动增加5点修为值，并弹出修为值增加5点的消息，多点无法重复计数”）：后台每人每天只加一次
-          if (result && Number(result.bonus) > 0) egg(`谢谢你的笑脸！修为值增加 ${Number(result.bonus)} 点 😊`);
+          if (!PLAIN && result && Number(result.bonus) > 0) egg(`谢谢你的笑脸！修为值增加 ${Number(result.bonus)} 点 😊`);
           say(doneText(true));
         } catch (problem) {
           console.error(problem);
@@ -9286,7 +9303,7 @@
     const sent = Number(load(key, 0)) || 0;
     // 2026-10-29 用户：“提匿名建议可以增加5分修为值”：每个课堂第一次提交 10 字以上的加修为（后台只记提交过，不记是哪一条）。
     // 2026-11-24 起只递交不再加修为（用户：“匿名建议箱只递交的话不再增加修为值了，只有老师点赞才增加”）：课程共建被老师点赞采纳才加
-    const reward = FBP.points ? `本堂课第一次写满 ${FBP.min} 字，加 ${FBP.points} 修为。` : '“课程共建”被老师点赞采纳，可以加修为。';
+    const reward = PLAIN ? '' : (FBP.points ? `本堂课第一次写满 ${FBP.min} 字，加 ${FBP.points} 修为。` : '“课程共建”被老师点赞采纳，可以加修为。');
     Live.feedbackBox.bind(root, {
       FB, enabled, note,
       idle: sent ? `你在这台设备上已匿名提交过 ${sent} 条，还可以继续写。` : `可以提交多条。${reward}`,
@@ -9305,11 +9322,11 @@
                 : /选标签/.test(message) ? '提交没有成功：请先选一个标签。' : '提交没有成功：请检查网络后再试。',
           });
         }
-        const earned = (Array.isArray(got) ? got[0] : got) === true;
+        const earned = !PLAIN && (Array.isArray(got) ? got[0] : got) === true;
         save(key, (Number(load(key, 0)) || 0) + 1);
         if (typeof onSent === 'function') setTimeout(onSent, 300);
         return `已匿名提交到“${name}”（${time()}）${earned && FBP.points ? `，修为 +${FBP.points}（老师结算后计入）` : ''}。`
-          + `${kind === 'build' ? '被老师采纳，还可以加修为。' : kind === 'chat' ? '老师会看到，也可能回复你。' : '老师会在下一堂课统一解答。'}还可以再写一条，记得先选标签。`;
+          + `${kind === 'build' ? (PLAIN ? '谢谢你的课程共建建议！' : '被老师采纳，还可以加修为。') : kind === 'chat' ? '老师会看到，也可能回复你。' : '老师会在下一堂课统一解答。'}还可以再写一条，记得先选标签。`;
       },
     });
   }
@@ -10107,7 +10124,7 @@
         lock: () => disable(item, 'input'),
         restore: (value) => setRadio(item, value),
         send: send(`exit.${i}`),
-        after: (value, quiet) => xlAward(`exit.${i}`, value, item, quiet),
+        after: PLAIN ? null : ((value, quiet) => xlAward(`exit.${i}`, value, item, quiet)),
       });
     });
     // 案例 01：课堂投票

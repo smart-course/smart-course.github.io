@@ -34,9 +34,10 @@
   // 《金融机构与市场》（2026-11-20）：按次上课的课程。作业通道同政经（CONCEPT），题目是通用的 extra 列表；
   // 没有修为境界、宗门、云间灵田、修炼场（用户：“不要云间灵田和境界等级了”）
   const PLAIN = Boolean(course.plain);
+  const SESSION_PLAIN = PLAIN && !CONCEPT;   // 按次上课的研究生课程（无弹幕与题目解答库）；PLAIN && CONCEPT（如金融违约）保留弹幕、题目解答库与错题回温库
   const UNIT = course.unit_label || '章节';
   // 班级上课范围：本课程全部单元（政经按案例、习经按章节）、按章节号的快捷选择、范围的简短写法
-  const scopeUnits = () => (course.units && course.kind === 'concept-html' && !course.plain
+  const scopeUnits = () => (course.units && course.kind === 'concept-html' && !SESSION_PLAIN
     ? course.units.filter((u) => !u.exam).map((u) => ({ id: u.unit, short: `案例${u.number}`, label: `案例${u.number} · ${u.chapter}`, chapter: u.chapter }))
     : (course.chapters || []).map((ch) => ({ id: ch.id, short: ch.cn, label: `${ch.cn} ${ch.title}`, chapter: ch.cn })));
   const CN_DIGITS = '零一二三四五六七八九';
@@ -85,7 +86,7 @@
         const ch = (course.chapters || []).find((item) => item.id === box.value);
         return sum + Math.max(1, ch ? ch.cases.length : 1);
       }, 0);
-      host.querySelector('[data-scope-count]').textContent = PLAIN ? `已选 ${n} 个单元。` : `已选 ${n} 个${UNIT}，共 ${meetings} 次课，修为满分 ${meetings * 100}。`;
+      host.querySelector('[data-scope-count]').textContent = PLAIN ? `已选 ${n} 个${UNIT}。` : `已选 ${n} 个${UNIT}，共 ${meetings} 次课，修为满分 ${meetings * 100}。`;
     };
     host.querySelectorAll('[data-scope-preset]').forEach((button) => button.addEventListener('click', () => {
       const ids = presets[Number(button.dataset.scopePreset)].ids;
@@ -152,13 +153,15 @@
     $('[data-export="room"]').textContent = '导出本课堂（加入、作业汇总与明细、弹幕）';
   }
   if (PLAIN) {
-    // 研究生课程：保留弹幕、表情、建议箱、笔记等正常课堂功能，不显示修仙内容；界面上提到修为的几句话换成中性的说法
+    // 纯净学术模式（研究生课程及去修仙本科课程）：保留正常课堂功能，不显示修仙内容；界面上提到修为的几句话换成中性的说法
     $$('[data-stat-lingtian], [data-stat-focus]').forEach((el) => { const box = el.closest('.tw-stat'); if (box) box.hidden = true; });   // 这门课没有云间灵田（也就没有静修）
-    $$('[data-scope-note]').forEach((el) => { el.textContent = '默认全部；只上部分单元的，在这里选'; });   // 2026-11-22：原来改的是整个折叠标题，连“上课时间与教室”也被改成了“上课范围”
-    $$('[data-leave-status]').forEach((el) => { el.textContent = '学生在首页点“请假”提交，不需要审批。'; });
+    $$('[data-scope-note]').forEach((el) => { el.textContent = `默认全部；只上部分${UNIT}的，在这里选`; });
+    $$('[data-leave-status]').forEach((el) => { el.textContent = '学生在首页或课堂面板点“请假”提交，不需要审批。'; });
     $$('.tw-enter').forEach((el) => { el.title = '打开：学生可以用这个课堂码进入、递交作答、发送弹幕；关掉：成为历史课堂，学生用课堂码只能进来查看。'; });
-    $('[data-room-classroom]').title = '上课投屏用（教师投屏页）：含参考答案与依据，弹幕及学生的递交人数和分布在这里显示';
-    $('[data-panel="pages"] .tw-note').textContent = '教师投屏页（含参考答案与依据）只在教师端提供，学生拿到的页面不含答案。上课投屏打开对应的次课：弹幕开启时在页面上滚动显示；每道题下面显示递交人数，点“显示分布”才展开。';
+    if (SESSION_PLAIN) {
+      $('[data-room-classroom]').title = '上课投屏用（教师投屏页）：含参考答案与依据，弹幕及学生的递交人数和分布在这里显示';
+      $('[data-panel="pages"] .tw-note').textContent = '教师投屏页（含参考答案与依据）只在教师端提供，学生拿到的页面不含答案。上课投屏打开对应的次课：弹幕开启时在页面上滚动显示；每道题下面显示递交人数，点“显示分布”才展开。';
+    }
   }
 
   let backend = null;
@@ -967,8 +970,8 @@
     $('[data-room-chapter]').textContent = !chapter ? room.chapter : isExam(room.chapter)
       ? `${chapterLabel(room)}；${chapter.type}题，总分 100 分，${chapter.words} 字左右`
       : battleRoom ? `${chapterLabel(room)}；随机均分 A／B 组，AI 辅助出题／互攻答题，均分更低一方败`
-      : PLAIN ? `${chapterLabel(room)}（${chapter.chapter}）`
-      : CONCEPT ? `${chapterLabel(room)}（教材：${chapter.chapter}）`
+      : SESSION_PLAIN ? `${chapterLabel(room)}（${chapter.chapter}）`
+      : CONCEPT ? `${chapterLabel(room)}（${PLAIN ? '模块' : '教材'}：${chapter.chapter}）`
       : `${chapterLabel(room)}：${(chapter.cases || []).map((item) => `案例${item.number} ${item.title}`).join('；')}`;
     const open = $('[data-room-classroom]');
     // 带上课堂编号：同一个班同时开放几个课堂时，投屏页打开的就是这一个（ClassLive.pickRoom）
@@ -1131,10 +1134,10 @@
     publish.hidden = all;
     retract.hidden = !(all || count > 0);
     publish.classList.add('is-gold');
-    publish.title = '把本课堂每道题的解答一次放开给学生（照旧要先递交这道题；普通解答要到「筑基」）。下课后点一下，学生就都能看到答案';
+    publish.title = PLAIN ? '把本课堂每道题的解答一次放开给学生（照旧要先递交这道题）。下课后点一下，学生就都能看到答案' : '把本课堂每道题的解答一次放开给学生（照旧要先递交这道题；普通解答要到「筑基」）。下课后点一下，学生就都能看到答案';
     retract.title = '本课堂放开的解答全部收回（课上核对过的也一起收回）；本班上了后面的课也不再自动放开，要放开时再点“发布答案”';
     line.classList.toggle('is-on', all || count > 0);
-    line.textContent = published ? `答案已发布（${revealWhen(info.published)}）：学生递交过的题都能看解答，境界要求不变。`
+    line.textContent = published ? `答案已发布（${revealWhen(info.published)}）：学生递交过的题都能看解答${PLAIN ? '。' : '，境界要求不变。'}`
       : auto ? '本班已经上了后面的课：这次课的解答已自动放开。要收回就点“收回答案”。'
         : held ? `答案已收回（${revealWhen(info.held)}）：学生看不到解答，本班上了后面的课也不会自动放开${count ? `；之后课上又核对了 ${count} 项，这些题学生能看` : ''}。要放开时点“发布答案”。`
           : count ? `课上已核对 ${count} 项，这些题学生能看解答；其余的要等核对，或点“发布答案”。`
@@ -1144,7 +1147,7 @@
     const room = state.room;
     const id = room ? String(room.id) : '';
     if (id !== revealFor) { revealInfo = null; revealFor = id; renderRevealInfo(); }
-    if (!room || PLAIN || isExtra(room.chapter)) return;
+    if (!room || SESSION_PLAIN || isExtra(room.chapter)) return;
     try {
       const value = await backend.rpc('ck_revealed_items', { p_classroom: Number(room.id) });
       if (revealFor !== id) return;
@@ -1167,7 +1170,7 @@
         tone: 'safe',
         icon: 'check',
         items: [
-          { kind: 'safe', head: '放开本课堂全部题目解答', body: '照旧需先递交该题；普通解答需到「筑基」，四步解析不看境界；错题会进入“回温”。' },
+          { kind: 'safe', head: '放开本课堂全部题目解答', body: PLAIN ? '照旧需先递交该题；错题会同步进入“回温”清单。' : '照旧需先递交该题；普通解答需到「筑基」，四步解析不看境界；错题会进入“回温”。' },
           { kind: 'info', head: '随时可以收回', body: '发布后如需隐藏，随时可以再点“收回答案”。' },
         ],
         cancelText: '暂不发布',
@@ -1235,7 +1238,7 @@
   // 历史课堂（2026-10-23 起学生用历史课堂码可以进来查看）：不想让学生再查看这一课时也换码
   $('[data-rotate-code]').addEventListener('click', async () => {
     const tip = state.room.is_current ? '已经进入本课堂的同学不受影响，还没进入的同学要用新码。'
-      : '这是历史课堂：换码后学生不能再用旧码进来查看（新码也只能查看，不能递交、不计修为）。';
+      : (PLAIN ? '这是历史课堂：换码后学生不能再用旧码进来查看（新码也只能查看，不能递交）。' : '这是历史课堂：换码后学生不能再用旧码进来查看（新码也只能查看，不能递交、不计修为）。');
     const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({
       eyebrow: '课堂码 · 更换',
       title: `更换“${state.room.name}”的课堂码？`,
@@ -1352,8 +1355,8 @@
   const pad2 = (n) => String(n).padStart(2, '0');
   function fillChapterOptions() {
     publishForm.elements.chapter.innerHTML = course.chapters.map((chapter) => {
-      if (PLAIN) return `<option value="${chapter.id}">${esc(chapter.cn)}　${esc(chapter.title)}</option>`;
-      if (CONCEPT) return `<option value="${chapter.id}">${esc(chapter.cn)} ${esc(chapter.title)}（教材：${esc(chapter.chapter)}）</option>`;
+      if (SESSION_PLAIN) return `<option value="${chapter.id}">${esc(chapter.cn)}　${esc(chapter.title)}</option>`;
+      if (CONCEPT) return `<option value="${chapter.id}">${esc(chapter.cn)} ${esc(chapter.title)}（${PLAIN ? '模块' : '教材'}：${esc(chapter.chapter)}）</option>`;
       if (chapter.cases.length < 2) return `<option value="${chapter.id}">${esc(chapter.cn)} ${esc(chapter.title)}（案例 ${chapter.cases.map((item) => pad2(item.number)).join('、')}）</option>`;
       return `<optgroup label="${esc(chapter.cn)} ${esc(chapter.title)}">`
         + chapter.cases.map((item) => `<option value="${chapter.id}|${Number(item.number)}">${esc(chapter.cn)} · 案例 ${pad2(item.number)}　${esc(item.title || '')}</option>`).join('')
@@ -6674,7 +6677,7 @@
     $('[data-pages]').innerHTML = course.chapters.map((chapter) => {
       const status = stateOf(chapter);
       return card({ href: `/${chapter.file}${classQuery}`, cls: status ? ` ${status.cls}` : '', badge: esc(numberOf(chapter)), label: chapter.cn, status, title: chapter.title,
-        sub: PLAIN ? esc(chapter.chapter) : CONCEPT ? `教材：${esc(chapter.chapter)}` : chapter.cases.map((item) => `案例${item.number} ${esc(item.title)}`).join('<br>') });
+        sub: SESSION_PLAIN ? esc(chapter.chapter) : CONCEPT ? `${PLAIN ? '模块' : '教材'}：${esc(chapter.chapter)}` : chapter.cases.map((item) => `案例${item.number} ${esc(item.title)}`).join('<br>') });
     }).join('')
       // 额外可发布作业（2026-12-19 阶段 414：习经出题／答题攻防战，支持全屏分步指挥与玩法演示模式）
       + (course.battles || []).map((bt) => {
@@ -8975,13 +8978,14 @@
     }
   }
   async function syncPractice(force) {
-    if (PLAIN) return;   // 《金融机构与市场》没有修炼场、题目解答、回温题库
+    if (SESSION_PLAIN) return;   // 《金融机构与市场》没有修炼场、题目解答、回温题库
     const status = $('[data-practice-status]');
     if (!backend || (!force && practiceSynced.has(course.slug))) return;
     practiceSynced.add(course.slug);
-    if (status) status.textContent = '正在核对修炼场题库、题目解答和回温题库……';
+    if (status) status.textContent = PLAIN ? '正在核对题目解答和回温题库……' : '正在核对修炼场题库、题目解答和回温题库……';
     const lines = [];
-    for (const bank of BANKS) lines.push(await syncBank(bank, force));
+    const activeBanks = PLAIN ? BANKS.filter((b) => b.field !== 'practice') : BANKS;
+    for (const bank of activeBanks) lines.push(await syncBank(bank, force));
     if (status) status.textContent = `${lines.filter(Boolean).join('；')}（${clock(Date.now())}）。`;
   }
   const practiceButton = $('[data-practice-sync]');
@@ -10278,7 +10282,7 @@
       ['题目正确率', rightOf, 100, '%', '正确率'], ['弹幕', (p) => p.danmaku, null, ' 条', '弹幕'], ['修炼场答题', (p) => p.practice, null, ' 道', '修炼场'],
       ['有效在线', validOf, validRef, ' 分钟', '有效在线', `满格＝全班前 10%（${validRef} 分钟）；每段连续在线最多算 2 小时、每天最多算 3 小时，和学生面板“灵根·定力”同一算法`],
       ['修为（全学期）', pointsOf, null, '', '修为'],
-    ].filter(([label]) => !PLAIN || !/修炼场|修为|弹幕/.test(label));   // 按次上课的课程（PLAIN）没有这几项
+    ].filter(([label]) => !PLAIN || (!/修炼场|修为/.test(label) && (!SESSION_PLAIN || !/弹幕/.test(label))));   // 纯净学术模式去掉修炼场与修为；按次上课的课程另去掉弹幕
     insState.showPerson = (sid, scroll) => {
       const p = per.get(sid);
       if (!p) return;
@@ -10324,11 +10328,11 @@
     c6.appendChild(wrap);
     // 《金融机构与市场》（PLAIN，2026-11-20）：去掉境界、修为、修炼场、宗门、弹幕互动的图表和表格列，换上“学习投入和作答正确率”
     if (PLAIN) {
-      const DROP = ['境界分布', '修为榜第一的修为构成', '课堂互动', '每天有多少同学在练', '修炼场各单元正确率', '本班弟子', '宗门分（历届）', '学习投入和修为'];
+      const DROP = ['境界分布', '修为榜第一的修为构成', ...(SESSION_PLAIN ? ['课堂互动'] : []), '每天有多少同学在练', '修炼场各单元正确率', '本班弟子', '宗门分（历届）', '学习投入和修为'];
       Array.from(grid.querySelectorAll('.ins-card')).forEach((card) => { const h = card.querySelector('h3'); if (h && DROP.includes(h.firstChild && h.firstChild.textContent.trim())) card.remove(); });
-      Array.from(grid.querySelectorAll('h3.ins-sec')).forEach((h) => { if (/^(修炼场|宗门)/.test(h.textContent.trim())) h.remove(); });
+      Array.from(grid.querySelectorAll('h3.ins-sec')).forEach((h) => { if (/^(课后修炼|修炼场|修为与宗门|宗门)/.test(h.textContent.trim())) h.remove(); });
       const heads = Array.from(wrap.querySelectorAll('thead th')).map((th) => th.textContent);
-      ['修炼场', '弹幕', '境界'].map((name) => heads.indexOf(name)).filter((i) => i >= 0).sort((a, b) => b - a)
+      ['修炼场', ...(SESSION_PLAIN ? ['弹幕'] : []), '境界'].map((name) => heads.indexOf(name)).filter((i) => i >= 0).sort((a, b) => b - a)
         .forEach((i) => wrap.querySelectorAll('tr').forEach((tr) => { if (tr.children[i]) tr.children[i].remove(); }));
       const cY = card(grid, '学习投入和作答正确率', '每个点是一位同学：横轴是这段时间的学习行为次数，纵轴是客观题的正确率（每题只认第一次递交）；细线是两者的中位数。右下角是投入多、正确率偏低的同学，值得问一问卡在哪里。');
       const hostY = document.createElement('div'); cY.appendChild(hostY);
@@ -10351,7 +10355,7 @@
       box.querySelector('ul').innerHTML = items.map(([label, text]) => `<li><b>${esc(label)}：</b>${esc(text)}</li>`).join('');
     };
     setIntro('insight', '按本班的学习记录自动画出学习情况；只统计点名册上的同学，不含旁听。', [
-      ['依据', '登录与在线、签到、递交、课堂感受等记录。'],
+      ['依据', SESSION_PLAIN ? '登录与在线、签到、递交、课堂感受等记录。' : '登录与在线、签到、递交、弹幕、课堂互动与课堂感受等记录。'],
       ['图表', '每天在学人数、一周学习时段、各类行为、在线时长、每次课的到课和作答正确率，以及每位同学的明细。'],
       ['数据表与导出', '每张图下面可以“查看数据表”，全部明细可以导出 Excel。'],
     ]);
@@ -10362,14 +10366,14 @@
       ['匿名', '这里和导出文件里只有内容和提交时间（2026-11-24 以前的建议只记了日期），看不到是谁写的。'],
     ]);
     setIntro('reflect', '学生在每次课提交的“这堂课感觉怎么样”与课后心得统计。', [
-      ['这堂课感觉怎么样', '学生在每次课“课后心得”的 ① 前面点有收获或没跟上，每人每堂课一票、选了不能改，这里只显示人数，看不到是谁选的。'],
-      ['印象最深与掌握情况', '统计本课各核心要点的印象最深人数、掌握情况（掌握了／基本懂／还没懂）以及每位同学的心得，可按课堂切换或导出 Excel。'],
+      ['这堂课感觉怎么样', '学生在每次课“课后心得”的 ① 前面点选课堂感受，每人每堂课一票、选了不能改，这里只显示人数，看不到是谁选的。'],
+      ['印象最深与掌握情况', `统计本课各核心${SESSION_PLAIN ? '要点' : '概念'}的印象最深人数、掌握情况（掌握了／基本懂／还没懂）以及每位同学的心得，可按课堂切换或导出 Excel。`],
       ['隐藏姓名', '给别人看时用，和“学情分析”的“隐藏姓名”是同一个开关。'],
     ]);
     const plainCss = document.createElement('style');
-    plainCss.textContent = '.tw-fb-like, .tw-fb-reply { display: none !important; }';
+    plainCss.textContent = SESSION_PLAIN ? '.tw-fb-like, .tw-fb-reply { display: none !important; }' : '.tw-fb-like { display: none !important; }';
     document.head.appendChild(plainCss);
-    const SWAP = [
+    const SWAP = SESSION_PLAIN ? [
       [/、修为和修为榜/g, ''],
       [/，不能发弹幕、提匿名建议，课堂小游戏（[^）]*）不会抽到/g, '，不能提匿名建议，课堂模拟分组时也不会分到'],
       [/课程页面和云间灵田开着且在前台时/g, '课程页面开着且在前台时'],
@@ -10379,6 +10383,16 @@
       [/。修为满分只按范围内的课次计算（[^）]*）。/g, '。'],
       [/、作业、弹幕和匿名建议/g, '、作业和匿名建议'],
       [/不能递交、发弹幕，也不计修为/g, '不能递交'],
+    ] : [
+      [/、修为和修为榜/g, ''],
+      [/、不计统计和修为/g, '、不计入统计'],
+      [/不计入统计和修为/g, '不计入统计'],
+      [/课程页面和云间灵田开着且在前台时/g, '课程页面开着且在前台时'],
+      [/（2026-11-20 起；在灵田里的时间也算）/g, ''],
+      [/递交、弹幕、修炼场答题、抢答、聊天室发言各一行/g, '递交、弹幕、抢答、聊天室发言各一行'],
+      [/。修为满分只按范围内的课次计算（[^）]*）。/g, '。'],
+      [/，也不计修为/g, ''],
+      [/、不计修为/g, ''],
     ];
     const fixText = (node) => {
       const s = node.nodeValue;
@@ -10410,8 +10424,8 @@
       const unit = unitMap.get(room.chapter);
       if (!unit) return [];
       const list = unit.concepts || [];
-      if (PLAIN && !list.length) return [];
-      const prefix = PLAIN ? '要点' : '概念';
+      if (SESSION_PLAIN && !list.length) return [];
+      const prefix = SESSION_PLAIN ? '要点' : '概念';
       return [{ no: String(unit.number).padStart(2, '0'), title: unit.title, items: list.map((k, i) => ({ id: k.id, label: `${prefix} ${i + 1} · ${k.name}` })) }];
     }
     const chapter = chapterMap.get(room.chapter);
@@ -10506,14 +10520,14 @@
         const top = c.items.slice().sort((a, b) => st.picks.get(b.id) - st.picks.get(a.id))[0];
         const topText = top && st.picks.get(top.id) ? `${top.label}（${st.picks.get(top.id)} 人）` : '—';
         const weakText = st.weak.length ? `${st.weak[0].it.label}（还没懂 ${st.weak[0].m[2]} 人）` : '—';
-        const caseLabel = PLAIN ? `第${Number(c.no)}次课 · ${c.title}` : `案例 ${c.no} · ${c.title}`;
-        lines.push([room.name, PLAIN ? `第${Number(c.no)}次课 ${c.title}` : `案例 ${c.no} ${c.title}`, list.length, total ? Math.round(list.length / total * 100) : '', topText, weakText]);
+        const caseLabel = SESSION_PLAIN ? `第${Number(c.no)}次课 · ${c.title}` : `案例 ${c.no} · ${c.title}`;
+        lines.push([room.name, SESSION_PLAIN ? `第${Number(c.no)}次课 ${c.title}` : `案例 ${c.no} ${c.title}`, list.length, total ? Math.round(list.length / total * 100) : '', topText, weakText]);
         return `<tr data-rf-go="${esc(room.id)}" tabindex="0"><td>${esc(room.name)}</td><td>${esc(caseLabel)}</td><td class="num">${list.length}${total ? ` <small>（${Math.round(list.length / total * 100)}%）</small>` : ''}</td>`
           + `<td>${esc(topText)}</td><td>${esc(weakText)}</td></tr>`;
       }).join('')).join('');
-      card.insertAdjacentHTML('beforeend', `<div class="tw-scroll"><table class="tw-table rf-overview"><thead><tr><th>课堂</th><th>${PLAIN ? '课次' : '案例'}</th><th>写了心得</th><th>印象最深最多的</th><th>还没懂最多的</th></tr></thead>`
+      card.insertAdjacentHTML('beforeend', `<div class="tw-scroll"><table class="tw-table rf-overview"><thead><tr><th>课堂</th><th>${SESSION_PLAIN ? '课次' : '案例'}</th><th>写了心得</th><th>印象最深最多的</th><th>还没懂最多的</th></tr></thead>`
         + `<tbody>${html || '<tr><td colspan="5" class="empty">本班还没有课堂。</td></tr>'}</tbody></table></div>`);
-      rfState.export = { name: '全部课堂', sheets: [{ name: '各次课', rows: [['课堂', PLAIN ? '课次' : '案例', '写了心得（人）', '占点名册（%）', '印象最深最多的', '还没懂最多的']].concat(lines), widths: [26, 30, 14, 12, 36, 36] }] };
+      rfState.export = { name: '全部课堂', sheets: [{ name: '各次课', rows: [['课堂', SESSION_PLAIN ? '课次' : '案例', '写了心得（人）', '占点名册（%）', '印象最深最多的', '还没懂最多的']].concat(lines), widths: [26, 30, 14, 12, 36, 36] }] };
       return;
     }
     const room = rooms.find((item) => String(item.id) === pick);
@@ -10535,7 +10549,7 @@
         { label: '还没懂最多', value: st.weak.length ? st.weak[0].it.label.replace(/^(?:概念|要点) \d+ · |^Q\d+ · /, '') : '—', note: st.weak.length ? `还没懂 ${st.weak[0].m[2]} 人` : '' },
       ]).classList.add('is-wide');
       const add = (title, sub, wide) => { const box = I.card(grid, title, sub, wide); const host = document.createElement('div'); box.appendChild(host); return [box, host]; };
-      const itemTerm = PLAIN ? '要点' : '概念';
+      const itemTerm = SESSION_PLAIN ? '要点' : '概念';
       const [c1, h1] = add(`印象最深的${itemTerm}`, `每个${itemTerm}被选为“印象最深”的人数（每人选一个）。`);
       I.bars(h1, c1, c.items.map((it, i) => ({ label: it.label, value: st.picks.get(it.id), text: `${st.picks.get(it.id)} 人`, color: I.cat[i % I.cat.length] })),
         { labelMax: 220, aria: `印象最深的${itemTerm}横条图`, empty: `还没有同学选印象最深的${itemTerm}。` });
@@ -10557,11 +10571,11 @@
           + `<td class="rf-marks">${c.items.map((it) => `<span><em>${esc(it.label.replace(/ · .*/, ''))}</em>${chip((row.marks || {})[it.id])}</span>`).join('')}</td>`
           + `<td class="rf-text">${esc(String(row.body || '').trim()) || '<span class="tw-sub">（没写）</span>'}</td><td class="tw-nowrap">${esc(rfWhen(row.updated_at))}</td></tr>`).join('')
           || `<tr><td colspan="5" class="empty">${query ? '没有找到。' : '还没有同学交心得。'}</td></tr>`) + '</tbody></table></div>');
-      sheets.push({ name: PLAIN ? `第${Number(c.no)}次课` : `案例${c.no}`, rows: [['姓名', '学号', '印象最深', ...c.items.map((it) => it.label), '心得', '字数', '保存时间']]
+      sheets.push({ name: SESSION_PLAIN ? `第${Number(c.no)}次课` : `案例${c.no}`, rows: [['姓名', '学号', '印象最深', ...c.items.map((it) => it.label), '心得', '字数', '保存时间']]
         .concat(list.map((row) => [nameOf(row.sid), insPrivacy.on ? '••••' : String(row.sid), label.get(row.pick) || '', ...c.items.map((it) => { const lv = LV.find((x) => x.v === Number((row.marks || {})[it.id])); return lv ? lv.name : ''; }),
           String(row.body || '').trim(), Array.from(String(row.body || '').trim()).length, rfWhen(row.updated_at)])), widths: [12, 16, 26, ...c.items.map(() => 14), 60, 8, 14] });
     });
-    if (!cases.length) I.empty(grid, PLAIN ? '这个课堂不设课后心得（期中经营模拟不设）。' : '这个课堂没有课后心得（期中考查作业的课堂不设）。');
+    if (!cases.length) I.empty(grid, SESSION_PLAIN ? '这个课堂不设课后心得（期中经营模拟不设）。' : '这个课堂没有课后心得（期中考查作业的课堂不设）。');
     rfState.export = { name: room.name, sheets };
   }
   function addReflectStyle() {

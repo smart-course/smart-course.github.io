@@ -551,6 +551,7 @@
     let backend = null;
     try { backend = window.ClassLive.create(config); } catch (error) { console.warn('[猜词大屏]', error.message); return; }
     const unit = config.unit || window.ClassLive.unitOf();
+    const PLAIN = Boolean(config.plain);
     const POINTS = (window.ClassLive.WORDGAME || {}).points || 10;
     addStyle(true);
     let room = null;
@@ -597,7 +598,7 @@
       box.classList.add('wgx-live');
       box.innerHTML = '<div class="wgx-t-bar"><button type="button" class="wgx-t-open" data-wgx-open>🎮 打开猜词大屏</button><span class="wgx-t-state" data-wgx-tstate role="status">正在连接……</span></div>'
         + '<details class="wgx-tip"><summary>怎么玩</summary><p class="wgx-t-note">打开以后，学生页弹出“加入／不加入”；加入的同学投票抽 1 人还是抽 2 人上台，按票多的一边抽（一样多时老师选）。抽 1 人时，抽中的同学在自己的页面上选搭档，老师也可以代选。'
-        + `上台前可以调换描述人和猜词人、换人、选 1—5 分钟和词组。额外小游戏，不计入本课时间和每次课的分值；第二组起不再投票，点“下一组”按第一组的结果自动抽人（今天上过台的不再抽到），词组自动换下一组；今天得分第一的一组每人加 ${POINTS} 修为（在大屏得分榜上发）。</p></details>`;
+        + `上台前可以调换描述人和猜词人、换人、选 1—5 分钟和词组。额外小游戏，不计入本课时间和每次课的分值；第二组起不再投票，点“下一组”按第一组的结果自动抽人（今天上过台的不再抽到），词组自动换下一组；${PLAIN ? '可在大屏查看本堂各组得分榜。' : `今天得分第一的一组每人加 ${POINTS} 修为（在大屏得分榜上发）。`}</p></details>`;
       box.querySelector('[data-wgx-open]').addEventListener('click', (event) => { event.stopPropagation(); openStage(); });
       return box;
     });
@@ -910,13 +911,13 @@
         return {
           sig: `board:${JSON.stringify(list)}:${msg}:${busy}`,
           kicker: '猜词游戏 · 得分榜（本课堂今天）',
-          info: `每轮得分记在后台；今天得分第一的一组每人可加 ${POINTS} 修为`,
+          info: PLAIN ? '每轮得分实时记录在本课堂得分榜' : `每轮得分记在后台；今天得分第一的一组每人可加 ${POINTS} 修为`,
           html: list.length ? `<div class="wgx-board"><table><thead><tr><th>名次</th><th>第几轮</th><th>描述人／猜词人</th><th>词组</th><th>得分</th></tr></thead><tbody>${
             list.map((b, i) => `<tr class="${top > 0 && Number(b.score) === top ? 'is-top' : ''}"><td>${i + 1}</td><td>第 ${esc(b.no)} 轮</td><td>${esc((b.names || []).join('／'))}</td><td>${esc(b.group || '')}</td><td>${esc(b.score)}</td></tr>`).join('')}</tbody></table></div>`
             : '<p class="wgx-sub">今天还没有结束的轮次。</p>',
           acts: [
-            list.length ? { ...settleAct(), kind: 'is-good' } : null,
-            list.length ? { id: 'unaward', label: '撤销加修为', run: () => award(true) } : null,
+            !PLAIN && list.length ? { ...settleAct(), kind: 'is-good' } : null,
+            !PLAIN && list.length ? { id: 'unaward', label: '撤销加修为', run: () => award(true) } : null,
             nextAct(),
             { id: 'clear', label: '清空今天的记录', kind: 'is-red', run: clearToday },
             { id: 'close', label: '收起', run: closeStage },
@@ -933,11 +934,12 @@
           kicker: '猜词游戏',
           info: '',
           html: '<div class="wgx-rules"><h2 class="wgx-h">猜词游戏</h2><ol><li>学生在自己的页面上选择加入或不加入。</li><li>加入的同学投票：抽 1 人上台（抽中的同学自己选搭档）还是抽 2 人上台。</li><li>第二组起不再投票：点“下一组”按第一组的投票结果自动抽人，今天上过台的同学不再抽到，词组自动换下一组。</li>'
-            + '<li>一人面对大屏描述、一人背对大屏猜，描述时不能说出词里的任何一个字；猜对一个得 1 分。</li><li>今天得分第一的一组每人加修为（额外小游戏，不计入本课分值）。</li></ol></div>',
+            + '<li>一人面对大屏描述、一人背对大屏猜，描述时不能说出词里的任何一个字；猜对一个得 1 分。</li>'
+            + (PLAIN ? '<li>今天得分最高的一组荣登本堂猜词荣誉榜（额外小游戏，不计入本课分值）。</li>' : '<li>今天得分第一的一组每人加修为（额外小游戏，不计入本课分值）。</li>') + '</ol></div>',
           acts: [
             { id: 'open', label: '开始：请同学加入 ▶', kind: 'is-go', run: async () => { await run('open', {}); view = 'live'; paint(true); } },
             { id: 'board', label: '看得分榜', run: () => { view = 'board'; msg = ''; paint(true); } },
-            res && res.board && res.board.length ? settleAct() : null,
+            !PLAIN && res && res.board && res.board.length ? settleAct() : null,
             { id: 'close', label: '收起', run: closeStage },
           ],
         };
@@ -1151,7 +1153,7 @@
       return { id: 'next', label: '下一组 ▶', kind: 'is-go', keys: m ? `自动抽 ${m} 人、换下一组词` : '', run: nextRound };
     };
     async function clearToday() {
-      const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '猜词游戏 · 清空记录', title: '清空本课堂今天的猜词记录？', tone: 'danger', icon: 'trash', items: [{ kind: 'warn', head: '将清空今日各轮记录', body: '今天各轮的加入、投票和得分榜记录都会清空。' }, { kind: 'safe', head: '已发修为不受影响', body: '已经加过的修为会保留；如需撤回，请先点“撤销加修为”。' }], cancelText: '先不清空', okText: '确认清空', okIcon: 'trash' }) : window.confirm('清空本课堂今天的猜词记录（各轮的加入、投票、得分）？已经加的修为不受影响，要撤销请先点“撤销加修为”。');
+      const ok = window.ClassLive && window.ClassLive.confirm ? await window.ClassLive.confirm({ eyebrow: '猜词游戏 · 清空记录', title: '清空本课堂今天的猜词记录？', tone: 'danger', icon: 'trash', items: [{ kind: 'warn', head: '将清空今日各轮记录', body: '今天各轮的加入、投票和得分榜记录都会清空。' }, ...(PLAIN ? [] : [{ kind: 'safe', head: '已发修为不受影响', body: '已经加过的修为会保留；如需撤回，请先点“撤销加修为”。' }])], cancelText: '先不清空', okText: '确认清空', okIcon: 'trash' }) : window.confirm(PLAIN ? '清空本课堂今天的猜词记录（各轮的加入、投票、得分）？' : '清空本课堂今天的猜词记录（各轮的加入、投票、得分）？已经加的修为不受影响，要撤销请先点“撤销加修为”。');
       if (!ok) return;
       await run('clear', {});
       view = 'live';

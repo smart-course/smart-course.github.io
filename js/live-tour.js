@@ -14,7 +14,8 @@
   const config = window.CLASS_LIVE_CONFIG || {};
   if (config.provider === 'off') return;
 
-  const isGrad = config.kind === 'session-html' || /\/(?:fin-markets|fin-ethics)\//i.test(path);
+  const isSessionGrad = config.kind === 'session-html' || /\/(?:fin-markets|fin-ethics)\//i.test(path);
+  const isGrad = isSessionGrad || Boolean(config.plain);
   const STORAGE_KEY = `classlive-tour-seen:v1:${isGrad ? 'grad' : 'undergrad'}`;
   const isSeen = () => { try { return localStorage.getItem(STORAGE_KEY) === '1'; } catch (e) { return false; } };
   const markSeen = () => { try { localStorage.setItem(STORAGE_KEY, '1'); } catch (e) { /* 忽略无痕模式 */ } };
@@ -357,7 +358,9 @@
         badge: '互动弹幕',
         title: '怎么发弹幕与趣味表情包',
         desc: '在输入框写一句话（最多 40 字）点「发送」，弹幕就会实时飘上教室大屏幕与全班交流；点击右上角「表情」按钮，还可以一键发送动图表情包活跃气氛！',
-        why: '即使大屏开启匿名模式，老师后台仍能看到发送人，请文明发言；高质量观点弹幕被老师点赞还能额外收获修为。',
+        why: hasRealm
+          ? '即使大屏开启匿名模式，老师后台仍能看到发送人，请文明发言；高质量观点弹幕被老师点赞还能额外收获修为。'
+          : '即使大屏开启匿名模式，老师后台仍能看到发送人，请文明发言。',
         panelState: 'open',
         prepare() { scrollPanelTo(panel.querySelector('.clp-dm-wrap')); },
         target: () => panel.querySelector('.clp-dm-wrap'),
@@ -411,7 +414,7 @@
         id: 'question',
         badge: '随堂作答',
         title: '每题下方点「递交」，还能写「我的备注」',
-        desc: isGrad
+        desc: isSessionGrad
           ? '选好或写好答案后，点击题目下方的「递交」即可提交给老师（递交后不能修改），提交时间会实时显示在按钮旁。'
           : '选好或写好答案后，点击「递交」即可锁定提交给老师；点「⤢ 全屏」可一题一屏专注作答；展开「我的备注」还能随手记下自己的理解或课堂讲评要点。',
         why: hasRealm
