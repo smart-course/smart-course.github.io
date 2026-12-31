@@ -182,11 +182,90 @@
     presence: { room: '', map: new Map() },   // 本课堂学生最近一次报到在线的时间（ck_presence，学号→毫秒）
   };
 
+  // ---------------- 工作台首页（前置页）与自定义“其它项目”板块名 ----------------
+  let campusShareState = null;
+  let campusSqlMissing = false;
+  let quidDialog = null;
+  let starTreeShareState = null;
+  let starTreeSqlMissing = false;
+  let starTreeDialog = null;
+  const DEFAULT_PROJECTS_TITLE = '其它项目';
+  const PROJECTS_TITLE_KEY = 'projects-title';
+  const TAB_VIEW_KEY = 'teacher:view';
+  const getTabView = () => { try { return sessionStorage.getItem(TAB_VIEW_KEY) || ''; } catch (error) { return ''; } };
+  const setTabView = (view) => {
+    try {
+      if (view) sessionStorage.setItem(TAB_VIEW_KEY, view);
+      else sessionStorage.removeItem(TAB_VIEW_KEY);
+    } catch (error) { /* 忽略 */ }
+  };
+  const setPortalMode = (on) => document.body.classList.toggle('is-portal', Boolean(on));
+  const getProjectsTitle = () => {
+    const saved = String(store.get(PROJECTS_TITLE_KEY) || '').trim();
+    return saved ? saved.slice(0, 20) : DEFAULT_PROJECTS_TITLE;
+  };
+  function paintProjectsTitle() {
+    const title = getProjectsTitle();
+    $$('[data-projects-title]').forEach((el) => { el.textContent = title; });
+    if ($('[data-top-projects]')) $('[data-top-projects]').title = `打开${title}`;
+    if ($('[data-projects-picker]') && !$('[data-projects-picker]').hidden) {
+      $('[data-course-title]').textContent = title;
+      document.title = `教师工作台 · ${title}`;
+    }
+  }
+  async function syncPortalSettings() {
+    if (!backend) return;
+    try {
+      const rows = await backend.fetchAll('teachersettings', {});
+      const portal = (Array.isArray(rows) ? rows : []).find((r) => r && r.key === 'portal');
+      const remoteTitle = portal && portal.value && typeof portal.value.projects_title === 'string'
+        ? portal.value.projects_title.trim().slice(0, 20)
+        : '';
+      if (remoteTitle) {
+        store.set(PROJECTS_TITLE_KEY, remoteTitle);
+        paintProjectsTitle();
+      }
+    } catch (error) { /* 离线或未配置时用本机存储即可 */ }
+  }
+  async function promptRenameProjects() {
+    const current = getProjectsTitle();
+    const typed = window.ClassLive && window.ClassLive.prompt
+      ? await window.ClassLive.prompt({
+        eyebrow: '工作台板块设置',
+        title: '修改板块名称',
+        tone: 'teal',
+        icon: 'info',
+        message: '可自定义该卡片与板块的名称（1—20 个字；留空则恢复为默认“其它项目”）：',
+        inputLabel: '板块名称',
+        value: current,
+        maxLength: 20,
+        placeholder: '例如：其它项目 / 互动项目 / 数字作品',
+        cancelText: '取消',
+        okText: '保存名称',
+      })
+      : window.prompt('请输入板块名称（留空恢复默认“其它项目”）：', current);
+    if (typed === null || typed === undefined) return;
+    const next = String(typed).trim().slice(0, 20) || DEFAULT_PROJECTS_TITLE;
+    store.set(PROJECTS_TITLE_KEY, next);
+    paintProjectsTitle();
+    setLive(`板块名称已更新为“${next}”`);
+    if (backend) {
+      backend.rpc('ck_save_teacher_setting', { p_key: 'portal', p_value: { projects_title: next } })
+        .catch(() => { /* 云端尚未执行新增 portal 键的 SQL 时本机已生效 */ });
+    }
+  }
+  paintProjectsTitle();
+
   // ---------------- 登录 ----------------
   const showLogin = (message) => {
+    setPortalMode(false);
     $('[data-login]').hidden = false;
     $('[data-app]').hidden = true;
+    if ($('[data-portal]')) $('[data-portal]').hidden = true;
+    if ($('[data-projects-picker]')) $('[data-projects-picker]').hidden = true;
     $('[data-course-picker]').hidden = true;
+    $('[data-class-picker]').hidden = true;
+    if ($('[data-nav]')) $('[data-nav]').hidden = true;
     $('[data-when-login]').hidden = true;
     const brand = $('[data-brand-home]') || $('.tw-brand');
     if (brand) { delete brand.dataset.brandReady; brand.removeAttribute('role'); brand.removeAttribute('tabindex'); }
@@ -224,6 +303,7 @@
       if (!session || session.anonymous) throw new Error('not-teacher');
       form.password.value = '';
       store.set(LOGIN_FAILS, '[]');
+      setTabView('portal');
       logTeacherEntry('密码登录', true);
       enterApp(session);
     } catch (problem) {
@@ -272,24 +352,43 @@
     syncRefKeys();   // 知识图谱、理论知识点总结各章的钥匙（2026-12-17 阶段 396）：几门课一起同步，不等它
     syncCampusKeysAndShare();   // 华政双校区数字校园与松江魁地奇分片钥匙及分享状态（2026-12-24 阶段 433）：后台异步同步，不等它
     syncStarTreeKeysAndShare();   // 星夜圣诞树加密分片钥匙及安全分享状态（2026-12-24 阶段 434）：后台异步同步，不等它
-    let wantCoursePick = false;
+    syncPortalSettings();   // 工作台首页自定义板块名称（2026-12-31 阶段 447）：后台异步同步
+    paintProjectsTitle();
+    let wantPick = '';
+    let hasMemoParam = false;
     try {
       const qs = new URLSearchParams(location.search);
-      if (qs.get('pick') === 'course') {
-        wantCoursePick = true;
+      hasMemoParam = qs.get('memo') === '1';
+      const p = qs.get('pick') || '';
+      if (['portal', 'course', 'projects'].includes(p)) {
+        wantPick = p;
         qs.delete('pick');
         const tail = qs.toString();
         history.replaceState(null, '', location.pathname + (tail ? '?' + tail : '') + location.hash);
       }
     } catch (error) { /* 忽略 */ }
-    if (mustPick || wantCoursePick) { showPicker(); return; }
-    await enterClass();
+    let hasPickClass = false;
+    try { hasPickClass = sessionStorage.getItem('teacher:pick-class') === '1'; } catch (error) { /* 忽略 */ }
+    if (wantPick === 'portal') { showPortal(); return; }
+    if (wantPick === 'projects') { showProjects(); return; }
+    if (wantPick === 'course') { showPicker(); return; }
+    if (hasPickClass && !mustPick) { await enterClass(); return; }
+    const tabView = getTabView();
+    if (tabView === 'course') { showPicker(); return; }
+    if (tabView === 'projects') { showProjects(); return; }
+    if ((tabView === 'class' || tabView === 'app') && !mustPick) { await enterClass(); return; }
+    if (hasMemoParam && !mustPick) { await enterClass(); return; }
+    showPortal();
   }
 
   async function openApp() {
     // 换班（2026-11-29）：记一个新序号，马上清掉上一个班的修为结果——上一个班还在算的结算看到序号变了就作废（见 refreshRealms）
     classGen += 1;
     realmResult = null;
+    setPortalMode(false);
+    setTabView('app');
+    if ($('[data-portal]')) $('[data-portal]').hidden = true;
+    if ($('[data-projects-picker]')) $('[data-projects-picker]').hidden = true;
     $('[data-course-picker]').hidden = true;
     $('[data-class-picker]').hidden = true;
     $('[data-app]').hidden = false;
@@ -413,12 +512,88 @@
       paintSwitch(label, isClosed, true, note);
     });
   }
+  function paintPortalProjects() {
+    const factsBox = $('[data-portal-projects-facts]');
+    if (!factsBox) return;
+    const stOn = starTreeShareState ? Boolean(starTreeShareState.enabled) : true;
+    const cpOn = campusShareState ? Boolean(campusShareState.enabled) : true;
+    const roomsCnt = campusShareState ? (Number(campusShareState.active_rooms) || 0) : 0;
+    factsBox.innerHTML = `<span class="${stOn ? 'is-on' : ''}">星夜圣诞树 · ${stOn ? '分享中' : '已暂停'}</span>`
+      + `<span class="${cpOn ? 'is-on' : ''}">华政数字校园 · ${cpOn ? `分享中${roomsCnt ? `（${roomsCnt}房）` : ''}` : '已暂停'}</span>`;
+  }
+  function showPortal() {
+    $('[data-app]').hidden = true;
+    $('[data-class-picker]').hidden = true;
+    $('[data-course-picker]').hidden = true;
+    if ($('[data-projects-picker]')) $('[data-projects-picker]').hidden = true;
+    if ($('[data-portal]')) $('[data-portal]').hidden = false;
+    setPortalMode(true);
+    setTabView('portal');
+    paintProjectsTitle();
+    $('[data-course-title]').textContent = '工作台首页';
+    document.title = '教师工作台';
+    updateNav('portal');
+    if (!state.started) setLive('工作台首页');
+    const countBadge = $('[data-portal-courses-count]');
+    if (countBadge) countBadge.textContent = `${DATA.courses.length} 门课程`;
+    const factsEl = $('[data-portal-courses-facts]');
+    if (factsEl) {
+      const groups = [];
+      DATA.courses.forEach((item) => {
+        const name = pickOf(item).group || '课程';
+        let g = groups.find((entry) => entry.name === name);
+        if (!g) groups.push(g = { name, n: 0 });
+        g.n += 1;
+      });
+      const chips = groups.map((g) => `<span>${esc(g.name)} ${g.n} 门</span>`);
+      if (!mustPick && course && course.title) chips.push(`<span>上次：${esc(course.title)}</span>`);
+      factsEl.innerHTML = chips.join('');
+    }
+    paintPortalProjects();
+    const liveEl = $('[data-portal-courses-live]');
+    if (liveEl) {
+      Promise.allSettled(DATA.courses.map((item) => backend.fetchAll('classrooms', { course: item.slug })))
+        .then((results) => {
+          let openTotal = 0;
+          let okAny = false;
+          results.forEach((res) => {
+            if (res.status === 'fulfilled' && Array.isArray(res.value)) {
+              okAny = true;
+              openTotal += res.value.filter((room) => room.is_current).length;
+            }
+          });
+          if (!okAny) { liveEl.textContent = '点击进入选择课程'; liveEl.classList.remove('is-on'); return; }
+          liveEl.textContent = openTotal ? `全站 ${openTotal} 个课堂开放中` : `${DATA.courses.length} 门课程就绪`;
+          liveEl.classList.toggle('is-on', openTotal > 0);
+        });
+    }
+  }
+  function showProjects() {
+    $('[data-app]').hidden = true;
+    $('[data-class-picker]').hidden = true;
+    $('[data-course-picker]').hidden = true;
+    if ($('[data-portal]')) $('[data-portal]').hidden = true;
+    if ($('[data-projects-picker]')) $('[data-projects-picker]').hidden = false;
+    setPortalMode(false);
+    setTabView('projects');
+    const title = getProjectsTitle();
+    paintProjectsTitle();
+    $('[data-course-title]').textContent = title;
+    document.title = `教师工作台 · ${title}`;
+    updateNav('projects');
+    if (!state.started) setLive(title);
+    renderProjects();
+  }
   function showPicker() {
     $('[data-app]').hidden = true;
     $('[data-class-picker]').hidden = true;
+    if ($('[data-portal]')) $('[data-portal]').hidden = true;
+    if ($('[data-projects-picker]')) $('[data-projects-picker]').hidden = true;
     $('[data-course-picker]').hidden = false;
-    $('[data-course-title]').textContent = '请选择课程';
-    document.title = '教师工作台';
+    setPortalMode(false);
+    setTabView('course');
+    $('[data-course-title]').textContent = '课程建设 · 选择课程';
+    document.title = '教师工作台 · 课程建设';
     updateNav('course');
     if (!state.started) setLive('请选择课程');
     const list = $('[data-course-list]');
@@ -472,11 +647,11 @@
     stopWatching();
     if (!mustPick && button.dataset.course === course.slug) { showClassPicker(); return; }
     store.set('course', button.dataset.course);
+    setTabView('class');
     try { sessionStorage.setItem('teacher:pick-class', '1'); } catch (error) { /* 忽略 */ }
     location.reload();
   });
-  function goCoursePicker() {
-    if (!$('[data-login]').hidden) return;
+  function closeOverlaysAndCleanUrl() {
     if (window.ClassLivePlanner && typeof window.ClassLivePlanner.close === 'function') window.ClassLivePlanner.close();
     if (window.ClassLiveMemo && typeof window.ClassLiveMemo.close === 'function') window.ClassLiveMemo.close();
     try {
@@ -487,18 +662,55 @@
         history.replaceState(null, '', location.pathname + (tail ? '?' + tail : '') + location.hash);
       }
     } catch (error) { /* 忽略 */ }
+  }
+  function goPortal() {
+    if (!$('[data-login]').hidden) return;
+    closeOverlaysAndCleanUrl();
+    stopWatching();
+    showPortal();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function goProjects() {
+    if (!$('[data-login]').hidden) return;
+    closeOverlaysAndCleanUrl();
+    stopWatching();
+    showProjects();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function goCoursePicker() {
+    if (!$('[data-login]').hidden) return;
+    closeOverlaysAndCleanUrl();
     stopWatching();
     showPicker();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   $('[data-switch-course]').addEventListener('click', goCoursePicker);
+  if ($('[data-go-portal]')) $('[data-go-portal]').addEventListener('click', goPortal);
+  if ($('[data-switch-projects]')) $('[data-switch-projects]').addEventListener('click', goProjects);
+  if ($('[data-top-projects]')) $('[data-top-projects]').addEventListener('click', goProjects);
+  if ($('[data-portal]')) {
+    $('[data-portal]').addEventListener('click', (event) => {
+      if (event.target.closest('[data-projects-rename]')) return;
+      const goBtn = event.target.closest('[data-portal-go]');
+      if (!goBtn) return;
+      if (goBtn.dataset.portalGo === 'projects') goProjects();
+      else goCoursePicker();
+    });
+  }
+  document.addEventListener('click', (event) => {
+    const renameBtn = event.target.closest('[data-projects-rename]');
+    if (!renameBtn) return;
+    event.preventDefault();
+    event.stopPropagation();
+    promptRenameProjects();
+  });
   const brandHome = $('[data-brand-home]') || $('.tw-brand');
   if (brandHome) {
-    brandHome.addEventListener('click', goCoursePicker);
+    brandHome.addEventListener('click', goPortal);
     brandHome.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        goCoursePicker();
+        goPortal();
       }
     });
   }
@@ -534,7 +746,11 @@
   }
   const sameClass = (room, klass) => String(room.class_id || '') === String((klass && klass.id) || '');
   async function showClassPicker(notice) {
+    setPortalMode(false);
+    setTabView('class');
     $('[data-app]').hidden = true;
+    if ($('[data-portal]')) $('[data-portal]').hidden = true;
+    if ($('[data-projects-picker]')) $('[data-projects-picker]').hidden = true;
     $('[data-course-picker]').hidden = true;
     $('[data-class-picker]').hidden = false;
     updateNav('class');
@@ -758,28 +974,45 @@
     await showClassPicker(failed.length ? `部分课堂没有归入：${failed.join('；')}` : `已归入“${target.name}”。`);
   });
   $('[data-switch-class]').addEventListener('click', () => { stopWatching(); showClassPicker(); });
-  // ---------------- 顶部导航栏：课程 › 班级 › 课堂，右侧跳到各栏目 ----------------
-  // level：'course' 正在选课程，'class' 正在选班级，省略 = 已进入某个班级
+  // ---------------- 顶部导航栏：工作台首页 › 课程／板块 › 班级 › 课堂，右侧跳到各栏目 ----------------
+  // level：'portal' 首页，'projects' 其它项目板块，'course' 正在选课程，'class' 正在选班级，省略 = 已进入某个班级
   function updateNav(level) {
+    const nav = $('[data-nav]');
+    if ($('[data-top-projects]')) $('[data-top-projects]').setAttribute('aria-pressed', level === 'projects' ? 'true' : 'false');
+    if (level === 'portal') {
+      if (nav) nav.hidden = true;
+      return;
+    }
+    if (nav) nav.hidden = false;
+    const inProjects = level === 'projects';
+    const inCourse = level === 'course';
     const inApp = !level && !$('[data-app]').hidden && state.klass;
-    $('[data-nav-course]').textContent = mustPick || level === 'course' ? '选择课程' : course.title;
-    $('[data-nav-class-item]').hidden = mustPick || level === 'course';
+    if ($('[data-nav-projects-item]')) $('[data-nav-projects-item]').hidden = !inProjects;
+    if ($('[data-nav-course-item]')) $('[data-nav-course-item]').hidden = inProjects;
+    $('[data-nav-course]').textContent = mustPick || inCourse ? '课程建设 · 选择课程' : course.title;
+    $('[data-nav-class-item]').hidden = mustPick || inCourse || inProjects;
     $('[data-nav-class]').textContent = state.klass && level !== 'class' ? state.klass.name : '选择班级';
     $('[data-nav-room-item]').hidden = !(inApp && state.room);
     $('[data-nav-room]').textContent = state.room ? (window.ClassJoinCode && window.ClassJoinCode.isNew(state.klass) ? state.room.name : `${state.room.name}（${state.room.code}）`) : '';
-    // 右侧：切换班级（已进入某个班级时）、切换课程（不止一门课时）
     const links = $('[data-nav-links]');
     const classButton = links.querySelector('[data-nav-switch="class"]');
     const courseButton = links.querySelector('[data-nav-switch="course"]');
+    const projButton = links.querySelector('[data-nav-switch="projects"]');
+    const portalButton = links.querySelector('[data-nav-switch="portal"]');
     classButton.hidden = !inApp;
-    courseButton.hidden = level === 'course' || DATA.courses.length < 2;
-    links.hidden = classButton.hidden && courseButton.hidden;
+    courseButton.hidden = inCourse || (DATA.courses.length < 2 && !inProjects);
+    courseButton.textContent = inProjects ? '课程建设' : '切换课程';
+    if (projButton) projButton.hidden = inProjects;
+    if (portalButton) portalButton.hidden = false;
+    links.hidden = [classButton, courseButton, projButton, portalButton].every((b) => !b || b.hidden);
   }
   $('[data-nav-room-jump]').addEventListener('click', () => $('[data-room-list]').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   $('[data-nav-links]').addEventListener('click', (event) => {
     const button = event.target.closest('[data-nav-switch]');
     if (!button) return;
     if (button.dataset.navSwitch === 'class') { stopWatching(); showClassPicker(); }
+    else if (button.dataset.navSwitch === 'projects') goProjects();
+    else if (button.dataset.navSwitch === 'portal') goPortal();
     else goCoursePicker();
   });
 
@@ -6746,7 +6979,24 @@
     //   （live-memo.js 接管点击：再点一次回到同一个标签页）
     cards.push(`<a class="tw-kit-card tw-hub-card is-memo"${toneAttr} href="${esc(location.pathname)}?memo=1" target="classlive-memo" data-memo-open title="在新标签页打开云间笔记"><span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.memo)}</span>`
       + `${middle('教师工具', '云间笔记', '记 prompt、备忘和备课笔记，连着课表、日程和校历', true)}<span class="tw-kit-acts"><span class="tw-kit-num" data-memo-summary></span></span></a>`);
-    // 2026-12-24 阶段 434：星夜圣诞树升级同款安全分享控制（动态令牌、一键暂停、更换链接、有效期与可选访问口令）
+    host.innerHTML = cards.join('');
+    host.hidden = !cards.length;
+    band.hidden = !cards.length;   // 一个入口都没有时整条带子不显示
+    if (tone) band.setAttribute('data-tone', tone); else band.removeAttribute('data-tone');
+    if (window.ClassLiveMemo) window.ClassLiveMemo.paintSummary();
+  }
+
+  // 2026-12-31 阶段 447：星夜圣诞树与华政数字校园·魁地奇迁入独立可改名板块（默认“其它项目”）
+  function renderProjects() {
+    paintPortalProjects();
+    const host = $('[data-projects-list]');
+    if (!host) return;
+    const icon = (body, size = 24) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    const shareIco = '<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="m8.3 13.3 7.4 4.4M15.7 6.3l-7.4 4.4"/></svg>';
+    const secIco = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.3 5 6v5.4c0 4.3 3 7.9 7 9.4 4-1.5 7-5.1 7-9.4V6z"/><path d="m9.2 12 1.9 1.9 3.8-3.8"/></svg>';
+    const cards = [];
+
+    // 1. 星夜圣诞树
     {
       const stSh = starTreeShareState;
       const stOn = stSh ? Boolean(stSh.enabled) : true;
@@ -6754,23 +7004,27 @@
         ? '<span class="tw-quid-pill is-off">待执行 SQL</span>'
         : `<span class="tw-quid-pill ${stOn ? 'is-on' : 'is-off'}"><i aria-hidden="true"></i>${stOn ? '分享中' : '已停分享'}</span>`;
       const stSub = starTreeSqlMissing
-        ? '请先执行本次星夜圣诞树增量数据库脚本以启用安全分享控制'
+        ? '请先执行星夜圣诞树增量数据库脚本以启用安全分享控制。'
         : (stOn
-          ? `3D 手势与触控粒子圣诞树${stSh && stSh.passcode ? '（已设访问口令）' : ''}，可复制链接分享或随时关停换链`
-          : '对外分享已暂停（外部链接已阻断）；老师本人点击卡片仍可直接进入');
-      cards.push(`<div class="tw-kit-card tw-hub-card is-tree is-startree"${toneAttr}><a class="tw-kit-open" href="/lingtian/star-tree/" target="_blank" rel="noopener" title="在新标签页打开星夜圣诞树（教师本人直通）">`
-        + `<span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.starTree)}</span>`
-        + `<span class="tw-kit-body"><small>教师工具 ${stBadge}</small><strong>星夜圣诞树<em aria-hidden="true">↗</em></strong>`
-        + `<span class="tw-kit-sub tw-hub-sub" title="${esc(stSub)}">${esc(stSub)}</span></span></a>`
-        + `<span class="tw-kit-acts tw-hub-acts is-top-right tw-quid-acts">`
-        + `<button type="button" class="tw-hub-btn tw-kit-copy" data-tree-copy title="复制星夜圣诞树动态安全分享链接">`
-        + `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="m8.3 13.3 7.4 4.4M15.7 6.3l-7.4 4.4"/></svg>`
-        + `<span data-tree-copy-txt>分享链接</span></button>`
-        + `<button type="button" class="tw-hub-btn tw-quid-gear" data-tree-manage title="分享安全设置：随时停止分享、更换新链接、设置有效期与访问口令">`
-        + `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.3 5 6v5.4c0 4.3 3 7.9 7 9.4 4-1.5 7-5.1 7-9.4V6z"/><path d="m9.2 12 1.9 1.9 3.8-3.8"/></svg>`
-        + `<span>安全</span></button></span></div>`);
+          ? `3D 手势与触控粒子圣诞树${stSh && stSh.passcode ? '（已设访问口令）' : ''}，支持复制动态安全链接对外分享，或随时一键暂停分享、作废旧链接。`
+          : '对外分享已暂停（外部链接已阻断）；老师本人点击卡片仍可随时直接进入体验。');
+      cards.push(`<article class="tw-proj-card is-startree" data-tone="rust">`
+        + `<div class="tw-proj-top">`
+        + `<span class="tw-proj-ico" aria-hidden="true">${icon(HUB_ICONS.starTree)}</span>`
+        + `<div class="tw-proj-acts">`
+        + `<button type="button" class="tw-proj-btn tw-kit-copy" data-tree-copy title="复制星夜圣诞树动态安全分享链接">${shareIco}<span data-tree-copy-txt>分享链接</span></button>`
+        + `<button type="button" class="tw-proj-btn tw-quid-gear" data-tree-manage title="分享安全设置：随时停止分享、更换新链接、设置有效期与访问口令">${secIco}<span>安全设置</span></button>`
+        + `</div></div>`
+        + `<a class="tw-proj-open" href="/lingtian/star-tree/" target="_blank" rel="noopener" title="在新标签页打开星夜圣诞树（教师本人直通）">`
+        + `<span class="tw-proj-kicker">三维粒子互动 ${stBadge}</span>`
+        + `<strong class="tw-proj-title">星夜圣诞树<em aria-hidden="true">↗</em></strong>`
+        + `<span class="tw-proj-desc">${esc(stSub)}</span></a>`
+        + `<div class="tw-proj-foot"><span class="tw-hint" style="margin:0;font-size:12.5px;">独立无同源沙箱隔离托管</span>`
+        + `<a class="tw-proj-go" href="/lingtian/star-tree/" target="_blank" rel="noopener">直接打开<b aria-hidden="true">→</b></a></div>`
+        + `</article>`);
     }
-    // 2026-12-24 阶段 433 + 2026-12-26 阶段 437：华东政法大学数字校园与松江魁地奇联机（右上角分享链接/安全设置 + 底部两枚一键开关：控制学生页显示校园 & 校园内是否含魁地奇游戏）
+
+    // 2. 华政数字校园 · 魁地奇
     {
       const sh = campusShareState;
       const isOn = sh ? Boolean(sh.enabled) : true;
@@ -6781,103 +7035,89 @@
         ? '<span class="tw-quid-pill is-off">待执行 SQL</span>'
         : `<span class="tw-quid-pill ${isOn ? 'is-on' : 'is-off'}"><i aria-hidden="true"></i>${isOn ? '分享中' : '已停分享'}${roomsCnt ? ` · ${roomsCnt}房` : ''}</span>`;
       const subText = campusSqlMissing
-        ? '请先执行本次增量数据库脚本以启用联机与开关控制'
+        ? '请先执行数字校园增量数据库脚本以启用联机与学生端开关控制。'
         : (isOn
-          ? `双校区三维校园与魁地奇联机${sh && sh.create_code ? '（已设开房口令）' : ''}，可复制链接邀人同玩或一键控制学生端开关`
-          : '对外分享已暂停（外部链接已阻断）；老师本人直通，下方仍可独立控制学生端显示');
+          ? `松江与长宁双校区三维实景漫游及魁地奇多人联机${sh && sh.create_code ? '（已设开房口令）' : ''}，可复制动态链接邀人同玩，并在下方独立控制学生课程页显示。`
+          : '对外分享已暂停（外部链接已阻断）；老师本人点击卡片直通，下方仍可独立控制学生课程页是否显示数字校园与魁地奇。');
       const stuVisTitle = stuVis
         ? '当前学生「我的课堂」已显示三维数字校园入口；点击一键隐藏并阻断学生访问'
         : '当前学生「我的课堂」已隐藏三维数字校园入口；点击一键对学生开放显示';
       const stuQuidTitle = stuQuid
         ? (stuVis ? '当前学生进入数字校园后可体验魁地奇飞行赛与联机；点击一键关闭魁地奇（仅留纯校园）' : '已设为含魁地奇（当前因学生页隐藏校园暂不生效）；点击一键关闭')
         : (stuVis ? '当前学生数字校园为纯校园版（不含魁地奇）；点击一键在学生数字校园中开放魁地奇游戏' : '当前设为不含魁地奇；点击可提前开启，待学生页显示校园后立即生效');
-      cards.push(`<div class="tw-kit-card tw-hub-card is-tree is-quid"${toneAttr}><a class="tw-kit-open" href="/campus/quidditch/#sky" target="_blank" rel="noopener" title="在新标签页打开华政数字校园 · 魁地奇（教师本人直通）">`
-        + `<span class="tw-kit-ico" aria-hidden="true">${icon(HUB_ICONS.quidditch)}</span>`
-        + `<span class="tw-kit-body"><small>三维校园与联机 ${stateBadge}</small><strong>华政数字校园 · 魁地奇<em aria-hidden="true">↗</em></strong>`
-        + `<span class="tw-kit-sub tw-hub-sub" title="${esc(subText)}">${esc(subText)}</span></span></a>`
-        + `<span class="tw-kit-acts tw-hub-acts is-top-right tw-quid-acts">`
-        + `<button type="button" class="tw-hub-btn tw-kit-copy" data-quid-copy title="复制魁地奇多人联机分享链接">`
-        + `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="m8.3 13.3 7.4 4.4M15.7 6.3l-7.4 4.4"/></svg>`
-        + `<span data-quid-copy-txt>分享链接</span></button>`
-        + `<button type="button" class="tw-hub-btn tw-quid-gear" data-quid-manage title="分享安全设置与学生端数字校园控制">`
-        + `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.3 5 6v5.4c0 4.3 3 7.9 7 9.4 4-1.5 7-5.1 7-9.4V6z"/><path d="m9.2 12 1.9 1.9 3.8-3.8"/></svg>`
-        + `<span>安全</span></button></span>`
+      cards.push(`<article class="tw-proj-card is-quid" data-tone="teal">`
+        + `<div class="tw-proj-top">`
+        + `<span class="tw-proj-ico" aria-hidden="true">${icon(HUB_ICONS.quidditch)}</span>`
+        + `<div class="tw-proj-acts">`
+        + `<button type="button" class="tw-proj-btn tw-kit-copy" data-quid-copy title="复制魁地奇多人联机分享链接">${shareIco}<span data-quid-copy-txt>分享链接</span></button>`
+        + `<button type="button" class="tw-proj-btn tw-quid-gear" data-quid-manage title="分享安全设置与学生端数字校园控制">${secIco}<span>安全设置</span></button>`
+        + `</div></div>`
+        + `<a class="tw-proj-open" href="/campus/quidditch/#sky" target="_blank" rel="noopener" title="在新标签页打开华政数字校园 · 魁地奇（教师本人直通）">`
+        + `<span class="tw-proj-kicker">三维校园与多人联机 ${stateBadge}</span>`
+        + `<strong class="tw-proj-title">华政数字校园 · 魁地奇<em aria-hidden="true">↗</em></strong>`
+        + `<span class="tw-proj-desc">${esc(subText)}</span></a>`
+        + `<div class="tw-proj-foot">`
         + `<span class="tw-quid-stu-bar">`
-        + `<button type="button" class="tw-quid-toggle ${stuVis ? 'is-on' : 'is-off'}" data-campus-stu-toggle aria-pressed="${stuVis}" title="${esc(stuVisTitle)}">`
-        + `<i aria-hidden="true"></i><span>学生页校园：${stuVis ? '显示' : '隐藏'}</span></button>`
-        + `<button type="button" class="tw-quid-toggle ${stuQuid ? 'is-on' : 'is-off'}${stuVis ? '' : ' is-dim'}" data-campus-quid-toggle aria-pressed="${stuQuid}" title="${esc(stuQuidTitle)}">`
-        + `<i aria-hidden="true"></i><span>含魁地奇：${stuQuid ? '开启' : '关闭'}</span></button>`
-        + `</span></div>`);
+        + `<button type="button" class="tw-quid-toggle ${stuVis ? 'is-on' : 'is-off'}" data-campus-stu-toggle aria-pressed="${stuVis}" title="${esc(stuVisTitle)}"><i aria-hidden="true"></i><span>学生页校园：${stuVis ? '显示' : '隐藏'}</span></button>`
+        + `<button type="button" class="tw-quid-toggle ${stuQuid ? 'is-on' : 'is-off'}${stuVis ? '' : ' is-dim'}" data-campus-quid-toggle aria-pressed="${stuQuid}" title="${esc(stuQuidTitle)}"><i aria-hidden="true"></i><span>含魁地奇：${stuQuid ? '开启' : '关闭'}</span></button>`
+        + `</span>`
+        + `<a class="tw-proj-go" href="/campus/quidditch/#sky" target="_blank" rel="noopener">直接打开<b aria-hidden="true">→</b></a>`
+        + `</div></article>`);
     }
     host.innerHTML = cards.join('');
-    host.hidden = !cards.length;
-    band.hidden = !cards.length;   // 一个入口都没有时整条带子不显示
-    if (tone) band.setAttribute('data-tone', tone); else band.removeAttribute('data-tone');
-    if (window.ClassLiveMemo) window.ClassLiveMemo.paintSummary();
+  }
+
+  function handleProjectCardClick(event) {
+    const treeCopyBtn = event.target.closest('[data-tree-copy]');
+    if (treeCopyBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      copyStarTreeShareLink(treeCopyBtn);
+      return true;
+    }
+    const treeManageBtn = event.target.closest('[data-tree-manage]');
+    if (treeManageBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      openStarTreeShareDialog();
+      return true;
+    }
+    const quidCopyBtn = event.target.closest('[data-quid-copy]');
+    if (quidCopyBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      copyQuidditchShareLink(quidCopyBtn);
+      return true;
+    }
+    const quidManageBtn = event.target.closest('[data-quid-manage]');
+    if (quidManageBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      openQuidditchShareDialog();
+      return true;
+    }
+    const stuVisBtn = event.target.closest('[data-campus-stu-toggle]');
+    if (stuVisBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleCampusStudentSetting('student_visible', stuVisBtn);
+      return true;
+    }
+    const stuQuidBtn = event.target.closest('[data-campus-quid-toggle]');
+    if (stuQuidBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleCampusStudentSetting('student_quidditch', stuQuidBtn);
+      return true;
+    }
+    return false;
+  }
+  if ($('[data-projects-list]')) {
+    $('[data-projects-list]').addEventListener('click', handleProjectCardClick);
   }
   if ($('[data-hub]')) {
     $('[data-hub]').addEventListener('click', (event) => {
-      const copyBtn = event.target.closest('[data-copy-hub-link]');
-      if (copyBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-        const rel = copyBtn.getAttribute('data-copy-hub-link') || '/lingtian/star-tree/';
-        let fullUrl = rel;
-        try { fullUrl = new URL(rel, location.origin).href; } catch (_) {}
-        writeClipboardText(fullUrl).catch(() => {});
-        copyBtn.classList.add('is-copied');
-        const labelEl = $('[data-copy-hub-txt]', copyBtn);
-        if (labelEl) labelEl.textContent = '已复制';
-        clearTimeout(copyBtn._copyTimer);
-        copyBtn._copyTimer = setTimeout(() => {
-          if (!copyBtn.isConnected) return;
-          copyBtn.classList.remove('is-copied');
-          if (labelEl) labelEl.textContent = '复制链接';
-        }, 1800);
-        return;
-      }
-      const treeCopyBtn = event.target.closest('[data-tree-copy]');
-      if (treeCopyBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-        copyStarTreeShareLink(treeCopyBtn);
-        return;
-      }
-      const treeManageBtn = event.target.closest('[data-tree-manage]');
-      if (treeManageBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-        openStarTreeShareDialog();
-        return;
-      }
-      const quidCopyBtn = event.target.closest('[data-quid-copy]');
-      if (quidCopyBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-        copyQuidditchShareLink(quidCopyBtn);
-        return;
-      }
-      const quidManageBtn = event.target.closest('[data-quid-manage]');
-      if (quidManageBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-        openQuidditchShareDialog();
-        return;
-      }
-      const stuVisBtn = event.target.closest('[data-campus-stu-toggle]');
-      if (stuVisBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-        toggleCampusStudentSetting('student_visible', stuVisBtn);
-        return;
-      }
-      const stuQuidBtn = event.target.closest('[data-campus-quid-toggle]');
-      if (stuQuidBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-        toggleCampusStudentSetting('student_quidditch', stuQuidBtn);
-        return;
-      }
+      if (handleProjectCardClick(event)) return;
       const lt = event.target.closest('[data-hub-lt]');
       if (!lt || lt.disabled) return;
       const tab = $('[data-tab="lingtian"]');
@@ -7181,10 +7421,6 @@
   }
 
   // ---------------- 华政数字校园与松江魁地奇联机安全分享管理（2026-12-24 阶段 433） ----------------
-  let campusShareState = null;
-  let campusSqlMissing = false;
-  let quidDialog = null;
-
   async function writeClipboardText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(text);
@@ -7219,12 +7455,12 @@
       }
       campusShareState = sh;
       campusSqlMissing = false;
-      renderHub();
+      renderProjects();
     } catch (problem) {
       console.warn('[华政数字校园] 同步钥匙或分享状态未完成：', problem);
       if (missingFunction(problem)) {
         campusSqlMissing = true;
-        renderHub();
+        renderProjects();
       }
     }
   }
@@ -7235,7 +7471,7 @@
     if (sh.status === 'ok') {
       campusShareState = sh;
       campusSqlMissing = false;
-      renderHub();
+      renderProjects();
     }
     return sh;
   }
@@ -7691,10 +7927,6 @@
   }
 
   // ---------------- 星夜圣诞树安全分享管理（2026-12-24 阶段 434） ----------------
-  let starTreeShareState = null;
-  let starTreeSqlMissing = false;
-  let starTreeDialog = null;
-
   function buildStarTreeShareUrl(sh) {
     if (!sh || !sh.token) return '';
     try {
@@ -7715,12 +7947,12 @@
       }
       starTreeShareState = sh;
       starTreeSqlMissing = false;
-      renderHub();
+      renderProjects();
     } catch (problem) {
       console.warn('[星夜圣诞树] 同步钥匙或分享状态未完成：', problem);
       if (missingFunction(problem)) {
         starTreeSqlMissing = true;
-        renderHub();
+        renderProjects();
       }
     }
   }
@@ -7731,7 +7963,7 @@
     if (sh.status === 'ok') {
       starTreeShareState = sh;
       starTreeSqlMissing = false;
-      renderHub();
+      renderProjects();
     }
     return sh;
   }
