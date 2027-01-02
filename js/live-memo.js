@@ -538,6 +538,63 @@
     t: Object.entries((td && td.tomb) || {}).sort((a, b) => (a[0] < b[0] ? -1 : 1)),
   });
 
+  // ---- 访达风格笔记颜色标签（2027-01-02 阶段 449：7 色圆点、多色叠放、自定义颜色含义名称、独立 _colors 云同步） ----
+  const FINDER_COLORS = [
+    { key: 'red',    def: '红色', eg: '核心Prompt / 紧急事项', dot: '#e5483b', bg: '#fdecea', ink: '#a82a20', tint: 'rgba(229, 72, 59, .058)', ring: 'rgba(229, 72, 59, .24)' },
+    { key: 'orange', def: '橙色', eg: '本周备课 / 教学设计',   dot: '#ef871d', bg: '#fef2e2', ink: '#a65609', tint: 'rgba(239, 135, 29, .062)', ring: 'rgba(239, 135, 29, .26)' },
+    { key: 'yellow', def: '黄色', eg: '待核实想法 / 随手备忘', dot: '#e0af14', bg: '#fdf7de', ink: '#8a6604', tint: 'rgba(224, 175, 20, .068)', ring: 'rgba(224, 175, 20, .28)' },
+    { key: 'green',  def: '绿色', eg: '已完成教案 / 课程总结', dot: '#2ea853', bg: '#e8f7ec', ink: '#1b7137', tint: 'rgba(46, 168, 83, .056)',  ring: 'rgba(46, 168, 83, .24)' },
+    { key: 'blue',   def: '蓝色', eg: '科研课题 / 论文写作',   dot: '#2b79ef', bg: '#eaf2fe', ink: '#1c55b0', tint: 'rgba(43, 121, 239, .056)', ring: 'rgba(43, 121, 239, .24)' },
+    { key: 'purple', def: '紫色', eg: '课堂互动 / 游戏灵感',   dot: '#9850db', bg: '#f3ebfc', ink: '#6b2fa6', tint: 'rgba(152, 80, 219, .056)', ring: 'rgba(152, 80, 219, .24)' },
+    { key: 'gray',   def: '灰色', eg: '参考资料 / 历史归档',   dot: '#8c857c', bg: '#f0ece6', ink: '#575049', tint: 'rgba(140, 133, 124, .062)', ring: 'rgba(140, 133, 124, .26)' },
+  ];
+  const COLOR_MAP = Object.fromEntries(FINDER_COLORS.map((c) => [c.key, c]));
+  const cleanColorKey = (k) => (Object.prototype.hasOwnProperty.call(COLOR_MAP, String(k || '')) ? String(k) : '');
+  function cleanColorList(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const raw of list) {
+      const k = cleanColorKey(raw);
+      if (k && !out.includes(k)) out.push(k);
+    }
+    return out;
+  }
+  const cleanColorName = (raw) => String(raw == null ? '' : raw).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 14);
+  function mergeColorsData(a, b) {
+    const names = {};
+    FINDER_COLORS.forEach(({ key, def }) => {
+      const na = a && a.names && typeof a.names[key] === 'object' ? a.names[key] : null;
+      const nb = b && b.names && typeof b.names[key] === 'object' ? b.names[key] : null;
+      const pick = (!na && !nb) ? null : (!na ? nb : !nb ? na : (Number(nb.at) || 0) >= (Number(na.at) || 0) ? nb : na);
+      if (pick) {
+        const v = cleanColorName(pick.v);
+        const at = Number(pick.at) || 0;
+        if (v || at) names[key] = { v: v === def ? '' : v, at };
+      }
+    });
+    const notes = {};
+    const cutoff = Date.now() - 60 * 86400000;
+    const putNotes = (src) => {
+      if (!src || !src.notes || typeof src.notes !== 'object' || Array.isArray(src.notes)) return;
+      Object.entries(src.notes).forEach(([id, rec]) => {
+        if (!/^[A-Za-z0-9_-]{4,40}$/.test(id) || id.startsWith('_')) return;
+        const c = Array.isArray(rec) ? cleanColorList(rec) : cleanColorList(rec && rec.c);
+        const at = Number(rec && rec.at) || 0;
+        if (!c.length && at < cutoff) return;
+        const prev = notes[id];
+        if (!prev || at >= prev.at) notes[id] = { c, at };
+      });
+    };
+    putNotes(a);
+    putNotes(b);
+    const trimmedEntries = Object.entries(notes).sort((x, y) => (y[1].at - x[1].at) || (x[0] < y[0] ? -1 : 1)).slice(0, 3500);
+    return { names, notes: Object.fromEntries(trimmedEntries) };
+  }
+  const colorsCanon = (col) => JSON.stringify({
+    na: Object.entries((col && col.names) || {}).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([k, o]) => [k, cleanColorName(o && o.v), Number(o && o.at) || 0]),
+    no: Object.entries((col && col.notes) || {}).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([id, o]) => [id, cleanColorList(o && o.c), Number(o && o.at) || 0]),
+  });
+
   // 比两份正文是不是一样（键的先后不同也算一样）；m.base 存的就是这个。2026-12-17 加的“第几周”只在有的时候才排进来，笔记的类型（kind）、标签（tags）与核对清单重要性/置顶（pr/pin，阶段 422）只在有的时候接在后面：旧笔记算出来和以前一模一样
   const canon = (blocks, kind, tags) => {
     const t = cleanTags(tags);
@@ -672,11 +729,12 @@
     store: null, memos: new Map(),
     folders: { names: [], ver: 0, dirty: false, removed: [] },
     todos: { items: [], tomb: {}, ver: 0, dirty: false },
+    colors: { names: {}, notes: {}, ver: 0, dirty: false },
     loaded: false, loading: null, since: null,
     cloud: 'wait', cloudNote: '',
     pushing: false, pushTimer: 0, retry: 0, pulling: false, lastPull: 0,
     unwritten: new Set(), writeTimer: 0,
-    ui: { folder: '*all', q: '', memo: '', toc: null, tags: [], tdFilter: 'all', tdTag: '', tdQ: '', tdSort: 'due', tdDoneOpen: false, tdIncPrompt: false },
+    ui: { folder: '*all', q: '', memo: '', toc: null, tags: [], colors: [], tdFilter: 'all', tdTag: '', tdQ: '', tdSort: 'due', tdDoneOpen: false, tdIncPrompt: false },
     plannerDay: null,
     deferred: new Map(),   // 输入法拼写时到的云端新版本，拼完再合
     switching: new Map(),  // 后台说另一台设备的改动更新（superseded）、等这一下输入结束再换成后台那一份的笔记
@@ -898,9 +956,9 @@
     try {
       if (ed.memo && ed.root) syncDom('type');
       const list = Array.from(S.memos.values()).filter((m) => m.dirty || m.op || m.md || S.unwritten.has(m.id)).map(storable);   // 上了锁的写进来的是密文
-      if (!list.length && !S.folders.dirty && !S.todos.dirty) { localStorage.removeItem(backupKey()); return; }
-      let json = JSON.stringify({ at: Date.now(), memos: list, folders: S.folders.dirty ? S.folders : null, todos: S.todos.dirty ? S.todos : null });
-      if (json.length > 4500000 && ed.memo) json = JSON.stringify({ at: Date.now(), memos: list.filter((m) => m.id === ed.memo.id), folders: null, todos: S.todos.dirty ? S.todos : null });
+      if (!list.length && !S.folders.dirty && !S.todos.dirty && !S.colors.dirty) { localStorage.removeItem(backupKey()); return; }
+      let json = JSON.stringify({ at: Date.now(), memos: list, folders: S.folders.dirty ? S.folders : null, todos: S.todos.dirty ? S.todos : null, colors: S.colors.dirty ? S.colors : null });
+      if (json.length > 4500000 && ed.memo) json = JSON.stringify({ at: Date.now(), memos: list.filter((m) => m.id === ed.memo.id), folders: null, todos: S.todos.dirty ? S.todos : null, colors: S.colors.dirty ? S.colors : null });
       localStorage.setItem(backupKey(), json);
     } catch (error) { console.warn('[云间笔记] 关页面前没能备份', error); }
   }
@@ -924,6 +982,11 @@
           const merged = mergeTodosData(S.todos, data.todos);
           S.todos = { items: merged.items, tomb: merged.tomb, ver: Math.max(Number(S.todos.ver) || 0, Number(data.todos.ver) || 0), dirty: true };
           await S.store.setMeta('todos', S.todos);
+        }
+        if (data.colors && data.colors.dirty) {
+          const merged = mergeColorsData(S.colors, data.colors);
+          S.colors = { names: merged.names, notes: merged.notes, ver: Math.max(Number(S.colors.ver) || 0, Number(data.colors.ver) || 0), dirty: true };
+          await S.store.setMeta('colors', S.colors);
         }
       }
       if (left.length) S.aside = true;
@@ -994,9 +1057,9 @@
       S.device = override ? `test-${override}` : deviceId();
       S.store = await openStore(`cloud-memo-${S.key}`);
       const rows = await S.store.all().catch(() => []);
-      (rows || []).forEach((raw) => { if (raw && raw.id && raw.id !== '_todos' && raw.id !== '_folders') S.memos.set(String(raw.id), fixMemo(raw)); });
+      (rows || []).forEach((raw) => { if (raw && raw.id && !String(raw.id).startsWith('_')) S.memos.set(String(raw.id), fixMemo(raw)); });
       // 旧脚本写的（没有 kind 这一项）：这一次整个重读，读好以后都改写一遍，下次打开就不用再整读了
-      const oldRows = (rows || []).filter((raw) => raw && raw.id && !('kind' in raw) && !raw.lock).map((raw) => String(raw.id));
+      const oldRows = (rows || []).filter((raw) => raw && raw.id && !String(raw.id).startsWith('_') && !('kind' in raw) && !raw.lock).map((raw) => String(raw.id));
       S.rewrite = oldRows;
       const f = await S.store.getMeta('folders').catch(() => null);
       if (f && Array.isArray(f.names)) S.folders = { names: f.names.slice(0, 60), ver: Number(f.ver) || 0, dirty: Boolean(f.dirty), removed: f.removed || [] };
@@ -1004,6 +1067,11 @@
       if (td && typeof td === 'object') {
         const cleaned = mergeTodosData(null, td);
         S.todos = { items: cleaned.items, tomb: cleaned.tomb, ver: Number(td.ver) || 0, dirty: Boolean(td.dirty) };
+      }
+      const cl = await S.store.getMeta('colors').catch(() => null);
+      if (cl && typeof cl === 'object') {
+        const cleaned = mergeColorsData(null, cl);
+        S.colors = { names: cleaned.names, notes: cleaned.notes, ver: Number(cl.ver) || 0, dirty: Boolean(cl.dirty) };
       }
       S.since = oldRows.length ? null : (await S.store.getMeta('since').catch(() => null)) || null;
       const ui = await S.store.getMeta('ui').catch(() => null);
@@ -1014,6 +1082,7 @@
           memo: ui.memo || '',
           toc: ui.toc == null ? null : Boolean(ui.toc),
           tags: cleanTags(ui.tags),
+          colors: cleanColorList(ui.colors),
           tdFilter: ['all', 'today', 'upcoming', 'star', 'notes', 'done'].includes(ui.tdFilter) ? ui.tdFilter : 'all',
           tdSort: ['due', 'star', 'new'].includes(ui.tdSort) ? ui.tdSort : 'due',
           tdIncPrompt: Boolean(ui.tdIncPrompt),
@@ -1031,7 +1100,7 @@
   const saveUi = () => {
     if (S.store) {
       S.store.setMeta('ui', {
-        folder: S.ui.folder, memo: S.ui.memo, toc: S.ui.toc, tags: S.ui.tags,
+        folder: S.ui.folder, memo: S.ui.memo, toc: S.ui.toc, tags: S.ui.tags, colors: S.ui.colors,
         tdFilter: S.ui.tdFilter, tdSort: S.ui.tdSort, tdIncPrompt: S.ui.tdIncPrompt,
       }).catch(() => {});
     }
@@ -1055,7 +1124,7 @@
   const exclusive = (fn) => { const run = chain.then(fn, fn); chain = run.catch(() => {}); return run; };
   // 现在就能往云端存的：锁着的没有正文也没有密码，等下次打开再传；后台说要等一会儿的（别人连着输错了密码）到时候再试
   const pushable = (m) => m.dirty && !m.gone && !m.err && !shut(m) && !(m.hold > Date.now());
-  const anyPending = () => Array.from(S.memos.values()).some((m) => (pushable(m) && (m.ver || (m.tags && m.tags.length) || m.blocks.some((b) => b.t === 'hr' || textOf(b).trim()))) || m.op || (m.md && !m.err)) || S.folders.dirty || S.todos.dirty || S.aside;
+  const anyPending = () => Array.from(S.memos.values()).some((m) => (pushable(m) && (m.ver || (m.tags && m.tags.length) || m.blocks.some((b) => b.t === 'hr' || textOf(b).trim()))) || m.op || (m.md && !m.err)) || S.folders.dirty || S.todos.dirty || S.colors.dirty || S.aside;
   async function pull() {
     if (!S.backend || !S.loaded || S.pulling) return;
     S.pulling = true;
@@ -1146,6 +1215,7 @@
       let r = row;
       if (r.id === '_folders') { if (mergeFolders(r)) changed = true; continue; }
       if (r.id === '_todos') { if (mergeRemoteTodos(r)) changed = true; continue; }
+      if (r.id === '_colors') { if (mergeRemoteColors(r)) changed = true; continue; }
       const local = S.memos.get(r.id);
       seenIds.add(r.id);
       if (r.locked && !r.body) {   // 上了锁的：没有正文。正开着、别处又改过的，凭密码去取带正文的那一行，照平常的规矩合
@@ -1231,6 +1301,20 @@
     if (S.store) S.store.setMeta('todos', S.todos).catch(() => {});
     return mCanon !== before;
   }
+  function mergeRemoteColors(r) {
+    if (Number(r.version) <= S.colors.ver && !S.colors.dirty) return false;
+    const rBody = (r && r.body) || {};
+    const before = colorsCanon(S.colors);
+    const merged = S.colors.dirty ? mergeColorsData(S.colors, rBody) : mergeColorsData(null, rBody);
+    const rCanon = colorsCanon(mergeColorsData(null, rBody));
+    const mCanon = colorsCanon(merged);
+    S.colors.names = merged.names;
+    S.colors.notes = merged.notes;
+    S.colors.ver = Math.max(Number(S.colors.ver) || 0, Number(r.version) || 0);
+    S.colors.dirty = S.colors.dirty && mCanon !== rCanon;
+    if (S.store) S.store.setMeta('colors', S.colors).catch(() => {});
+    return mCanon !== before;
+  }
   async function push() {
     if (!S.backend || S.pushQueued || !S.loaded) return;
     S.pushQueued = true;
@@ -1264,6 +1348,7 @@
       }
       if (S.folders.dirty) await pushFolders();
       if (S.todos.dirty) await pushTodos();
+      if (S.colors.dirty) await pushColors();
       if (S.aside) await settleAside();
       S.retry = 0;
       if (S.cloud !== 'ok') setCloud('ok');
@@ -1378,6 +1463,49 @@
     paintFolders();
     if (S.ui.folder === '*todos') { paintList(); paintTodoBoard(); }
     summarySoon();
+  }
+  async function pushColors() {
+    const send = async (at) => one(await S.backend.rpc('ck_memo_save', {
+      p_id: '_colors', p_base: S.colors.ver || 0, p_folder: '', p_title: '', p_pinned: false,
+      p_body: { v: 1, names: S.colors.names, notes: S.colors.notes }, p_edited: at, p_device: S.device, p_snap: false,
+    }));
+    const sentCanon = colorsCanon(S.colors);
+    let res = await send(Date.now());
+    if ((res.status === 'superseded' || res.status === 'conflict') && res.memo) {
+      const rBody = res.memo.body || {};
+      const merged = mergeColorsData(S.colors, rBody);
+      S.colors.names = merged.names;
+      S.colors.notes = merged.notes;
+      S.colors.ver = Number(res.memo.version) || 0;
+      if (colorsCanon(merged) !== colorsCanon(mergeColorsData(null, rBody))) {
+        res = await send(Math.max(Date.now(), (Number(res.memo.edited_at) || 0) + 1));
+      } else {
+        S.colors.dirty = false;
+        await S.store.setMeta('colors', S.colors).catch(() => {});
+        paintFolders();
+        paintList();
+        paintTagBar();
+        paintToolbarColor();
+        return;
+      }
+    }
+    if (res.status === 'ok' && res.replaced && res.replaced.body) {
+      const merged = mergeColorsData(S.colors, res.replaced.body);
+      if (colorsCanon(merged) !== colorsCanon(S.colors)) {
+        S.colors.names = merged.names;
+        S.colors.notes = merged.notes;
+        S.colors.ver = Number(res.memo && res.memo.version) || (S.colors.ver + 1);
+        res = await send(Date.now() + 1);
+      }
+    }
+    if (res.status !== 'ok') throw new Error('颜色标签没有存上');
+    S.colors.ver = Number(res.memo && res.memo.version) || (S.colors.ver + 1);
+    if (colorsCanon(S.colors) === sentCanon || !(res.replaced && res.replaced.body)) S.colors.dirty = false;
+    await S.store.setMeta('colors', S.colors).catch(() => {});
+    paintFolders();
+    paintList();
+    paintTagBar();
+    paintToolbarColor();
   }
   // ---- 两台设备同时改同一篇：以最新改动的版本为准（后台比改动时刻）；只改了置顶、文件夹的一边和另一边合在一起 ----
   // 两项里这台设备改了的用这台的，没改的用另一边的
@@ -4943,6 +5071,65 @@
   .mm-fold.is-todos[aria-current="true"] .mm-td-badge { background: rgba(79, 59, 15, .15); color: var(--mm-sel-ink); }
   .mm-side-tags-head { display: flex; align-items: center; justify-content: space-between; margin: 10px 10px 4px; color: var(--mm-muted); font-size: 12px; font-weight: 700; letter-spacing: .08em; }
   .mm-side-tags-clear { padding: 1px 7px; border: 0; border-radius: 999px; background: rgba(164, 73, 45, .12); color: #a4492d; font-size: 11.5px; font-weight: 700; cursor: pointer; letter-spacing: 0; }
+  .mm-side-cacts { display: inline-flex; align-items: center; gap: 4px; }
+  .mm-side-cset { padding: 1px 7px; border: 0; border-radius: 999px; background: rgba(35, 101, 95, .11); color: var(--mm-teal); font-size: 11.5px; font-weight: 700; cursor: pointer; letter-spacing: 0; }
+  .mm-side-cset:hover { background: rgba(35, 101, 95, .19); }
+  /* ---- 2027-01-02 阶段 449：访达风格（macOS Finder）笔记颜色标签 ---- */
+  .mm-side-colors { display: grid; gap: 1px; padding: 1px 4px 4px; }
+  .mm-scolor { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 7px; width: 100%; padding: 5px 10px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-size: 13.5px; color: var(--mm-ink); cursor: pointer; transition: background .12s; }
+  .mm-scolor:hover { background: var(--mm-hover); }
+  .mm-scolor[aria-pressed="true"] { background: var(--mm-sel); color: var(--mm-sel-ink); font-weight: 750; }
+  .mm-scolor-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--fc); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .38), 0 0 0 1px rgba(0, 0, 0, .09); justify-self: center; }
+  .mm-scolor-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: baseline; gap: 5px; }
+  .mm-scolor-name em { font-style: normal; font-size: 11px; color: var(--mm-muted); font-weight: 500; }
+  .mm-scolor small { color: var(--mm-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .mm-item[data-mcolor] { background: var(--mc-tint); box-shadow: inset 3.5px 0 0 var(--mc-dot); padding-left: 14px; margin-bottom: 3px; }
+  .mm-item[data-mcolor]:hover { background: color-mix(in srgb, var(--mc-dot) 11%, #fffdf8); }
+  .mm-item[data-mcolor][aria-current="true"] { background: var(--mm-sel); box-shadow: inset 4px 0 0 var(--mc-dot); }
+  .mm-item[data-mcolor]::before, .mm-item[data-mcolor] + .mm-item::before { display: none; }
+  .mm-item-cbtn { margin-left: auto; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; padding: 2px 5px; margin-right: -3px; border-radius: 999px; cursor: pointer; transition: background .12s, transform .1s; }
+  .mm-item-cbtn:hover { background: rgba(70, 51, 34, .09); transform: scale(1.05); }
+  .mm-cdot-empty { width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%; border: 1.4px dashed rgba(122, 111, 101, .55); opacity: 0; transition: opacity .14s; }
+  .mm-item:hover .mm-cdot-empty, .mm-item[aria-current="true"] .mm-cdot-empty { opacity: .72; }
+  @media (hover: none) { .mm-cdot-empty { opacity: .42; } }
+  .mm-cdots { display: inline-flex; align-items: center; }
+  .mm-cdots i { width: 11.5px; height: 11.5px; border-radius: 50%; background: var(--cd); box-sizing: border-box; box-shadow: 0 0 0 1.6px #fffdf8, inset 0 1px 1px rgba(255, 255, 255, .36), 0 1px 2px rgba(0, 0, 0, .14); }
+  .mm-item[aria-current="true"] .mm-cdots i { box-shadow: 0 0 0 1.6px var(--mm-sel), inset 0 1px 1px rgba(255, 255, 255, .36); }
+  .mm-cdots i + i { margin-left: -3.5px; }
+  .mm-cpill { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6.5px; border-radius: 999px; background: var(--mc-bg); color: var(--mc-ink); border: 1px solid color-mix(in srgb, var(--mc-dot) 26%, transparent); font-size: 11px; font-weight: 800; line-height: 1.35; letter-spacing: .01em; }
+  .mm-item[aria-current="true"] .mm-cpill { background: rgba(255, 253, 248, .86); }
+  .mm-tf-cpill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid color-mix(in srgb, var(--fc) 32%, transparent); border-radius: 999px; background: var(--fc-bg); color: var(--fc-ink); font-size: 12px; font-weight: 800; cursor: pointer; }
+  .mm-tf-cpill i { width: 8.5px; height: 8.5px; border-radius: 50%; background: var(--fc); flex: 0 0 auto; }
+  .mm-cbtn-ring { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; }
+  .mm-cbtn-ring .mm-cdots i { width: 12px; height: 12px; }
+  .mm-cbtn-empty { width: 15px; height: 15px; border-radius: 50%; box-sizing: border-box; background: conic-gradient(#e5483b 0 52deg, #ef871d 52deg 104deg, #e0af14 104deg 156deg, #2ea853 156deg 208deg, #2b79ef 208deg 260deg, #9850db 260deg 312deg, #8c857c 312deg 360deg); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.4px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.4px)); opacity: .88; }
+  .mm-tagcolor { display: inline-flex; align-items: center; border-radius: 999px; background: var(--fc-bg); border: 1px solid color-mix(in srgb, var(--fc) 28%, transparent); color: var(--fc-ink); font-size: 12.5px; font-weight: 750; overflow: hidden; }
+  .mm-tagcolor-go { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px 2px 9px; border: 0; background: transparent; color: inherit; cursor: pointer; }
+  .mm-tagcolor-go:hover { background: color-mix(in srgb, var(--fc) 11%, transparent); }
+  .mm-tagcolor-go i { width: 9px; height: 9px; border-radius: 50%; background: var(--fc); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .36); }
+  .mm-tagcolor-x { padding: 2px 8px 2px 3px; border: 0; background: transparent; color: color-mix(in srgb, var(--fc-ink) 68%, transparent); font-size: 14px; line-height: 1; cursor: pointer; }
+  .mm-tagcolor-x:hover { color: #a4492d; background: rgba(164, 73, 45, .12); }
+  .mm-tagcadd { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border: 1px dashed rgba(122, 111, 101, .42); border-radius: 999px; background: transparent; color: var(--mm-muted); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .mm-tagcadd:hover { border-color: var(--mm-teal); color: var(--mm-teal); background: rgba(35, 101, 95, .06); }
+  .mm-tagcadd .mm-cbtn-empty { width: 12px; height: 12px; }
+  /* 访达风格 7 色水平圆点菜单条 */
+  .mm-fc-box { padding: 6px 10px 7px; }
+  .mm-fc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; font-size: 12px; }
+  .mm-fc-title { color: #8a7f74; font-weight: 700; }
+  .mm-fc-hint { color: #4b4239; font-weight: 700; max-width: 175px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mm-fc-dots { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+  .mm-pop button.mm-fc-dot { display: grid !important; grid-template-columns: 1fr !important; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 0; background: transparent; cursor: pointer; transition: transform .12s, background .12s; }
+  .mm-pop button.mm-fc-dot:hover, .mm-pop button.mm-fc-dot:focus-visible { transform: scale(1.16); background: rgba(70, 51, 34, .07); }
+  .mm-fc-dot i { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--fc); color: #fff; font: 900 10.5px/1 -apple-system, BlinkMacSystemFont, sans-serif; font-style: normal; box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, .4), 0 1px 2px rgba(0, 0, 0, .16); transition: box-shadow .12s; }
+  .mm-fc-dot.is-on i { box-shadow: 0 0 0 2.5px var(--fc-r, rgba(35, 101, 95, .25)), inset 0 1px 1.5px rgba(255, 255, 255, .4); }
+  .mm-fc-dot.is-clear i { background: #fffdf8; border: 1.6px solid #b5aaa0; color: #8a7f74; box-shadow: none; position: relative; }
+  .mm-fc-dot.is-clear i::after { content: ""; width: 11px; height: 1.5px; background: #b5aaa0; transform: rotate(-45deg); border-radius: 1px; }
+  .mm-fc-dot.is-clear.is-on i { border-color: var(--mm-teal); }
+  .mm-cnames-grid { display: grid; gap: 9px; margin: 10px 0 4px; max-height: 54vh; overflow: auto; padding-right: 2px; }
+  .mm-cname-row { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 10px; }
+  .mm-cname-lbl { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 750; color: var(--mm-ink); }
+  .mm-cname-lbl i { width: 13px; height: 13px; border-radius: 50%; background: var(--fc); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .38), 0 1px 2px rgba(0, 0, 0, .14); flex: 0 0 auto; }
+  .mm-dialog .mm-cname-row input[type=text] { margin-top: 0; padding: 7px 10px; font-size: 13.5px; }
   .mm-side-tags { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 8px 6px; }
   .mm-stag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 9px; border: 1px solid rgba(70, 51, 34, .13); border-radius: 999px; background: rgba(255, 255, 255, .72); color: #3d352e; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
   .mm-stag:hover { background: #fffdf8; border-color: rgba(35, 101, 95, .45); color: var(--mm-teal); }
@@ -5362,6 +5549,7 @@
         <label class="mm-search">${I.search}<input type="search" data-mm-q placeholder="搜索笔记或 #标签" aria-label="搜索全部笔记或标签" autocomplete="off"></label>
         <nav class="mm-folders" data-mm-folders aria-label="导航与文件夹"></nav>
         <button type="button" class="mm-newfolder" data-mm-newfolder>${I.plus}<span>新建文件夹</span></button>
+        <div data-mm-side-colors></div>
         <div data-mm-side-tags></div>
         <p class="mm-sync" data-mm-sync role="status"></p>
       </aside>
@@ -5391,6 +5579,7 @@
             <button type="button" class="mm-iconbtn" data-mm-cmd="link" title="链接（${MOD}K）" aria-label="链接">${I.link}</button>
             <span class="mm-sep" aria-hidden="true"></span>
             <button type="button" class="mm-iconbtn mm-txt" data-mm-menu="insert" title="插入日期标题、班级标题、分隔线，按课表生成备课" aria-haspopup="true">${I.plus}<span>插入</span></button>
+            <button type="button" class="mm-iconbtn mm-cbtn" data-mm-menu="color" title="为本篇笔记设置颜色标签（访达风格）" aria-label="设置笔记颜色标签" aria-haspopup="true"><span class="mm-cbtn-ring" data-mm-tb-color><i class="mm-cbtn-empty"></i></span></button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="tag" title="为本篇笔记添加标签" aria-label="添加标签">${I.tag}</button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="addtodo" title="加入待办事项" aria-label="加入待办事项">${I.tasks}</button>
             <button type="button" class="mm-iconbtn" data-mm-cmd="toc" title="目录（一级标题下搜索）" aria-label="目录" aria-pressed="false">${I.toc}</button>
@@ -7184,6 +7373,131 @@
   function listSoon() { clearTimeout(listTimer); listTimer = setTimeout(() => { paintList(); paintFolders(); }, 250); }
   const folderLabel = (f) => (f === '*all' ? '全部笔记' : f === '*todos' ? '待办事项' : f === '*trash' ? '最近删除' : f === '' ? '笔记' : f);
 
+  // 访达风格笔记颜色标签读取、改写与筛选助手
+  const colorCustomName = (key) => {
+    const rec = S.colors && S.colors.names && S.colors.names[key];
+    const v = cleanColorName(rec && rec.v);
+    return (v && COLOR_MAP[key] && v !== COLOR_MAP[key].def) ? v : '';
+  };
+  const colorName = (key) => colorCustomName(key) || (COLOR_MAP[key] ? COLOR_MAP[key].def : '');
+  const colorTipName = (key) => {
+    const c = COLOR_MAP[key];
+    if (!c) return '';
+    const custom = colorCustomName(key);
+    return custom ? `${custom}（${c.def}）` : c.def;
+  };
+  const memoColors = (idOrMemo) => {
+    const id = typeof idOrMemo === 'string' ? idOrMemo : (idOrMemo && idOrMemo.id) || '';
+    const rec = id && S.colors && S.colors.notes && S.colors.notes[id];
+    return rec ? cleanColorList(rec.c) : [];
+  };
+  function colorCounts(pool = null) {
+    const counts = Object.fromEntries(FINDER_COLORS.map((c) => [c.key, 0]));
+    (pool || liveMemos()).forEach((m) => {
+      memoColors(m.id).forEach((k) => { if (k in counts) counts[k] += 1; });
+    });
+    return counts;
+  }
+  function paintToolbarColor() {
+    if (!ed.view) return;
+    const host = $('[data-mm-tb-color]', ed.view);
+    const btn = $('[data-mm-menu="color"]', ed.view);
+    if (!host || !btn) return;
+    const m = ed.memo;
+    btn.disabled = !m || Boolean(m.trashed);
+    const cols = m ? memoColors(m.id) : [];
+    if (!cols.length) {
+      host.innerHTML = '<i class="mm-cbtn-empty"></i>';
+      btn.title = '为本篇笔记设置颜色标签（访达风格）';
+    } else {
+      host.innerHTML = `<span class="mm-cdots">${cols.slice(0, 3).map((k) => `<i style="--cd:${COLOR_MAP[k].dot}"></i>`).join('')}</span>`;
+      btn.title = `颜色标签：${cols.map(colorTipName).join('、')}（点击修改）`;
+    }
+  }
+  function setMemoColors(id, nextList, opts = {}) {
+    const m = S.memos.get(String(id || ''));
+    if (!m || m.trashed) return false;
+    const prev = memoColors(m.id);
+    const next = cleanColorList(nextList);
+    if (prev.length === next.length && prev.every((k, i) => k === next[i])) return false;
+    S.colors.notes[m.id] = { c: next, at: Date.now() };
+    S.colors.dirty = true;
+    if (S.store) S.store.setMeta('colors', S.colors).catch(() => {});
+    paintFolders();
+    paintList();
+    if (ed.memo && ed.memo.id === m.id) {
+      paintTagBar();
+      paintToolbarColor();
+    }
+    paintStatus();
+    schedulePush(250);
+    if (!opts.silent) {
+      const msg = next.length ? `已标记颜色：${next.map(colorName).join('、')}` : '已清除颜色标签';
+      toast(msg, { label: '撤销', run: () => setMemoColors(m.id, prev, { silent: true }) });
+    }
+    return true;
+  }
+  function toggleMemoColor(id, colorKey, opts = {}) {
+    const m = S.memos.get(String(id || ''));
+    if (!m || m.trashed) return false;
+    if (!colorKey) return setMemoColors(m.id, [], opts);
+    const k = cleanColorKey(colorKey);
+    if (!k) return false;
+    const cur = memoColors(m.id);
+    const next = cur.includes(k) ? cur.filter((x) => x !== k) : cur.concat(k);
+    return setMemoColors(m.id, next, opts);
+  }
+  function setColorNames(map, opts = {}) {
+    if (!map || typeof map !== 'object') return false;
+    const now = Date.now();
+    let changed = false;
+    FINDER_COLORS.forEach(({ key, def }) => {
+      if (!Object.prototype.hasOwnProperty.call(map, key)) return;
+      const v = cleanColorName(map[key]);
+      const norm = v === def ? '' : v;
+      if (colorCustomName(key) !== norm) {
+        S.colors.names[key] = { v: norm, at: now };
+        changed = true;
+      }
+    });
+    if (!changed) return false;
+    S.colors.dirty = true;
+    if (S.store) S.store.setMeta('colors', S.colors).catch(() => {});
+    paintFolders();
+    paintList();
+    paintTagBar();
+    paintToolbarColor();
+    paintStatus();
+    schedulePush(250);
+    if (!opts.silent) toast('颜色标签名称已更新');
+    return true;
+  }
+  function filterByColor(rawKey, additive = false) {
+    const k = cleanColorKey(rawKey);
+    if (!k) return;
+    if (S.ui.folder === '*todos' || S.ui.folder === '*trash') S.ui.folder = '*all';
+    if (S.ui.q) { S.ui.q = ''; const qIn = ed.view && $('[data-mm-q]', ed.view); if (qIn) qIn.value = ''; }
+    const cur = cleanColorList(S.ui.colors);
+    if (additive) {
+      S.ui.colors = cur.includes(k) ? cur.filter((x) => x !== k) : cur.concat(k);
+    } else if (cur.length === 1 && cur[0] === k) {
+      S.ui.colors = [];
+    } else {
+      S.ui.colors = [k];
+    }
+    saveUi();
+    paintFolders();
+    paintList();
+    if (window.matchMedia('(max-width: 760px)').matches) setView('list');
+  }
+  function clearColorFilter() {
+    if (!S.ui.colors || !S.ui.colors.length) return;
+    S.ui.colors = [];
+    saveUi();
+    paintFolders();
+    paintList();
+  }
+
   // 汇总全部未上锁正常笔记中的标签及篇数（按篇数降序、名称排序）
   function allNoteTags(pool = null) {
     const counts = new Map();
@@ -7237,7 +7551,7 @@
     const names = S.folders.names.filter((n) => n);
     live.forEach((m) => { if (m.folder && !names.includes(m.folder)) names.push(m.folder); });
     const tc = todoCounts();
-    const row = (key, icon, label, n, extra = '', cls = '') => `<div class="mm-fold-row"><button type="button" class="mm-fold${cls ? ` ${cls}` : ''}" data-folder="${esc(key)}" aria-current="${S.ui.folder === key && (!S.ui.tags.length || key === '*todos')}">${icon}<span>${esc(label)}</span><small>${n}</small></button>${extra}</div>`;
+    const row = (key, icon, label, n, extra = '', cls = '') => `<div class="mm-fold-row"><button type="button" class="mm-fold${cls ? ` ${cls}` : ''}" data-folder="${esc(key)}" aria-current="${S.ui.folder === key && (!(S.ui.tags.length || (S.ui.colors && S.ui.colors.length)) || key === '*todos')}">${icon}<span>${esc(label)}</span><small>${n}</small></button>${extra}</div>`;
     const tdBadge = `<small class="mm-td-badge${tc.overdue ? ' is-due' : ''}">${tc.open}</small>`;
     host.innerHTML = row('*all', I.notes, '全部笔记', live.length)
       + `<div class="mm-fold-row"><button type="button" class="mm-fold is-todos" data-folder="*todos" aria-current="${S.ui.folder === '*todos'}">${I.tasks}<span>待办事项</span>${tdBadge}</button></div>`
@@ -7245,6 +7559,20 @@
       + row('', I.folder, '笔记', count(''))
       + names.map((n) => row(n, I.folder, n, count(n), `<button type="button" class="mm-iconbtn mm-fold-more" data-folder-menu="${esc(n)}" title="重命名、删除文件夹" aria-label="文件夹“${esc(n)}”的操作">${I.more}</button>`)).join('')
       + `<hr class="mm-fold-hr">${row('*trash', I.trash, '最近删除', trashMemos().length)}`;
+
+    // 左栏「颜色标签」导航（参照 macOS 访达侧边栏：7 色圆点＋可自定义含义＋篇数，支持点击筛选与 Shift 叠加）
+    const colorBox = $('[data-mm-side-colors]', ed.view);
+    if (colorBox) {
+      const cCounts = colorCounts(live);
+      const activeColors = S.ui.colors || [];
+      colorBox.innerHTML = `<div class="mm-side-tags-head"><span>颜色标签</span><span class="mm-side-cacts">${activeColors.length ? '<button type="button" class="mm-side-tags-clear" data-mm-color-clear>清除</button>' : ''}<button type="button" class="mm-side-cset" data-mm-color-names title="自定义 7 种颜色代表的内容类别（如：Prompt、备课、科研…）">设名称</button></span></div>`
+        + `<div class="mm-side-colors" role="group" aria-label="按颜色标签查找笔记">${FINDER_COLORS.map((c) => {
+          const custom = colorCustomName(c.key);
+          const on = S.ui.folder !== '*todos' && activeColors.includes(c.key);
+          const n = cCounts[c.key] || 0;
+          return `<button type="button" class="mm-scolor" style="--fc:${c.dot}" data-mm-side-color="${c.key}" aria-pressed="${on}" title="筛选标有“${esc(colorTipName(c.key))}”的笔记（按住 Shift 可多色叠加；双击可改名）"><i class="mm-scolor-dot"></i><span class="mm-scolor-name">${esc(custom || c.def)}${custom ? `<em>${c.def}</em>` : ''}</span><small>${n || ''}</small></button>`;
+        }).join('')}</div>`;
+    }
 
     // 左栏底部「标签」导航云（支持一键按标签筛查笔记）
     const tagBox = $('[data-mm-side-tags]', ed.view);
@@ -7294,23 +7622,27 @@
   function listedMemos() {
     const q = S.ui.q.trim();
     const activeTags = (S.ui.tags || []).map((t) => t.toLowerCase());
-    const matchTags = (m, reqLows) => !reqLows.length || (!m.lock && reqLows.every((low) => (m.tags || []).some((t) => t.toLowerCase().includes(low))));
+    const activeColors = cleanColorList(S.ui.colors);
+    const matchColorName = (m, low) => memoColors(m.id).some((k) => colorName(k).toLowerCase().includes(low) || COLOR_MAP[k].def.toLowerCase().includes(low));
+    const matchTags = (m, reqLows) => !reqLows.length || reqLows.every((low) => (!m.lock && (m.tags || []).some((t) => t.toLowerCase().includes(low))) || matchColorName(m, low));
+    const matchColors = (m) => !activeColors.length || activeColors.every((ck) => memoColors(m.id).includes(ck));
     if (q) {
       const parsed = parseSearchQuery(q);
       const allReqTags = Array.from(new Set(activeTags.concat(parsed.tags)));
       const low = parsed.text;
       return liveMemos().filter((m) => {
-        if (!matchTags(m, allReqTags)) return false;
+        if (!matchColors(m) || !matchTags(m, allReqTags)) return false;
         if (!low) return true;
         return m.title.toLowerCase().includes(low)
           || (!m.lock && m.blocks.some((b) => textOf(b).toLowerCase().includes(low)))
           || (!m.lock && (m.tags || []).some((t) => t.toLowerCase().includes(low)))
+          || matchColorName(m, low)
           || (m.folder || '').toLowerCase().includes(low);
       }).sort((a, b) => b.edited - a.edited);
     }
     if (S.ui.folder === '*trash') return trashMemos().sort((a, b) => b.trashed - a.trashed);
     const base = liveMemos().filter((m) => S.ui.folder === '*all' || S.ui.folder === '*todos' || m.folder === S.ui.folder);
-    return base.filter((m) => matchTags(m, activeTags)).sort((a, b) => (b.pinned - a.pinned) || (b.edited - a.edited));
+    return base.filter((m) => matchColors(m) && matchTags(m, activeTags)).sort((a, b) => (b.pinned - a.pinned) || (b.edited - a.edited));
   }
   function paintList() {
     if (!ed.view) return;
@@ -7327,23 +7659,30 @@
     const q = S.ui.q.trim();
     const parsedQ = q ? parseSearchQuery(q) : { tags: [], text: '' };
     const activeTags = S.ui.tags || [];
+    const activeColors = cleanColorList(S.ui.colors);
+    const hasFilter = Boolean(activeTags.length || activeColors.length);
     const list = listedMemos();
     const newBtn = $('[data-mm-new]', ed.view);
     newBtn.hidden = S.ui.folder === '*trash' && !q;
     newBtn.title = '新建笔记';
     newBtn.setAttribute('aria-label', '新建笔记');
-    $('[data-mm-list-title]', ed.view).textContent = q ? '搜索结果' : activeTags.length ? activeTags.map((t) => `#${t}`).join(' + ') : folderLabel(S.ui.folder);
-    $('[data-mm-list-count]', ed.view).textContent = !S.loaded ? '正在读取……' : `${list.length}篇${activeTags.length && S.ui.folder !== '*all' ? `（${folderLabel(S.ui.folder)}）` : ''}${S.ui.folder === '*trash' && !q ? '，30天后不再显示' : ''}`;
+    const filterTitle = activeColors.map((k) => `● ${colorName(k)}`).concat(activeTags.map((t) => `#${t}`)).join(' + ');
+    $('[data-mm-list-title]', ed.view).textContent = q ? '搜索结果' : hasFilter ? filterTitle : folderLabel(S.ui.folder);
+    $('[data-mm-list-count]', ed.view).textContent = !S.loaded ? '正在读取……' : `${list.length}篇${hasFilter && S.ui.folder !== '*all' ? `（${folderLabel(S.ui.folder)}）` : ''}${S.ui.folder === '*trash' && !q ? '，30天后不再显示' : ''}`;
     if (!S.loaded) { host.innerHTML = '<p class="mm-list-empty">正在读取……</p>'; return; }
 
-    // 顶部激活标签筛选条（支持叠加关联标签做交集查找）或本目录快捷标签条
+    // 顶部激活颜色／标签筛选条（支持叠加关联标签做交集查找）或本目录快捷标签条
     let topBarHtml = '';
-    if (activeTags.length) {
-      const coTags = allNoteTags(list).filter((x) => !hasTagCI(activeTags, x.tag)).slice(0, 6);
-      topBarHtml = `<div class="mm-tagfilter" data-mm-tagfilter><span class="mm-tagfilter-lbl">${I.tag.replace('width="18" height="18"', 'width="13" height="13"')} 标签筛选：</span>`
+    if (hasFilter) {
+      const coTags = allNoteTags(list).filter((x) => !hasTagCI(activeTags, x.tag)).slice(0, 5);
+      topBarHtml = `<div class="mm-tagfilter" data-mm-tagfilter><span class="mm-tagfilter-lbl">${I.tag.replace('width="18" height="18"', 'width="13" height="13"')} 筛选：</span>`
+        + activeColors.map((ck) => {
+          const c = COLOR_MAP[ck];
+          return `<button type="button" class="mm-tf-cpill" style="--fc:${c.dot};--fc-bg:${c.bg};--fc-ink:${c.ink}" data-mm-tf-crm="${ck}" title="点击取消颜色筛选“${esc(colorTipName(ck))}”"><i></i>${esc(colorName(ck))} ×</button>`;
+        }).join('')
         + activeTags.map((t) => `<button type="button" class="mm-tf-pill" data-mm-tf-rm="${esc(t)}" title="点击取消 #${esc(t)}">#${esc(t)} ×</button>`).join('')
         + coTags.map((x) => `<button type="button" class="mm-tf-pill is-add" data-mm-tf-add="${esc(x.tag)}" title="叠加筛选 #${esc(x.tag)}">＋ #${esc(x.tag)} (${x.count})</button>`).join('')
-        + `<button type="button" class="mm-tf-clear" data-mm-tag-clear>全部清除</button></div>`;
+        + `<button type="button" class="mm-tf-clear" data-mm-filter-clear>全部清除</button></div>`;
     } else if (!q && S.ui.folder !== '*trash') {
       const folderPool = liveMemos().filter((m) => S.ui.folder === '*all' || m.folder === S.ui.folder);
       const quickTags = allNoteTags(folderPool).slice(0, 8);
@@ -7353,23 +7692,30 @@
     }
 
     if (!list.length) {
-      host.innerHTML = topBarHtml + `<p class="mm-list-empty">${q ? `没有找到含“${esc(q)}”的笔记。` : activeTags.length ? `没有找到同时带有 ${activeTags.map((t) => `“#${esc(t)}”`).join('、')} 标签的笔记。` : S.ui.folder === '*trash' ? '“最近删除”是空的。删掉的笔记在这里放30天，可以恢复。' : '这里还没有笔记。<br>点右上角的笔形按钮新建一篇。'}</p>`;
+      host.innerHTML = topBarHtml + `<p class="mm-list-empty">${q ? `没有找到含“${esc(q)}”的笔记。` : hasFilter ? `没有找到同时满足 ${activeColors.map((k) => `“${esc(colorTipName(k))}”`).concat(activeTags.map((t) => `“#${esc(t)}”`)).join('、')} 的笔记。` : S.ui.folder === '*trash' ? '“最近删除”是空的。删掉的笔记在这里放30天，可以恢复。' : '这里还没有笔记。<br>点右上角的笔形按钮新建一篇。'}</p>`;
       return;
     }
     let html = topBarHtml;
     let group = '';
     const hitText = parsedQ.text || (!parsedQ.tags.length ? q : '');
     list.forEach((m) => {
-      const g = q ? `搜索结果（${list.length}篇）` : activeTags.length ? `匹配的笔记（${list.length}篇）` : S.ui.folder === '*trash' ? '最近删除' : groupOf(m);
+      const g = q ? `搜索结果（${list.length}篇）` : hasFilter ? `匹配的笔记（${list.length}篇）` : S.ui.folder === '*trash' ? '最近删除' : groupOf(m);
       if (g !== group) { html += `<h3 class="mm-gh">${esc(g)}</h3>`; group = g; }
       const left = m.trashed ? Math.max(0, TRASH_DAYS - Math.floor((Date.now() - m.trashed) / 86400000)) : 0;
       const snippet = m.lock ? '' : q ? searchSnippet(m, hitText) : memoSnippet(m.blocks);
       const tagsHtml = !m.lock && m.tags && m.tags.length
         ? `<span class="mm-item-tags">${m.tags.slice(0, 4).map((tg) => `<i class="mm-itag" style="font-style:normal">#${markHit(tg, hitText)}</i>`).join('')}${m.tags.length > 4 ? `<i class="mm-itag" style="font-style:normal">+${m.tags.length - 4}</i>` : ''}</span>`
         : '';
-      html += `<button type="button" class="mm-item" data-memo="${esc(m.id)}" aria-current="${ed.memo && ed.memo.id === m.id}">
-        <b>${m.lock ? (shut(m) ? I.lock : I.unlock).replace('<svg ', '<svg class="mm-lk" ') : ''}${m.pinned && !m.trashed ? I.pin : ''}<span>${markHit(nameOf(m), hitText)}</span></b>
-        <span><time>${m.trashed ? `还剩${left}天` : whenText(m.edited)}</time><span class="mm-wc">${m.lock ? (shut(m) ? '已上锁' : '锁开着') : `${memoStats(m.blocks).words}字`}</span>${(S.ui.folder === '*all' || q || activeTags.length) && m.folder ? `<span class="mm-in">${esc(m.folder)}</span>` : ''}<em>${m.lock ? '' : markHit(snippet || '没有更多文字', hitText)}</em></span>${tagsHtml}</button>`;
+      const cols = memoColors(m.id);
+      const c0 = cols.length ? COLOR_MAP[cols[0]] : null;
+      const cAttr = c0 ? ` data-mcolor="${cols[0]}" style="--mc-dot:${c0.dot};--mc-tint:${c0.tint};--mc-bg:${c0.bg};--mc-ink:${c0.ink}"` : '';
+      const cPillKey = cols.find((ck) => Boolean(colorCustomName(ck))) || '';
+      const cPillObj = cPillKey ? COLOR_MAP[cPillKey] : null;
+      const cPillStyle = cPillObj && cPillKey !== cols[0] ? `;--mc-dot:${cPillObj.dot};--mc-bg:${cPillObj.bg};--mc-ink:${cPillObj.ink}` : '';
+      const cBadgeHtml = m.trashed ? '' : `<span class="mm-item-cbtn${cols.length ? ' has-c' : ''}" data-item-color="${esc(m.id)}" title="${cols.length ? esc(`颜色标签：${cols.map(colorTipName).join('、')}（点击或右键设置）`) : '点击或右键设置颜色标签'}">${cols.length ? `${cPillKey ? `<em class="mm-cpill" style="font-style:normal${cPillStyle}">${esc(colorCustomName(cPillKey))}</em>` : ''}<span class="mm-cdots">${cols.slice(0, 3).map((ck) => `<i style="--cd:${COLOR_MAP[ck].dot}"></i>`).join('')}</span>` : '<i class="mm-cdot-empty"></i>'}</span>`;
+      html += `<button type="button" class="mm-item" data-memo="${esc(m.id)}" aria-current="${ed.memo && ed.memo.id === m.id}"${cAttr}>
+        <b>${m.lock ? (shut(m) ? I.lock : I.unlock).replace('<svg ', '<svg class="mm-lk" ') : ''}${m.pinned && !m.trashed ? I.pin : ''}<span>${markHit(nameOf(m), hitText)}</span>${cBadgeHtml}</b>
+        <span><time>${m.trashed ? `还剩${left}天` : whenText(m.edited)}</time><span class="mm-wc">${m.lock ? (shut(m) ? '已上锁' : '锁开着') : `${memoStats(m.blocks).words}字`}</span>${(S.ui.folder === '*all' || q || hasFilter) && m.folder ? `<span class="mm-in">${esc(m.folder)}</span>` : ''}<em>${m.lock ? '' : markHit(snippet || '没有更多文字', hitText)}</em></span>${tagsHtml}</button>`;
     });
     host.innerHTML = html;
   }
@@ -7383,8 +7729,8 @@
     const all = statusText(null);
     const sync = $('[data-mm-sync]', ed.view);
     const late = Array.from(S.memos.values()).filter((m) => (m.dirty && (m.ver || m.lock || m.tag || hasText(m))) || m.op || m.md);   // 还是空白的新笔记不算
-    const pend = late.length + (S.todos.dirty ? 1 : 0);
-    const held = S.cloud === 'ok' && late.length > 0 && !S.todos.dirty && late.every((m) => shut(m) && !m.op && !m.md);   // 剩下的都锁着：没有密码传不上去，打开的时候自动补传
+    const pend = late.length + (S.todos.dirty ? 1 : 0) + (S.colors.dirty ? 1 : 0);
+    const held = S.cloud === 'ok' && late.length > 0 && !S.todos.dirty && !S.colors.dirty && late.every((m) => shut(m) && !m.op && !m.md);   // 剩下的都锁着：没有密码传不上去，打开的时候自动补传
     sync.textContent = S.cloud === 'ok' && !pend ? `已同步到云端${S.lastPull ? `（${hm(S.lastPull)}）` : ''}` : held ? `有${late.length}篇锁着，里面的改动还没同步，打开的时候自动补传` : pend ? `${all.cls === 'is-ok' ? '' : `${all.text.replace(/…$/, '')}：`}${pend}项还没同步` : all.tip;
     sync.className = `mm-sync ${held ? 'is-warn' : all.cls}`;
   }
@@ -7455,7 +7801,7 @@
     paintWc();
   }
 
-  // ---------------- 笔记标签栏（阶段 422：添加/删除标签、已有标签快选、点标签一键查找） ----------------
+  // ---------------- 笔记标签栏（阶段 422：添加/删除标签、已有标签快选、点标签一键查找；阶段 449：融合访达颜色标签） ----------------
   function paintTagBar(openInput = false) {
     const bar = ed.view && $('[data-mm-tagbar]', ed.view);
     if (!bar) return;
@@ -7463,9 +7809,15 @@
     if (!m || shut(m)) { bar.hidden = true; bar.innerHTML = ''; ed.tagAdding = false; layoutSoon(); return; }
     if (openInput) ed.tagAdding = true;
     const tags = m.tags || [];
+    const cols = memoColors(m.id);
     const ro = Boolean(ed.readonly || m.trashed);
-    if (ro && !tags.length) { bar.hidden = true; bar.innerHTML = ''; layoutSoon(); return; }
+    if (ro && !tags.length && !cols.length) { bar.hidden = true; bar.innerHTML = ''; layoutSoon(); return; }
     bar.hidden = false;
+    const colorChips = cols.map((ck) => {
+      const c = COLOR_MAP[ck];
+      return `<span class="mm-tagcolor" style="--fc:${c.dot};--fc-bg:${c.bg};--fc-ink:${c.ink}"><button type="button" class="mm-tagcolor-go" data-mm-color-pick="${ck}" title="筛选标有“${esc(colorTipName(ck))}”的全部笔记"><i></i>${esc(colorName(ck))}</button>${!ro ? `<button type="button" class="mm-tagcolor-x" data-mm-color-del="${ck}" title="移除颜色“${esc(colorTipName(ck))}”" aria-label="移除颜色 ${esc(colorName(ck))}">×</button>` : ''}</span>`;
+    }).join('');
+    const colorAdder = !ro ? `<button type="button" class="mm-tagcadd" data-mm-tagbar-color title="设置本篇笔记颜色标签（访达风格）"><i class="mm-cbtn-empty"></i><span>${cols.length ? '颜色' : '颜色标签'}</span></button>` : '';
     const chips = tags.map((tg) => `<span class="mm-tagchip"><button type="button" class="mm-tagchip-go" data-mm-tag-pick="${esc(tg)}" title="按标签 #${esc(tg)} 查找全部相关笔记">#${esc(tg)}</button>${!ro ? `<button type="button" class="mm-tagchip-x" data-mm-tag-del="${esc(tg)}" title="移除标签 #${esc(tg)}" aria-label="移除标签 ${esc(tg)}">×</button>` : ''}</span>`).join('');
     let adder = '';
     if (!ro) {
@@ -7475,7 +7827,7 @@
         adder = `<button type="button" class="mm-tagadd" data-mm-tag-open>${I.tag}<span>${tags.length ? '＋ 添加标签' : '＋ 给本篇添加标签'}</span></button>`;
       }
     }
-    bar.innerHTML = chips + adder;
+    bar.innerHTML = colorChips + colorAdder + chips + adder;
     if (ed.tagAdding && !ro) {
       const inp = $('[data-mm-tag-in]', bar);
       const sug = $('[data-mm-tag-sug]', bar);
@@ -7573,9 +7925,11 @@
     if (window.matchMedia('(max-width: 760px)').matches) setView('list');
   }
 
-  function clearTagFilter() {
-    if (!S.ui.tags.length) return;
+  function clearAllFilters() {
+    const had = Boolean((S.ui.tags && S.ui.tags.length) || (S.ui.colors && S.ui.colors.length));
+    if (!had) return;
     S.ui.tags = [];
+    S.ui.colors = [];
     saveUi();
     paintFolders();
     paintList();
@@ -8067,6 +8421,8 @@
     if (!ed.view) { summarySoon(); return; }
     paintFolders();
     paintList();
+    paintTagBar();
+    paintToolbarColor();
     paintStatus();
     if (ed.memo && !S.memos.has(ed.memo.id)) closeMemo();
     if (!ed.memo) showEmpty();
@@ -8088,6 +8444,7 @@
     paintStatus();
     paintUndo();
     paintLock();
+    paintToolbarColor();
   }
   function closeMemo() {
     if (ed.memo) { syncDom('type'); }
@@ -8100,7 +8457,7 @@
   }
   // 离开一篇从没存到云端、一个字也没有的新笔记：直接丢掉（同苹果备忘录）
   function dropIfBlank(m) {
-    if (!m || m.ver || m.tag || m.op || m.lock || hasText(m)) return false;
+    if (!m || m.ver || m.tag || m.op || m.lock || hasText(m) || memoColors(m.id).length) return false;
     S.memos.delete(m.id);
     S.unwritten.delete(m.id);
     if (S.store) S.store.del(m.id).catch(() => {});
@@ -8131,6 +8488,7 @@
     saveUi();
     if (shut(m)) {   // 上了锁：只出“已上锁”的画面
       $$('.mm-item', ed.view).forEach((el) => el.setAttribute('aria-current', String(el.dataset.memo === id)));
+      paintToolbarColor();
       if (!opts.keepView) setView('editor');
       shutState.id = '';
       showShut();
@@ -8150,6 +8508,7 @@
     paintNotice();
     paintWhen();
     paintTagBar();
+    paintToolbarColor();
     paintStatus();
     paintUndo();
     paintLock();
@@ -8182,9 +8541,15 @@
   }
   function newMemo(opts = {}) {
     const inheritTags = opts.tags != null ? cleanTags(opts.tags) : (S.ui.tags && S.ui.tags.length && S.ui.folder !== '*todos' && S.ui.folder !== '*trash' ? cleanTags(S.ui.tags) : []);
+    const inheritColors = opts.colors != null ? cleanColorList(opts.colors) : (S.ui.colors && S.ui.colors.length && S.ui.folder !== '*todos' && S.ui.folder !== '*trash' ? cleanColorList(S.ui.colors) : []);
     const m = fixMemo({ id: newMemoId(), folder: opts.folder != null ? opts.folder : (S.ui.folder.startsWith('*') ? '' : S.ui.folder), pinned: false, blocks: opts.blocks || [newBlock('h1')], kind: opts.kind || '', tags: inheritTags, created: Date.now(), edited: Date.now(), ver: 0, dirty: true });
     m.title = memoTitle(m.blocks);
     S.memos.set(m.id, m);
+    if (inheritColors.length) {
+      S.colors.notes[m.id] = { c: inheritColors, at: Date.now() };
+      S.colors.dirty = true;
+      if (S.store) S.store.setMeta('colors', S.colors).catch(() => {});
+    }
     S.unwritten.add(m.id);
     if (S.ui.q) { S.ui.q = ''; const q = $('[data-mm-q]', ed.view); if (q) q.value = ''; }
     if (S.ui.folder === '*trash' || S.ui.folder === '*todos') S.ui.folder = '*all';
@@ -8302,6 +8667,7 @@
     paintNotice();
     paintWhen();
     paintTagBar();
+    paintToolbarColor();
     paintStatus();
     paintUndo();
     paintLock();
@@ -8621,6 +8987,7 @@
         S.ui.folder = folder.dataset.folder;
         S.ui.q = '';
         S.ui.tags = [];
+        S.ui.colors = [];
         $('[data-mm-q]', view).value = '';
         saveUi();
         paintFolders();
@@ -8628,6 +8995,26 @@
         setView(S.ui.folder === '*todos' && !window.matchMedia('(max-width: 760px)').matches ? 'editor' : 'list');
         return;
       }
+      // 访达风格颜色标签栏与左/中栏颜色筛选交互（阶段 449）
+      const itemColorBtn = t.closest('[data-item-color]');
+      if (itemColorBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        openColorMenu(itemColorBtn, itemColorBtn.dataset.itemColor);
+        return;
+      }
+      if (t.closest('[data-mm-tagbar-color]')) { openColorMenu(t.closest('[data-mm-tagbar-color]'), ed.memo && ed.memo.id); return; }
+      const colorDel = t.closest('[data-mm-color-del]');
+      if (colorDel && ed.memo) { toggleMemoColor(ed.memo.id, colorDel.dataset.mmColorDel); return; }
+      const colorPick = t.closest('[data-mm-color-pick]');
+      if (colorPick) { filterByColor(colorPick.dataset.mmColorPick, event.shiftKey); return; }
+      const sideColor = t.closest('[data-mm-side-color]');
+      if (sideColor) { filterByColor(sideColor.dataset.mmSideColor, event.shiftKey); return; }
+      const tfCrm = t.closest('[data-mm-tf-crm]');
+      if (tfCrm) { filterByColor(tfCrm.dataset.mmTfCrm, true); return; }
+      if (t.closest('[data-mm-color-clear]')) { clearColorFilter(); return; }
+      if (t.closest('[data-mm-color-names]')) { askColorNames(); return; }
+
       // 笔记标签栏与左/中栏标签筛选交互（阶段 422）
       if (t.closest('[data-mm-tag-open]')) { paintTagBar(true); return; }
       const tagDel = t.closest('[data-mm-tag-del]');
@@ -8642,7 +9029,7 @@
       if (tfRm) { filterByTag(tfRm.dataset.mmTfRm, true); return; }
       const tfAdd = t.closest('[data-mm-tf-add]');
       if (tfAdd) { filterByTag(tfAdd.dataset.mmTfAdd, true); return; }
-      if (t.closest('[data-mm-tag-clear]')) { clearTagFilter(); return; }
+      if (t.closest('[data-mm-tag-clear], [data-mm-filter-clear]')) { clearAllFilters(); return; }
 
       // 待办事项工作区交互（阶段 422）
       const tdView = t.closest('[data-td-view]');
@@ -8723,7 +9110,15 @@
     });
     view.addEventListener('dblclick', (event) => {
       const dbl = event.target.closest('[data-td-dbl]');
-      if (dbl) { ed.tdEdit = dbl.dataset.tdDbl; paintTodoBoard(); }
+      if (dbl) { ed.tdEdit = dbl.dataset.tdDbl; paintTodoBoard(); return; }
+      const sideColor = event.target.closest('[data-mm-side-color]');
+      if (sideColor) { askColorNames(sideColor.dataset.mmSideColor); }
+    });
+    view.addEventListener('contextmenu', (event) => {
+      const item = event.target.closest('.mm-item[data-memo]');
+      if (!item) return;
+      event.preventDefault();
+      openItemContextMenu(item.dataset.memo, event.clientX, event.clientY);
     });
     view.addEventListener('submit', (event) => {
       const addForm = event.target.closest('[data-td-add-form]');
@@ -8797,7 +9192,7 @@
       const mod = IS_MAC ? event.metaKey : event.ctrlKey;
       if (mod && !event.shiftKey && !event.altKey && (event.key || '').toLowerCase() === 'f' && ed.memo && !ed.dialog.open) { event.preventDefault(); openSearch(null); }
     });
-    document.addEventListener('mousedown', (event) => { if (!ed.pop.hidden && !ed.pop.contains(event.target) && !event.target.closest('[data-mm-menu], [data-folder-menu], [data-mm-new], [data-mm-lock], [data-todo-prio], .mm-scrim')) closeMenu(); });
+    document.addEventListener('mousedown', (event) => { if (!ed.pop.hidden && !ed.pop.contains(event.target) && !event.target.closest('[data-mm-menu], [data-folder-menu], [data-mm-new], [data-mm-lock], [data-todo-prio], [data-item-color], [data-mm-tagbar-color], .mm-scrim')) closeMenu(); });
     document.addEventListener('mousedown', (event) => { if (!ed.wcPop.hidden && !ed.wcPop.contains(event.target) && !event.target.closest('[data-mm-wc]')) closeWc(); });
     document.addEventListener('touchstart', (event) => { if (!ed.wcPop.hidden && !ed.wcPop.contains(event.target) && !event.target.closest('[data-mm-wc]')) closeWc(); }, { passive: true });
     ed.wcPop.addEventListener('click', (event) => { const go = event.target.closest('[data-wc-go]'); if (go) { closeWc(); goBlock(go.dataset.wcGo); } });
@@ -8806,12 +9201,25 @@
     if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(toolHints)).observe(tools);   // 隔一帧再改，免得改了宽窄又触发自己
     window.addEventListener('resize', toolHints);
     ed.pop.addEventListener('mousedown', (event) => event.preventDefault());
+    ed.pop.addEventListener('mouseover', (event) => {
+      const dot = event.target.closest('[data-fc-tip]');
+      const box = ed.pop.querySelector('[data-fc-box]');
+      if (!box) return;
+      const hint = $('[data-fc-hint]', box);
+      if (hint) hint.textContent = dot ? dot.dataset.fcTip : (box.dataset.fcDefault || '无颜色');
+    });
+    ed.pop.addEventListener('mouseleave', () => {
+      const box = ed.pop.querySelector('[data-fc-box]');
+      const hint = box && $('[data-fc-hint]', box);
+      if (hint) hint.textContent = box.dataset.fcDefault || '无颜色';
+    });
     ed.pop.addEventListener('click', (event) => {
       const b = event.target.closest('button[data-pop]');
       if (!b || b.disabled) return;
+      const keep = event.shiftKey && b.classList.contains('mm-fc-dot') && b.dataset.pop !== 'fc:';
       const run = ed.popRun;
-      closeMenu();
-      if (run) run(b.dataset.pop);   // 在点击里直接做：手机上新建以后键盘才会跟着出来
+      if (!keep) closeMenu();
+      if (run) run(b.dataset.pop, keep);   // 在点击里直接做：手机上新建以后键盘才会跟着出来
     });
     ed.pop.addEventListener('keydown', (event) => {
       const items = $$('button:not([disabled])', ed.pop);
@@ -8856,10 +9264,124 @@
     else if (cmd === 'mark') toggleMark('m');
     else if (cmd === 'link') askLink();
   }
+  function finderColorBarHtml(m) {
+    const cur = m ? memoColors(m.id) : [];
+    const defHint = cur.length ? cur.map(colorName).join('、') : '点选颜色（Shift 可多选）';
+    return `<div class="mm-fc-box" data-fc-box data-fc-default="${esc(defHint)}">
+      <div class="mm-fc-top"><span class="mm-fc-title">颜色标签</span><span class="mm-fc-hint" data-fc-hint>${esc(defHint)}</span></div>
+      <div class="mm-fc-dots" role="group" aria-label="访达风格颜色标签">
+        <button type="button" class="mm-fc-dot is-clear${!cur.length ? ' is-on' : ''}" data-pop="fc:" data-fc-tip="无颜色标签" aria-label="无颜色标签" aria-pressed="${!cur.length}"><i></i></button>
+        ${FINDER_COLORS.map((c) => {
+          const on = cur.includes(c.key);
+          const tip = on ? `移除“${colorTipName(c.key)}”` : `设为“${colorTipName(c.key)}”`;
+          return `<button type="button" class="mm-fc-dot is-${c.key}${on ? ' is-on' : ''}" style="--fc:${c.dot};--fc-r:${c.ring}" data-pop="fc:${c.key}" data-fc-tip="${esc(tip)}" aria-label="${esc(tip)}" aria-pressed="${on}"><i>${on ? '✓' : ''}</i></button>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+  function refreshPopColorBar(m) {
+    if (!ed.pop || ed.pop.hidden || !m) return;
+    const old = ed.pop.querySelector('[data-fc-box]');
+    if (!old) return;
+    const wrap = document.createElement('div');
+    wrap.innerHTML = finderColorBarHtml(m);
+    old.replaceWith(wrap.firstElementChild);
+  }
+  function openColorMenu(anchor, memoId) {
+    const m = S.memos.get(String(memoId || (ed.memo && ed.memo.id) || ''));
+    if (!m || m.trashed) return;
+    const html = finderColorBarHtml(m)
+      + '<hr>'
+      + FINDER_COLORS.map((c) => {
+        const on = memoColors(m.id).includes(c.key);
+        const custom = colorCustomName(c.key);
+        return `<button type="button" role="menuitemcheckbox" aria-checked="${on}" data-pop="fc:${c.key}" class="${on ? 'is-on' : ''}"><span class="mm-pop-dot" style="background:${c.dot};box-shadow:0 0 0 3px ${c.ring}"></span><span>${esc(custom || c.def)}${custom ? ` <small style="color:#8a7f74;font-weight:500">(${c.def})</small>` : ''}</span><kbd>${on ? '✓' : ''}</kbd></button>`;
+      }).join('')
+      + `<hr><button type="button" role="menuitem" data-pop="color-names">${I.compose}<span>自定义颜色名称…</span><kbd></kbd></button>`;
+    openMenu(anchor, 'custom', (act, keep) => {
+      if (act === 'color-names') { askColorNames(); return; }
+      if (act.startsWith('fc:')) {
+        toggleMemoColor(m.id, act.slice(3));
+        if (keep) openColorMenu(anchor, m.id);
+      }
+    }, html);
+  }
+  function openItemContextMenu(memoId, x, y) {
+    const m = S.memos.get(String(memoId || ''));
+    if (!m) return;
+    endIme();
+    syncDom('type');
+    let html = '';
+    if (m.trashed) {
+      html = `<p class="mm-pop-h">${esc(nameOf(m))}</p>`
+        + `<button type="button" role="menuitem" data-pop="ctx-restore">${I.undo}<span>恢复这篇</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="ctx-purge" class="is-danger">${I.trash}<span>彻底删除…</span><kbd></kbd></button>`;
+    } else {
+      const held = shut(m) ? ' disabled' : '';
+      html = finderColorBarHtml(m)
+        + '<hr>'
+        + `<button type="button" role="menuitem" data-pop="ctx-pin">${I.pin}<span>${m.pinned ? '取消置顶' : '置顶'}</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="ctx-move">${I.folder}<span>移到文件夹…</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="ctx-tags"${held}>${I.tag}<span>添加 #标签…</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="color-names">${I.compose}<span>自定义颜色名称…</span><kbd></kbd></button>`
+        + `<hr><button type="button" role="menuitem" data-pop="ctx-trash" class="is-danger">${I.trash}<span>删除这篇</span><kbd></kbd></button>`;
+    }
+    ed.pop.innerHTML = html;
+    ed.pop.classList.remove('is-new');
+    ed.scrim.hidden = true;
+    ed.popRun = (act, keep) => {
+      if (act === 'color-names') { askColorNames(); return; }
+      if (act.startsWith('fc:')) {
+        toggleMemoColor(m.id, act.slice(3));
+        if (keep) refreshPopColorBar(m);
+        return;
+      }
+      if (act === 'ctx-pin') { m.pinned = !m.pinned; touchMeta(m); paintList(); toast(m.pinned ? '已置顶' : '已取消置顶'); return; }
+      if (act === 'ctx-restore') { restoreMemo(m.id); return; }
+      if (ed.memo !== m) selectMemo(m.id, { keepView: true });
+      if (act === 'ctx-move') askMove();
+      else if (act === 'ctx-tags') runAct('tags');
+      else if (act === 'ctx-trash') runAct('trash');
+      else if (act === 'ctx-purge') runAct('purge');
+    };
+    ed.pop.hidden = false;
+    const w = ed.pop.offsetWidth;
+    const h = ed.pop.offsetHeight;
+    ed.pop.style.left = `${Math.max(8, Math.min(x, window.innerWidth - w - 8))}px`;
+    ed.pop.style.top = `${Math.max(8, Math.min(y, window.innerHeight - h - 8))}px`;
+  }
+  function askColorNames(focusKey = '') {
+    dlg(`<form method="dialog" data-cf novalidate>
+      <h2>自定义颜色标签名称</h2>
+      <p class="tw-hint">参照 macOS 访达，可为 7 种颜色赋予专属含义（如“Prompt”“本周备课”“科研课题”）。设置后在笔记卡片与左侧栏一眼即可识别；留空则显示默认颜色名。</p>
+      <div class="mm-cnames-grid">
+        ${FINDER_COLORS.map((c) => `<div class="mm-cname-row"><span class="mm-cname-lbl" style="--fc:${c.dot}"><i></i>${c.def}</span><input type="text" maxlength="14" data-cname="${c.key}" value="${esc(colorCustomName(c.key))}" placeholder="默认：${c.def}（如：${c.eg}）" aria-label="${c.def}标签自定义名称"></div>`).join('')}
+      </div>
+      <div class="tw-actions">
+        <button type="submit" class="tw-primary">保存</button>
+        <button type="button" class="tw-secondary" data-cname-reset>恢复默认颜色名</button>
+        <button type="button" class="tw-secondary" data-dlg-close>取消</button>
+      </div>
+    </form>`, (d) => {
+      const targetIn = (focusKey && $(`[data-cname="${focusKey}"]`, d)) || $('[data-cname]', d);
+      if (targetIn) { targetIn.focus(); targetIn.select(); }
+      $('[data-cname-reset]', d).addEventListener('click', () => {
+        $$('[data-cname]', d).forEach((inp) => { inp.value = ''; });
+      });
+      $('[data-cf]', d).addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const next = {};
+        $$('[data-cname]', d).forEach((inp) => { next[inp.dataset.cname] = inp.value; });
+        d.close();
+        setColorNames(next);
+      });
+    });
+  }
   function openMenu(button, kind, run, words) {
     endIme();
     syncDom('type');
     if (kind === 'todoprio') { openTodoPrioMenu(button, null); return; }
+    if (kind === 'color') { if (ed.memo && !ed.memo.trashed) openColorMenu(button, ed.memo.id); return; }
     if ((kind === 'style' || kind === 'insert') && shut(ed.memo)) { if (shutState.pin) shutState.pin.focus(); toast('先输密码打开这一篇。'); return; }
     let html = '';
     if (kind === 'custom') {
@@ -8901,8 +9423,10 @@
       const m = ed.memo;
       const dis = !m ? ' disabled' : '';
       const held = !m || shut(m) ? ' disabled' : '';   // 锁着的：要看到正文的几项先不能点
-      html = `<button type="button" role="menuitem" data-pop="pin"${dis || (m.trashed ? ' disabled' : '')}>${I.pin}<span>${m && m.pinned ? '取消置顶' : '置顶'}</span><kbd></kbd></button>`
+      html = (m && !m.trashed ? `${finderColorBarHtml(m)}<hr>` : '')
+        + `<button type="button" role="menuitem" data-pop="pin"${dis || (m.trashed ? ' disabled' : '')}>${I.pin}<span>${m && m.pinned ? '取消置顶' : '置顶'}</span><kbd></kbd></button>`
         + `<button type="button" role="menuitem" data-pop="move"${dis || (m.trashed ? ' disabled' : '')}>${I.folder}<span>移到文件夹…</span><kbd></kbd></button>`
+        + `<button type="button" role="menuitem" data-pop="color-names"${dis || (m && m.trashed ? ' disabled' : '')}>${I.compose}<span>自定义颜色名称…</span><kbd></kbd></button>`
         + `<button type="button" role="menuitem" data-pop="tags"${held || (m && m.trashed ? ' disabled' : '')}>${I.tag}<span>标签…</span><kbd></kbd></button>`
         + `<button type="button" role="menuitem" data-pop="addtodo"${held || (m && m.trashed ? ' disabled' : '')}>${I.tasks}<span>加入待办事项…</span><kbd></kbd></button>`
         + `<button type="button" role="menuitem" data-pop="versions"${held}>${I.history}<span>旧版本…</span><kbd></kbd></button><hr>`
@@ -8947,10 +9471,16 @@
     ed.pop.style.left = `${Math.min(r.left, window.innerWidth - 220)}px`;
     ed.pop.style.top = `${r.bottom + 4}px`;
   }
-  async function runAct(act) {
+  async function runAct(act, keepMenu = false) {
     const m = ed.memo;
+    if (act === 'color-names') { askColorNames(); return; }
     if (act === 'untag' && m && !shut(m)) { m.tag = ''; touch(m); paintNotice(); listSoon(); return; }
     if (!m) return;
+    if (act.startsWith('fc:')) {
+      toggleMemoColor(m.id, act.slice(3));
+      if (keepMenu) refreshPopColorBar(m);
+      return;
+    }
     if (act.startsWith('kind:')) { changeKind(act.slice(5)); return; }
     if (act === 'stale') { askStale(); return; }
     if (act === 'nostale') {
@@ -9015,6 +9545,11 @@
       if (!ok) return;
       m.op = 'purge';
       m.gone = true;
+      if (memoColors(m.id).length) {
+        S.colors.notes[m.id] = { c: [], at: Date.now() };
+        S.colors.dirty = true;
+        if (S.store) S.store.setMeta('colors', S.colors).catch(() => {});
+      }
       if (vault.has(m.id)) await relock(m.id);
       S.unwritten.add(m.id);
       await flushWrite();
@@ -9892,7 +10427,8 @@
       toMarkdown, toWordXml, weekPlanRange: (a, b) => weekPlanRange(parseDay(a), parseDay(b)), dateTitle, dateChip, classChip,
       undo, redo, toggleCheck, toggleFold, moveTo, setType, toggleMark, openSearch, closeSearch, newMemo, selectMemo, getSel, setSel,
       canonOf, fitKind, sticky, newOfKind, changeKind, termWeeks, classWeek, setClassWeek, finishComp, storable, cleanBlocks,
-      cleanTag, cleanTags, allNoteTags, addTagToMemo, removeTagFromMemo, filterByTag, clearTagFilter,
+      cleanTag, cleanTags, allNoteTags, addTagToMemo, removeTagFromMemo, filterByTag, clearTagFilter: clearAllFilters,
+      FINDER_COLORS, memoColors, setMemoColors, toggleMemoColor, setColorNames, filterByColor, clearColorFilter, mergeColorsData,
       TODO_PRIOS, cleanPrio, toggleTodoBlockPin, setTodoBlockPrio, toggleTodoTargetsPin, openTodoPrioMenu,
       addTodoItem, toggleTodoItem, starTodoItem, updateTodoItem, deleteTodoItem, clearCompletedTodos, noteChecklistItems, mergeTodosData,
       lock: { opened: () => Array.from(vault.keys()), shut: (id) => shut(S.memos.get(id)), idle: (ms) => { lockIdle = ms; }, hurry: (ms) => { lockWait = ms; }, check: checkIdle, relock, relockAll, unlock: (id, code) => unlockMemo(S.memos.get(id), code),
