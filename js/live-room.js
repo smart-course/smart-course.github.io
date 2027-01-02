@@ -23,7 +23,7 @@
   let backend;
   try { backend = window.ClassLive.create(config); } catch (error) { return; }
 
-  const unit = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})\.html$/) || [])[1];
+  const unit = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})(?:-2027)?\.html$/) || [])[1];
   const PLAIN = Boolean(config.plain);
   const HERE = config.kind === 'concept-html' && config.course !== 'judicial-finance' ? '本案例' : '本章';
   const ROOM_MS = 15000;

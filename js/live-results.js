@@ -25,7 +25,7 @@
   const ROOM_MS = 15000;
   const CONCEPT = config.kind === 'concept-html';
   const PLAIN = Boolean(config && config.plain);
-  const chapter = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})\.html$/) || [])[1];
+  const chapter = config.unit || (location.pathname.match(/([a-z]{2,6}\d{2})(?:-2027)?\.html$/) || [])[1];
   const HERE = CONCEPT && config.course !== 'judicial-finance' ? '本案例' : '本章';
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pct = (value, total) => (total ? Math.round(value / total * 100) : 0);

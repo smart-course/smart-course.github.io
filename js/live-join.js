@@ -1024,11 +1024,12 @@
   function enter(who, room) {
     // 当天已记过登录：章节页不再重复记（章节页每天第一次打开会自动补记，见 live-student）
     try { localStorage.setItem(`classlive-checkin:${room.classroom}`, JSON.stringify(window.ClassLive.today())); } catch (error) { /* 忽略 */ }
+    const classMeta = room.class_created_at || who.classCreatedAt || null;
     // 姓名、学号按点名册上的写法保存，之后递交作答、发弹幕都用它
     const identity = {
       code: who.code || '', name: room.name || who.name, sid: room.sid || who.sid, class_name: room.class_name || who.className || '',
       group_name: room.group_name || who.groupName || '', agreed: true, course: room.course, chapter: room.chapter, case_no: room.case_no || null,
-      classroom: room.classroom, classroom_name: room.room_name, joined_at: Date.now(),
+      classroom: room.classroom, classroom_name: room.room_name, joined_at: Date.now(), class_created_at: classMeta,
       audit: Boolean(room.audit),   // 旁听（2026-11-05）：点名册外、老师允许旁听的同学
       makeup: Boolean(room.makeup),   // 请假补做（2026-11-19）：请假那次课的课堂已停止，凭请假补交这次课的题目
     };
@@ -1042,18 +1043,20 @@
     clearPins();
     button.disabled = true;
     button.textContent = '正在进入课程……';
-    location.href = `/${room.course}/cases/${room.chapter}.html` + (room.pwd_hash ? `#staticrypt_pwd=${room.pwd_hash}&remember_me` : '');
+    const pageFile = window.ClassLive.chapterPageFile ? window.ClassLive.chapterPageFile(room.course, room.chapter, classMeta) : `${room.chapter}.html`;
+    location.href = `/${room.course}/cases/${pageFile}` + (room.pwd_hash ? `#staticrypt_pwd=${room.pwd_hash}&remember_me` : '');
   }
 
   // 历史课堂（停止的，2026-10-23）：后台核对过，只给查看本章的钥匙，不记登录。
   // 不改本机保存的课堂身份（本周课堂照常递交），记下“只查看”，章节页面板据此说明只能查看
   function enterView(room) {
     try { localStorage.setItem(`classlive-view:${room.course}:${room.chapter}`, JSON.stringify({ room: room.room_name || '', case_no: room.case_no || null, at: Date.now(),
-      classroom: Number(room.classroom) || null })); } catch (error) { /* 忽略 */ }   // classroom（2026-11-21）：只查看时章节页、复习资料页按这个课堂报在线
+      classroom: Number(room.classroom) || null, class_created_at: room.class_created_at || null })); } catch (error) { /* 忽略 */ }   // classroom（2026-11-21）：只查看时章节页、复习资料页按这个课堂报在线
     clearPins();
     button.disabled = true;
     button.textContent = '正在打开（只能查看）……';
-    location.href = `/${room.course}/cases/${room.chapter}.html` + (room.pwd_hash ? `#staticrypt_pwd=${room.pwd_hash}&remember_me` : '');
+    const pageFile = window.ClassLive.chapterPageFile ? window.ClassLive.chapterPageFile(room.course, room.chapter, room.class_created_at) : `${room.chapter}.html`;
+    location.href = `/${room.course}/cases/${pageFile}` + (room.pwd_hash ? `#staticrypt_pwd=${room.pwd_hash}&remember_me` : '');
   }
 
   // ---------- “我的课堂”与登录表单之间切换 ----------

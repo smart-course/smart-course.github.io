@@ -2322,7 +2322,10 @@
     }
     if (res && res.status === 'key' && res.course && res.chapter) {
       setGoto(book, n);
-      const targetFile = n.page === 'class' && noteSub(n) && res.chapter === n.unit ? noteSub(n) : `${res.chapter}${SUFFIX[n.page]}.html`;
+      const classFile = (n.page === 'class' && Live.chapterPageFile)
+        ? Live.chapterPageFile(res.course, res.chapter, res.class_created_at)
+        : `${res.chapter}${SUFFIX[n.page]}.html`;
+      const targetFile = n.page === 'class' && noteSub(n) && res.chapter === n.unit ? noteSub(n) : classFile;
       location.href = `/${res.course}/cases/${targetFile}${n.page === 'class' ? '' : `?room=${encodeURIComponent(res.classroom)}`}${res.pwd_hash ? `#staticrypt_pwd=${res.pwd_hash}&remember_me` : ''}`;
       return;
     }

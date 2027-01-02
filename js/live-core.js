@@ -124,10 +124,22 @@
     if (!meta) return false;
     if (meta === '2027' || meta === true) return true;
     if (meta === 'legacy') return false;
-    const raw = typeof meta === 'object' ? (meta.profile || meta.term || meta.created_at) : meta;
+    const raw = typeof meta === 'object' ? (meta.profile || meta.term || meta.class_created_at || meta.created_at) : meta;
     if (raw === '2027') return true;
     if (raw === 'legacy') return false;
     return termRank(termOf(raw)) >= 4054;   // 2027S = 2027*2 + 0 = 4054（北京时间 2027-02-01 起）
+  }
+  function isCourseware2027(course, chapter, classMeta) {
+    if (!isRealm2027(classMeta)) return false;
+    const c = String(course || '');
+    const u = String(chapter || '');
+    if (c === 'xjp-economy') return /^ch(?:0[1-9]|1[0-5])$/.test(u);
+    if (c === 'political-economy') return /^case(?:0[1-9]|1\d|2[0-3])$/.test(u);
+    return false;
+  }
+  function chapterPageFile(course, chapter, classMeta) {
+    const u = String(chapter || '');
+    return `${u}${isCourseware2027(course, u, classMeta) ? '-2027' : ''}.html`;
   }
   const REALM_MIN = { 'xjp-economy': { 4: 1.50 }, 'political-economy': { 4: 1.55 }, 'judicial-finance': { 4: 1.55 } };
   function realmsFor(course, profile) {
@@ -436,10 +448,11 @@
           <div class="clp-mood-row${faces.length > 3 ? ' is-many' : ''}">${faces.map((face) => `<button type="button" data-mood="${face.value}" aria-pressed="false" disabled>${face.svg}<span>${face.name}</span></button>`).join('')}</div>
           <small class="clp-mood-state" role="status">点一下就行。每堂课只能选一次，选了不能改；老师只看到各有多少人，看不到是谁选的。</small></div>`;
     },
-    // 放进课后心得（host：学生页的 [data-reflect]、投屏页的 [data-reflect-teacher]）：标题和说明下面、① 的上面
+    // 放进课后心得（host：学生页的 [data-reflect]、投屏页的 [data-reflect-teacher]）：标题和说明（若 2027 版含 .v27-cogflip 认知反转小结卡则在其下方）、① 的上面
     placeMood(host, row) {
-      const head = Array.from(host.children).find((el) => el.matches('.cl-rf-head, .rf-head'));
-      if (head) head.insertAdjacentElement('afterend', row); else host.insertAdjacentElement('afterbegin', row);
+      const anchor = Array.from(host.children).find((el) => el.matches('.v27-cogflip'))
+        || Array.from(host.children).find((el) => el.matches('.cl-rf-head, .rf-head'));
+      if (anchor) anchor.insertAdjacentElement('afterend', row); else host.insertAdjacentElement('afterbegin', row);
       return row;
     },
     moodRow() {
@@ -688,8 +701,8 @@
     return out.join('、');
   }
 
-  // 页面所属单位：章节页 chNN、案例页 caseNN
-  const unitOf = (path) => ((path || location.pathname).match(/([a-z]+\d{2})\.html$/) || [])[1];
+  // 页面所属单位：章节页 chNN（及 2027 版 chNN-2027）、案例页 caseNN（及 caseNN-2027）
+  const unitOf = (path) => ((path || location.pathname).match(/([a-z]+\d{2})(?:-2027)?\.html$/) || [])[1];
 
   // 腾讯云开发 PostgreSQL 模式（JS SDK v3）：三张表 ck_checkins / ck_choices / ck_answers，
   // 行级安全策略保证学生只能新增、教师账号才能读取和删除（见 tools/cloudbase-pg.sql）。
@@ -1461,10 +1474,12 @@
             write('devices', fresh);
           }
           const makeup = !room.is_current && !audit && leaveMakeup(room, person.sid);   // 请假补做（2026-11-19）
+          const roomKlass = read('classes').find((row) => String(row.id) === String(room.class_id));
+          const classCreatedAt = (roomKlass && roomKlass.created_at) || null;
           visitTouch(room.id, sid, person.name, uid, room.is_current || makeup ? 'login' : 'view', audit);
           if (!room.is_current && !makeup) {   // 历史课堂：只查看，不记登录
             secLog('view_past', ctx);
-            return { status: 'view', classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, room_name: room.name, pwd_hash: '', name: person.name, sid: person.sid, audit };
+            return { status: 'view', classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, room_name: room.name, pwd_hash: '', name: person.name, sid: person.sid, audit, class_created_at: classCreatedAt };
           }
           const rows = read('checkins');
           rows.push({ id: nextId(rows), owner: uid, course: room.course, session: today(), name: person.name, sid: person.sid, page: room.chapter, path: '/',
@@ -1473,7 +1488,7 @@
           write('checkins', rows);
           if (makeup) secLog('makeup', ctx);
           return { status: 'ok', classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, room_name: room.name,
-            submissions_open: room.submissions_open, danmaku: room.danmaku, pwd_hash: '', name: person.name, sid: person.sid, audit, makeup };
+            submissions_open: room.submissions_open, danmaku: room.danmaku, pwd_hash: '', name: person.name, sid: person.sid, audit, makeup, class_created_at: classCreatedAt };
         }
         // 申请加入、忘记口令（规则同 cloudbase-pg.sql 的 ck_join_apply / ck_pin_forgot / ck_decide_pin_request）
         if (name === 'ck_join_apply' || name === 'ck_pin_forgot') {
@@ -1609,7 +1624,7 @@
                 const audit = !p;
                 who = who || (p || q).name;
                 psid = psid || (p || q).sid;
-                if (!isActive(k.id, sid)) { list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: false }); return; }
+                if (!isActive(k.id, sid)) { list.push({ class_id: k.id, course: k.course, class_name: k.name, created_at: k.created_at || null, audit, active: false }); return; }
                 const mine = rooms.filter((r) => String(r.class_id) === String(k.id));
                 const makeupOk = (r) => !r.is_current && !audit && leaveMakeup(r, sid);
                 // 旁听的班（阶段 387）：只给解锁过的课堂——有他在这堂课的旁听加入记录
@@ -1640,7 +1655,7 @@
                     lgPending.push({ class_id: k.id, course: k.course, class_name: k.name, sid, name: (p && p.name) || who || '' });
                   }
                 }
-                list.push({ class_id: k.id, course: k.course, class_name: k.name, audit, active: true, open, past,
+                list.push({ class_id: k.id, course: k.course, class_name: k.name, created_at: k.created_at || null, audit, active: true, open, past,
                   ref: ref ? { classroom: ref.id, chapter: ref.chapter, case_no: ref.case_no || null } : null, mine: mineRoom ? mineRoom.classroom : null, lingtian: lt && !audit, audit_code: audit, refs: audit ? null : k.ref_scope || null, linggen_done: lgDone });
               });
             const checkWho = who || devWho;
@@ -1737,7 +1752,8 @@
             if (audit && !checkins.some((c) => String(c.classroom) === String(room.id) && c.verified && c.auditor && sidKey(c.sid) === sid)) return { status: 'audit_code', class_id: room.class_id };
             if (!(room.is_current || makeup || checkins.some((c) => String(c.classroom) === String(room.id) && c.verified))) return { status: 'not_open' };
             const key = '';   // 本机测试版的章节页不加密
-            if (purpose !== 'class') return { status: 'key', purpose, classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, pwd_hash: key };
+            const classCreatedAt = (k && k.created_at) || null;
+            if (purpose !== 'class') return { status: 'key', purpose, classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, pwd_hash: key, class_created_at: classCreatedAt };
             const ctx = { course: room.course, class_id: room.class_id, classroom: room.id, sid, name: String(person.name).slice(0, 20) };
             if (!room.is_current && !makeup) {
               visitTouch(room.id, sid, person.name, uid, 'view', audit);
@@ -1745,7 +1761,7 @@
                 log('view_past', { ...ctx, detail: '从“我的课堂”查看' });
               }
               return { status: 'view', classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, room_name: room.name, pwd_hash: key,
-                name: person.name, sid: person.sid, audit };
+                name: person.name, sid: person.sid, audit, class_created_at: classCreatedAt };
             }
             const ids = new Set(read('classrooms').filter((r) => String(r.class_id) === String(room.class_id)).map((r) => String(r.id)));
             const prev = checkins.filter((c) => ids.has(String(c.classroom)) && sidKey(c.sid) === sid && c.group_name).sort((a, b) => Number(b.id) - Number(a.id))[0];
@@ -1760,7 +1776,7 @@
             }
             visitTouch(room.id, sid, person.name, uid, 'login', audit);
             return { status: 'ok', classroom: room.id, course: room.course, chapter: room.chapter, case_no: room.case_no || null, room_name: room.name,
-              submissions_open: room.submissions_open, danmaku: room.danmaku, pwd_hash: key, name: person.name, sid: person.sid, audit, makeup, class_name: className, group_name: group };
+              submissions_open: room.submissions_open, danmaku: room.danmaku, pwd_hash: key, name: person.name, sid: person.sid, audit, makeup, class_name: className, group_name: group, class_created_at: classCreatedAt };
           }
           if (name === 'ck_audit_apply') {
             // 新班级凭班级启用码申请旁听（同 ck_audit_apply；p_check＝只查申请状态）
@@ -3660,7 +3676,10 @@
           const room = read('classrooms').find((r) => String(r.id) === String(params.p_classroom));
           const explainOf = (g) => {
             const out = {};
-            read('explainbank').filter((e) => room && e.course === g.course && e.unit === room.chapter && Object.keys(g.answer).some((k) => `${g.case_no}:${k}` === e.key))
+            const bankRows = read('explainbank');
+            const kl = room ? read('classes').find((c) => String(c.id) === String(room.class_id)) : null;
+            const targetUnit = (room && kl && isRealm2027(kl.created_at) && bankRows.some((e) => e.course === g.course && e.unit === `${room.chapter}-2027`)) ? `${room.chapter}-2027` : (room && room.chapter);
+            bankRows.filter((e) => room && e.course === g.course && e.unit === targetUnit && Object.keys(g.answer).some((k) => `${g.case_no}:${k}` === e.key))
               .forEach((e) => { const { need, ...body } = e.body || {}; out[e.key] = body; });
             return out;
           };
@@ -4703,10 +4722,18 @@
         if (name === 'ck_my_explain') {
           const uid = await this.ensureAnonymous();
           const me = myCheckin(uid, params.p_classroom);
+          const resolveExplainUnit = (rm, bank) => {
+            if (!rm) return '';
+            const kl = read('classes').find((c) => String(c.id) === String(rm.class_id));
+            const u27 = `${rm.chapter}-2027`;
+            return (kl && isRealm2027(kl.created_at) && bank.some((e) => e.course === rm.course && e.unit === u27)) ? u27 : rm.chapter;
+          };
           // 学生版测试页里的教师账号：不查境界和递交；放没放开和学生一样看（2026-11-27，规则同 cloudbase-pg.sql）
           if (!me && localStorage.getItem(prefix + 'teacher')) {
             const at = read('classrooms').find((row) => String(row.id) === String(params.p_classroom));
-            const hit = at && read('explainbank').find((e) => e.course === at.course && e.unit === at.chapter && e.key === params.p_key);
+            const bank = read('explainbank');
+            const targetUnit = resolveExplainUnit(at, bank);
+            const hit = at && bank.find((e) => e.course === at.course && e.unit === targetUnit && e.key === params.p_key);
             if (!hit) return { status: 'none' };
             const { need: skipNeed, ...openBody } = hit.body || {};
             const shown = itemRevealed(params.p_classroom, params.p_key)
@@ -4716,7 +4743,9 @@
           if (!me) return { status: 'login' };
           const room = read('classrooms').find((row) => String(row.id) === String(params.p_classroom));
           const sid = sidKey(me.sid);
-          const row = read('explainbank').find((e) => e.course === room.course && e.unit === room.chapter && e.key === params.p_key);
+          const bank = read('explainbank');
+          const targetUnit = resolveExplainUnit(room, bank);
+          const row = bank.find((e) => e.course === room.course && e.unit === targetUnit && e.key === params.p_key);
           // 2026-11-20：解答标了 open 的（四步解析）不看境界；标了 need 的要这一组题全部递交才给
           if (!(row && row.body && row.body.open) && room.course !== 'fin-default') {
             const realm = read('realms').find((item) => item.course === room.course && Number(item.class_id) === (Number(room.class_id) || 0) && item.sid === sid);
@@ -7950,6 +7979,8 @@
     termOf,
     termRank,
     isRealm2027,
+    isCourseware2027,
+    chapterPageFile,
     STAGES,
     stageTitle,
     stageBands,

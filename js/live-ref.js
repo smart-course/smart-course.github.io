@@ -330,6 +330,19 @@
     }
     const back = session.get(PLACE);
     if (back) { session.set(PLACE, null); if (!GRAPH && back.path === location.pathname && Date.now() - back.at < 60000) window.scrollTo(0, back.y); }
+    // 2027 新学期班级从 <unit>-2027.html 打开图谱或总结时，“返回本章课堂”自动链回 <unit>-2027.html
+    try {
+      const unitId = String((window.CLASS_LIVE_CONFIG || {}).unit || '');
+      const ref27 = /-2027\.html(?:[?#]|$)/.test(document.referrer || '');
+      const stuRaw = unitId ? JSON.parse(localStorage.getItem(`classlive-student:${C.course}:${unitId}`) || 'null') : null;
+      const viewRaw = unitId ? JSON.parse(localStorage.getItem(`classlive-view:${C.course}:${unitId}`) || 'null') : null;
+      const meta = (stuRaw && stuRaw.class_created_at) || (viewRaw && viewRaw.class_created_at) || (ref27 ? '2027' : null);
+      if (unitId && window.ClassLive && window.ClassLive.isCourseware2027 && window.ClassLive.isCourseware2027(C.course, unitId, meta)) {
+        $$(`a[href="${unitId}.html"], a[href^="${unitId}.html#"]`).forEach((a) => {
+          a.setAttribute('href', a.getAttribute('href').replace(`${unitId}.html`, `${unitId}-2027.html`));
+        });
+      }
+    } catch (_) {}
     readyDone(true);
     setInterval(check, 60000);
     document.addEventListener('visibilitychange', check);

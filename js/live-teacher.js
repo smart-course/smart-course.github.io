@@ -37,8 +37,16 @@
   const SESSION_PLAIN = PLAIN && !CONCEPT;   // 按次上课的研究生课程（无弹幕与题目解答库）；PLAIN && CONCEPT（如金融违约）保留弹幕、题目解答库与错题回温库
   const UNIT = course.unit_label || '章节';
   // 班级上课范围：本课程全部单元（政经按案例、习经按章节）、按章节号的快捷选择、范围的简短写法
+  const is2027Class = (klass = state && state.klass) => Boolean(klass && window.ClassLive.isRealm2027 && window.ClassLive.isRealm2027(klass.created_at));
+  const activeCases = (klass) => (is2027Class(klass) && course.cases2027 ? course.cases2027 : (course.cases || []));
+  const activeUnits = (klass) => (is2027Class(klass) && course.units2027 ? course.units2027 : (course.units || []));
+  const teacherChapterFile = (chapter, klass) => (!chapter ? '' : (is2027Class(klass) && chapter.file2027 ? chapter.file2027 : chapter.file));
+  const studentChapterFile = (chapterId, klass) => {
+    const file = window.ClassLive.chapterPageFile ? window.ClassLive.chapterPageFile(course.slug, chapterId, klass ? klass.created_at : (state && state.klass && state.klass.created_at)) : `${chapterId}.html`;
+    return `${course.slug}/cases/${file}`;
+  };
   const scopeUnits = () => (course.units && course.kind === 'concept-html' && !SESSION_PLAIN
-    ? course.units.filter((u) => !u.exam).map((u) => ({ id: u.unit, short: `案例${u.number}`, label: `案例${u.number} · ${u.chapter}`, chapter: u.chapter }))
+    ? activeUnits().filter((u) => !u.exam).map((u) => ({ id: u.unit, short: `案例${u.number}`, label: `案例${u.number} · ${u.chapter}`, chapter: u.chapter }))
     : (course.chapters || []).map((ch) => ({ id: ch.id, short: ch.cn, label: `${ch.cn} ${ch.title}`, chapter: ch.cn })));
   const CN_DIGITS = '零一二三四五六七八九';
   const chapterNo = (text) => {
@@ -100,8 +108,30 @@
       reset() { boxes.forEach((box) => { box.checked = true; }); count(); },
     };
   }
-  const caseMap = new Map((course.cases || []).map((item) => [item.number, item]));
-  const unitMap = new Map((course.units || []).map((item) => [item.unit, item]));
+  const caseMap2026 = new Map((course.cases || []).map((item) => [item.number, item]));
+  const caseMap2027 = new Map((course.cases2027 || course.cases || []).map((item) => [item.number, item]));
+  const unitMap2026 = new Map((course.units || []).map((item) => [item.unit, item]));
+  const unitMap2027 = new Map((course.units2027 || course.units || []).map((item) => [item.unit, item]));
+  const curCaseMap = () => (is2027Class() ? caseMap2027 : caseMap2026);
+  const curUnitMap = () => (is2027Class() ? unitMap2027 : unitMap2026);
+  const caseMap = {
+    get: (k) => curCaseMap().get(k),
+    has: (k) => curCaseMap().has(k),
+    keys: () => curCaseMap().keys(),
+    values: () => curCaseMap().values(),
+    entries: () => curCaseMap().entries(),
+    forEach: (fn, ctx) => curCaseMap().forEach(fn, ctx),
+    get size() { return curCaseMap().size; },
+  };
+  const unitMap = {
+    get: (k) => curUnitMap().get(k),
+    has: (k) => curUnitMap().has(k),
+    keys: () => curUnitMap().keys(),
+    values: () => curUnitMap().values(),
+    entries: () => curUnitMap().entries(),
+    forEach: (fn, ctx) => curUnitMap().forEach(fn, ctx),
+    get size() { return curUnitMap().size; },
+  };
   // 政经的期中考查作业（examNN，2026-10-28）与习经出题／答题攻防战（qbNN，2026-12-19）也当作单元：发布、课堂卡片、打开页面都一致，但不进上课范围和自动修为满分
   const EXAMS = course.exams || [];
   const BATTLES = course.battles || [];
@@ -1207,8 +1237,8 @@
       : CONCEPT ? `${chapterLabel(room)}（${PLAIN ? '模块' : '教材'}：${chapter.chapter}）`
       : `${chapterLabel(room)}：${(chapter.cases || []).map((item) => `案例${item.number} ${item.title}`).join('；')}`;
     const open = $('[data-room-classroom]');
-    // 带上课堂编号：同一个班同时开放几个课堂时，投屏页打开的就是这一个（ClassLive.pickRoom）
-    open.href = chapter ? `/${chapter.file}?class=${encodeURIComponent(state.klass.id)}&room=${encodeURIComponent(room.id)}` : '#';
+    // 带上课堂编号：同一个班同时开放几个课堂时，投屏页打开的就是这一个（ClassLive.pickRoom）；2027 新班自动指向 2027 新版课件
+    open.href = chapter ? `/${teacherChapterFile(chapter)}?class=${encodeURIComponent(state.klass.id)}&room=${encodeURIComponent(room.id)}` : '#';
     // 期中考查作业（2026-10-28 用户：“期中考查作业不需要课堂完整版，可以导出word版本的题目”）：不显示课堂完整版，换成截止时间和导出题目
     const examRoom = isExam(room.chapter);
     open.hidden = examRoom;
@@ -1222,9 +1252,9 @@
     //   页面认出教师账号后以“王不凡（化神）”身份运行，弹幕照常上投屏，作答只在本机、不计入后台（见 live-student.js）
     const preview = $('[data-room-preview]');
     const previewKey = ((window.CLASS_PREVIEW_KEYS || {})[course.slug] || {})[room.chapter];
-    preview.href = `/${course.slug}/cases/${room.chapter}.html?preview=${encodeURIComponent(room.id)}${room.case_no ? `&case=${encodeURIComponent(room.case_no)}` : ''}${previewKey ? `&staticrypt_pwd=${previewKey}` : ''}`;
+    preview.href = `/${studentChapterFile(room.chapter)}?preview=${encodeURIComponent(room.id)}${room.case_no ? `&case=${encodeURIComponent(room.case_no)}` : ''}${previewKey ? `&staticrypt_pwd=${previewKey}` : ''}`;
     // “修为境界”里的试用特效：打开本课堂的投屏页并展开试用面板（只在本机播放）
-    $('[data-realm-demo]').href = chapter ? `/${chapter.file}?class=${encodeURIComponent(state.klass.id)}&demo=1` : demoHref();
+    $('[data-realm-demo]').href = chapter ? `/${teacherChapterFile(chapter)}?class=${encodeURIComponent(state.klass.id)}&demo=1` : demoHref();
     $('[data-room-code]').textContent = room.code;
     // 2026-12-09 阶段 377：学生不用课堂码也能登录（学号＋姓名＋口令，在“我的课堂”里进入），课堂码用于加入链接、二维码直达和申请旁听
     // 2026-12-11 阶段 387：旁听的同学每堂课要输一次这堂课的课堂码
@@ -6909,7 +6939,7 @@
     renderHub();   // “我的课堂”入口卡片（2026-12-09 阶段 376）跟着课堂列表一起画：“进入试玩”用当前选中的课堂
     $('[data-pages]').innerHTML = course.chapters.map((chapter) => {
       const status = stateOf(chapter);
-      return card({ href: `/${chapter.file}${classQuery}`, cls: status ? ` ${status.cls}` : '', badge: esc(numberOf(chapter)), label: chapter.cn, status, title: chapter.title,
+      return card({ href: `/${teacherChapterFile(chapter)}${classQuery}`, cls: status ? ` ${status.cls}` : '', badge: esc(numberOf(chapter)), label: chapter.cn, status, title: chapter.title,
         sub: SESSION_PLAIN ? esc(chapter.chapter) : CONCEPT ? `${PLAIN ? '模块' : '教材'}：${esc(chapter.chapter)}` : chapter.cases.map((item) => `案例${item.number} ${esc(item.title)}`).join('<br>') });
     }).join('')
       // 额外可发布作业（2026-12-19 阶段 414：习经出题／答题攻防战，支持全屏分步指挥与玩法演示模式）
@@ -8388,7 +8418,7 @@
   const realmUnits = () => {
     const ids = scopeIds(state.klass);
     const all = CONCEPT
-      ? course.units.filter((u) => !u.exam).map((u) => ({ id: u.unit, label: `案例${u.number}`, meetings: 1, unit: u }))   // 期中考查作业不计修为
+      ? activeUnits().filter((u) => !u.exam).map((u) => ({ id: u.unit, label: `案例${u.number}`, meetings: 1, unit: u }))   // 期中考查作业不计修为
       : course.chapters.map((ch) => ({ id: ch.id, label: ch.cn, meetings: Math.max(1, ch.cases.length),
         cases: ch.cases.map((item) => caseMap.get(item.number)).filter(Boolean) }));
     return ids ? all.filter((u) => ids.includes(u.id)) : all;
@@ -8650,7 +8680,7 @@
     const units = realmUnits();
     // 课堂所属单元的名称（核查提示明细里“上过的课”用；本班上课范围以外的单元也要有名字）
     const realmUnitNames = new Map(CONCEPT
-      ? course.units.map((x) => [x.unit, x.exam ? '期中考查作业' : `案例${x.number}`])
+      ? activeUnits().map((x) => [x.unit, x.exam ? '期中考查作业' : `案例${x.number}`])
       : course.chapters.map((ch) => [ch.id, ch.cn]));
     const perUnit = units.map((u) => {
       const inUnit = (doc) => roomUnit.get(String(doc.classroom)) === u.id;
@@ -8832,7 +8862,7 @@
   }
 
   // 没有选中课堂时，试用特效用本课程第一个投屏页
-  const demoHref = () => (course.chapters[0] ? `/${course.chapters[0].file}?demo=1` : '#');
+  const demoHref = () => (course.chapters[0] ? `/${teacherChapterFile(course.chapters[0])}?demo=1` : '#');
   $('[data-realm-demo]').href = demoHref();
   const realmChip = (level, title) => `<span class="tw-realm is-r${level}">${esc(title || (realmsNow()[level] || REALMS[level]).name)}</span>`;
   // 宗门（2026-11-05）：本课程历届弟子（ck_sect_members；学生经 ck_sect_join 自己选，教师可读、可删＝解除选择），宗门分＝历届弟子修为之和
@@ -10356,7 +10386,7 @@
     I.tableView(cQ, ['题目', '作答人数', '正确率'], qList.slice().sort((a, b) => a.rate - b.rate).map((q) => [q.label, q.answered, `${q.rate}%`]));
     const byUnit = new Map();
     qStats.forEach((q) => { const u = byUnit.get(q.unit) || { answered: 0, score: 0, n: 0 }; u.answered += q.answered; u.score += q.score; u.n += 1; byUnit.set(q.unit, u); });
-    const unitOrder = CONCEPT ? (course.units || []).map((u) => u.unit) : Array.from(caseMap.keys());
+    const unitOrder = CONCEPT ? activeUnits().map((u) => u.unit) : Array.from(caseMap.keys());
     const unitRows = unitOrder.filter((k) => byUnit.has(k)).map((k) => {
       const u = byUnit.get(k);
       const info = CONCEPT ? unitMap.get(k) : caseMap.get(k);
@@ -10399,7 +10429,7 @@
     I.tableView(cR, ['日期', '练习人数', '答题数', '正确率'], pList.map((day) => { const d = pDay.get(day); return [day, d.sids.size, d.n, `${pctOf(d.right, d.n)}%`]; }));
     const pUnit = new Map();
     prac.forEach((r) => { const u = pUnit.get(r.unit) || { n: 0, right: 0, sids: new Set() }; u.n += 1; if (r.correct) u.right += 1; u.sids.add(sidKey(r.sid)); pUnit.set(r.unit, u); });
-    const order = CONCEPT ? (course.units || []).map((u) => u.unit) : course.chapters.map((ch) => ch.id);
+    const order = CONCEPT ? activeUnits().map((u) => u.unit) : course.chapters.map((ch) => ch.id);
     const pRows = order.filter((k) => pUnit.has(k)).concat(Array.from(pUnit.keys()).filter((k) => !order.includes(k))).map((k) => ({ k, label: unitTitle(k), ...pUnit.get(k) }));
     const cS = card(grid, '修炼场各单元正确率', '哪个单元的题最难；悬停看答题数和人数。');
     const hostS = document.createElement('div'); cS.appendChild(hostS);

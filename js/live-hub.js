@@ -422,7 +422,12 @@
     }
     const status = res && res.status;
     if (status === 'ok' || status === 'view') {
-      const who = { name: hub.name, sid: hub.sid, className: res.class_name || '', groupName: res.group_name || '', code: '' };
+      const matchedKlass = ((hub && hub.classes) || []).find((k) =>
+        [].concat(k.open || [], k.past || []).some((r) => String(r.classroom) === String(id))
+      );
+      const classCreatedAt = res.class_created_at || (matchedKlass && matchedKlass.created_at) || null;
+      if (classCreatedAt && !res.class_created_at) res.class_created_at = classCreatedAt;
+      const who = { name: hub.name, sid: hub.sid, className: res.class_name || '', groupName: res.group_name || '', code: '', classCreatedAt };
       join.loader.done('check', res.unlocked ? '课堂码对上了：你在这个班是旁听' : res.audit ? '你在这个班是旁听' : res.makeup ? '这次课你请过假' : '');
       join.loader.done('record', status === 'view' ? '历史课堂只查看，不记录登录' : res.makeup ? '请假补做：记下这次进入，可以补交这次课的题目' : '记下这次课的登录（签到）', status === 'view');
       join.loader.now('open');

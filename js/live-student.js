@@ -1909,7 +1909,8 @@
     + `${(body.lines || []).length ? (body.open && !body.plain ? stepsHtml(body.lines) : `<ul>${body.lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`) : ''}${learnHtml(body.learn)}`
     // 深度思考（2026-11-26）：带走一句话、教材原文
     + `${body.takeaway ? `<p class="clp-ex-board"><b>带走一句话</b>${esc(body.takeaway)}</p>` : ''}`
-    + `${(body.textbook || []).length ? `<details class="clp-ex-book"><summary>查看教材原文</summary>${body.textbook.map((t) => `<blockquote>${esc(t.quote)}<cite>${esc(t.cite || '')}</cite></blockquote>`).join('')}</details>` : ''}`;
+    + `${(body.textbook || []).length ? `<details class="clp-ex-book"><summary>查看教材原文</summary>${body.textbook.map((t) => `<blockquote>${esc(t.quote)}<cite>${esc(t.cite || '')}</cite></blockquote>`).join('')}</details>` : ''}`
+    + `${config.edition === '2027' ? '<p class="clp-ex-snhint">💡 划选上方推导或概念定义文字，可直接高光批注并记入「我的笔记」</p>' : ''}`;
   const withLearn = (q) => worksheet && /\.discover$/.test(q.key);   // 政经“先想一想”：解答里有概念讲解
   // 习经核心研讨题（题号 NN:qN）的解答就是四步解析：2026-11-20 起对所有学生开放，不用到筑基（后台 ck_my_explain 认解答里的 open）
   const openKey = (q) => !worksheet && /^\d{2}:q\d+$/.test(q.key);
@@ -1930,7 +1931,7 @@
       box.querySelector('.clp-ex-btn').addEventListener('click', () => toggleExplain(q, box));
     }
     const button = box.querySelector('.clp-ex-btn');
-    const open = gateLevel >= EXPLAIN_LEVEL || openKey(q) || freeKey(q);
+    const open = config.edition === '2027' || gateLevel >= EXPLAIN_LEVEL || openKey(q) || freeKey(q);
     if (button.dataset.busy) return;
     // 境界够了、但老师还没核对这道题：按钮标“老师核对后可看”，仍可以点（点一下向后台再问一次）
     const shut = box.querySelector('.clp-ex-body').hidden;
